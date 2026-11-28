@@ -169,8 +169,14 @@ const expectedResources: Record<string, string> = {
   ARTIFACTS: target.bucket,
   JOBS: target.worker + '-jobs',
   VECTORS: target.worker + '-vectors',
+  // Production also reads the previous app's database (docs/legacy-sync.md).
+  ...(environment === 'production' ? { LEGACY_DB: '82911dea-5a6b-411b-ab4b-4145cb0c191d' } : {}),
 };
-assert.equal(resources.length, 4, 'Unexpected runtime storage binding count');
+assert.equal(
+  resources.length,
+  Object.keys(expectedResources).length,
+  'Unexpected runtime storage binding count'
+);
 for (const resource of resources)
   assert.equal(
     resource.resource,
