@@ -97,8 +97,9 @@ const sameProgress = (state: Progress | undefined, row: ProgressRow | undefined)
 /**
  * Whether the previous app's state replaces the state here.
  * - Still what this sync last wrote: mirror the source, whatever it now says.
+ * - Same status on both sides: nothing to decide; dates here are left alone.
  * - Otherwise only an explicit decision can win, and only over an automatic
- *   arrival or an older decision. A dismissal never replaces a save made here.
+ *   state or an older decision. A dismissal never replaces a save the owner made here.
  */
 export function decideLifecycle(
   projected: Lifecycle,
@@ -107,9 +108,10 @@ export function decideLifecycle(
 ): 'in-sync' | 'apply' | 'keep' {
   if (sameLifecycle(projected, row)) return 'in-sync';
   if (sameLifecycle(applied, row)) return 'apply';
+  if (row.status === projected.status && row.archived === projected.archived) return 'in-sync';
   if (projected.decisionOrigin !== 'explicit') return 'keep';
-  if (projected.status === 'dismissed' && row.status !== 'received') return 'keep';
   if (row.decision_origin === 'automatic') return 'apply';
+  if (projected.status === 'dismissed' && row.status !== 'received') return 'keep';
   return projected.decisionAt > (row.decision_at ?? '') ? 'apply' : 'keep';
 }
 
@@ -172,12 +174,12 @@ export async function syncLegacy(
   const started = now();
   let cursor: LegacyCursor;
   if (dryRun) {
-    const state = await stmt(
-      env.DB,
-      'SELECT cursor_updated_at AS updatedAt,cursor_id AS id FROM legacy_sync_state WHERE owner_id=?',
-      owner
-    ).first<LegacyCursor>();
-    cursor = options.after ?? state ?? { updatedAt: '', id: '' };
+    cursor = options.after ??
+      (await stmt(
+        env.DB,
+        'SELECT cursor_updated_at AS updatedAt,cursor_id AS id FROM legacy_sync_state WHERE owner_id=?',
+        owner
+      ).first<LegacyCursor>()) ?? { updatedAt: '', id: '' };
   } else {
     await stmt(env.DB, 'INSERT OR IGNORE INTO legacy_sync_state(owner_id) VALUES(?)', owner).run();
     const lease = new Date(Date.now() + 120000).toISOString();
@@ -310,6 +312,7 @@ export async function syncLegacy(
       const itemById = new Map(items.map((row) => [row.id, row]));
       const progressById = new Map(progress.map((row) => [row.item_id, row]));
       const touched = new Set<string>();
+      const projectedIds: string[] = [];
       let stopped = false;
 
       for (const row of page) {
@@ -398,7 +401,10 @@ export async function syncLegacy(
             const lifeDecision = decideLifecycle(lifecycle, applied?.lifecycle, target);
             const progressDecision = decideProgress(itemProgress, applied?.progress, current);
             const nextApplied: Applied = {
-              lifecycle: lifeDecision === 'keep' ? (applied?.lifecycle ?? null) : lifecycle,
+              lifecycle:
+                lifeDecision === 'apply' || sameLifecycle(lifecycle, target)
+                  ? lifecycle
+                  : (applied?.lifecycle ?? null),
               progress: progressDecision === 'keep' ? (applied?.progress ?? null) : itemProgress,
             };
             const appliedJson =
@@ -540,13 +546,7 @@ export async function syncLegacy(
                 : undefined
             );
           }
-          if (!dryRun)
-            await stmt(
-              env.DB,
-              'DELETE FROM legacy_sync_skips WHERE owner_id=? AND legacy_id=?',
-              owner,
-              row.id
-            ).run();
+          projectedIds.push(row.id);
         } catch (error) {
           // Only rows that can never project are passed over; anything else
           // stops the run with the cursor before the row.
@@ -573,7 +573,16 @@ export async function syncLegacy(
         cursor = { updatedAt: row.updated_at, id: row.id };
       }
       if (stopped) caughtUp = false;
-      if (!dryRun) await saveCursor();
+      if (!dryRun) {
+        // A row that projects again is no longer a skip.
+        await stmt(
+          env.DB,
+          'DELETE FROM legacy_sync_skips WHERE owner_id=? AND legacy_id IN (SELECT value FROM json_each(?))',
+          owner,
+          JSON.stringify(projectedIds)
+        ).run();
+        await saveCursor();
+      }
     }
     if (!dryRun)
       await saveCursor(

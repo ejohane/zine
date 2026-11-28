@@ -17,9 +17,9 @@
     "AUTH_AUTHORIZED_PARTIES": "https://api-next.myzine.app",
     "ALLOWED_ORIGINS": "https://api-next.myzine.app,http://localhost:8890",
     "EMBEDDING_MODEL": "@cf/qwen/qwen3-embedding-0.6b",
-    // One-way sync from the previous app; see docs/legacy-sync.md. "apply" turns writes on.
+    // One-way sync from the previous app; see docs/legacy-sync.md. Any value but "apply" stops writes.
     "LEGACY_SYNC_OWNER": "user_31ejjz59G6mTX1SIyErOi0fwu4A",
-    "LEGACY_SYNC_MODE": "off",
+    "LEGACY_SYNC_MODE": "apply",
   },
   "d1_databases": [
     {

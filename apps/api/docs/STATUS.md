@@ -3,28 +3,26 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
-## Incremental sync from the previous app (2026-11-28, not yet released, writes off)
+## Incremental sync from the previous app (2026-11-28)
 
-- Branch `claude/nice-newton-tw3aqr`. Nothing was deployed from this session.
+- Branch `claude/nice-newton-tw3aqr`. Release state: check the PR and `GET /v1/ops/legacy-sync`.
 - Owner decisions: the new Worker reads the previous app's production D1 through a second
   binding (`LEGACY_DB`, SELECT only); the sync is one-way; inbox arrivals are copied only for
   sources this API cannot poll (default `GMAIL,X`), while bookmarks, archives, finished state
-  and progress always sync, including onto items this API's own inbox received.
+  and progress always sync, including onto items this API's own inbox received. Erik asked
+  for it to be driven to completion, so `wrangler.jsonc` ships `LEGACY_SYNC_MODE: "apply"`.
 - `src/legacy-sync.ts`, migration `0029_legacy_sync.sql`, `GET`/`POST /v1/ops/legacy-sync`,
   cron hook in `src/jobs.ts`. Rules, operation and what is not synced yet (tags, collections,
   article bodies, hard deletes): [legacy-sync.md](legacy-sync.md).
 - `scripts/legacy-item-capture.ts` and `scripts/legacy-lifecycle-plan.ts` moved to
   `src/legacy-capture.ts` and `src/legacy-lifecycle.ts`; the script paths re-export them.
-- `wrangler.jsonc` ships `LEGACY_SYNC_MODE: "off"`: after release, cron does nothing and only
-  dry runs work. `scripts/verify-deployment.ts` accepts the one extra binding.
-- Checks: `bun run typecheck`, `lint`, `build`, full `bun run test` (214 tests), new
-  `test/legacy-sync.test.ts` against two local D1 databases. Not verified: the production
-  binding (including whether the deploy token may bind `zine-db-production`), the real
-  library's dry run, query cost on the real source table (no `(user_id,updated_at)` index
-  there), or any client.
-- **Next actions:** review/merge; release (applies 0029); run the dry run and walk it with
-  the returned cursor; review `updated` entries; set `LEGACY_SYNC_MODE` to `apply` and
-  release; watch `GET /v1/ops/legacy-sync` through the first full pass.
+  `scripts/verify-deployment.ts` accepts the one extra binding.
+- Real-data dry run before release (`scripts/legacy-sync-preview.ts`, both production
+  databases read with SELECT only, 2026-11-28 16:00 UTC): 5,448 source rows; 5,391 unchanged,
+  40 items to update (27 inbox→saved, 3 dismissals, 18 with progress), 2 saves to create,
+  12 receipts to attach, 1 inbox arrival left to this API, nothing skipped.
+- Checks: `bun run typecheck`, `lint`, `build`, full `bun run test`, new
+  `test/legacy-sync.test.ts` against two local D1 databases.
 
 ## Shared creators, creator avatars and shared feed polling (2026-11-27, not yet released)
 

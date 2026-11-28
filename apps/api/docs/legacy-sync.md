@@ -46,29 +46,32 @@ arrival both inboxes received is one item here.
 
 1. If the item here is still exactly what this sync last wrote, the previous app's current
    state is applied, whatever it is.
-2. Otherwise only an explicit decision (bookmark, archive) is applied, and only over an
-   automatic arrival or an older decision made here. The later decision wins.
-3. A dismissal never replaces a save made here.
-4. An inbox arrival never changes an item that already exists here.
-5. Progress: the newer record wins.
-6. An item deleted here stays deleted. If the account data here is erased, the sync stops.
+2. If both sides already have the same status (both in the inbox, both saved), nothing is
+   changed; dates here are left alone.
+3. Otherwise only an explicit decision (bookmark, archive) is applied, and only over an
+   automatic state here (an arrival or an auto-save) or an older decision made here. The
+   later decision wins.
+4. A dismissal never replaces a save the owner made here.
+5. An inbox arrival never changes an item that already exists here.
+6. Progress: the newer record wins.
+7. An item deleted here stays deleted. If the account data here is erased, the sync stops.
 
-## Turning it on
+## Operating it
 
-`LEGACY_SYNC_MODE` in `wrangler.jsonc` is `off`: cron does nothing, dry runs work.
+`LEGACY_SYNC_MODE` in `wrangler.jsonc` is `apply`: cron writes. Any other value stops writes
+on the next release and leaves dry runs working.
 
 ```sh
-# What would the next run do? Returns counts, changed items and the cursor it reached.
-bun run cli request POST /v1/ops/legacy-sync '{"dryRun":true}'
-# Walk further without writing: pass the returned cursor back.
-bun run cli request POST /v1/ops/legacy-sync '{"dryRun":true,"after":{"updatedAt":"…","id":"…"}}'
 # Cursor, last run, last error and rows that could not be projected.
 bun run cli request GET /v1/ops/legacy-sync
+# What would the next run do? Returns counts, changed items and the cursor it reached.
+bun run cli request POST /v1/ops/legacy-sync '{"dryRun":true}'
+# Run now instead of waiting for cron.
+bun run cli request POST /v1/ops/legacy-sync '{"dryRun":false}'
+# Walk the whole previous-app library through the decision logic without writing. Reads
+# both production databases with the Cloudflare credential; details go to .local-data/.
+bun run scripts/legacy-sync-preview.ts
 ```
-
-Check `bun run cli help` for the exact request syntax. Review the dry run (in particular
-`updated` entries, whose `detail` is `from->to`), then set `LEGACY_SYNC_MODE` to `apply` and
-release. With `apply`, `{"dryRun":false}` runs a sync immediately instead of waiting for cron.
 
 `LEGACY_SYNC_INBOX_PROVIDERS` (default `GMAIL,X`) lists the previous-app providers whose
 inbox arrivals are copied. Remove a provider once this API ingests it itself.
