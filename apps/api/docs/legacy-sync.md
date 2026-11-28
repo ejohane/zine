@@ -66,11 +66,10 @@ on the next release and leaves dry runs working.
 bun run cli request GET /v1/ops/legacy-sync
 # What would the next run do? Returns counts, changed items and the cursor it reached.
 bun run cli request POST /v1/ops/legacy-sync '{"dryRun":true}'
+# Walk further, or the whole library from '', without writing: pass a cursor.
+bun run cli request POST /v1/ops/legacy-sync '{"dryRun":true,"after":{"updatedAt":"","id":""}}'
 # Run now instead of waiting for cron.
 bun run cli request POST /v1/ops/legacy-sync '{"dryRun":false}'
-# Walk the whole previous-app library through the decision logic without writing. Reads
-# both production databases with the Cloudflare credential; details go to .local-data/.
-bun run scripts/legacy-sync-preview.ts
 ```
 
 `LEGACY_SYNC_INBOX_PROVIDERS` (default `GMAIL,X`) lists the previous-app providers whose

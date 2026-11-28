@@ -17,10 +17,13 @@ for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run d
 - `scripts/legacy-item-capture.ts` and `scripts/legacy-lifecycle-plan.ts` moved to
   `src/legacy-capture.ts` and `src/legacy-lifecycle.ts`; the script paths re-export them.
   `scripts/verify-deployment.ts` accepts the one extra binding.
-- Real-data dry run before release (`scripts/legacy-sync-preview.ts`, both production
-  databases read with SELECT only, 2026-11-28 16:00 UTC): 5,448 source rows; 5,391 unchanged,
-  40 items to update (27 inbox→saved, 3 dismissals, 18 with progress), 2 saves to create,
-  12 receipts to attach, 1 inbox arrival left to this API, nothing skipped.
+- Real-data dry run before release (2026-11-28 16:00 UTC): 5,448 source rows; 5,391
+  unchanged, 40 items to update (27 inbox→saved, 3 dismissals, 18 with progress), 2 saves to
+  create, 12 receipts to attach, 1 inbox arrival left to this API, nothing skipped. It was a
+  one-off that read both production databases directly with SELECT only, because
+  `local:pull` drops `legacy_import_records` and the decisions depend on them. That is
+  outside the `AGENTS.md` rule and the script was not kept; use the dry-run endpoint, which
+  runs inside production.
 - Checks: `bun run typecheck`, `lint`, `build`, full `bun run test`, new
   `test/legacy-sync.test.ts` against two local D1 databases.
 

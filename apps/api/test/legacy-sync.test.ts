@@ -252,6 +252,26 @@ describe('incremental sync from the previous app', () => {
     expect(await legacySyncStatus(env, 'someone-else')).toEqual({ configured: false });
   });
 
+  it('treats progress rewritten here to the imported values as a newer write', async () => {
+    const itemId = await source('progress-reset', {
+      state: 'BOOKMARKED',
+      bookmarked_at: at(3),
+      progress_position: 60,
+      progress_updated_at: at(3),
+    });
+    await syncLegacy(env);
+    await updateProgress(env, principal, itemId, { position: 90, unit: 'seconds' });
+    await updateProgress(env, principal, itemId, { position: 60, unit: 'seconds' });
+    await source('progress-reset', {
+      state: 'BOOKMARKED',
+      bookmarked_at: at(3),
+      progress_position: 75,
+      progress_updated_at: at(4),
+    });
+    await syncLegacy(env);
+    expect(await getItem(env, owner, itemId)).toMatchObject({ progress: { position: 60 } });
+  });
+
   it('answers over HTTP only for the configured owner', async () => {
     const headers = { authorization: `Bearer ${await runtime.token('unconfigured-owner')}` };
     const status = await runtime.mf.dispatchFetch('http://localhost/v1/ops/legacy-sync', {

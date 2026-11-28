@@ -115,15 +115,21 @@ export function decideLifecycle(
   return projected.decisionAt > (row.decision_at ?? '') ? 'apply' : 'keep';
 }
 
-/** Progress follows the same idea: mirror what was last written, else the newer record wins. */
+/**
+ * Progress follows the same idea: mirror what was last written, else the newer record wins.
+ * "Last written" includes the timestamp, so a write made here that happens to restore the
+ * same values still counts as newer.
+ */
 export function decideProgress(
   projected: Progress,
   applied: Progress | undefined,
   row: ProgressRow | undefined
 ): 'in-sync' | 'apply' | 'clear' | 'keep' {
   if (sameProgress(projected, row)) return 'in-sync';
-  if (!projected) return applied && sameProgress(applied, row) ? 'clear' : 'keep';
-  if (!row || (applied && sameProgress(applied, row))) return 'apply';
+  const untouched =
+    !!applied && sameProgress(applied, row) && row?.updated_at === applied.updatedAt;
+  if (!projected) return untouched ? 'clear' : 'keep';
+  if (!row || untouched) return 'apply';
   return projected.updatedAt > row.updated_at ? 'apply' : 'keep';
 }
 
