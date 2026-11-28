@@ -157,6 +157,8 @@ export async function eraseAccountData(env: Env, owner: string) {
       'operational_alerts',
       'api_tokens',
       'legacy_import_records',
+      'legacy_sync_state',
+      'legacy_sync_skips',
       'item_relationships',
       'item_aliases',
       'reconciliation_events',

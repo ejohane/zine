@@ -23,6 +23,9 @@ portal or elaborate SDK is not the immediate production milestone.
   schema. The legacy native `/api/v1` boundary is a separate system. Do not migrate
   existing clients or reuse old runtime code, databases, queues or buckets as a
   side effect. Existing accounts/credentials may be reused within authorization.
+  The one deliberate exception is the read-only `LEGACY_DB` binding used by
+  `src/legacy-sync.ts`; see `docs/legacy-sync.md`. Do not read it from anywhere else or
+  write to it.
 - Platforms host original media. Zine owns references, private context, metadata,
   accessible retained text and derived understanding with provenance.
 - Preserve the implemented privacy, idempotency, lifecycle, alias, subscription and

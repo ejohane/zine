@@ -496,6 +496,12 @@ const schemaSources: Record<string, z.ZodType> = {
     retention: z.string(),
   }),
   OperationalAlerts: z.object({ alerts: z.array(alertSchema) }),
+  LegacySyncStatus: z.object({ configured: z.boolean() }).loose(),
+  LegacySyncInput: z.object({
+    dryRun: z.boolean().default(true),
+    after: z.object({ updatedAt: z.string(), id: z.string() }).optional(),
+  }),
+  LegacySyncResult: z.object({ enabled: z.boolean() }).loose(),
   OperationalCheck: z.object({
     status: z.record(z.string(), z.unknown()),
     alerts: z.array(alertSchema),
@@ -666,6 +672,20 @@ op(
 op('get', `${p}/ops/usage`, 'Current owner and caller usage windows', undefined, 'Usage');
 op('get', `${p}/ops/alerts`, 'Durable owner alert lifecycle', undefined, 'OperationalAlerts');
 op('post', `${p}/ops/check`, 'Evaluate and persist owner alerts', undefined, 'OperationalCheck');
+op(
+  'get',
+  `${p}/ops/legacy-sync`,
+  'Cursor, last run and skipped rows of the one-way sync from the previous app',
+  undefined,
+  'LegacySyncStatus'
+);
+op(
+  'post',
+  `${p}/ops/legacy-sync`,
+  'Run the previous-app sync now; a dry run by default, which reports without writing',
+  'LegacySyncInput',
+  'LegacySyncResult'
+);
 op(
   'post',
   `${p}/saves`,
