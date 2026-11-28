@@ -32,6 +32,7 @@ import {
 } from './creators';
 import { collectFeedCache } from './feed-cache';
 import type { Env } from './types';
+import { syncLegacy } from './legacy-sync';
 import type { ContributionInput } from './enrichment';
 import type { FeedEntry } from './providers/feed';
 
@@ -869,6 +870,10 @@ export async function scheduled(_event: ScheduledController, env: Env) {
     await maintenance(env);
     await scheduledOperations(env);
     await scheduledWebhooks(env);
+    // Reported through GET /v1/ops/legacy-sync; a source outage must not fail the heartbeat.
+    await syncLegacy(env).catch((error) =>
+      console.warn(JSON.stringify({ event: 'legacy_sync_failed', ...diagnostic(error) }))
+    );
     await stmt(
       env.DB,
       "UPDATE service_checks SET succeeded_at=?,error_category=NULL WHERE name='cron'",

@@ -38,6 +38,8 @@ assert.ok(
   bindings.every(
     (b) =>
       b.resource === '0e55836b-07de-426b-9977-b783b0ea6652' ||
+      // The previous app's database, read by src/legacy-sync.ts only (docs/legacy-sync.md).
+      (b.name === 'LEGACY_DB' && b.resource === '82911dea-5a6b-411b-ab4b-4145cb0c191d') ||
       b.resource?.startsWith('zine-api-next')
   ),
   'An unrelated infrastructure binding was found'
