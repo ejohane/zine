@@ -1105,6 +1105,12 @@ browse.query = [
     name: 'status',
     schema: { type: 'string', enum: ['saved', 'received', 'dismissed'], default: 'saved' },
   },
+  {
+    name: 'creator',
+    schema: { type: 'string', maxLength: 300 },
+    description:
+      'Exact creator name as the item shows it. Combine with platform to stay on one service.',
+  },
   { name: 'archived', schema: { type: 'boolean' } },
   { name: 'completed', schema: { type: 'boolean' } },
   { name: 'tagMatch', schema: { type: 'string', enum: ['any', 'all'], default: 'any' } },

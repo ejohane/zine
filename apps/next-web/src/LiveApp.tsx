@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ArrowUpRight, Archive, Check, LogOut, RefreshCw, Sparkles, WifiOff } from 'lucide-react';
 import { DestinationNav, readDestination } from './DestinationNav';
 import type { Destination } from './DestinationNav';
 import { BentoFeed } from './HomeFeed';
 import { SpotlightHome } from './SpotlightHome';
+import { BookmarkPage } from './BookmarkPage';
 import { LibraryTabs } from './LibraryTabs';
 import { progress, resumeLabel, safeURL, timestamp } from './model';
 import type { Item, Section } from './model';
@@ -70,6 +71,18 @@ const api = new API(token);
 function readPanel() {
   const params = new URLSearchParams(location.hash.slice(1));
   return params.has('capture') ? 'capture' : params.get('item');
+}
+
+/** The bookmark page a card opens, kept in the address so it can be reloaded and shared. */
+function readBookmark() {
+  return new URLSearchParams(location.search).get('bookmark');
+}
+function bookmarkHref(id: string | null) {
+  const url = new URL(location.href);
+  if (id) url.searchParams.set('bookmark', id);
+  else url.searchParams.delete('bookmark');
+  url.hash = '';
+  return url.pathname + url.search;
 }
 
 export function ConnectedApp() {
@@ -225,6 +238,12 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
   const [inbox, setInbox] = useState<RemoteItem[]>([]);
   const [panel, setPanel] = useState<string | null>(readPanel);
   const [current, setCurrent] = useState<RemoteItem>();
+  const [page, setPage] = useState<string | null>(readBookmark);
+  const [pageItem, setPageItem] = useState<RemoteItem>();
+  const [pageError, setPageError] = useState('');
+  const pageRef = useRef(page);
+  pageRef.current = page;
+  const returnScroll = useRef(0);
   const [busy, setBusy] = useState(false);
   const [offline, setOffline] = useState(!navigator.onLine);
   const [revision, setRevision] = useState(0);
@@ -250,6 +269,7 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
   };
   async function forgetDenied(id: string) {
     setCurrent(undefined);
+    if (pageRef.current === id) setPageItem(undefined);
     setItems((previous) => previous.filter((item) => item.id !== id));
     setInbox((previous) => previous.filter((item) => item.id !== id));
     setHome(
@@ -286,6 +306,7 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
         setLoading(true);
       }
       setPanel(readPanel());
+      setPage(readBookmark());
     };
     const online = () => {
       setOffline(!navigator.onLine);
@@ -487,6 +508,68 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
     };
     // Item loads are keyed by navigation; mutations update their authoritative result separately.
   }, [panel, owner]);
+  // The bookmark page loads its item the same way the sheet does, into its own slot.
+  useEffect(() => {
+    setPageError('');
+    if (!page) {
+      setPageItem(undefined);
+      return;
+    }
+    let stopped = false;
+    setPageItem((previous) =>
+      previous?.id === page
+        ? previous
+        : (items.find((i) => i.id === page) ?? inbox.find((i) => i.id === page))
+    );
+    void (async () => {
+      let cached: RemoteItem | undefined;
+      try {
+        cached = await readItem(owner, page);
+        if (!stopped && cached) setPageItem(cached);
+      } catch {
+        cacheFailure();
+      }
+      if (!navigator.onLine) {
+        if (!stopped && !cached)
+          setPageError('Open this save while connected before reading it offline.');
+        return;
+      }
+      try {
+        const value = await api.item(page);
+        if (!stopped) {
+          setPageItem(value);
+          await cacheItem(value);
+        }
+      } catch (error) {
+        if (!stopped) {
+          if (error instanceof ServiceError && [403, 404, 410].includes(error.status))
+            await forgetDenied(page);
+          setPageError(message(error));
+        }
+      }
+    })();
+    return () => {
+      stopped = true;
+    };
+    // Keyed by navigation, like the sheet's load above.
+  }, [page, owner, revision]);
+  // Opening a page starts at its top; going back returns to where the list was.
+  useLayoutEffect(() => {
+    window.scrollTo(0, page ? 0 : returnScroll.current);
+  }, [page]);
+  function openBookmark(id: string) {
+    if (!pageRef.current) returnScroll.current = window.scrollY;
+    history.pushState({ zineBookmark: true }, '', bookmarkHref(id));
+    setPage(id);
+  }
+  function closeBookmark() {
+    // Back in history when this visit opened the page, so the list comes back as it was left.
+    if ((history.state as { zineBookmark?: boolean } | null)?.zineBookmark) history.back();
+    else {
+      history.replaceState(null, '', bookmarkHref(null));
+      setPage(null);
+    }
+  }
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
@@ -516,10 +599,13 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
     setPanel(next);
   }
   function chooseDestination(next: Destination) {
-    if (next === destination) return;
+    if (next === destination && !page) return;
+    returnScroll.current = 0;
+    setPage(null);
     const url = new URL(location.href);
     if (next === 'Home') url.searchParams.delete('view');
     else url.searchParams.set('view', next.toLowerCase());
+    url.searchParams.delete('bookmark');
     url.hash = '';
     history.pushState(null, '', url);
     destinationRef.current = next;
@@ -567,7 +653,9 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
   async function refreshItem(id: string) {
     const value = await api.item(id);
     if (!alive.current) return value;
-    setCurrent(value);
+    // The sheet and the page each hold one item; only the one showing this item follows it.
+    if (panel === value.id || !pageRef.current) setCurrent(value);
+    if (pageRef.current === value.id) setPageItem(value);
     setItems((previous) => previous.map((i) => (i.id === value.id ? value : i)));
     setInbox((previous) => previous.map((i) => (i.id === value.id ? value : i)));
     // Home only shows open saves; keep its cards in step with the change just made.
@@ -657,7 +745,25 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
           choose={chooseDestination}
           capture={() => navigate('capture')}
         />
-        <main className={onHome ? 'page page--spotlight' : 'page'} id="main-content">
+        {page && (
+          <BookmarkPage
+            item={pageItem?.id === page ? pageItem : undefined}
+            error={pageError}
+            api={api}
+            busy={busy}
+            offline={offline}
+            mutation={mutation}
+            back={closeBookmark}
+            open={openBookmark}
+            openSheet={navigate}
+            hrefFor={bookmarkHref}
+          />
+        )}
+        <main
+          className={onHome ? 'page page--spotlight' : 'page'}
+          id={page ? undefined : 'main-content'}
+          hidden={!!page}
+        >
           {showFilters && (
             <LibraryTabs
               section={section}
@@ -735,13 +841,15 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
                 inbox={inbox}
                 section={section}
                 open={navigate}
+                openPage={openBookmark}
+                hrefFor={bookmarkHref}
                 openInbox={() => chooseDestination('Inbox')}
               />
             ) : (
               <BentoFeed
                 cards={cards}
                 label={`${section === 'Home' ? destination : section} feed`}
-                open={navigate}
+                open={openBookmark}
               />
             )
           ) : (

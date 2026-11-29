@@ -22,6 +22,7 @@ export const filterSchema = z
     collectionIds: z.array(z.string()).max(30).optional(),
     subscriptionIds: z.array(z.string()).max(30).optional(),
     sourceIds: z.array(z.string()).max(30).optional(),
+    creator: z.string().trim().min(1).max(300).optional(),
     completed: z.boolean().optional(),
     savedAfter: z.iso.datetime({ offset: true }).optional(),
     savedBefore: z.iso.datetime({ offset: true }).optional(),
@@ -82,6 +83,13 @@ export function filterSql(owner: string, filters: Filters) {
       AND (s.url=json_extract(d.value_json,'$.url') OR (s.platform='x' AND s.identity_key='x:'||json_extract(d.value_json,'$.kind')||':'||json_extract(d.value_json,'$.id')))))`
     );
     params.push(JSON.stringify(filters.sourceIds), JSON.stringify(filters.sourceIds));
+  }
+  if (filters.creator) {
+    // The creator name the owner is shown: their correction first, then the usual precedence.
+    where.push(
+      `(SELECT CASE json_type(d.value_json) WHEN 'object' THEN json_extract(d.value_json,'$.name') ELSE json_extract(d.value_json,'$') END FROM contributions d WHERE d.content_id=p.content_id AND d.field='creator' AND (d.owner_id IS NULL OR d.owner_id=p.owner_id) ORDER BY CASE WHEN d.category='correction' THEN 1 ELSE 0 END DESC,d.priority DESC,d.created_at,d.id LIMIT 1)=?`
+    );
+    params.push(filters.creator);
   }
   if (filters.completed !== undefined)
     where.push(

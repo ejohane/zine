@@ -143,7 +143,7 @@ screen and left the decisions to Claude; none of the rules below have been revie
 - **Sections.** The sections `/v1/home` composed, in its order, each under a title in the title
   size, 48 apart, 16 between cards. Loaded saves that Home did not use follow as "More from your
   library". Until Home has loaded, the library stands in as "Jump back in" and "Just saved".
-- **Opening things.** A card opens the original in a new tab, as designed. The three dots open the
+- **Opening things (superseded 29 Nov 2026 by the bookmark page below).** A card opens the original in a new tab, as designed. The three dots open the
   item inside the app, where notes, progress and archiving live.
 - **The rest of the app.** The app keeps its navigation, filters, sheets and other feeds, but its
   colour and font variables now point at the Zine Next tokens (`apps/next-web/src/bento-home.css`),
@@ -184,6 +184,44 @@ much empty space, one big thing, a short list beside it. It replaces the bento a
 
 Not yet reviewed in the live app with a real account. Library, Inbox and Search still use the
 older feeds and cards.
+
+## Bookmark page (29 Nov 2026)
+
+What a card opens in `apps/next-web` (`BookmarkPage.tsx`, `bookmark.ts`, `bookmark-page.css`).
+Erik chose it from five mockups and one refinement round after Apple Music and Podcasts
+screenshots; the canvas (private to Erik) is <https://claude.ai/artifact/13FfQvrhSJo8MV434AEvUB>.
+This supersedes "a card opens the original" above: every card opens this page, the page's main
+button opens the original, and the three dots still open the item's sheet.
+
+- **The page takes a colour, and so does the whole app while it is open.** This is the one place
+  neutrals carry a hue. The colour comes from the creator's avatar, not the item's picture, so
+  everything from one creator looks the same: the commonest hue among the avatar's coloured
+  pixels, darkened to 22% lightness for white text. An avatar that is black, white or grey
+  (under 8% coloured pixels; about four in ten of Erik's channels) gives near-black `#141416`.
+  The item's picture is only read when there is no avatar. The page is dark in day and night.
+- **First screen, two columns.** Left: picture (16:9, or the square cover for a podcast; none for
+  a post), title, creator with avatar, kind, length and date, then the buttons and Zine's summary.
+  Right: "More from [creator]". Two columns hold down to about 590 wide; a phone stacks them.
+- **More from the creator, in this order:** saves you have not finished (at most five in the
+  short list), then what is in your feed and not saved, then what you have finished, dimmed, to
+  fill eight rows; "Show all" lists everything. Feed rows have a save button, unfinished rows a
+  finished button. Erik asked for unfinished first and the feed as fill (29 Nov 2026); finished
+  rows as a last fill was Claude's addition, because most shows have nothing unfinished.
+- **When there is nothing else from the creator** (most articles and posts) the right column holds
+  the summary, description and topics instead, and they are not repeated below.
+- **Below, one column on a darker band, each part only when the item has it:** chapters (two
+  columns; YouTube ones open at that moment), the description's prose and topics, people and
+  things mentioned, links named in the description, your notes, then how it arrived and the
+  original's address.
+- **Buttons.** One white pill for the original ("Watch on YouTube", "Listen on Spotify", "Read on
+  example.com"), its words in the page colour. Beside it a round finished toggle for a save, or
+  Save for an inbox item, and three dots for the sheet (collections, archive, saved text).
+- **After scrolling** the top collapses to a bar: back, small picture, title, a short main button
+  and the three dots.
+
+Not designed yet: articles and posts get this same page with sensible fallbacks, not a design of
+their own. People have no photos or roles (the API has neither). Not yet seen in the live app
+with a real account.
 
 ## Open questions
 

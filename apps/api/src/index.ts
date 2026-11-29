@@ -210,6 +210,7 @@ app.get('/v1/items', async (c) => {
     collectionIds: list('collectionId'),
     subscriptionIds: list('subscriptionId'),
     sourceIds: list('sourceId'),
+    creator: q.creator,
     completed: bool('completed'),
     savedAfter: q.savedAfter,
     savedBefore: q.savedBefore,

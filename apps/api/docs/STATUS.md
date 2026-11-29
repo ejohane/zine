@@ -3,6 +3,23 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Creator filter for the web bookmark page (2026-11-29, not yet released)
+
+- Branch `claude/clever-meitner-8gie8a`. Nothing was deployed from this session.
+- `GET /v1/items?creator=<name>` (`src/query.ts`): items whose shown creator name matches exactly
+  (the owner's correction first, then the usual contribution precedence; string or `{name}`
+  values). One name, not a list; pair it with `platform`. Documented in `openapi.ts` and
+  `docs/usage.md`; covered in `test/foundation.test.ts`. No migration.
+- Why a name: `subscriptionId` and `sourceId` only find items a subscription delivered or whose
+  `source` URL equals an owned source. On the 2026-11-28 backup, Next Token had ten saves and
+  either filter found one (older saves came from the legacy import; the item's source URL is
+  `youtube.com/@handle`, the source row's is `/channel/UC…`).
+- Used by `apps/next-web`'s bookmark page ("More from [creator]"): three calls per page open
+  (unfinished saves, inbox, finished). Each took 25 to 250 ms against the local copy.
+- Checks: `typecheck`, `lint`, full `bun run test` (205 pass). Not verified: a deployed Worker.
+  An API without this change ignores the unknown `creator` key and returns every item, so the web
+  page also drops rows whose creator does not match; against an old API its list is just short.
+
 ## Shared creators, creator avatars and shared feed polling (2026-11-27, not yet released)
 
 - Branch `claude/brave-clarke-jaf99l`. Nothing was deployed from this session.
