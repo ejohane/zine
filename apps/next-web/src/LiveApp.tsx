@@ -538,6 +538,12 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
         const value = await api.item(page);
         if (!stopped) {
           setPageItem(value);
+          // An id that has since been merged into another item answers with that item; the
+          // address follows it so the page shows what was loaded.
+          if (value.id !== page) {
+            history.replaceState(history.state, '', bookmarkHref(value.id));
+            setPage(value.id);
+          }
           await cacheItem(value);
         }
       } catch (error) {

@@ -198,7 +198,8 @@ button opens the original, and the three dots still open the item's sheet.
   everything from one creator looks the same: the commonest hue among the avatar's coloured
   pixels, darkened to 22% lightness for white text. An avatar that is black, white or grey
   (under 8% coloured pixels; about four in ten of Erik's channels) gives near-black `#141416`.
-  The item's picture is only read when there is no avatar. The page is dark in day and night.
+  An avatar that fails to load also gives near-black. The item's picture is only read when the
+  creator has no avatar. The page is dark in day and night.
 - **First screen, two columns.** Left: picture (16:9, or the square cover for a podcast; none for
   a post), title, creator with avatar, kind, length and date, then the buttons and Zine's summary.
   Right: "More from [creator]". Two columns hold down to about 590 wide; a phone stacks them.

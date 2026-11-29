@@ -57,8 +57,8 @@ function readTint(url: string) {
 
 /**
  * The page's colour. It comes from the creator's avatar, so every item from one creator looks
- * the same; an avatar with no colour gives the neutral near-black. The item's own picture is
- * only used when there is no avatar to read.
+ * the same; an avatar with no colour, or one that cannot be read, gives the neutral near-black.
+ * The item's own picture is only used when the creator has no avatar at all.
  */
 function useTint(avatar?: string, picture?: string) {
   const key = avatar ?? picture ?? '';
@@ -68,20 +68,18 @@ function useTint(avatar?: string, picture?: string) {
     setTint(known ?? NEUTRAL_TINT);
     if (known || !key) return;
     let active = true;
-    void (async () => {
-      let value = NEUTRAL_TINT;
-      try {
-        value = await readTint(key);
-      } catch {
-        if (avatar && picture) value = await readTint(picture).catch(() => NEUTRAL_TINT);
-      }
-      tints.set(key, value);
-      if (active) setTint(value);
-    })();
+    // A picture that cannot be read leaves the neutral colour, and is tried again next time.
+    void readTint(key).then(
+      (value) => {
+        tints.set(key, value);
+        if (active) setTint(value);
+      },
+      () => {}
+    );
     return () => {
       active = false;
     };
-  }, [key, avatar, picture]);
+  }, [key]);
   return tint;
 }
 
