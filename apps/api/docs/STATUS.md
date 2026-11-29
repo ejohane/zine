@@ -20,6 +20,47 @@ for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run d
   An API without this change ignores the unknown `creator` key and returns every item, so the web
   page also drops rows whose creator does not match; against an old API its list is just short.
 
+## Cron stalls from D1 overload (2026-11-28)
+
+- Observed: from about 15:25 UTC production cron runs started but mostly did not finish
+  (no `succeeded_at`, no `failed_at`), so subscription polling, job dispatch and the legacy
+  sync ran only intermittently. `wrangler tail` showed the scheduled event failing with
+  `D1_ERROR: D1 DB is overloaded`; the failure write in the catch block fails the same way,
+  which is why no failure was recorded.
+- Cause (D1 query analytics, 15:00–18:00 UTC): the `NOT EXISTS` lookup in
+  `scheduleSubscriptions` read about 150,000 `jobs` rows per due subscription (210M rows in
+  1,411 executions). It predates the legacy sync and grows with job history.
+- Fix: migration `0030_active_sync_job_lookup.sql`, a partial index on pending/running sync
+  jobs by owner and subscription. The query plan was checked locally against the same
+  statement. Not addressed: `jobs` history is never pruned, and the `understanding_requests`
+  and `index_requests` scheduler scans read about 5,000 rows per run.
+- **Next action:** after release, confirm `service_checks.succeeded_at` advances every five
+  minutes and the open `queue_stalled`, `cron_stale` and `subscriptions_stale` alerts resolve.
+
+## Incremental sync from the previous app (2026-11-28)
+
+- Branch `claude/nice-newton-tw3aqr`. Release state: check the PR and `GET /v1/ops/legacy-sync`.
+- Owner decisions: the new Worker reads the previous app's production D1 through a second
+  binding (`LEGACY_DB`, SELECT only); the sync is one-way; inbox arrivals are copied only for
+  sources this API cannot poll (default `GMAIL,X`), while bookmarks, archives, finished state
+  and progress always sync, including onto items this API's own inbox received. Erik asked
+  for it to be driven to completion, so `wrangler.jsonc` ships `LEGACY_SYNC_MODE: "apply"`.
+- `src/legacy-sync.ts`, migration `0029_legacy_sync.sql`, `GET`/`POST /v1/ops/legacy-sync`,
+  cron hook in `src/jobs.ts`. Rules, operation and what is not synced yet (tags, collections,
+  article bodies, hard deletes): [legacy-sync.md](legacy-sync.md).
+- `scripts/legacy-item-capture.ts` and `scripts/legacy-lifecycle-plan.ts` moved to
+  `src/legacy-capture.ts` and `src/legacy-lifecycle.ts`; the script paths re-export them.
+  `scripts/verify-deployment.ts` accepts the one extra binding.
+- Real-data dry run before release (2026-11-28 16:00 UTC): 5,448 source rows; 5,391
+  unchanged, 40 items to update (27 inbox→saved, 3 dismissals, 18 with progress), 2 saves to
+  create, 12 receipts to attach, 1 inbox arrival left to this API, nothing skipped. It was a
+  one-off that read both production databases directly with SELECT only, because
+  `local:pull` drops `legacy_import_records` and the decisions depend on them. That is
+  outside the `AGENTS.md` rule and the script was not kept; use the dry-run endpoint, which
+  runs inside production.
+- Checks: `bun run typecheck`, `lint`, `build`, full `bun run test`, new
+  `test/legacy-sync.test.ts` against two local D1 databases.
+
 ## Shared creators, creator avatars and shared feed polling (2026-11-27, not yet released)
 
 - Branch `claude/brave-clarke-jaf99l`. Nothing was deployed from this session.

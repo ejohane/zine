@@ -26,6 +26,13 @@ export interface Env {
   X_BEARER_TOKEN?: string;
   X_CLIENT_ID?: string;
   X_CLIENT_SECRET?: string;
+  /** Previous app's database. Read-only by convention: only src/legacy-sync.ts uses it, with SELECTs. */
+  LEGACY_DB?: D1Database;
+  LEGACY_SYNC_OWNER?: string;
+  /** 'apply' lets cron and POST /v1/ops/legacy-sync write; anything else allows dry runs only. */
+  LEGACY_SYNC_MODE?: string;
+  /** Comma-separated previous-app providers whose inbox arrivals are copied. Default GMAIL,X. */
+  LEGACY_SYNC_INBOX_PROVIDERS?: string;
 }
 
 export interface Principal {

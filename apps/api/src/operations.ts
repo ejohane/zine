@@ -3,6 +3,7 @@ import { z } from 'zod4';
 import { all, ApiError, atomicOwnerWrite, now, operationGeneration, stmt } from './lib';
 import { usageSummary } from './usage';
 import { scheduleIndexes, dispatchOutbox } from './jobs';
+import { legacySyncConfig, legacySyncStatus, syncLegacy } from './legacy-sync';
 import type { AppEnv, Env } from './types';
 
 export const alertCodes = [
@@ -164,6 +165,26 @@ operationsRoutes.get('/ops/alerts', async (c) =>
 operationsRoutes.post('/ops/check', async (c) =>
   c.json(await checkOperations(c.env, c.get('principal').userId))
 );
+operationsRoutes.get('/ops/legacy-sync', async (c) =>
+  c.json(await legacySyncStatus(c.env, c.get('principal').userId))
+);
+const legacySyncSchema = z
+  .object({
+    dryRun: z.boolean().default(true),
+    after: z
+      .object({ updatedAt: z.string().max(40), id: z.string().max(100) })
+      .strict()
+      .optional(),
+  })
+  .strict();
+operationsRoutes.post('/ops/legacy-sync', async (c) => {
+  if (legacySyncConfig(c.env)?.owner !== c.get('principal').userId)
+    throw new ApiError(404, 'not_configured', 'Legacy sync is not configured for this account');
+  const input = legacySyncSchema.parse(await c.req.json().catch(() => ({})));
+  if (!input.dryRun && input.after)
+    throw new ApiError(422, 'invalid_request', 'Only a dry run can start from a chosen cursor');
+  return c.json(await syncLegacy(c.env, input));
+});
 
 /** A bounded rotating owner scan prevents a large account set from exhausting a cron invocation. */
 export async function scheduledOperations(env: Env) {

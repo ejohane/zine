@@ -17,6 +17,9 @@
     "AUTH_AUTHORIZED_PARTIES": "https://api-next.myzine.app",
     "ALLOWED_ORIGINS": "https://api-next.myzine.app,http://localhost:8890",
     "EMBEDDING_MODEL": "@cf/qwen/qwen3-embedding-0.6b",
+    // One-way sync from the previous app; see docs/legacy-sync.md. Any value but "apply" stops writes.
+    "LEGACY_SYNC_OWNER": "user_31ejjz59G6mTX1SIyErOi0fwu4A",
+    "LEGACY_SYNC_MODE": "apply",
   },
   "d1_databases": [
     {
@@ -24,6 +27,12 @@
       "database_name": "zine-api-next",
       "database_id": "0e55836b-07de-426b-9977-b783b0ea6652",
       "migrations_dir": "migrations",
+    },
+    // The previous app's production database. Only src/legacy-sync.ts reads it, with SELECTs.
+    {
+      "binding": "LEGACY_DB",
+      "database_name": "zine-db-production",
+      "database_id": "82911dea-5a6b-411b-ab4b-4145cb0c191d",
     },
   ],
   "r2_buckets": [{ "binding": "ARTIFACTS", "bucket_name": "zine-api-next-artifacts" }],
