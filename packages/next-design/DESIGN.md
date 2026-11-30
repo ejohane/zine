@@ -220,8 +220,17 @@ button opens the original, and the three dots still open the item's sheet.
 - **After scrolling** the top collapses to a bar: back, small picture, title, a short main button
   and the three dots.
 
-Not designed yet: articles and posts get this same page with sensible fallbacks, not a design of
-their own. People have no photos or roles (the API has neither). Not yet seen in the live app
+- **Posts (30 Nov 2026).** The left column is the post itself, drawn in Zine's own style and
+  never an embed of X (Erik ruled the embed out): avatar, name, handle and date; the words as
+  written at reading size, line breaks kept, links and mentions underlined; then its pictures
+  whole, never enlarged. A long-form post keeps its headline above its opening lines, with a
+  line saying the rest is on X. When Zine holds the conversation, the posts being replied to sit
+  above, smaller and muted, joined by a rule down the side. The description is not repeated on
+  the right.
+
+Not designed yet: articles get this same page with sensible fallbacks, not a design of their own.
+Zine stores only the opening lines of most saved long-form posts, and one picture per post unless
+it holds the conversation. People have no photos or roles (the API has neither). Not yet seen in the live app
 with a real account.
 
 ## Open questions

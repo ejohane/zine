@@ -122,11 +122,6 @@
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
-.bm-title--post {
-  font: 600 22px/1.25 var(--zn-font);
-  letter-spacing: -0.015em;
-  text-wrap: pretty;
-}
 .bm-creator {
   display: flex;
   align-items: center;
@@ -154,7 +149,8 @@
   border-radius: 50%;
   object-fit: cover;
 }
-span.bm-avatar {
+/* An avatar that fails to load leaves no gap. */
+.bm span.bm-avatar.bm-avatar {
   display: none;
 }
 .bm-actions {
@@ -238,6 +234,131 @@ span.bm-avatar {
   margin: 8px 0 0;
   color: var(--bm-muted);
   font: 400 15px/1.5 var(--zn-font);
+}
+
+/* ----- A post, in Zine's own style: the author, the words as written, the pictures whole ----- */
+.bm-posts {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  width: 100%;
+  margin-top: 4px;
+}
+.bm-post {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.bm-post__by {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.bm-post__by > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.bm-post__by strong {
+  font: 700 17px/1.2 var(--zn-font);
+  letter-spacing: -0.01em;
+}
+.bm-post__by .bm-muted {
+  font: 400 13px/1.4 var(--zn-font);
+}
+.bm-post__headline {
+  margin: 4px 0 0;
+  font: 700 30px/1.05 var(--zn-font);
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+.bm-post__text {
+  margin: 0;
+  font: 400 20px/1.42 var(--zn-font);
+  letter-spacing: -0.012em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.bm-post__headline + .bm-post__text {
+  font-size: 17px;
+  line-height: 1.5;
+}
+.bm .bm-post__text a {
+  color: var(--bm-muted);
+  text-decoration: underline;
+  text-decoration-color: rgb(255 255 255 / 0.35);
+  text-underline-offset: 3px;
+}
+.bm-post__pictures {
+  display: grid;
+  gap: 6px;
+  overflow: hidden;
+  border-radius: var(--zn-radius-media);
+}
+/* One picture keeps its own shape and is never enlarged past its real size. */
+.bm-post__pictures[data-count='1'] {
+  justify-self: start;
+  align-self: flex-start;
+  max-width: 100%;
+}
+.bm-post__pictures[data-count='1'] .bm-post__picture {
+  width: auto;
+  max-width: 100%;
+}
+.bm-post__pictures:not([data-count='1']) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.bm-post__picture {
+  display: block;
+  width: 100%;
+  max-height: 560px;
+  background: var(--bm-fill);
+  object-fit: contain;
+}
+.bm-post__pictures:not([data-count='1']) .bm-post__picture {
+  height: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+.bm-post__pictures[data-count='3'] .bm-post__picture:first-child {
+  grid-row: span 2;
+  aspect-ratio: auto;
+}
+span.bm-post__picture {
+  display: none;
+}
+.bm-post__more {
+  margin: 0;
+  font: 400 13px/1.4 var(--zn-font);
+}
+/* What the post replies to sits above it, quieter, joined by a rule down the side. */
+.bm-post--context {
+  padding: 0 0 22px 18px;
+  border-left: 2px solid var(--bm-rule);
+}
+.bm-post--context .bm-avatar {
+  width: 28px;
+  height: 28px;
+}
+.bm-post--context .bm-post__by > span {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+}
+.bm-post--context .bm-post__by strong {
+  font-size: 14px;
+}
+.bm-post--context .bm-post__text {
+  color: var(--bm-muted);
+  font: 400 15px/1.45 var(--zn-font);
+}
+.bm-post--context .bm-post__picture {
+  max-height: 260px;
+}
+.bm-posts + .bm-actions {
+  margin-top: 10px;
 }
 
 /* ----- More from this creator ----- */
@@ -582,6 +703,12 @@ span.bm-avatar {
   }
   .bm-title {
     font-size: 26px;
+  }
+  .bm-post__headline {
+    font-size: 26px;
+  }
+  .bm-post__text {
+    font-size: 18px;
   }
   .bm-row__picture {
     width: 80px;

@@ -14,9 +14,13 @@ import {
   initials,
   kindOf,
   lengthLabel,
+  linkParts,
   orderSiblings,
+  storedPost,
+  threadPosts,
   tintFromPixels,
 } from './bookmark';
+import type { PostView, RawThread } from './bookmark';
 import './bookmark-page.css';
 
 type Mutation = (
@@ -107,6 +111,64 @@ function Picture({ src, className }: { src?: string; className: string }) {
   return <img className={className} src={src} alt="" onError={() => setFailed(true)} />;
 }
 
+/**
+ * One post, drawn in Zine's own style: who wrote it, its words as written, then its pictures
+ * whole. A post it replies to is drawn the same way above it, quieter.
+ */
+function Post({ post, context }: { post: PostView; context?: boolean }) {
+  return (
+    <article className={context ? 'bm-post bm-post--context' : 'bm-post'}>
+      <header className="bm-post__by">
+        {post.avatar && <Picture src={post.avatar} className="bm-avatar" />}
+        <span>
+          {post.name && <strong>{post.name}</strong>}
+          <span className="bm-muted">
+            {[post.handle, dayLabel(post.at)].filter(Boolean).join(' · ')}
+          </span>
+        </span>
+      </header>
+      {post.headline && !context && <h1 className="bm-post__headline">{post.headline}</h1>}
+      {post.text && (
+        <p className="bm-post__text">
+          {linkParts(post.text).map((part, index) =>
+            part.href ? (
+              <a key={index} href={part.href} target="_blank" rel="noopener noreferrer">
+                {part.text}
+              </a>
+            ) : (
+              part.text
+            )
+          )}
+        </p>
+      )}
+      {post.pictures.length > 0 && (
+        <div className="bm-post__pictures" data-count={Math.min(post.pictures.length, 4)}>
+          {post.pictures.slice(0, 4).map((picture) => (
+            <Picture key={picture.url} src={picture.url} className="bm-post__picture" />
+          ))}
+        </div>
+      )}
+      {post.headline && !context && (
+        <p className="bm-muted bm-post__more">These are its opening lines. The rest is on X.</p>
+      )}
+    </article>
+  );
+}
+
+/**
+ * What a row in "More from" is called. Some older posts were stored with the author's name or
+ * the post's address as their title; those show the post's words instead.
+ */
+function siblingLabel(sibling: RemoteItem, creator?: string) {
+  const title = sibling.content.title?.trim();
+  const usable = title && !/^https?:\/\//.test(title) && title !== creator;
+  return (
+    (usable ? title : sibling.content.description?.trim().split('\n')[0]) ||
+    title ||
+    hostOf(sibling.content.url)
+  );
+}
+
 type Lists = { saved: RemoteItem[]; feed: RemoteItem[]; finished: RemoteItem[] };
 const groupTitles = { saved: '', feed: 'From your feed, not saved', finished: 'Finished' };
 const SHORT_LIST = { cap: 5, total: 8 };
@@ -144,6 +206,7 @@ export function BookmarkPage({
   const platform = content?.platform;
   const itemId = item?.id;
   const [lists, setLists] = useState<Lists>();
+  const [thread, setThread] = useState<{ id: string; value: RawThread }>();
   const [reload, setReload] = useState(0);
   const [allSiblings, setAllSiblings] = useState(false);
   const [fullAbout, setFullAbout] = useState(false);
@@ -186,11 +249,32 @@ export function BookmarkPage({
     };
   }, [api, itemId, creator, platform, offline, reload]);
 
+  // Some posts come with their conversation; it holds the full words, every picture and the
+  // posts being replied to. The page shows the stored post until (and unless) it arrives.
+  const hasThread =
+    !!item && kindOf(item.content.type) === 'post' && 'thread' in item.enrichment.fields;
+  useEffect(() => {
+    if (!itemId || !hasThread || offline) return;
+    let active = true;
+    void api
+      .request<{ value: RawThread }>('GET', '/v1/items/' + encodeURIComponent(itemId) + '/thread')
+      .then((material) => {
+        if (active) setThread({ id: itemId, value: material.value });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [api, itemId, hasThread, offline]);
+
   // The bar at the top appears once the title and its buttons have scrolled away.
   useEffect(() => {
     const element = lead.current;
     if (!element || typeof IntersectionObserver === 'undefined') return;
-    const observer = new IntersectionObserver(([entry]) => setScrolled(!entry!.isIntersecting));
+    // Only once they have gone off the top: a long post starts with them below the screen.
+    const observer = new IntersectionObserver(([entry]) =>
+      setScrolled(!entry!.isIntersecting && entry!.boundingClientRect.top < 0)
+    );
     observer.observe(element);
     return () => observer.disconnect();
   }, [itemId]);
@@ -286,7 +370,11 @@ export function BookmarkPage({
   );
 
   const chapters = (content.chapters ?? []).filter((chapter) => chapter.title);
-  const about = aboutText(content.description);
+  // A post's own words are on the left, so they are not repeated as a description.
+  const about = kind === 'post' ? '' : aboutText(content.description);
+  const conversation = kind === 'post' && thread?.id === item.id ? threadPosts(thread.value) : [];
+  const posts = conversation.length ? conversation : [storedPost(content, item.id)];
+  const ownPost = posts.at(-1)!;
   const summary = content.summary?.trim();
   const topics = content.topics ?? [];
   const people = (content.entities ?? []).filter((entity) => entity.kind === 'person');
@@ -300,8 +388,10 @@ export function BookmarkPage({
   // Until the list has loaded, keep its place for anything that could have one.
   const expectSiblings = hasSiblings || (!lists && !!creator && !offline);
 
+  // A post beside a "More from" list already has Zine's summary under its buttons.
+  const summaryShown = kind === 'post' && expectSiblings;
   const aboutBlock = (heading: ReactNode) =>
-    about || summary || topics.length ? (
+    about || (summary && !summaryShown) || topics.length ? (
       <section className="bm-section">
         {heading}
         {about ? (
@@ -320,7 +410,7 @@ export function BookmarkPage({
             )}
           </>
         ) : (
-          summary && <p className="bm-prose">{summary}</p>
+          summary && !summaryShown && <p className="bm-prose">{summary}</p>
         )}
         {topics.length > 0 && (
           <ul className="bm-chips" aria-label="Topics">
@@ -357,21 +447,30 @@ export function BookmarkPage({
       <div className="bm-top">
         <section className="bm-lead">
           {backButton}
-          {kind !== 'post' && picture && (
-            <Picture src={picture} className={`bm-picture bm-picture--${kind}`} />
+          {kind === 'post' ? (
+            <div className="bm-posts">
+              {!ownPost.headline && <h1 className="sr-only">Post by {creator ?? host}</h1>}
+              {posts.map((post) => (
+                <Post key={post.id} post={post} context={post !== ownPost} />
+              ))}
+            </div>
+          ) : (
+            <>
+              {picture && <Picture src={picture} className={`bm-picture bm-picture--${kind}`} />}
+              <h1 className="bm-title">{title}</h1>
+              <div className="bm-creator">
+                {avatar && <Picture src={avatar} className="bm-avatar" />}
+                <span>
+                  {creator && <strong>{creator}</strong>}
+                  <span className="bm-muted">
+                    {left && <span className="bm-left">{left} left</span>}
+                    {left && meta.length ? ' · ' : ''}
+                    {meta.join(' · ')}
+                  </span>
+                </span>
+              </div>
+            </>
           )}
-          <h1 className={kind === 'post' ? 'bm-title bm-title--post' : 'bm-title'}>{title}</h1>
-          <div className="bm-creator">
-            {avatar && <Picture src={avatar} className="bm-avatar" />}
-            <span>
-              {creator && <strong>{creator}</strong>}
-              <span className="bm-muted">
-                {left && <span className="bm-left">{left} left</span>}
-                {left && meta.length ? ' · ' : ''}
-                {meta.join(' · ')}
-              </span>
-            </span>
-          </div>
           <div className="bm-actions" ref={lead}>
             {primary(false)}
             {item.status === 'saved' ? (
@@ -453,9 +552,7 @@ export function BookmarkPage({
                               />
                             )}
                             <span className="bm-row__text">
-                              <strong>
-                                {sibling.content.title?.trim() || hostOf(sibling.content.url)}
-                              </strong>
+                              <strong>{siblingLabel(sibling, creator)}</strong>
                               <span>
                                 {[
                                   lengthLabel(sibling.content.durationSeconds),
@@ -519,13 +616,13 @@ export function BookmarkPage({
           ) : (
             // Nothing else from this creator: the column holds what the item is about instead.
             <>
-              {summary && (
+              {summary && about && (
                 <section className="bm-section">
                   <h2 className="bm-heading">At a glance</h2>
                   <p className="bm-prose">{summary}</p>
                 </section>
               )}
-              {aboutBlock(<h2 className="bm-heading">About</h2>)}
+              {aboutBlock(<h2 className="bm-heading">{about ? 'About' : 'At a glance'}</h2>)}
             </>
           )}
         </section>
@@ -566,7 +663,11 @@ export function BookmarkPage({
           {expectSiblings &&
             aboutBlock(
               <h2 className="bm-heading">
-                {kind === 'video' || kind === 'podcast' ? 'About this episode' : 'About'}
+                {kind === 'video' || kind === 'podcast'
+                  ? 'About this episode'
+                  : kind === 'post'
+                    ? 'Topics'
+                    : 'About'}
               </h2>
             )}
 
