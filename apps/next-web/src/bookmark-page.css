@@ -270,20 +270,19 @@
 }
 .bm-post__headline {
   margin: 4px 0 0;
-  font: 700 30px/1.05 var(--zn-font);
+  font: 700 24px/1.1 var(--zn-font);
   letter-spacing: -0.03em;
   text-wrap: balance;
 }
 .bm-post__text {
   margin: 0;
-  font: 400 20px/1.42 var(--zn-font);
-  letter-spacing: -0.012em;
+  font: 400 16px/1.5 var(--zn-font);
+  letter-spacing: -0.006em;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .bm-post__headline + .bm-post__text {
-  font-size: 17px;
-  line-height: 1.5;
+  font-size: 15px;
 }
 .bm .bm-post__text a {
   color: var(--bm-muted);
@@ -705,10 +704,7 @@ span.bm-post__picture {
     font-size: 26px;
   }
   .bm-post__headline {
-    font-size: 26px;
-  }
-  .bm-post__text {
-    font-size: 18px;
+    font-size: 22px;
   }
   .bm-row__picture {
     width: 80px;

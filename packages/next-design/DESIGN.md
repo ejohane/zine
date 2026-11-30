@@ -222,7 +222,7 @@ button opens the original, and the three dots still open the item's sheet.
 
 - **Posts (30 Nov 2026).** The left column is the post itself, drawn in Zine's own style and
   never an embed of X (Erik ruled the embed out): avatar, name, handle and date; the words as
-  written at reading size, line breaks kept, links and mentions underlined; then its pictures
+  written at 16px (20px was tried and Erik found it too big, 30 Nov 2026), line breaks kept, links and mentions underlined; then its pictures
   whole, never enlarged. A long-form post keeps its headline above its opening lines, with a
   line saying the rest is on X. When Zine holds the conversation, the posts being replied to sit
   above, smaller and muted, joined by a rule down the side. The description is not repeated on
