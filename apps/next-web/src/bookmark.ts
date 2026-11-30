@@ -229,11 +229,13 @@ export type PostView = {
 const decode = (text: string) =>
   text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
 
-/** A post's words as written: escapes undone and the trailing short link to its own media removed. */
+/**
+ * A post's words as written, with the escapes X stores undone. Short links are kept: without
+ * the post's stored entities there is no telling a link to its own media from one that leads
+ * somewhere, and dropping the second kind loses where the post points.
+ */
 export function postText(text: string) {
-  return decode(text)
-    .replace(/(\s*https:\/\/t\.co\/\w+)+\s*$/, '')
-    .trim();
+  return decode(text).trim();
 }
 
 /** "Addy Osmani (@addyosmani)" → name and handle; a profile address also gives the handle. */

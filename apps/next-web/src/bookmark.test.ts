@@ -154,11 +154,10 @@ describe('more from this creator', () => {
 });
 
 describe('posts', () => {
-  test('a post reads as written, without the short link to its own media', () => {
-    expect(postText('Tom &amp; Jerry &lt;3\n\nlook https://t.co/abc123 https://t.co/def456 ')).toBe(
-      'Tom & Jerry <3\n\nlook'
+  test('a post reads as written, and keeps a short link Zine cannot place', () => {
+    expect(postText('Tom &amp; Jerry &lt;3\n\nRead the announcement https://t.co/abc123 ')).toBe(
+      'Tom & Jerry <3\n\nRead the announcement https://t.co/abc123'
     );
-    expect(postText('see https://t.co/abc123 for more')).toBe('see https://t.co/abc123 for more');
   });
   test('name and handle', () => {
     expect(splitCreator('Addy Osmani (@addyosmani)')).toEqual({
