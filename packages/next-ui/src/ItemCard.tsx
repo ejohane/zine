@@ -14,6 +14,13 @@ export interface ItemCardProps {
   onAction?: (item: CardItem) => void;
   /** Opens the original in a new tab, for apps that should stay open behind it. */
   newTab?: boolean;
+  /** Where the card links instead of the original, for an app with a page of its own per item. */
+  href?: string;
+  /**
+   * Called for a plain click on the card, in place of following the link. Clicks that ask for a
+   * new tab or window still follow `href`.
+   */
+  onOpen?: (item: CardItem) => void;
 }
 
 /** Posts this short are set larger so one line does not sit lost in a big card. */
@@ -312,6 +319,8 @@ export function ItemCard({
   now,
   onAction,
   newTab,
+  href,
+  onOpen,
 }: ItemCardProps) {
   // A picture that fails to load is treated as no picture at all, so every size falls back to
   // the layout it already has for that case and a broken-image icon never shows.
@@ -350,9 +359,19 @@ export function ItemCard({
   const link = (
     <a
       className="zn-card__link"
-      href={item.url}
+      href={href ?? item.url}
       aria-label={`Open ${label}`}
       {...(newTab ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+      onClick={
+        onOpen
+          ? (event) => {
+              if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+                return;
+              event.preventDefault();
+              onOpen(original);
+            }
+          : undefined
+      }
     />
   );
 

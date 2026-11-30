@@ -29,7 +29,9 @@ export type RemoteItem = {
     description?: string;
     thumbnail?: string;
     creatorImageUrl?: string;
-    source?: { url?: string; kind?: string };
+    source?: { name?: string; url?: string; kind?: string };
+    chapters?: { startSeconds: number; title: string }[];
+    entities?: { name: string; kind?: string }[];
     durationSeconds?: number;
     summary?: string;
     topics?: string[];
@@ -37,6 +39,7 @@ export type RemoteItem = {
   };
   context: { id: string; text: string; origin: string; contributor: string }[];
   tags: string[];
+  occurrences?: { route: string; subscriptionId: string | null }[];
   collectionIds: string[];
   progress: { position: number | null; unit: string | null; completedAt: string | null };
   enrichment: {
@@ -186,6 +189,17 @@ export class API {
       ...(type[section] ? { type: type[section] } : {}),
       ...(cursor ? { cursor } : {}),
     });
+    return this.request<Page>('GET', '/v1/items?' + params);
+  }
+  /** Other items by one creator on one service, newest first. */
+  byCreator(
+    creator: string,
+    platform: string,
+    filter: { status?: 'received'; completed?: boolean; archived?: boolean },
+    limit: number
+  ) {
+    const params = new URLSearchParams({ creator, platform, limit: String(limit) });
+    for (const [key, value] of Object.entries(filter)) params.set(key, String(value));
     return this.request<Page>('GET', '/v1/items?' + params);
   }
   home() {

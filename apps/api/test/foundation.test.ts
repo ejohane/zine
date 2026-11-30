@@ -472,6 +472,42 @@ describe('independent Worker + D1 + R2 foundation', () => {
     expect((await save(undefined, { userId: 'somebody-else' })).status).toBe(422);
     expect((await request('/v1/items?archived=perhaps')).status).toBe(422);
   });
+  it('filters items by the creator name the owner is shown', async () => {
+    const ids: string[] = [];
+    for (const [path, name] of [
+      ['creator-one', 'Shared Show'],
+      ['creator-two', 'Shared Show'],
+      ['creator-three', 'Another Show'],
+    ]) {
+      const saved = await save(`https://example.com/${path}`);
+      ids.push(saved.body.item.id);
+      await request(`/v1/items/${saved.body.item.id}/enrichment`, {
+        method: 'POST',
+        body: { field: 'creator', value: name, provenance: { method: 'fixture' } },
+      });
+    }
+    const list = async (query: string, token?: string) =>
+      (await request(`/v1/items?${query}`, token ? { token } : undefined)).body.items
+        .map((item: { id: string }) => item.id)
+        .sort();
+    expect(await list('creator=Shared%20Show')).toEqual([ids[0], ids[1]].sort());
+    expect(await list('creator=shared%20show')).toEqual([]);
+    expect(await list('creator=Shared%20Show', await issue('creator-filter-other-owner'))).toEqual(
+      []
+    );
+    await request(`/v1/items/${ids[1]}/enrichment`, {
+      method: 'POST',
+      body: {
+        field: 'creator',
+        value: 'Renamed Show',
+        category: 'correction',
+        provenance: { method: 'fixture-correction' },
+      },
+    });
+    expect(await list('creator=Shared%20Show')).toEqual([ids[0]]);
+    expect(await list('creator=Renamed%20Show')).toEqual([ids[1]]);
+    expect((await request('/v1/items?creator=')).status).toBe(422);
+  });
   it('filters one-off saves by their preferred publisher metadata while keeping sources owner-scoped', async () => {
     const saved = await save('https://example.com/publisher-article');
     const itemId = saved.body.item.id;

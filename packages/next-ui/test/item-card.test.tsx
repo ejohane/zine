@@ -9,6 +9,17 @@ const html = (item: CardItem, size: CardSize) =>
   renderToStaticMarkup(<ItemCard item={item} size={size} now={f.NOW} />);
 const at = (markup: string, needle: string) => markup.indexOf(needle);
 
+describe('opening', () => {
+  test('the card links to the original unless the app gives it a page of its own', () => {
+    expect(html(f.video, 'tile')).toContain('href="https://example.test/watch/1"');
+    const own = renderToStaticMarkup(
+      <ItemCard item={f.video} size="tile" now={f.NOW} href="?bookmark=1" onOpen={() => {}} />
+    );
+    expect(own).toContain('href="?bookmark=1"');
+    expect(own).not.toContain('target="_blank"');
+  });
+});
+
 describe('formatting', () => {
   test('durations', () => {
     expect(formatDuration(13)).toBe('13 min');

@@ -35,7 +35,8 @@ state. Archive, completion and position are independent fields.
 `status=received` for triage or `status=dismissed` explicitly. Browse filters use
 singular query names such as `platform`, `tag`, `sourceId`, `subscriptionId` and
 `collectionId`; comma-separated values select multiple values. Follow `nextCursor`
-with the same filters. Do not decode or repurpose cursors.
+with the same filters. Do not decode or repurpose cursors. `creator` selects items whose
+shown creator name matches exactly (one name, not a list); pair it with `platform`.
 
 Search uses `POST /v1/items/search`:
 

@@ -18,6 +18,14 @@ legacy web app as part of these experiments.
   pill on 2026-11-27 and asked for the sidebar back the same day. `spotlight-home.css` holds
   both and points the app's colour and font variables at the Zine Next tokens; do not add a
   second palette. Library, Inbox and Search keep their older feeds.
+- Every card opens the bookmark page (2026-11-29; `BookmarkPage.tsx`, address `?bookmark=<id>`);
+  the page's main button opens the original and the three dots still open the sheet (`#item=`).
+  While it is open the whole app takes a colour read from the creator's avatar, by re-pointing
+  the `--zn-*` tokens on `:root[data-bookmark]`; do not tint from the item's picture when there
+  is an avatar. Home stays mounted but hidden behind it so going back keeps the scroll position.
+  Its "More from" list needs the API's `creator` filter on `/v1/items`. Rules:
+  `packages/next-design/DESIGN.md`. Check it at the same sizes as Home, for a video, a podcast,
+  an article and a post.
 - Look at Home before calling a layout change done, at the sizes Erik uses: his iPad mini in
   Safari is about 676 wide upright (not the nominal 744) and about 1000 wide in landscape, with
   roughly 140 of height lost to Safari's bars; check the sidebar open and collapsed, plus a

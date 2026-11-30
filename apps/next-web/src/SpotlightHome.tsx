@@ -72,6 +72,8 @@ function Scaled(props: {
   size: 'large' | 'compact';
   max: number;
   open: (id: string) => void;
+  openPage: (id: string) => void;
+  hrefFor: (id: string) => string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ zoom: 1, width: CARD_WIDTH });
@@ -79,6 +81,8 @@ function Scaled(props: {
     const element = ref.current;
     if (!element || typeof ResizeObserver === 'undefined') return;
     const measure = () => {
+      // Hidden behind a bookmark page the card has no width; keep the last size for the return.
+      if (!element.clientWidth) return;
       const zoom = Math.min(props.max, Math.max(1, element.clientWidth / CARD_WIDTH)) * TYPE_SCALE;
       setBox({ zoom, width: element.clientWidth / zoom });
     };
@@ -94,7 +98,8 @@ function Scaled(props: {
           item={props.item}
           size={props.size}
           onAction={(item) => props.open(item.id)}
-          newTab
+          href={props.hrefFor(props.item.id)}
+          onOpen={(item) => props.openPage(item.id)}
         />
       </div>
     </div>
@@ -104,6 +109,8 @@ function Scaled(props: {
 function InboxRail(props: {
   items: CardItem[];
   open: (id: string) => void;
+  openPage: (id: string) => void;
+  hrefFor: (id: string) => string;
   openInbox: () => void;
 }) {
   const track = useRef<HTMLDivElement>(null);
@@ -142,7 +149,8 @@ function InboxRail(props: {
             item={item}
             size="tile"
             onAction={(card) => props.open(card.id)}
-            newTab
+            href={props.hrefFor(item.id)}
+            onOpen={(card) => props.openPage(card.id)}
           />
         ))}
       </div>
@@ -152,8 +160,8 @@ function InboxRail(props: {
 
 /**
  * Home: your saves, a few at a time. Each block is one big card beside three rows, sides swapping
- * from block to block, with the inbox as a sideways rail after the first. A card opens the
- * original in a new tab; its three dots open the item here.
+ * from block to block, with the inbox as a sideways rail after the first. A card opens its
+ * bookmark page; its three dots open the item's sheet.
  */
 export function SpotlightHome({
   home,
@@ -161,6 +169,8 @@ export function SpotlightHome({
   inbox,
   section,
   open,
+  openPage,
+  hrefFor,
   openInbox,
 }: {
   home: Home | undefined;
@@ -168,6 +178,8 @@ export function SpotlightHome({
   inbox: RemoteItem[];
   section: Section;
   open: (id: string) => void;
+  openPage: (id: string) => void;
+  hrefFor: (id: string) => string;
   openInbox: () => void;
 }) {
   const saves = useMemo(() => spotlightItems(home, items, section), [home, items, section]);
@@ -179,17 +191,38 @@ export function SpotlightHome({
       {spreads.map((spread, index) => (
         <Fragment key={spread.hero.id}>
           <section className={index % 2 ? 'sp-spread sp-spread--flip' : 'sp-spread'}>
-            <Scaled item={spread.hero} size="large" max={1.7} open={open} />
+            <Scaled
+              item={spread.hero}
+              size="large"
+              max={1.7}
+              open={open}
+              openPage={openPage}
+              hrefFor={hrefFor}
+            />
             {spread.rows.length ? (
               <div className="sp-rows">
                 {spread.rows.map((item) => (
-                  <Scaled key={item.id} item={item} size="compact" max={1.25} open={open} />
+                  <Scaled
+                    key={item.id}
+                    item={item}
+                    size="compact"
+                    max={1.25}
+                    open={open}
+                    openPage={openPage}
+                    hrefFor={hrefFor}
+                  />
                 ))}
               </div>
             ) : null}
           </section>
           {index === 0 && section === 'Home' && waiting.length >= 3 ? (
-            <InboxRail items={waiting} open={open} openInbox={openInbox} />
+            <InboxRail
+              items={waiting}
+              open={open}
+              openPage={openPage}
+              hrefFor={hrefFor}
+              openInbox={openInbox}
+            />
           ) : null}
         </Fragment>
       ))}
