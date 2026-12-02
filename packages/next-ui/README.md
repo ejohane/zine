@@ -22,6 +22,8 @@ import { ItemCard } from '@zine/next-ui';
 - `item`: see `CardItem` in `src/types.ts`. `description` is a short summary; `body` is the item's
   own words (a post, or the text of an article).
 - The whole card links to `item.url`. `onAction` is the three-dots button.
+- `action="bookmark"` or `"bookmarked"` turns the footer button into a save toggle (outline or
+  filled) in place of the three dots; `onAction` still receives the click.
 - An app with its own page per item passes `href` (where the card links instead) and `onOpen`
   (called for a plain click; clicks that ask for a new tab still follow `href`).
 - The page must load Inter, or the cards fall back to the system font.

@@ -154,7 +154,8 @@ function Scaled(props: {
 
 function InboxRail(props: {
   items: CardItem[];
-  open: (id: string) => void;
+  saved: ReadonlySet<string>;
+  save: (id: string) => void;
   openPage: (id: string) => void;
   hrefFor: (id: string) => string;
   openInbox: () => void;
@@ -194,7 +195,8 @@ function InboxRail(props: {
             key={item.id}
             item={item}
             size="tile"
-            onAction={(card) => props.open(card.id)}
+            action={props.saved.has(item.id) ? 'bookmarked' : 'bookmark'}
+            onAction={(card) => props.save(card.id)}
             href={props.hrefFor(item.id)}
             onOpen={(card) => props.openPage(card.id)}
           />
@@ -217,6 +219,7 @@ export function SpotlightHome({
   open,
   openPage,
   hrefFor,
+  saveInbox,
   openInbox,
 }: {
   home: Home | undefined;
@@ -226,10 +229,13 @@ export function SpotlightHome({
   open: (id: string) => void;
   openPage: (id: string) => void;
   hrefFor: (id: string) => string;
+  /** Saves an inbox item; resolves to whether it worked. */
+  saveInbox: (id: string) => Promise<boolean>;
   openInbox: () => void;
 }) {
   const saves = useMemo(() => spotlightItems(home, items, section), [home, items, section]);
-  const waiting = useMemo(() => inboxCards(inbox).slice(0, 16), [inbox]);
+  const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set());
+  const waiting = useMemo(() => inboxCards(inbox, kept).slice(0, 16), [inbox, kept]);
   const shapes = usePostPictureShapes(saves);
   const spreads = toSpreads(saves.map((item) => withShape(item, shapes)));
   return (
@@ -264,7 +270,14 @@ export function SpotlightHome({
           {index === 0 && section === 'Home' && waiting.length >= 3 ? (
             <InboxRail
               items={waiting}
-              open={open}
+              saved={kept}
+              save={(id) => {
+                // The API cannot un-save, so a filled bookmark has nothing left to do.
+                if (kept.has(id)) return;
+                void saveInbox(id).then((ok) => {
+                  if (ok) setKept((previous) => new Set(previous).add(id));
+                });
+              }}
               openPage={openPage}
               hrefFor={hrefFor}
               openInbox={openInbox}

@@ -20,6 +20,22 @@ describe('opening', () => {
   });
 });
 
+describe('footer button', () => {
+  test('three dots unless the app asks for a bookmark', () => {
+    expect(html(f.video, 'tile')).toContain('aria-label="More actions"');
+    const save = renderToStaticMarkup(
+      <ItemCard item={f.video} size="tile" now={f.NOW} action="bookmark" />
+    );
+    expect(save).toContain('aria-label="Save"');
+    expect(save).toContain('aria-pressed="false"');
+    const saved = renderToStaticMarkup(
+      <ItemCard item={f.video} size="tile" now={f.NOW} action="bookmarked" />
+    );
+    expect(saved).toContain('aria-label="Saved"');
+    expect(saved).toContain('aria-pressed="true"');
+  });
+});
+
 describe('formatting', () => {
   test('durations', () => {
     expect(formatDuration(13)).toBe('13 min');

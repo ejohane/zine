@@ -178,6 +178,9 @@ much empty space, one big thing, a short list beside it. It replaces the bento a
   than designed: a phone shows cards life-size at full width.
 - **What leads.** Up to four things you have started, those with a picture first, then open saves.
 - **The inbox is a sideways rail** of Tiles after the first block, under "Inbox" and its count.
+  Its tiles carry a bookmark in place of the three dots (Erik, 2 Dec 2026): tap to save, and the
+  tile stays for that visit with the bookmark filled. The API cannot un-save, so a filled
+  bookmark does nothing more.
 - **Tabs carry numbers.** All, Articles, Videos, Podcasts, Posts and Inbox, each with how many it
   holds, the chosen one ink on canvas flipped. No page heading and no section titles.
 - **Navigation is a quiet icon rail** on the left that expands to a labelled sidebar and

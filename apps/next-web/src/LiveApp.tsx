@@ -840,6 +840,16 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
                 open={navigate}
                 openPage={openBookmark}
                 hrefFor={bookmarkHref}
+                saveInbox={(id) =>
+                  mutation(
+                    () => api.patch(id, { status: 'saved' }),
+                    id,
+                    'Saved to your Zine.'
+                  ).then(
+                    () => true,
+                    () => false
+                  )
+                }
                 openInbox={() => chooseDestination('Inbox')}
               />
             ) : (

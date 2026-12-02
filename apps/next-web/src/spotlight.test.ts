@@ -71,6 +71,11 @@ describe('what Home shows', () => {
     ]);
     expect(ids(waiting)).toEqual(['a']);
   });
+
+  test('something saved from the rail this visit keeps its place', () => {
+    const inbox = [saved('a', { status: 'received' }), saved('b'), saved('c')];
+    expect(ids(inboxCards(inbox, new Set(['b'])))).toEqual(['a', 'b']);
+  });
 });
 
 describe('spreads', () => {
