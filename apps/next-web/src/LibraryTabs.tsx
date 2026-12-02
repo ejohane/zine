@@ -24,9 +24,6 @@ export function LibraryTabs({
 }) {
   return (
     <nav className="sp-tabs" aria-label="Content filters">
-      <span className="sp-tabs__mark" aria-hidden="true">
-        Z
-      </span>
       {order
         .filter((id) => sections.includes(id))
         .map((id) => {

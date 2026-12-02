@@ -166,6 +166,13 @@ much empty space, one big thing, a short list beside it. It replaces the bento a
   as in landscape, at the cards' designed size; only a phone stacks the big card over its rows.
   (A version with the big card across the top of an upright tablet was built on 27 Nov 2026 and
   dropped the same day: it filled the screen with one item.)
+- **One type size (2 Dec 2026).** Erik did not like the big card's type being larger than the
+  rows'. The big card now takes the compact card's type sizes and is magnified only as far as
+  the rows beside it; it is laid out wider to fill its column, and its picture keeps the size it
+  had, except beside a full list of three, where the card is exactly as tall as the list and
+  the picture takes the height its text leaves (same day). This supersedes "magnified whole"
+  below for the big card. The filter tabs no longer
+  start with a "Z" (removed the same day).
 - **Cards are magnified, not redesigned.** A card is laid out at its designed width and enlarged
   whole (up to 2.1x for the big card, 1.5x for rows), so every proportion holds. Never smaller
   than designed: a phone shows cards life-size at full width.

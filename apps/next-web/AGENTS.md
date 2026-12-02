@@ -7,7 +7,8 @@ legacy web app as part of these experiments.
 
 - Home (2026-11-27) is "Spotlight": one big Zine Next card beside three rows, block after block,
   with the inbox as a sideways rail after the first block (`SpotlightHome.tsx`, `spotlight.ts`).
-  Cards come from `@zine/next-ui` and are magnified whole, never restyled. Erik chose it from the
+  Cards come from `@zine/next-ui` and are magnified whole; the one exception (2026-12-02) is the
+  big card, whose type matches the rows': compact type sizes and the rows' magnification. Erik chose it from the
   options in `design-lab/`; the rules are in `packages/next-design/DESIGN.md`.
 - The format filters are tabs with names only (`LibraryTabs.tsx`); Erik asked on 2026-11-28 for
   no counts there or beside the Inbox rail. Home also draws its cards at a 0.88 type scale

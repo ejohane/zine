@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { ItemCard } from '@zine/next-ui';
 import type { CardItem } from '@zine/next-ui';
@@ -62,10 +63,19 @@ const CARD_WIDTH = 392;
  */
 const TYPE_SCALE = 0.88;
 
+/** The designed height of a large card's picture: 16:9 at the designed width. */
+const STAGE_HEIGHT = (CARD_WIDTH * 9) / 16;
+/** What a large card holds under its picture: its designed height less the picture's. */
+const TEXT_HEIGHT = 368 - STAGE_HEIGHT;
+/** How far a list row is magnified at most; the big card's type follows the rows. */
+const ROW_MAX = 1.25;
+
 /**
- * A card enlarged to fill the width it is given. The card is laid out at its designed width and
- * magnified whole, so its proportions never change. A narrow screen gets the card at Home's
- * type scale, laid out to the full width.
+ * A card enlarged to fill the width it is given. A row is laid out at its designed width and
+ * magnified whole. The big card is magnified only as far as the rows beside it, so its type is
+ * the same size as theirs (Erik asked for that on 2026-12-02); it is laid out wider to fill its
+ * column, and it is as tall as the list beside it. A narrow
+ * screen gets the card at Home's type scale, laid out to the full width.
  */
 function Scaled(props: {
   item: CardItem;
@@ -76,24 +86,60 @@ function Scaled(props: {
   hrefFor: (id: string) => string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [box, setBox] = useState({ zoom: 1, width: CARD_WIDTH });
+  const [box, setBox] = useState<{ zoom: number; width: number; stage?: number }>({
+    zoom: 1,
+    width: CARD_WIDTH,
+  });
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element || typeof ResizeObserver === 'undefined') return;
     const measure = () => {
       // Hidden behind a bookmark page the card has no width; keep the last size for the return.
       if (!element.clientWidth) return;
-      const zoom = Math.min(props.max, Math.max(1, element.clientWidth / CARD_WIDTH)) * TYPE_SCALE;
-      setBox({ zoom, width: element.clientWidth / zoom });
+      const fit = (width: number, max: number) =>
+        Math.min(max, Math.max(1, width / CARD_WIDTH)) * TYPE_SCALE;
+      const own = fit(element.clientWidth, props.max);
+      if (props.size !== 'large') {
+        setBox({ zoom: own, width: element.clientWidth / own });
+        return;
+      }
+      const rows = element.closest('.sp-spread')?.querySelector<HTMLElement>('.sp-rows');
+      const row = rows?.querySelector<HTMLElement>('.sp-scaled')?.clientWidth;
+      const zoom = Math.min(own, fit(row || element.clientWidth, ROW_MAX));
+      const width = element.clientWidth / zoom;
+      // Beside a full list of three the card is exactly as tall as the list (Erik, 2026-12-02):
+      // its picture takes whatever height its text leaves. Stacked over the list, or beside a
+      // shorter one, the picture keeps the size it had when the whole card was magnified.
+      const beside =
+        rows &&
+        Math.abs(rows.getBoundingClientRect().top - element.getBoundingClientRect().top) < 4;
+      const matched =
+        beside && rows.children.length >= 3 ? rows.offsetHeight / zoom - TEXT_HEIGHT : 0;
+      const usual = Math.min((width * 9) / 16, (STAGE_HEIGHT * own) / zoom);
+      setBox({ zoom, width, stage: matched > 80 ? matched : usual });
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
+    // The big card also follows the list beside it, whose height settles after its rows measure.
+    const rows =
+      props.size === 'large'
+        ? element.closest('.sp-spread')?.querySelector<HTMLElement>('.sp-rows')
+        : null;
+    if (rows) observer.observe(rows);
     return () => observer.disconnect();
   }, [props.max]);
   return (
     <div ref={ref} className="sp-scaled">
-      <div style={{ zoom: box.zoom, width: box.width }}>
+      <div
+        style={
+          {
+            zoom: box.zoom,
+            width: box.width,
+            ...(box.stage ? { '--sp-stage': box.stage + 'px' } : {}),
+          } as CSSProperties
+        }
+      >
         <ItemCard
           item={props.item}
           size={props.size}
