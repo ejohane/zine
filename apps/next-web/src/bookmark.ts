@@ -118,11 +118,15 @@ const services: Record<string, string> = {
   substack: 'Substack',
 };
 
-/** What the main button says: the verb for the kind, and where it opens. */
-export function actionLabel(kind: BookmarkKind, platform: string, url: string) {
-  const verb = { video: 'Watch', podcast: 'Listen', article: 'Read', post: 'Open' }[kind];
-  const place = services[platform] ?? hostOf(url);
-  return place ? `${verb} on ${place}` : verb;
+/**
+ * What the main button says: "Open in YouTube" for a service with a name, as in the native app
+ * (Erik asked for this over "Watch on…", 2026-12-02), "Open example.com" for any other site.
+ */
+export function actionLabel(platform: string, url: string) {
+  const service = services[platform];
+  if (service) return `Open in ${service}`;
+  const host = hostOf(url);
+  return host ? `Open ${host}` : 'Open';
 }
 
 export function initials(name: string) {
@@ -211,4 +215,202 @@ export function orderSiblings(
     if (items.length) groups.push({ key, items });
   }
   return groups;
+}
+
+export type PostPicture = { url: string; width?: number; height?: number };
+export type PostView = {
+  id: string;
+  name?: string;
+  handle?: string;
+  avatar?: string;
+  at?: string;
+  /** Set when the post is a long-form article: its headline, with `text` as its opening lines. */
+  headline?: string;
+  text: string;
+  pictures: PostPicture[];
+};
+
+const decode = (text: string) =>
+  text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+
+/**
+ * A post's words as written, with the escapes X stores undone. Short links are kept: without
+ * the post's stored entities there is no telling a link to its own media from one that leads
+ * somewhere, and dropping the second kind loses where the post points.
+ */
+export function postText(text: string) {
+  return decode(text).trim();
+}
+
+/** "Addy Osmani (@addyosmani)" → name and handle; a profile address also gives the handle. */
+export function splitCreator(creator?: string, profileUrl?: string) {
+  const match = /^(.*?)\s*\(@(\w{1,15})\)\s*$/.exec(creator ?? '');
+  const fromUrl = /^https:\/\/(?:www\.)?(?:x|twitter)\.com\/(\w{1,15})\/?$/.exec(
+    profileUrl ?? ''
+  )?.[1];
+  const handle = match?.[2] ?? fromUrl;
+  return { name: (match?.[1] ?? creator)?.trim() || undefined, handle: handle && '@' + handle };
+}
+
+/**
+ * The post Zine stored with the item itself. A plain post's title is only its first words again,
+ * so it shows as text alone; a title that is not how the text starts is a long-form post's
+ * headline, and the stored text is its opening lines.
+ */
+export function storedPost(content: RemoteItem['content'], id: string): PostView {
+  const creator = typeof content.creator === 'string' ? content.creator : content.creator?.name;
+  const profile =
+    typeof content.creator === 'object' ? (content.creator as { url?: string }).url : undefined;
+  const { name, handle } = splitCreator(creator, profile ?? content.source?.url);
+  const title = content.title?.trim() ?? '';
+  const text = postText(content.description ?? '');
+  const flat = (value: string) =>
+    value
+      .replace(/\s+/g, ' ')
+      .replace(/[….]+$/, '')
+      .toLowerCase();
+  const repeats = !title || !text || flat(text).startsWith(flat(title).slice(0, 40));
+  return {
+    id,
+    name,
+    handle,
+    avatar: content.creatorImageUrl?.startsWith('https://') ? content.creatorImageUrl : undefined,
+    at: content.publishedAt,
+    headline: repeats ? undefined : title,
+    text: text || title,
+    // Some posts were stored with the author's avatar as their picture; that is not the post's.
+    pictures:
+      content.thumbnail?.startsWith('https://') &&
+      content.thumbnail !== content.creatorImageUrl &&
+      !content.thumbnail.includes('/profile_images/')
+        ? [{ url: content.thumbnail }]
+        : [],
+  };
+}
+
+type RawPost = {
+  id: string;
+  text?: string;
+  author_id?: string;
+  created_at?: string;
+  attachments?: { media_keys?: string[] };
+  entities?: { urls?: { url: string; expanded_url?: string; media_key?: string }[] };
+  referenced_tweets?: { id: string; type: string }[];
+};
+export type RawThread = {
+  selectedId?: string;
+  posts?: RawPost[];
+  users?: { id: string; name?: string; username?: string; profile_image_url?: string }[];
+  media?: {
+    media_key: string;
+    type?: string;
+    url?: string;
+    preview_image_url?: string;
+    width?: number;
+    height?: number;
+  }[];
+};
+
+/**
+ * The saved post and the posts it replies to, oldest first, from the conversation Zine keeps
+ * for some posts. Short links are written out in full, except the one to a post's own media.
+ * Returns nothing when the conversation does not hold the saved post.
+ */
+export function threadPosts(thread: RawThread | undefined): PostView[] {
+  const posts = new Map((thread?.posts ?? []).map((post) => [post.id, post]));
+  const users = new Map((thread?.users ?? []).map((user) => [user.id, user]));
+  const media = new Map((thread?.media ?? []).map((entry) => [entry.media_key, entry]));
+  const chain: RawPost[] = [];
+  const seen = new Set<string>();
+  let next = thread?.selectedId ? posts.get(thread.selectedId) : undefined;
+  while (next && !seen.has(next.id)) {
+    seen.add(next.id);
+    chain.unshift(next);
+    const parent = next.referenced_tweets?.find((entry) => entry.type === 'replied_to')?.id;
+    next = parent ? posts.get(parent) : undefined;
+  }
+  return chain.map((post) => {
+    const user = post.author_id ? users.get(post.author_id) : undefined;
+    let text = post.text ?? '';
+    for (const link of post.entities?.urls ?? [])
+      text = text.replaceAll(link.url, link.media_key ? '' : (link.expanded_url ?? link.url));
+    return {
+      id: post.id,
+      name: user?.name,
+      handle: user?.username && '@' + user.username,
+      // The stored avatar is the 48px one; the same address without the suffix is full size.
+      avatar: user?.profile_image_url?.startsWith('https://')
+        ? user.profile_image_url.replace('_normal.', '_200x200.')
+        : undefined,
+      at: post.created_at,
+      text: postText(text),
+      pictures: (post.attachments?.media_keys ?? []).flatMap((key) => {
+        const entry = media.get(key);
+        const url = entry?.url ?? entry?.preview_image_url;
+        return url?.startsWith('https://')
+          ? [{ url, width: entry?.width, height: entry?.height }]
+          : [];
+      }),
+    };
+  });
+}
+
+export type TextPart = { text: string; href?: string };
+
+/** A post's text split so its links and @mentions can be drawn as links. */
+export function linkParts(text: string): TextPart[] {
+  const parts: TextPart[] = [];
+  const pattern = /https?:\/\/[^\s<>"')\]]+|(?<![\w@])@\w{1,15}/g;
+  let last = 0;
+  for (const match of text.matchAll(pattern)) {
+    let found = match[0];
+    if (!found.startsWith('@')) found = found.replace(/[.,;:!?]+$/, '');
+    if (match.index > last) parts.push({ text: text.slice(last, match.index) });
+    parts.push(
+      found.startsWith('@')
+        ? { text: found, href: 'https://x.com/' + found.slice(1) }
+        : { text: found.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''), href: found }
+    );
+    last = match.index + found.length;
+  }
+  if (last < text.length) parts.push({ text: text.slice(last) });
+  return parts;
+}
+
+/** Where the choice to colour bookmark pages from the creator's avatar is kept. */
+export const pageColourKey = 'zine-next-web-page-colour';
+
+/** Off unless it has been turned on: Erik is trying the page without its colour (2026-12-02). */
+export function readPageColour(storage?: Pick<Storage, 'getItem'>): boolean {
+  try {
+    return (storage ?? localStorage).getItem(pageColourKey) === 'on';
+  } catch {
+    return false;
+  }
+}
+
+export function writePageColour(on: boolean, storage?: Pick<Storage, 'setItem'>) {
+  try {
+    (storage ?? localStorage).setItem(pageColourKey, on ? 'on' : 'off');
+  } catch {
+    // Best effort: the choice still holds for this visit.
+  }
+}
+
+/** Whether an item's bookmark shows filled: saved, and not put away in the archive. */
+export const isBookmarked = (item: Pick<RemoteItem, 'status' | 'archived'>) =>
+  item.status === 'saved' && !item.archived;
+
+/**
+ * The change that turns an item's bookmark on or off, or null when it is already there. On saves
+ * an inbox item, or brings a save back from the archive. Off archives a save: the API has no way
+ * to un-save one, and archiving is the step that can be undone.
+ */
+export function bookmarkChange(
+  item: Pick<RemoteItem, 'status' | 'archived'>,
+  on: boolean
+): { status: 'saved' } | { archived: boolean } | null {
+  if (on === isBookmarked(item)) return null;
+  if (on) return item.status === 'saved' ? { archived: false } : { status: 'saved' };
+  return item.status === 'saved' ? { archived: true } : null;
 }

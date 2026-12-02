@@ -8,17 +8,15 @@
 :root[data-bookmark] {
   color-scheme: dark;
   --bm-tint: #141416;
-  --bm-muted: rgb(255 255 255 / 0.72);
-  --bm-rule: rgb(255 255 255 / 0.16);
-  --bm-fill: rgb(255 255 255 / 0.14);
+  --bm-band: rgb(0 0 0 / 0.24);
   --zn-color-canvas: var(--bm-tint);
   --zn-color-ink: #fff;
-  --zn-color-muted: var(--bm-muted);
+  --zn-color-muted: rgb(255 255 255 / 0.72);
   --zn-color-outline: rgb(255 255 255 / 0.4);
-  --zn-color-line: var(--bm-rule);
+  --zn-color-line: rgb(255 255 255 / 0.16);
   --zn-color-line-strong: rgb(255 255 255 / 0.6);
   --zn-color-accent-text: #ff6a1f;
-  --zn-color-bubble: var(--bm-fill);
+  --zn-color-bubble: rgb(255 255 255 / 0.14);
   background: var(--bm-tint);
   transition: background-color 0.4s ease;
 }
@@ -37,7 +35,12 @@
   --bm-left: max(24px, env(safe-area-inset-left));
   --bm-right: max(48px, env(safe-area-inset-right));
   min-height: 100dvh;
-  color: #fff;
+  /* The page is drawn from the app's own colours. With the page colour on, the root block above
+     re-points those at white on the creator's colour; with it off they are the usual theme. */
+  --bm-muted: var(--zn-color-muted);
+  --bm-rule: var(--zn-color-line);
+  --bm-fill: var(--zn-color-bubble);
+  color: var(--zn-color-ink);
   font-family: var(--zn-font);
 }
 .bm a {
@@ -90,7 +93,8 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
-  padding-top: 62px;
+  /* Level with the top of the picture beside it. */
+  padding-top: 4px;
 }
 .bm-side > * {
   width: 100%;
@@ -122,11 +126,6 @@
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
-.bm-title--post {
-  font: 600 22px/1.25 var(--zn-font);
-  letter-spacing: -0.015em;
-  text-wrap: pretty;
-}
 .bm-creator {
   display: flex;
   align-items: center;
@@ -150,32 +149,80 @@
   width: 40px;
   height: 40px;
   flex: none;
-  border: 1px solid rgb(255 255 255 / 0.22);
+  border: 1px solid var(--zn-color-line);
   border-radius: 50%;
   object-fit: cover;
 }
-span.bm-avatar {
+/* An avatar that fails to load leaves no gap. */
+.bm span.bm-avatar.bm-avatar {
   display: none;
 }
 .bm-actions {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   margin-top: 6px;
+  max-width: 100%;
 }
 .bm-primary {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
   height: 52px;
-  padding: 0 30px;
+  padding: 0 16px;
   border-radius: var(--zn-radius-pill);
-  background: #fff;
+  background: var(--zn-color-ink);
   /* The button's words take the page's colour, as in the mockups. */
-  color: var(--bm-tint) !important;
+  color: var(--zn-color-canvas) !important;
   font: 700 16px/1 var(--zn-font);
   white-space: nowrap;
+  min-width: 0;
+}
+/* The button is roomy when there is room: these spacers add up to 14px a side, and give all of
+   it up before a single letter of the label is cut. */
+.bm-primary::before,
+.bm-primary::after {
+  flex: 0 1000 auto;
+  width: 14px;
+  content: '';
+}
+.bm-primary svg {
+  margin-right: 10px;
+}
+/* Only a place name too long for the column is cut short, rather than push the round buttons
+   onto another line. */
+.bm-primary span {
+  overflow: hidden;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+}
+/* A service's mark sits in the button's one colour; YouTube's is wider than it is tall. */
+.bm-mark__cut {
+  fill: var(--zn-color-ink);
+}
+.bm .bm-mark {
+  width: 20px;
+  height: 20px;
+}
+.bm .bm-mark--wide {
+  width: 28px;
+  height: 28px;
+}
+.bm-primary--compact .bm-mark--wide {
+  width: 24px;
+  height: 24px;
+}
+/* The three dots sit in the page's top corner, clear of the main row of buttons. */
+.bm-top {
+  position: relative;
+}
+.bm-more {
+  position: absolute;
+  top: 22px;
+  right: var(--bm-right);
+  z-index: 1;
+}
+.bm-side > .bm-heading {
+  padding-right: 56px;
 }
 .bm-primary svg {
   width: 18px;
@@ -183,7 +230,7 @@ span.bm-avatar {
 }
 .bm-primary--compact {
   height: 44px;
-  padding: 0 22px;
+  padding: 0 10px;
   font-size: 14px;
 }
 .bm-round {
@@ -195,19 +242,19 @@ span.bm-avatar {
   flex: none;
   border-radius: 50%;
   background: var(--bm-fill);
-  color: #fff;
+  color: var(--zn-color-ink);
 }
 .bm-round--large {
   width: 52px;
   height: 52px;
 }
 .bm-round--line {
-  border: 1px solid rgb(255 255 255 / 0.4);
+  border: 1px solid var(--zn-color-outline);
   background: transparent;
 }
 .bm-round[aria-pressed='true'] {
-  background: #fff;
-  color: var(--bm-tint);
+  background: var(--zn-color-ink);
+  color: var(--zn-color-canvas);
 }
 .bm-round:disabled,
 .bm-outline:disabled {
@@ -219,9 +266,9 @@ span.bm-avatar {
   gap: 8px;
   height: 44px;
   padding: 0 18px;
-  border: 1px solid rgb(255 255 255 / 0.4);
+  border: 1px solid var(--zn-color-outline);
   border-radius: var(--zn-radius-pill);
-  color: #fff;
+  color: var(--zn-color-ink);
   font: 600 14px/1 var(--zn-font);
 }
 .bm-actions .bm-outline {
@@ -231,13 +278,137 @@ span.bm-avatar {
 }
 .bm-text-button {
   min-height: 44px;
-  color: #fff;
+  color: var(--zn-color-ink);
   font: 700 14px/1 var(--zn-font);
 }
 .bm-summary {
   margin: 8px 0 0;
   color: var(--bm-muted);
   font: 400 15px/1.5 var(--zn-font);
+}
+
+/* ----- A post, in Zine's own style: the author, the words as written, the pictures whole ----- */
+.bm-posts {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  width: 100%;
+  margin-top: 4px;
+}
+.bm-post {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.bm-post__by {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.bm-post__by > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.bm-post__by strong {
+  font: 700 17px/1.2 var(--zn-font);
+  letter-spacing: -0.01em;
+}
+.bm-post__by .bm-muted {
+  font: 400 13px/1.4 var(--zn-font);
+}
+.bm-post__headline {
+  margin: 4px 0 0;
+  font: 700 24px/1.1 var(--zn-font);
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+.bm-post__text {
+  margin: 0;
+  font: 400 16px/1.5 var(--zn-font);
+  letter-spacing: -0.006em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.bm-post__headline + .bm-post__text {
+  font-size: 15px;
+}
+.bm .bm-post__text a {
+  color: var(--bm-muted);
+  text-decoration: underline;
+  text-decoration-color: var(--zn-color-outline);
+  text-underline-offset: 3px;
+}
+.bm-post__pictures {
+  display: grid;
+  gap: 6px;
+  overflow: hidden;
+  border-radius: var(--zn-radius-media);
+}
+/* One picture keeps its own shape and is never enlarged past its real size. */
+.bm-post__pictures[data-count='1'] {
+  justify-self: start;
+  align-self: flex-start;
+  max-width: 100%;
+}
+.bm-post__pictures[data-count='1'] .bm-post__picture {
+  width: auto;
+  max-width: 100%;
+}
+.bm-post__pictures:not([data-count='1']) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.bm-post__picture {
+  display: block;
+  width: 100%;
+  max-height: 560px;
+  background: var(--bm-fill);
+  object-fit: contain;
+}
+.bm-post__pictures:not([data-count='1']) .bm-post__picture {
+  height: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+.bm-post__pictures[data-count='3'] .bm-post__picture:first-child {
+  grid-row: span 2;
+  aspect-ratio: auto;
+}
+span.bm-post__picture {
+  display: none;
+}
+.bm-post__more {
+  margin: 0;
+  font: 400 13px/1.4 var(--zn-font);
+}
+/* What the post replies to sits above it, quieter, joined by a rule down the side. */
+.bm-post--context {
+  padding: 0 0 22px 18px;
+  border-left: 2px solid var(--bm-rule);
+}
+.bm-post--context .bm-avatar {
+  width: 28px;
+  height: 28px;
+}
+.bm-post--context .bm-post__by > span {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+}
+.bm-post--context .bm-post__by strong {
+  font-size: 14px;
+}
+.bm-post--context .bm-post__text {
+  color: var(--bm-muted);
+  font: 400 15px/1.45 var(--zn-font);
+}
+.bm-post--context .bm-post__picture {
+  max-height: 260px;
+}
+.bm-posts + .bm-actions {
+  margin-top: 10px;
 }
 
 /* ----- More from this creator ----- */
@@ -308,7 +479,7 @@ span.bm-avatar {
 /* ----- Below the first screen: one column ----- */
 .bm-below {
   padding: 56px var(--bm-right) 72px var(--bm-left);
-  background: rgb(0 0 0 / 0.24);
+  background: var(--bm-band, color-mix(in srgb, var(--zn-color-ink) 5%, transparent));
 }
 .bm-column {
   display: flex;
@@ -474,10 +645,10 @@ span.bm-avatar {
 .bm-note textarea {
   width: 100%;
   padding: 14px 16px;
-  border: 1px solid rgb(255 255 255 / 0.3);
+  border: 1px solid var(--zn-color-outline);
   border-radius: var(--zn-radius-media);
-  background: rgb(255 255 255 / 0.08);
-  color: #fff;
+  background: var(--zn-color-bubble);
+  color: var(--zn-color-ink);
   font: var(--zn-type-body);
   resize: vertical;
 }
@@ -516,7 +687,7 @@ span.bm-avatar {
   gap: 14px;
   padding: calc(12px + env(safe-area-inset-top)) var(--bm-right) 12px var(--bm-left);
   border-bottom: 1px solid var(--bm-rule);
-  background: color-mix(in srgb, var(--bm-tint) 86%, transparent);
+  background: color-mix(in srgb, var(--zn-color-canvas) 86%, transparent);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   opacity: 0;
@@ -583,12 +754,38 @@ span.bm-avatar {
   .bm-title {
     font-size: 26px;
   }
+  .bm-post__headline {
+    font-size: 22px;
+  }
   .bm-row__picture {
     width: 80px;
     height: 45px;
   }
   .bm-row__picture--podcast {
     width: 45px;
+  }
+}
+/* Two narrow columns (an upright small tablet): the row of buttons is a size smaller so the
+   label still fits whole. */
+@media (min-width: 588px) and (max-width: 760px) {
+  .bm-actions {
+    gap: 8px;
+  }
+  .bm-actions .bm-round--large {
+    width: 44px;
+    height: 44px;
+  }
+  .bm-primary {
+    height: 44px;
+    padding: 0 12px;
+    font-size: 14px;
+  }
+  .bm .bm-primary .bm-mark--wide {
+    width: 24px;
+    height: 24px;
+  }
+  .bm-primary svg {
+    margin-right: 8px;
   }
 }
 @media (max-width: 587px) {
@@ -598,6 +795,19 @@ span.bm-avatar {
   }
   .bm-side {
     padding-top: 0;
+  }
+  /* One column: the three dots move up beside the menu button rather than sit on the picture. */
+  .bm-more {
+    top: -44px;
+  }
+  .bm-actions {
+    gap: 8px;
+  }
+  .bm-primary {
+    padding: 0 12px;
+  }
+  .bm-side > .bm-heading {
+    padding-right: 0;
   }
   .bm-bar__picture {
     display: none;

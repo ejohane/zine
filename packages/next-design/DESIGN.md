@@ -166,11 +166,20 @@ much empty space, one big thing, a short list beside it. It replaces the bento a
   as in landscape, at the cards' designed size; only a phone stacks the big card over its rows.
   (A version with the big card across the top of an upright tablet was built on 27 Nov 2026 and
   dropped the same day: it filled the screen with one item.)
+- **One type size (2 Dec 2026).** Erik did not like the big card's type being larger than the
+  rows'. The big card now takes the compact card's type sizes and is magnified only as far as
+  the rows beside it; it is laid out wider to fill its column, and its picture keeps the size it
+  had, except beside a full list of three, where the card is exactly as tall as the list and
+  the picture takes the height its text leaves (same day). This supersedes "magnified whole"
+  below for the big card. The filter tabs no longer
+  start with a "Z" (removed the same day).
 - **Cards are magnified, not redesigned.** A card is laid out at its designed width and enlarged
   whole (up to 2.1x for the big card, 1.5x for rows), so every proportion holds. Never smaller
   than designed: a phone shows cards life-size at full width.
 - **What leads.** Up to four things you have started, those with a picture first, then open saves.
 - **The inbox is a sideways rail** of Tiles after the first block, under "Inbox" and its count.
+  Its tiles carry a bookmark in place of the three dots (Erik, 2 Dec 2026): it works as on the
+  bookmark page, answers at once, and the tile stays for that visit so the tap can be undone.
 - **Tabs carry numbers.** All, Articles, Videos, Podcasts, Posts and Inbox, each with how many it
   holds, the chosen one ink on canvas flipped. No page heading and no section titles.
 - **Navigation is a quiet icon rail** on the left that expands to a labelled sidebar and
@@ -193,6 +202,10 @@ screenshots; the canvas (private to Erik) is <https://claude.ai/artifact/13FfQvr
 This supersedes "a card opens the original" above: every card opens this page, the page's main
 button opens the original, and the three dots still open the item's sheet.
 
+- **The page colour is a setting, off by default (2 Dec 2026).** Erik is trying the page without
+  it. "Page colour" in the app's footer turns it on per browser (`readPageColour` in
+  `bookmark.ts`). Off, the page uses the app's usual day or night colours and reads nothing from
+  the avatar; the main button is ink on canvas. The rest of this list describes it on.
 - **The page takes a colour, and so does the whole app while it is open.** This is the one place
   neutrals carry a hue. The colour comes from the creator's avatar, not the item's picture, so
   everything from one creator looks the same: the commonest hue among the avatar's coloured
@@ -214,14 +227,33 @@ button opens the original, and the three dots still open the item's sheet.
   columns; YouTube ones open at that moment), the description's prose and topics, people and
   things mentioned, links named in the description, your notes, then how it arrived and the
   original's address.
-- **Buttons.** One white pill for the original ("Watch on YouTube", "Listen on Spotify", "Read on
-  example.com"), its words in the page colour. Beside it a round finished toggle for a save, or
-  Save for an inbox item, and three dots for the sheet (collections, archive, saved text).
-- **After scrolling** the top collapses to a bar: back, small picture, title, a short main button
+- **Buttons (2 Dec 2026, after a screenshot of the native app).** One row: a round bookmark, the
+  white pill for the original, a round tick. The bookmark is filled for a save that is not
+  archived. Tapping it saves an inbox item; tapping a filled one archives the save, and tapping
+  again brings it back (the API cannot un-save, and archiving is the step that can be undone).
+  The tick marks a save finished. Both answer the tap at once and settle with the server after;
+  a change that fails is put back with a message. The pill says where it opens, as the native app
+  does: "Open in YouTube", "Open in Spotify", "Open in X", or "Open example.com" for any other
+  site (Erik asked for this over "Watch on…" the same day). It gives up its side padding before
+  it cuts a letter; only a long site name is ever shortened. It leads with the service's mark in the pill's one colour,
+  never the service's own; a service without a mark gets a play triangle or an arrow. The three
+  dots for the sheet (collections, archive, saved text) sit in the page's top right corner.
+- **No back button** (Erik removed it on 2 Dec 2026). The browser's back, the swipe-back
+  gesture and the navigation leave the page; back still returns the list to where it was.
+- **After scrolling** the top collapses to a bar: small picture, title, a short main button
   and the three dots.
 
-Not designed yet: articles and posts get this same page with sensible fallbacks, not a design of
-their own. People have no photos or roles (the API has neither). Not yet seen in the live app
+- **Posts (30 Nov 2026).** The left column is the post itself, drawn in Zine's own style and
+  never an embed of X (Erik ruled the embed out): avatar, name, handle and date; the words as
+  written at 16px (20px was tried and Erik found it too big, 30 Nov 2026), line breaks kept, links and mentions underlined; then its pictures
+  whole, never enlarged. A long-form post keeps its headline above its opening lines, with a
+  line saying the rest is on X. When Zine holds the conversation, the posts being replied to sit
+  above, smaller and muted, joined by a rule down the side. The description is not repeated on
+  the right.
+
+Not designed yet: articles get this same page with sensible fallbacks, not a design of their own.
+Zine stores only the opening lines of most saved long-form posts, and one picture per post unless
+it holds the conversation. People have no photos or roles (the API has neither). Not yet seen in the live app
 with a real account.
 
 ## Open questions

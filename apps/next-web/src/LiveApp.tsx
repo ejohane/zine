@@ -1,11 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ArrowUpRight, Archive, Check, LogOut, RefreshCw, Sparkles, WifiOff } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Archive,
+  Check,
+  LogOut,
+  Palette,
+  RefreshCw,
+  Sparkles,
+  WifiOff,
+} from 'lucide-react';
 import { DestinationNav, readDestination } from './DestinationNav';
 import type { Destination } from './DestinationNav';
 import { BentoFeed } from './HomeFeed';
 import { SpotlightHome } from './SpotlightHome';
 import { BookmarkPage } from './BookmarkPage';
+import { bookmarkChange, readPageColour, writePageColour } from './bookmark';
 import { LibraryTabs } from './LibraryTabs';
 import { progress, resumeLabel, safeURL, timestamp } from './model';
 import type { Item, Section } from './model';
@@ -241,6 +251,7 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
   const [page, setPage] = useState<string | null>(readBookmark);
   const [pageItem, setPageItem] = useState<RemoteItem>();
   const [pageError, setPageError] = useState('');
+  const [pageColour, setPageColour] = useState(readPageColour);
   const pageRef = useRef(page);
   pageRef.current = page;
   const returnScroll = useRef(0);
@@ -565,16 +576,8 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
   }, [page]);
   function openBookmark(id: string) {
     if (!pageRef.current) returnScroll.current = window.scrollY;
-    history.pushState({ zineBookmark: true }, '', bookmarkHref(id));
+    history.pushState(null, '', bookmarkHref(id));
     setPage(id);
-  }
-  function closeBookmark() {
-    // Back in history when this visit opened the page, so the list comes back as it was left.
-    if ((history.state as { zineBookmark?: boolean } | null)?.zineBookmark) history.back();
-    else {
-      history.replaceState(null, '', bookmarkHref(null));
-      setPage(null);
-    }
   }
   useEffect(() => {
     const element = dialog.current;
@@ -713,6 +716,29 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
       setBusy(false);
     }
   }
+  // The bookmark and finished toggles show their new state at once (the page and the inbox rail
+  // keep it themselves), so these do not take the app's busy lock or wait their turn behind it.
+  // Each reads the item first: a toggle tapped twice quickly must act on what the first one left.
+  async function quietChange(id: string, change: (current: RemoteItem) => Promise<unknown>) {
+    if (!navigator.onLine) throw Error('Connect to save changes.');
+    try {
+      await change(await api.item(id));
+      await refreshItem(id);
+    } catch (error) {
+      if (error instanceof ServiceError && [403, 404, 410].includes(error.status))
+        await forgetDenied(id);
+      throw Error(message(error));
+    }
+  }
+  const setBookmarked = (id: string, on: boolean) =>
+    quietChange(id, async (current) => {
+      const body = bookmarkChange(current, on);
+      if (body) await api.patch(id, body);
+    });
+  const setFinished = (id: string, on: boolean) =>
+    quietChange(id, async (current) => {
+      if (!!current.progress.completedAt !== on) await api.progress(id, { completed: on });
+    });
   async function save(body: unknown) {
     if (offline || busy) throw Error('Connect to save a link.');
     setBusy(true);
@@ -755,11 +781,13 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
           <BookmarkPage
             item={pageItem?.id === page ? pageItem : undefined}
             error={pageError}
+            coloured={pageColour}
             api={api}
             busy={busy}
             offline={offline}
             mutation={mutation}
-            back={closeBookmark}
+            setBookmarked={setBookmarked}
+            setFinished={setFinished}
             open={openBookmark}
             openSheet={navigate}
             hrefFor={bookmarkHref}
@@ -849,6 +877,7 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
                 open={navigate}
                 openPage={openBookmark}
                 hrefFor={bookmarkHref}
+                setBookmarked={setBookmarked}
                 openInbox={() => chooseDestination('Inbox')}
               />
             ) : (
@@ -901,6 +930,17 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
               >
                 <RefreshCw size={16} />
                 Refresh
+              </button>
+              <button
+                className="quiet-button"
+                aria-pressed={pageColour}
+                onClick={() => {
+                  writePageColour(!pageColour);
+                  setPageColour(!pageColour);
+                }}
+              >
+                <Palette size={16} />
+                Page colour: {pageColour ? 'on' : 'off'}
               </button>
               <button
                 className="quiet-button"

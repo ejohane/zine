@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, MouseEvent, ReactNode } from 'react';
-import { ArrowUpRight, Check, ChevronLeft, Ellipsis, Play, Plus } from 'lucide-react';
+import { ArrowUpRight, Bookmark, Check, Ellipsis, Play, Plus } from 'lucide-react';
 import type { API, RemoteItem } from './live-api';
 import {
   NEUTRAL_TINT,
@@ -10,13 +10,18 @@ import {
   chapterUrl,
   dayLabel,
   episodeLinks,
+  isBookmarked,
   hostOf,
   initials,
   kindOf,
   lengthLabel,
+  linkParts,
   orderSiblings,
+  storedPost,
+  threadPosts,
   tintFromPixels,
 } from './bookmark';
+import type { PostView, RawThread } from './bookmark';
 import './bookmark-page.css';
 
 type Mutation = (
@@ -84,8 +89,9 @@ function useTint(avatar?: string, picture?: string) {
 }
 
 /** While a bookmark page is open the whole app, navigation included, takes its colour. */
-function usePageColour(tint: string) {
+function usePageColour(tint: string, on: boolean) {
   useLayoutEffect(() => {
+    if (!on) return;
     const root = document.documentElement;
     root.dataset.bookmark = 'open';
     root.style.setProperty('--bm-tint', tint);
@@ -93,7 +99,7 @@ function usePageColour(tint: string) {
       delete root.dataset.bookmark;
       root.style.removeProperty('--bm-tint');
     };
-  }, [tint]);
+  }, [tint, on]);
 }
 
 function plainClick(event: MouseEvent) {
@@ -107,6 +113,94 @@ function Picture({ src, className }: { src?: string; className: string }) {
   return <img className={className} src={src} alt="" onError={() => setFailed(true)} />;
 }
 
+const marks: Record<string, string> = {
+  spotify:
+    'M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z',
+  x: 'M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z',
+  substack:
+    'M22.539 8.242H1.46V5.406h21.08v2.836zM1.46 10.812V24L12 18.11 22.54 24V10.812H1.46zM22.54 0H1.46v2.836h21.08V0z',
+};
+
+/**
+ * The mark of the service the main button opens, in the button's own one colour rather than the
+ * service's. Anything without a mark of its own gets a play triangle or an arrow.
+ */
+function SourceMark({ platform, playable }: { platform: string; playable: boolean }) {
+  if (platform === 'youtube')
+    return (
+      <svg aria-hidden viewBox="0 0 24 24" className="bm-mark bm-mark--wide">
+        <rect x="0.5" y="3.5" width="23" height="17" rx="5" fill="currentColor" />
+        <path d="M9.6 8.2v7.6l6.6-3.8z" className="bm-mark__cut" />
+      </svg>
+    );
+  const mark = marks[platform];
+  if (mark)
+    return (
+      <svg aria-hidden viewBox="0 0 24 24" className="bm-mark">
+        <path d={mark} fill="currentColor" />
+      </svg>
+    );
+  return playable ? <Play aria-hidden fill="currentColor" /> : <ArrowUpRight aria-hidden />;
+}
+
+/**
+ * One post, drawn in Zine's own style: who wrote it, its words as written, then its pictures
+ * whole. A post it replies to is drawn the same way above it, quieter.
+ */
+function Post({ post, context }: { post: PostView; context?: boolean }) {
+  return (
+    <article className={context ? 'bm-post bm-post--context' : 'bm-post'}>
+      <header className="bm-post__by">
+        {post.avatar && <Picture src={post.avatar} className="bm-avatar" />}
+        <span>
+          {post.name && <strong>{post.name}</strong>}
+          <span className="bm-muted">
+            {[post.handle, dayLabel(post.at)].filter(Boolean).join(' · ')}
+          </span>
+        </span>
+      </header>
+      {post.headline && !context && <h1 className="bm-post__headline">{post.headline}</h1>}
+      {post.text && (
+        <p className="bm-post__text">
+          {linkParts(post.text).map((part, index) =>
+            part.href ? (
+              <a key={index} href={part.href} target="_blank" rel="noopener noreferrer">
+                {part.text}
+              </a>
+            ) : (
+              part.text
+            )
+          )}
+        </p>
+      )}
+      {post.pictures.length > 0 && (
+        <div className="bm-post__pictures" data-count={Math.min(post.pictures.length, 4)}>
+          {post.pictures.slice(0, 4).map((picture) => (
+            <Picture key={picture.url} src={picture.url} className="bm-post__picture" />
+          ))}
+        </div>
+      )}
+      {post.headline && !context && (
+        <p className="bm-muted bm-post__more">These are its opening lines. The rest is on X.</p>
+      )}
+    </article>
+  );
+}
+
+/**
+ * What a row in "More from" is called. Some older posts were stored with the author's name or
+ * the post's address as their title; those show the post's words instead.
+ */
+function siblingLabel(sibling: RemoteItem, creator?: string) {
+  const title = sibling.content.title?.trim();
+  const usable = title && !/^https?:\/\//.test(title) && title !== creator;
+  return (
+    (usable ? title : sibling.content.description?.trim().split('\n')[0]) ||
+    title ||
+    hostOf(sibling.content.url)
+  );
+}
+
 type Lists = { saved: RemoteItem[]; feed: RemoteItem[]; finished: RemoteItem[] };
 const groupTitles = { saved: '', feed: 'From your feed, not saved', finished: 'Finished' };
 const SHORT_LIST = { cap: 5, total: 8 };
@@ -114,22 +208,28 @@ const SHORT_LIST = { cap: 5, total: 8 };
 export function BookmarkPage({
   item,
   error,
+  coloured,
   api,
   busy,
   offline,
   mutation,
-  back,
+  setBookmarked,
+  setFinished,
   open,
   openSheet,
   hrefFor,
 }: {
   item: RemoteItem | undefined;
   error: string;
+  /** Whether the page takes its colour from the creator's avatar (a setting; off by default). */
+  coloured: boolean;
   api: API;
   busy: boolean;
   offline: boolean;
   mutation: Mutation;
-  back: () => void;
+  /** Turn the bookmark or the finished tick on or off; rejects with a message when it fails. */
+  setBookmarked: (id: string, on: boolean) => Promise<void>;
+  setFinished: (id: string, on: boolean) => Promise<void>;
   open: (id: string) => void;
   openSheet: (id: string) => void;
   hrefFor: (id: string) => string;
@@ -137,19 +237,26 @@ export function BookmarkPage({
   const content = item?.content;
   const avatar = https(content?.creatorImageUrl);
   const picture = https(content?.thumbnail);
-  const tint = useTint(avatar, picture);
-  usePageColour(tint);
+  // With the page colour off nothing is read from the avatar and the page keeps the app's theme.
+  const tint = useTint(coloured ? avatar : undefined, coloured ? picture : undefined);
+  usePageColour(tint, coloured);
 
   const creator = item ? creatorName(item) : undefined;
   const platform = content?.platform;
   const itemId = item?.id;
   const [lists, setLists] = useState<Lists>();
+  const [thread, setThread] = useState<{ id: string; value: RawThread }>();
   const [reload, setReload] = useState(0);
   const [allSiblings, setAllSiblings] = useState(false);
   const [fullAbout, setFullAbout] = useState(false);
   const [allLinks, setAllLinks] = useState(false);
   const [note, setNote] = useState('');
   const [failure, setFailure] = useState('');
+  // What the two toggles show while their change is on its way: they answer the tap at once and
+  // fall back to the item's real state when the last change lands, or fails.
+  const [shown, setShown] = useState<{ bookmarked?: boolean; finished?: boolean }>({});
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const waiting = useRef({ bookmarked: 0, finished: 0 });
   const [scrolled, setScrolled] = useState(false);
   const lead = useRef<HTMLDivElement>(null);
 
@@ -160,6 +267,8 @@ export function BookmarkPage({
     setNote('');
     setFailure('');
     setLists(undefined);
+    setShown({});
+    waiting.current = { bookmarked: 0, finished: 0 };
   }, [itemId]);
 
   useEffect(() => {
@@ -186,11 +295,32 @@ export function BookmarkPage({
     };
   }, [api, itemId, creator, platform, offline, reload]);
 
+  // Some posts come with their conversation; it holds the full words, every picture and the
+  // posts being replied to. The page shows the stored post until (and unless) it arrives.
+  const hasThread =
+    !!item && kindOf(item.content.type) === 'post' && 'thread' in item.enrichment.fields;
+  useEffect(() => {
+    if (!itemId || !hasThread || offline) return;
+    let active = true;
+    void api
+      .request<{ value: RawThread }>('GET', '/v1/items/' + encodeURIComponent(itemId) + '/thread')
+      .then((material) => {
+        if (active) setThread({ id: itemId, value: material.value });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [api, itemId, hasThread, offline]);
+
   // The bar at the top appears once the title and its buttons have scrolled away.
   useEffect(() => {
     const element = lead.current;
     if (!element || typeof IntersectionObserver === 'undefined') return;
-    const observer = new IntersectionObserver(([entry]) => setScrolled(!entry!.isIntersecting));
+    // Only once they have gone off the top: a long post starts with them below the screen.
+    const observer = new IntersectionObserver(([entry]) =>
+      setScrolled(!entry!.isIntersecting && entry!.boundingClientRect.top < 0)
+    );
     observer.observe(element);
     return () => observer.disconnect();
   }, [itemId]);
@@ -205,18 +335,11 @@ export function BookmarkPage({
   );
   const count = (groups: typeof everything) => groups.reduce((n, g) => n + g.items.length, 0);
 
-  const backButton = (
-    <button type="button" className="bm-round" aria-label="Back" onClick={back}>
-      <ChevronLeft aria-hidden />
-    </button>
-  );
-
   if (!item || !content)
     return (
       <main className="bm" id="main-content">
         <div className="bm-top">
           <section className="bm-lead">
-            {backButton}
             {error ? (
               <p className="bm-alert" role="alert">
                 {error}
@@ -235,7 +358,27 @@ export function BookmarkPage({
   const host = hostOf(content.url);
   const title = content.title?.trim() || host;
   const length = lengthLabel(content.durationSeconds);
-  const done = !!item.progress.completedAt;
+  const done = shown.finished ?? !!item.progress.completedAt;
+  const bookmarked = shown.bookmarked ?? isBookmarked(item);
+  const toggle = (key: 'bookmarked' | 'finished', on: boolean) => {
+    const id = item.id;
+    setFailure('');
+    setShown((previous) => ({ ...previous, [key]: on }));
+    waiting.current[key]++;
+    // One at a time and in order, so two quick taps end where the second one pointed.
+    queue.current = queue.current.then(async () => {
+      let problem = '';
+      try {
+        await (key === 'bookmarked' ? setBookmarked : setFinished)(id, on);
+      } catch (error) {
+        problem = error instanceof Error ? error.message : 'Changes could not be saved.';
+      }
+      if (--waiting.current[key] > 0 && !problem) return;
+      if (problem) waiting.current[key] = 0;
+      setShown((previous) => ({ ...previous, [key]: undefined }));
+      if (problem) setFailure(problem);
+    });
+  };
   const position = item.progress.position;
   const left =
     !done && position && item.progress.unit === 'seconds' && content.durationSeconds
@@ -257,6 +400,7 @@ export function BookmarkPage({
     }
   };
   const locked = busy || offline;
+  const label = actionLabel(platform ?? '', content.url);
   const primary = (compact: boolean) => (
     <a
       className={compact ? 'bm-primary bm-primary--compact' : 'bm-primary'}
@@ -264,14 +408,11 @@ export function BookmarkPage({
       target="_blank"
       rel="noopener noreferrer"
     >
-      {kind === 'video' || kind === 'podcast' ? (
-        <Play aria-hidden fill="currentColor" />
-      ) : (
-        <ArrowUpRight aria-hidden />
-      )}
-      {compact
-        ? actionLabel(kind, platform ?? '', content.url).split(' ')[0]
-        : actionLabel(kind, platform ?? '', content.url)}
+      <SourceMark platform={platform ?? ''} playable={kind === 'video' || kind === 'podcast'} />
+      <span>
+        {label.split(' ')[0]}
+        {!compact && label.includes(' ') && label.slice(label.indexOf(' '))}
+      </span>
     </a>
   );
   const moreButton = (
@@ -286,7 +427,11 @@ export function BookmarkPage({
   );
 
   const chapters = (content.chapters ?? []).filter((chapter) => chapter.title);
-  const about = aboutText(content.description);
+  // A post's own words are on the left, so they are not repeated as a description.
+  const about = kind === 'post' ? '' : aboutText(content.description);
+  const conversation = kind === 'post' && thread?.id === item.id ? threadPosts(thread.value) : [];
+  const posts = conversation.length ? conversation : [storedPost(content, item.id)];
+  const ownPost = posts.at(-1)!;
   const summary = content.summary?.trim();
   const topics = content.topics ?? [];
   const people = (content.entities ?? []).filter((entity) => entity.kind === 'person');
@@ -300,8 +445,10 @@ export function BookmarkPage({
   // Until the list has loaded, keep its place for anything that could have one.
   const expectSiblings = hasSiblings || (!lists && !!creator && !offline);
 
+  // A post beside a "More from" list already has Zine's summary under its buttons.
+  const summaryShown = kind === 'post' && expectSiblings;
   const aboutBlock = (heading: ReactNode) =>
-    about || summary || topics.length ? (
+    about || (summary && !summaryShown) || topics.length ? (
       <section className="bm-section">
         {heading}
         {about ? (
@@ -320,7 +467,7 @@ export function BookmarkPage({
             )}
           </>
         ) : (
-          summary && <p className="bm-prose">{summary}</p>
+          summary && !summaryShown && <p className="bm-prose">{summary}</p>
         )}
         {topics.length > 0 && (
           <ul className="bm-chips" aria-label="Topics">
@@ -342,7 +489,6 @@ export function BookmarkPage({
   return (
     <main className="bm" id="main-content" data-kind={kind}>
       <header className="bm-bar" data-shown={scrolled} inert={!scrolled}>
-        {backButton}
         {kind !== 'post' && (
           <Picture src={picture} className={`bm-bar__picture bm-bar__picture--${kind}`} />
         )}
@@ -355,66 +501,60 @@ export function BookmarkPage({
       </header>
 
       <div className="bm-top">
+        <button
+          type="button"
+          className="bm-round bm-more"
+          aria-label="More actions"
+          onClick={() => openSheet(item.id)}
+        >
+          <Ellipsis aria-hidden />
+        </button>
         <section className="bm-lead">
-          {backButton}
-          {kind !== 'post' && picture && (
-            <Picture src={picture} className={`bm-picture bm-picture--${kind}`} />
+          {kind === 'post' ? (
+            <div className="bm-posts">
+              {!ownPost.headline && <h1 className="sr-only">Post by {creator ?? host}</h1>}
+              {posts.map((post) => (
+                <Post key={post.id} post={post} context={post !== ownPost} />
+              ))}
+            </div>
+          ) : (
+            <>
+              {picture && <Picture src={picture} className={`bm-picture bm-picture--${kind}`} />}
+              <h1 className="bm-title">{title}</h1>
+              <div className="bm-creator">
+                {avatar && <Picture src={avatar} className="bm-avatar" />}
+                <span>
+                  {creator && <strong>{creator}</strong>}
+                  <span className="bm-muted">
+                    {left && <span className="bm-left">{left} left</span>}
+                    {left && meta.length ? ' · ' : ''}
+                    {meta.join(' · ')}
+                  </span>
+                </span>
+              </div>
+            </>
           )}
-          <h1 className={kind === 'post' ? 'bm-title bm-title--post' : 'bm-title'}>{title}</h1>
-          <div className="bm-creator">
-            {avatar && <Picture src={avatar} className="bm-avatar" />}
-            <span>
-              {creator && <strong>{creator}</strong>}
-              <span className="bm-muted">
-                {left && <span className="bm-left">{left} left</span>}
-                {left && meta.length ? ' · ' : ''}
-                {meta.join(' · ')}
-              </span>
-            </span>
-          </div>
           <div className="bm-actions" ref={lead}>
-            {primary(false)}
-            {item.status === 'saved' ? (
-              <button
-                type="button"
-                className="bm-round bm-round--large"
-                aria-label={done ? 'Mark as not finished' : 'Mark as finished'}
-                aria-pressed={done}
-                disabled={locked}
-                onClick={() =>
-                  void act(
-                    () => api.progress(item.id, { completed: !done }),
-                    item.id,
-                    done ? 'Marked as not finished.' : 'Marked as finished.'
-                  )
-                }
-              >
-                <Check aria-hidden />
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="bm-outline"
-                disabled={locked}
-                onClick={() =>
-                  void act(
-                    () => api.patch(item.id, { status: 'saved' }),
-                    item.id,
-                    'Saved to your Zine.'
-                  )
-                }
-              >
-                <Plus aria-hidden />
-                Save
-              </button>
-            )}
             <button
               type="button"
               className="bm-round bm-round--large"
-              aria-label="More actions"
-              onClick={() => openSheet(item.id)}
+              aria-label={bookmarked ? 'Saved. Tap to archive' : 'Save'}
+              aria-pressed={bookmarked}
+              disabled={offline}
+              onClick={() => toggle('bookmarked', !bookmarked)}
             >
-              <Ellipsis aria-hidden />
+              <Bookmark aria-hidden fill={bookmarked ? 'currentColor' : 'none'} />
+            </button>
+            {primary(false)}
+            <button
+              type="button"
+              className="bm-round bm-round--large"
+              aria-label={done ? 'Mark as not finished' : 'Mark as finished'}
+              aria-pressed={done}
+              disabled={offline || !(item.status === 'saved' || bookmarked)}
+              onClick={() => toggle('finished', !done)}
+            >
+              <Check aria-hidden />
             </button>
           </div>
           {(failure || error) && (
@@ -453,9 +593,7 @@ export function BookmarkPage({
                               />
                             )}
                             <span className="bm-row__text">
-                              <strong>
-                                {sibling.content.title?.trim() || hostOf(sibling.content.url)}
-                              </strong>
+                              <strong>{siblingLabel(sibling, creator)}</strong>
                               <span>
                                 {[
                                   lengthLabel(sibling.content.durationSeconds),
@@ -519,13 +657,13 @@ export function BookmarkPage({
           ) : (
             // Nothing else from this creator: the column holds what the item is about instead.
             <>
-              {summary && (
+              {summary && about && (
                 <section className="bm-section">
                   <h2 className="bm-heading">At a glance</h2>
                   <p className="bm-prose">{summary}</p>
                 </section>
               )}
-              {aboutBlock(<h2 className="bm-heading">About</h2>)}
+              {aboutBlock(<h2 className="bm-heading">{about ? 'About' : 'At a glance'}</h2>)}
             </>
           )}
         </section>
@@ -566,7 +704,11 @@ export function BookmarkPage({
           {expectSiblings &&
             aboutBlock(
               <h2 className="bm-heading">
-                {kind === 'video' || kind === 'podcast' ? 'About this episode' : 'About'}
+                {kind === 'video' || kind === 'podcast'
+                  ? 'About this episode'
+                  : kind === 'post'
+                    ? 'Topics'
+                    : 'About'}
               </h2>
             )}
 

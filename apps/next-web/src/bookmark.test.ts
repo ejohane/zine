@@ -3,14 +3,23 @@ import {
   NEUTRAL_TINT,
   aboutText,
   actionLabel,
+  bookmarkChange,
   chapterStamp,
   chapterUrl,
   episodeLinks,
   initials,
+  isBookmarked,
   kindOf,
   lengthLabel,
+  linkParts,
   orderSiblings,
+  postText,
+  readPageColour,
+  splitCreator,
+  storedPost,
+  threadPosts,
   tintFromPixels,
+  writePageColour,
 } from './bookmark';
 import type { RemoteItem } from './live-api';
 
@@ -65,15 +74,12 @@ describe('labels', () => {
     expect(chapterStamp(244)).toBe('4:04');
     expect(chapterStamp(3700)).toBe('1:01:40');
   });
-  test('the main button names the kind and the place', () => {
-    expect(actionLabel('video', 'youtube', 'https://www.youtube.com/watch?v=a')).toBe(
-      'Watch on YouTube'
-    );
-    expect(actionLabel('podcast', 'spotify', 'https://open.spotify.com/episode/a')).toBe(
-      'Listen on Spotify'
-    );
-    expect(actionLabel('article', 'web', 'https://www.example.com/a')).toBe('Read on example.com');
-    expect(actionLabel('post', 'web', 'not a url')).toBe('Open');
+  test('the main button says where it opens', () => {
+    expect(actionLabel('youtube', 'https://www.youtube.com/watch?v=a')).toBe('Open in YouTube');
+    expect(actionLabel('spotify', 'https://open.spotify.com/episode/a')).toBe('Open in Spotify');
+    expect(actionLabel('x', 'https://x.com/i/status/1')).toBe('Open in X');
+    expect(actionLabel('web', 'https://www.example.com/a')).toBe('Open example.com');
+    expect(actionLabel('web', 'not a url')).toBe('Open');
   });
   test('only YouTube chapters link to their moment', () => {
     expect(chapterUrl('https://www.youtube.com/watch?v=abc', 'youtube', 93.4)).toBe(
@@ -145,5 +151,173 @@ describe('more from this creator', () => {
   });
   test('empty groups are left out', () => {
     expect(ids(orderSiblings({ saved: [item('a')], feed: [], finished: [] }, 'a'))).toEqual([]);
+  });
+});
+
+describe('posts', () => {
+  test('a post reads as written, and keeps a short link Zine cannot place', () => {
+    expect(postText('Tom &amp; Jerry &lt;3\n\nRead the announcement https://t.co/abc123 ')).toBe(
+      'Tom & Jerry <3\n\nRead the announcement https://t.co/abc123'
+    );
+  });
+  test('name and handle', () => {
+    expect(splitCreator('Addy Osmani (@addyosmani)')).toEqual({
+      name: 'Addy Osmani',
+      handle: '@addyosmani',
+    });
+    expect(splitCreator('joel', 'https://x.com/joelhooks')).toEqual({
+      name: 'joel',
+      handle: '@joelhooks',
+    });
+    expect(splitCreator(undefined)).toEqual({ name: undefined, handle: undefined });
+  });
+  const content = (title: string, description: string) =>
+    ({
+      url: 'https://x.com/i/status/1',
+      platform: 'x',
+      type: 'post',
+      title,
+      description,
+      creator: 'Uber Engineering (@UberEng)',
+      thumbnail: 'https://pbs.example/p.jpg',
+      publishedAt: '2026-11-23T23:29:14.000Z',
+    }) as RemoteItem['content'];
+  test('a plain post shows its words once; its title is only their start', () => {
+    const post = storedPost(
+      content('It’s incredible that this…', 'It’s incredible that this\nworked'),
+      'a'
+    );
+    expect(post.headline).toBeUndefined();
+    expect(post.text).toBe('It’s incredible that this\nworked');
+    expect(post.handle).toBe('@UberEng');
+    expect(post.pictures).toEqual([{ url: 'https://pbs.example/p.jpg' }]);
+  });
+  test("an avatar stored as the picture is not shown as the post's picture", () => {
+    const stored = {
+      ...content('Plain', 'Plain words'),
+      thumbnail: 'https://pbs.twimg.com/profile_images/1/a_normal.jpg',
+    };
+    expect(storedPost(stored, 'a').pictures).toEqual([]);
+  });
+  test('a long-form post keeps its headline above its opening lines', () => {
+    const post = storedPost(
+      content('How Uber Evals Skills', 'Skills at Enterprise Scale\nA skill is'),
+      'a'
+    );
+    expect(post.headline).toBe('How Uber Evals Skills');
+    expect(post.text).toBe('Skills at Enterprise Scale\nA skill is');
+  });
+  test('a post with nothing stored but a title shows the title as its words', () => {
+    expect(storedPost(content('Only this', ''), 'a')).toMatchObject({
+      headline: undefined,
+      text: 'Only this',
+    });
+  });
+  const thread = {
+    selectedId: '3',
+    posts: [
+      {
+        id: '3',
+        author_id: 'u1',
+        text: '@b agreed &amp; https://t.co/link',
+        entities: { urls: [{ url: 'https://t.co/link', expanded_url: 'https://example.com/a' }] },
+        referenced_tweets: [{ id: '2', type: 'replied_to' }],
+      },
+      {
+        id: '1',
+        author_id: 'u2',
+        text: 'Look https://t.co/pic',
+        attachments: { media_keys: ['m1', 'gone'] },
+        entities: { urls: [{ url: 'https://t.co/pic', media_key: 'm1' }] },
+      },
+      {
+        id: '2',
+        author_id: 'u2',
+        text: 'second',
+        referenced_tweets: [{ id: '1', type: 'replied_to' }],
+      },
+      {
+        id: '4',
+        author_id: 'u1',
+        text: 'a later reply',
+        referenced_tweets: [{ id: '3', type: 'replied_to' }],
+      },
+    ],
+    users: [
+      { id: 'u1', name: 'A', username: 'a', profile_image_url: 'https://pbs.example/a_normal.jpg' },
+      { id: 'u2', name: 'B', username: 'b' },
+    ],
+    media: [{ media_key: 'm1', url: 'https://pbs.example/m1.jpg', width: 4, height: 3 }],
+  };
+  test('a conversation runs from the first post replied to down to the saved one', () => {
+    const posts = threadPosts(thread);
+    expect(posts.map((post) => post.id)).toEqual(['1', '2', '3']);
+    expect(posts[0]).toMatchObject({
+      name: 'B',
+      handle: '@b',
+      text: 'Look',
+      pictures: [{ url: 'https://pbs.example/m1.jpg', width: 4, height: 3 }],
+    });
+    expect(posts[2]).toMatchObject({
+      text: '@b agreed & https://example.com/a',
+      avatar: 'https://pbs.example/a_200x200.jpg',
+    });
+  });
+  test('a conversation without the saved post gives nothing', () => {
+    expect(threadPosts({ ...thread, selectedId: '9' })).toEqual([]);
+    expect(threadPosts(undefined)).toEqual([]);
+  });
+  test('links and mentions become links; an email address does not', () => {
+    expect(linkParts('hi @ken see https://www.example.com/a/. mail a@b.co')).toEqual([
+      { text: 'hi ' },
+      { text: '@ken', href: 'https://x.com/ken' },
+      { text: ' see ' },
+      { text: 'example.com/a', href: 'https://www.example.com/a/' },
+      { text: '. mail a@b.co' },
+    ]);
+  });
+});
+
+describe('page colour setting', () => {
+  test('off until it is turned on, and it survives storage that throws', () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+    };
+    expect(readPageColour(storage)).toBe(false);
+    writePageColour(true, storage);
+    expect(readPageColour(storage)).toBe(true);
+    writePageColour(false, storage);
+    expect(readPageColour(storage)).toBe(false);
+    const broken = {
+      getItem: () => {
+        throw Error('blocked');
+      },
+      setItem: () => {
+        throw Error('blocked');
+      },
+    };
+    expect(readPageColour(broken)).toBe(false);
+    expect(() => writePageColour(true, broken)).not.toThrow();
+  });
+});
+
+describe('the bookmark toggle', () => {
+  const inbox = { status: 'received', archived: false } as const;
+  const save = { status: 'saved', archived: false } as const;
+  const archived = { status: 'saved', archived: true } as const;
+  test('filled only for a save that is not archived', () => {
+    expect([inbox, save, archived].map(isBookmarked)).toEqual([false, true, false]);
+  });
+  test('on saves an inbox item or brings a save back; off archives a save', () => {
+    expect(bookmarkChange(inbox, true)).toEqual({ status: 'saved' });
+    expect(bookmarkChange(archived, true)).toEqual({ archived: false });
+    expect(bookmarkChange(save, false)).toEqual({ archived: true });
+  });
+  test('nothing to send when it is already there', () => {
+    expect(bookmarkChange(save, true)).toBeNull();
+    expect(bookmarkChange(inbox, false)).toBeNull();
+    expect(bookmarkChange(archived, false)).toBeNull();
   });
 });

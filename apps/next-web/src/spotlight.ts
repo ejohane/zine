@@ -33,9 +33,14 @@ export function spotlightItems(
   return [...opening, ...open.filter((item) => !used.has(item.id))];
 }
 
-/** Inbox items as cards for the sideways rail. */
-export const inboxCards = (items: RemoteItem[]) =>
-  cards(items.filter((item) => item.status === 'received' && !item.archived));
+/**
+ * Inbox items as cards for the sideways rail. Something whose bookmark was tapped in the rail
+ * this visit (`kept`) stays where it was, whatever became of it, so the bookmark can be undone.
+ */
+export const inboxCards = (items: RemoteItem[], kept?: { has(id: string): boolean }) =>
+  cards(
+    items.filter((item) => kept?.has(item.id) || (item.status === 'received' && !item.archived))
+  );
 
 /**
  * Groups of four, in order. The first item with a picture in each group is its big card; the

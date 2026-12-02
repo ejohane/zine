@@ -74,7 +74,6 @@
 .sp-tabs::-webkit-scrollbar {
   display: none;
 }
-.sp-tabs__mark,
 .sp-tabs button {
   display: flex;
   align-items: center;
@@ -86,12 +85,6 @@
   background: var(--zn-color-bubble);
   color: var(--zn-color-ink);
   text-align: start;
-}
-.sp-tabs__mark {
-  padding: 0 20px;
-  color: var(--zn-color-accent-text);
-  font: 700 22px/1 var(--zn-font);
-  letter-spacing: -0.05em;
 }
 .sp-tabs button svg {
   width: 20px;
@@ -137,7 +130,7 @@
 .sp-spread {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-  align-items: center;
+  align-items: start;
   gap: clamp(40px, 6cqw, 112px);
 }
 .sp-spread--flip > :first-child {
@@ -153,9 +146,27 @@
 .sp-scaled .zn-card {
   width: 100%;
 }
-/* A card a little wider than designed keeps the designed picture height, so its text keeps its room. */
+/* The big card's type is the size of the rows' (Erik, 2026-12-02): it takes the compact card's
+   sizes and is magnified no further than the rows are (SpotlightHome.tsx). Its picture keeps the
+   height the page gives it, and the card grows by the same amount so its text keeps its room. */
+.sp-scaled .zn-card--large {
+  --zn-card-title: 700 16px/18px var(--zn-font);
+  --zn-card-summary: 400 13px/18px var(--zn-font);
+  --zn-card-words: 500 14px/18px var(--zn-font);
+  --zn-card-avatar: 18px;
+  --zn-card-footer: 26px;
+}
+/* The picture is whatever height the page gives it, cropped to fit, so the card can match the
+   list beside it. */
 .sp-scaled .zn-card--large .zn-card__stage {
-  max-height: calc(var(--zn-size-card-wide) * 9 / 16);
+  height: var(--sp-stage, calc(var(--zn-size-card-wide) * 9 / 16));
+  aspect-ratio: auto;
+}
+.sp-scaled .zn-card--large:not(.zn-card--no-picture, .zn-card--post) {
+  height: calc(
+    var(--zn-size-card-large) - var(--zn-size-card-wide) * 9 / 16 +
+      var(--sp-stage, calc(var(--zn-size-card-wide) * 9 / 16))
+  );
 }
 .sp-rows {
   display: flex;

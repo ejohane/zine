@@ -7,7 +7,8 @@ legacy web app as part of these experiments.
 
 - Home (2026-11-27) is "Spotlight": one big Zine Next card beside three rows, block after block,
   with the inbox as a sideways rail after the first block (`SpotlightHome.tsx`, `spotlight.ts`).
-  Cards come from `@zine/next-ui` and are magnified whole, never restyled. Erik chose it from the
+  Cards come from `@zine/next-ui` and are magnified whole; the one exception (2026-12-02) is the
+  big card, whose type matches the rows': compact type sizes and the rows' magnification. Erik chose it from the
   options in `design-lab/`; the rules are in `packages/next-design/DESIGN.md`.
 - The format filters are tabs with names only (`LibraryTabs.tsx`); Erik asked on 2026-11-28 for
   no counts there or beside the Inbox rail. Home also draws its cards at a 0.88 type scale
@@ -20,7 +21,8 @@ legacy web app as part of these experiments.
   second palette. Library, Inbox and Search keep their older feeds.
 - Every card opens the bookmark page (2026-11-29; `BookmarkPage.tsx`, address `?bookmark=<id>`);
   the page's main button opens the original and the three dots still open the sheet (`#item=`).
-  While it is open the whole app takes a colour read from the creator's avatar, by re-pointing
+  With "Page colour" on (a footer setting, off by default since 2026-12-02 while Erik tries the
+  page without it) the whole app takes a colour read from the creator's avatar, by re-pointing
   the `--zn-*` tokens on `:root[data-bookmark]`; do not tint from the item's picture when there
   is an avatar. Home stays mounted but hidden behind it so going back keeps the scroll position.
   Its "More from" list needs the API's `creator` filter on `/v1/items`. Rules:
