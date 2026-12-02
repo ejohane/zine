@@ -565,16 +565,8 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
   }, [page]);
   function openBookmark(id: string) {
     if (!pageRef.current) returnScroll.current = window.scrollY;
-    history.pushState({ zineBookmark: true }, '', bookmarkHref(id));
+    history.pushState(null, '', bookmarkHref(id));
     setPage(id);
-  }
-  function closeBookmark() {
-    // Back in history when this visit opened the page, so the list comes back as it was left.
-    if ((history.state as { zineBookmark?: boolean } | null)?.zineBookmark) history.back();
-    else {
-      history.replaceState(null, '', bookmarkHref(null));
-      setPage(null);
-    }
   }
   useEffect(() => {
     const element = dialog.current;
@@ -759,7 +751,6 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
             busy={busy}
             offline={offline}
             mutation={mutation}
-            back={closeBookmark}
             open={openBookmark}
             openSheet={navigate}
             hrefFor={bookmarkHref}

@@ -217,7 +217,9 @@ button opens the original, and the three dots still open the item's sheet.
 - **Buttons.** One white pill for the original ("Watch on YouTube", "Listen on Spotify", "Read on
   example.com"), its words in the page colour. Beside it a round finished toggle for a save, or
   Save for an inbox item, and three dots for the sheet (collections, archive, saved text).
-- **After scrolling** the top collapses to a bar: back, small picture, title, a short main button
+- **No back button** (Erik removed it on 2 Dec 2026). The browser's back, the swipe-back
+  gesture and the navigation leave the page; back still returns the list to where it was.
+- **After scrolling** the top collapses to a bar: small picture, title, a short main button
   and the three dots.
 
 - **Posts (30 Nov 2026).** The left column is the post itself, drawn in Zine's own style and

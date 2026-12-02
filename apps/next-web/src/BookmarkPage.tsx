@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, MouseEvent, ReactNode } from 'react';
-import { ArrowUpRight, Check, ChevronLeft, Ellipsis, Play, Plus } from 'lucide-react';
+import { ArrowUpRight, Check, Ellipsis, Play, Plus } from 'lucide-react';
 import type { API, RemoteItem } from './live-api';
 import {
   NEUTRAL_TINT,
@@ -180,7 +180,6 @@ export function BookmarkPage({
   busy,
   offline,
   mutation,
-  back,
   open,
   openSheet,
   hrefFor,
@@ -191,7 +190,6 @@ export function BookmarkPage({
   busy: boolean;
   offline: boolean;
   mutation: Mutation;
-  back: () => void;
   open: (id: string) => void;
   openSheet: (id: string) => void;
   hrefFor: (id: string) => string;
@@ -289,18 +287,11 @@ export function BookmarkPage({
   );
   const count = (groups: typeof everything) => groups.reduce((n, g) => n + g.items.length, 0);
 
-  const backButton = (
-    <button type="button" className="bm-round" aria-label="Back" onClick={back}>
-      <ChevronLeft aria-hidden />
-    </button>
-  );
-
   if (!item || !content)
     return (
       <main className="bm" id="main-content">
         <div className="bm-top">
           <section className="bm-lead">
-            {backButton}
             {error ? (
               <p className="bm-alert" role="alert">
                 {error}
@@ -432,7 +423,6 @@ export function BookmarkPage({
   return (
     <main className="bm" id="main-content" data-kind={kind}>
       <header className="bm-bar" data-shown={scrolled} inert={!scrolled}>
-        {backButton}
         {kind !== 'post' && (
           <Picture src={picture} className={`bm-bar__picture bm-bar__picture--${kind}`} />
         )}
@@ -446,7 +436,6 @@ export function BookmarkPage({
 
       <div className="bm-top">
         <section className="bm-lead">
-          {backButton}
           {kind === 'post' ? (
             <div className="bm-posts">
               {!ownPost.headline && <h1 className="sr-only">Post by {creator ?? host}</h1>}

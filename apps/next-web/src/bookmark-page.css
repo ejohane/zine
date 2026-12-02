@@ -90,7 +90,8 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
-  padding-top: 62px;
+  /* Level with the top of the picture beside it. */
+  padding-top: 4px;
 }
 .bm-side > * {
   width: 100%;
