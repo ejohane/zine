@@ -1,11 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ArrowUpRight, Archive, Check, LogOut, RefreshCw, Sparkles, WifiOff } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Archive,
+  Check,
+  LogOut,
+  Palette,
+  RefreshCw,
+  Sparkles,
+  WifiOff,
+} from 'lucide-react';
 import { DestinationNav, readDestination } from './DestinationNav';
 import type { Destination } from './DestinationNav';
 import { BentoFeed } from './HomeFeed';
 import { SpotlightHome } from './SpotlightHome';
 import { BookmarkPage } from './BookmarkPage';
+import { readPageColour, writePageColour } from './bookmark';
 import { LibraryTabs } from './LibraryTabs';
 import { progress, resumeLabel, safeURL, timestamp } from './model';
 import type { Item, Section } from './model';
@@ -241,6 +251,7 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
   const [page, setPage] = useState<string | null>(readBookmark);
   const [pageItem, setPageItem] = useState<RemoteItem>();
   const [pageError, setPageError] = useState('');
+  const [pageColour, setPageColour] = useState(readPageColour);
   const pageRef = useRef(page);
   pageRef.current = page;
   const returnScroll = useRef(0);
@@ -747,6 +758,7 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
           <BookmarkPage
             item={pageItem?.id === page ? pageItem : undefined}
             error={pageError}
+            coloured={pageColour}
             api={api}
             busy={busy}
             offline={offline}
@@ -902,6 +914,17 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
               >
                 <RefreshCw size={16} />
                 Refresh
+              </button>
+              <button
+                className="quiet-button"
+                aria-pressed={pageColour}
+                onClick={() => {
+                  writePageColour(!pageColour);
+                  setPageColour(!pageColour);
+                }}
+              >
+                <Palette size={16} />
+                Page colour: {pageColour ? 'on' : 'off'}
               </button>
               <button
                 className="quiet-button"

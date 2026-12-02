@@ -88,8 +88,9 @@ function useTint(avatar?: string, picture?: string) {
 }
 
 /** While a bookmark page is open the whole app, navigation included, takes its colour. */
-function usePageColour(tint: string) {
+function usePageColour(tint: string, on: boolean) {
   useLayoutEffect(() => {
+    if (!on) return;
     const root = document.documentElement;
     root.dataset.bookmark = 'open';
     root.style.setProperty('--bm-tint', tint);
@@ -97,7 +98,7 @@ function usePageColour(tint: string) {
       delete root.dataset.bookmark;
       root.style.removeProperty('--bm-tint');
     };
-  }, [tint]);
+  }, [tint, on]);
 }
 
 function plainClick(event: MouseEvent) {
@@ -128,7 +129,7 @@ function SourceMark({ platform, playable }: { platform: string; playable: boolea
     return (
       <svg aria-hidden viewBox="0 0 24 24" className="bm-mark bm-mark--wide">
         <rect x="0.5" y="3.5" width="23" height="17" rx="5" fill="currentColor" />
-        <path d="M9.6 8.2v7.6l6.6-3.8z" fill="#fff" />
+        <path d="M9.6 8.2v7.6l6.6-3.8z" className="bm-mark__cut" />
       </svg>
     );
   const mark = marks[platform];
@@ -206,6 +207,7 @@ const SHORT_LIST = { cap: 5, total: 8 };
 export function BookmarkPage({
   item,
   error,
+  coloured,
   api,
   busy,
   offline,
@@ -216,6 +218,8 @@ export function BookmarkPage({
 }: {
   item: RemoteItem | undefined;
   error: string;
+  /** Whether the page takes its colour from the creator's avatar (a setting; off by default). */
+  coloured: boolean;
   api: API;
   busy: boolean;
   offline: boolean;
@@ -227,8 +231,9 @@ export function BookmarkPage({
   const content = item?.content;
   const avatar = https(content?.creatorImageUrl);
   const picture = https(content?.thumbnail);
-  const tint = useTint(avatar, picture);
-  usePageColour(tint);
+  // With the page colour off nothing is read from the avatar and the page keeps the app's theme.
+  const tint = useTint(coloured ? avatar : undefined, coloured ? picture : undefined);
+  usePageColour(tint, coloured);
 
   const creator = item ? creatorName(item) : undefined;
   const platform = content?.platform;

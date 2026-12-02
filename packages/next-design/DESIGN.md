@@ -203,6 +203,10 @@ screenshots; the canvas (private to Erik) is <https://claude.ai/artifact/13FfQvr
 This supersedes "a card opens the original" above: every card opens this page, the page's main
 button opens the original, and the three dots still open the item's sheet.
 
+- **The page colour is a setting, off by default (2 Dec 2026).** Erik is trying the page without
+  it. "Page colour" in the app's footer turns it on per browser (`readPageColour` in
+  `bookmark.ts`). Off, the page uses the app's usual day or night colours and reads nothing from
+  the avatar; the main button is ink on canvas. The rest of this list describes it on.
 - **The page takes a colour, and so does the whole app while it is open.** This is the one place
   neutrals carry a hue. The colour comes from the creator's avatar, not the item's picture, so
   everything from one creator looks the same: the commonest hue among the avatar's coloured

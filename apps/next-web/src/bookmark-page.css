@@ -8,17 +8,15 @@
 :root[data-bookmark] {
   color-scheme: dark;
   --bm-tint: #141416;
-  --bm-muted: rgb(255 255 255 / 0.72);
-  --bm-rule: rgb(255 255 255 / 0.16);
-  --bm-fill: rgb(255 255 255 / 0.14);
+  --bm-band: rgb(0 0 0 / 0.24);
   --zn-color-canvas: var(--bm-tint);
   --zn-color-ink: #fff;
-  --zn-color-muted: var(--bm-muted);
+  --zn-color-muted: rgb(255 255 255 / 0.72);
   --zn-color-outline: rgb(255 255 255 / 0.4);
-  --zn-color-line: var(--bm-rule);
+  --zn-color-line: rgb(255 255 255 / 0.16);
   --zn-color-line-strong: rgb(255 255 255 / 0.6);
   --zn-color-accent-text: #ff6a1f;
-  --zn-color-bubble: var(--bm-fill);
+  --zn-color-bubble: rgb(255 255 255 / 0.14);
   background: var(--bm-tint);
   transition: background-color 0.4s ease;
 }
@@ -37,7 +35,12 @@
   --bm-left: max(24px, env(safe-area-inset-left));
   --bm-right: max(48px, env(safe-area-inset-right));
   min-height: 100dvh;
-  color: #fff;
+  /* The page is drawn from the app's own colours. With the page colour on, the root block above
+     re-points those at white on the creator's colour; with it off they are the usual theme. */
+  --bm-muted: var(--zn-color-muted);
+  --bm-rule: var(--zn-color-line);
+  --bm-fill: var(--zn-color-bubble);
+  color: var(--zn-color-ink);
   font-family: var(--zn-font);
 }
 .bm a {
@@ -146,7 +149,7 @@
   width: 40px;
   height: 40px;
   flex: none;
-  border: 1px solid rgb(255 255 255 / 0.22);
+  border: 1px solid var(--zn-color-line);
   border-radius: 50%;
   object-fit: cover;
 }
@@ -168,9 +171,9 @@
   height: 52px;
   padding: 0 30px;
   border-radius: var(--zn-radius-pill);
-  background: #fff;
+  background: var(--zn-color-ink);
   /* The button's words take the page's colour, as in the mockups. */
-  color: var(--bm-tint) !important;
+  color: var(--zn-color-canvas) !important;
   font: 700 16px/1 var(--zn-font);
   white-space: nowrap;
   min-width: 0;
@@ -182,6 +185,9 @@
   text-overflow: ellipsis;
 }
 /* A service's mark sits in the button's one colour; YouTube's is wider than it is tall. */
+.bm-mark__cut {
+  fill: var(--zn-color-ink);
+}
 .bm .bm-mark {
   width: 20px;
   height: 20px;
@@ -225,19 +231,19 @@
   flex: none;
   border-radius: 50%;
   background: var(--bm-fill);
-  color: #fff;
+  color: var(--zn-color-ink);
 }
 .bm-round--large {
   width: 52px;
   height: 52px;
 }
 .bm-round--line {
-  border: 1px solid rgb(255 255 255 / 0.4);
+  border: 1px solid var(--zn-color-outline);
   background: transparent;
 }
 .bm-round[aria-pressed='true'] {
-  background: #fff;
-  color: var(--bm-tint);
+  background: var(--zn-color-ink);
+  color: var(--zn-color-canvas);
 }
 .bm-round:disabled,
 .bm-outline:disabled {
@@ -253,9 +259,9 @@
   gap: 8px;
   height: 44px;
   padding: 0 18px;
-  border: 1px solid rgb(255 255 255 / 0.4);
+  border: 1px solid var(--zn-color-outline);
   border-radius: var(--zn-radius-pill);
-  color: #fff;
+  color: var(--zn-color-ink);
   font: 600 14px/1 var(--zn-font);
 }
 .bm-actions .bm-outline {
@@ -265,7 +271,7 @@
 }
 .bm-text-button {
   min-height: 44px;
-  color: #fff;
+  color: var(--zn-color-ink);
   font: 700 14px/1 var(--zn-font);
 }
 .bm-summary {
@@ -325,7 +331,7 @@
 .bm .bm-post__text a {
   color: var(--bm-muted);
   text-decoration: underline;
-  text-decoration-color: rgb(255 255 255 / 0.35);
+  text-decoration-color: var(--zn-color-outline);
   text-underline-offset: 3px;
 }
 .bm-post__pictures {
@@ -466,7 +472,7 @@ span.bm-post__picture {
 /* ----- Below the first screen: one column ----- */
 .bm-below {
   padding: 56px var(--bm-right) 72px var(--bm-left);
-  background: rgb(0 0 0 / 0.24);
+  background: var(--bm-band, color-mix(in srgb, var(--zn-color-ink) 5%, transparent));
 }
 .bm-column {
   display: flex;
@@ -632,10 +638,10 @@ span.bm-post__picture {
 .bm-note textarea {
   width: 100%;
   padding: 14px 16px;
-  border: 1px solid rgb(255 255 255 / 0.3);
+  border: 1px solid var(--zn-color-outline);
   border-radius: var(--zn-radius-media);
-  background: rgb(255 255 255 / 0.08);
-  color: #fff;
+  background: var(--zn-color-bubble);
+  color: var(--zn-color-ink);
   font: var(--zn-type-body);
   resize: vertical;
 }
@@ -674,7 +680,7 @@ span.bm-post__picture {
   gap: 14px;
   padding: calc(12px + env(safe-area-inset-top)) var(--bm-right) 12px var(--bm-left);
   border-bottom: 1px solid var(--bm-rule);
-  background: color-mix(in srgb, var(--bm-tint) 86%, transparent);
+  background: color-mix(in srgb, var(--zn-color-canvas) 86%, transparent);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   opacity: 0;

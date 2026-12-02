@@ -12,10 +12,12 @@ import {
   linkParts,
   orderSiblings,
   postText,
+  readPageColour,
   splitCreator,
   storedPost,
   threadPosts,
   tintFromPixels,
+  writePageColour,
 } from './bookmark';
 import type { RemoteItem } from './live-api';
 
@@ -274,5 +276,30 @@ describe('posts', () => {
       { text: 'example.com/a', href: 'https://www.example.com/a/' },
       { text: '. mail a@b.co' },
     ]);
+  });
+});
+
+describe('page colour setting', () => {
+  test('off until it is turned on, and it survives storage that throws', () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+    };
+    expect(readPageColour(storage)).toBe(false);
+    writePageColour(true, storage);
+    expect(readPageColour(storage)).toBe(true);
+    writePageColour(false, storage);
+    expect(readPageColour(storage)).toBe(false);
+    const broken = {
+      getItem: () => {
+        throw Error('blocked');
+      },
+      setItem: () => {
+        throw Error('blocked');
+      },
+    };
+    expect(readPageColour(broken)).toBe(false);
+    expect(() => writePageColour(true, broken)).not.toThrow();
   });
 });

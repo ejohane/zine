@@ -372,3 +372,23 @@ export function linkParts(text: string): TextPart[] {
   if (last < text.length) parts.push({ text: text.slice(last) });
   return parts;
 }
+
+/** Where the choice to colour bookmark pages from the creator's avatar is kept. */
+export const pageColourKey = 'zine-next-web-page-colour';
+
+/** Off unless it has been turned on: Erik is trying the page without its colour (2026-12-02). */
+export function readPageColour(storage?: Pick<Storage, 'getItem'>): boolean {
+  try {
+    return (storage ?? localStorage).getItem(pageColourKey) === 'on';
+  } catch {
+    return false;
+  }
+}
+
+export function writePageColour(on: boolean, storage?: Pick<Storage, 'setItem'>) {
+  try {
+    (storage ?? localStorage).setItem(pageColourKey, on ? 'on' : 'off');
+  } catch {
+    // Best effort: the choice still holds for this visit.
+  }
+}
