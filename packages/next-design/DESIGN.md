@@ -214,9 +214,13 @@ button opens the original, and the three dots still open the item's sheet.
   columns; YouTube ones open at that moment), the description's prose and topics, people and
   things mentioned, links named in the description, your notes, then how it arrived and the
   original's address.
-- **Buttons.** One white pill for the original ("Watch on YouTube", "Listen on Spotify", "Read on
-  example.com"), its words in the page colour. Beside it a round finished toggle for a save, or
-  Save for an inbox item, and three dots for the sheet (collections, archive, saved text).
+- **Buttons (2 Dec 2026, after a screenshot of the native app).** One row: a round bookmark, the
+  white pill for the original, a round tick. The bookmark is filled when the item is saved and
+  saves an inbox item; on a save it only shows state, because the API cannot un-save short of
+  deleting. The tick marks a save finished. The pill ("Watch on YouTube", "Listen on Spotify",
+  "Open on X", "Read on example.com") leads with the service's mark in the pill's one colour,
+  never the service's own; a service without a mark gets a play triangle or an arrow. The three
+  dots for the sheet (collections, archive, saved text) sit in the page's top right corner.
 - **No back button** (Erik removed it on 2 Dec 2026). The browser's back, the swipe-back
   gesture and the navigation leave the page; back still returns the list to where it was.
 - **After scrolling** the top collapses to a bar: small picture, title, a short main button

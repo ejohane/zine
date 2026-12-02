@@ -156,10 +156,10 @@
 }
 .bm-actions {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   margin-top: 6px;
+  max-width: 100%;
 }
 .bm-primary {
   display: inline-flex;
@@ -173,6 +173,39 @@
   color: var(--bm-tint) !important;
   font: 700 16px/1 var(--zn-font);
   white-space: nowrap;
+  min-width: 0;
+}
+/* A long place name is cut short rather than push the round buttons onto another line. */
+.bm-primary span {
+  overflow: hidden;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+}
+/* A service's mark sits in the button's one colour; YouTube's is wider than it is tall. */
+.bm .bm-mark {
+  width: 20px;
+  height: 20px;
+}
+.bm .bm-mark--wide {
+  width: 28px;
+  height: 28px;
+}
+.bm-primary--compact .bm-mark--wide {
+  width: 24px;
+  height: 24px;
+}
+/* The three dots sit in the page's top corner, clear of the main row of buttons. */
+.bm-top {
+  position: relative;
+}
+.bm-more {
+  position: absolute;
+  top: 22px;
+  right: var(--bm-right);
+  z-index: 1;
+}
+.bm-side > .bm-heading {
+  padding-right: 56px;
 }
 .bm-primary svg {
   width: 18px;
@@ -209,6 +242,10 @@
 .bm-round:disabled,
 .bm-outline:disabled {
   opacity: 0.5;
+}
+/* The bookmark of something already saved is not dimmed: it is showing that it is saved. */
+.bm-round--state[aria-pressed='true']:disabled {
+  opacity: 1;
 }
 .bm-outline {
   display: inline-flex;
@@ -715,6 +752,12 @@ span.bm-post__picture {
     width: 45px;
   }
 }
+/* Two narrow columns (an upright small tablet): the button keeps its mark and verb only. */
+@media (min-width: 588px) and (max-width: 760px) {
+  .bm-primary__place {
+    display: none;
+  }
+}
 @media (max-width: 587px) {
   .bm {
     --bm-left: max(16px, env(safe-area-inset-left));
@@ -722,6 +765,19 @@ span.bm-post__picture {
   }
   .bm-side {
     padding-top: 0;
+  }
+  /* One column: the three dots move up beside the menu button rather than sit on the picture. */
+  .bm-more {
+    top: -44px;
+  }
+  .bm-actions {
+    gap: 8px;
+  }
+  .bm-primary {
+    padding: 0 20px;
+  }
+  .bm-side > .bm-heading {
+    padding-right: 0;
   }
   .bm-bar__picture {
     display: none;

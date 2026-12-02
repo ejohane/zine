@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, MouseEvent, ReactNode } from 'react';
-import { ArrowUpRight, Check, Ellipsis, Play, Plus } from 'lucide-react';
+import { ArrowUpRight, Bookmark, Check, Ellipsis, Play, Plus } from 'lucide-react';
 import type { API, RemoteItem } from './live-api';
 import {
   NEUTRAL_TINT,
@@ -109,6 +109,36 @@ function Picture({ src, className }: { src?: string; className: string }) {
   useEffect(() => setFailed(false), [src]);
   if (!src || failed) return <span className={className + ' bm-picture--empty'} aria-hidden />;
   return <img className={className} src={src} alt="" onError={() => setFailed(true)} />;
+}
+
+const marks: Record<string, string> = {
+  spotify:
+    'M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z',
+  x: 'M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z',
+  substack:
+    'M22.539 8.242H1.46V5.406h21.08v2.836zM1.46 10.812V24L12 18.11 22.54 24V10.812H1.46zM22.54 0H1.46v2.836h21.08V0z',
+};
+
+/**
+ * The mark of the service the main button opens, in the button's own one colour rather than the
+ * service's. Anything without a mark of its own gets a play triangle or an arrow.
+ */
+function SourceMark({ platform, playable }: { platform: string; playable: boolean }) {
+  if (platform === 'youtube')
+    return (
+      <svg aria-hidden viewBox="0 0 24 24" className="bm-mark bm-mark--wide">
+        <rect x="0.5" y="3.5" width="23" height="17" rx="5" fill="currentColor" />
+        <path d="M9.6 8.2v7.6l6.6-3.8z" fill="#fff" />
+      </svg>
+    );
+  const mark = marks[platform];
+  if (mark)
+    return (
+      <svg aria-hidden viewBox="0 0 24 24" className="bm-mark">
+        <path d={mark} fill="currentColor" />
+      </svg>
+    );
+  return playable ? <Play aria-hidden fill="currentColor" /> : <ArrowUpRight aria-hidden />;
 }
 
 /**
@@ -311,6 +341,7 @@ export function BookmarkPage({
   const title = content.title?.trim() || host;
   const length = lengthLabel(content.durationSeconds);
   const done = !!item.progress.completedAt;
+  const saved = item.status === 'saved';
   const position = item.progress.position;
   const left =
     !done && position && item.progress.unit === 'seconds' && content.durationSeconds
@@ -332,6 +363,7 @@ export function BookmarkPage({
     }
   };
   const locked = busy || offline;
+  const label = actionLabel(kind, platform ?? '', content.url);
   const primary = (compact: boolean) => (
     <a
       className={compact ? 'bm-primary bm-primary--compact' : 'bm-primary'}
@@ -339,14 +371,11 @@ export function BookmarkPage({
       target="_blank"
       rel="noopener noreferrer"
     >
-      {kind === 'video' || kind === 'podcast' ? (
-        <Play aria-hidden fill="currentColor" />
-      ) : (
-        <ArrowUpRight aria-hidden />
-      )}
-      {compact
-        ? actionLabel(kind, platform ?? '', content.url).split(' ')[0]
-        : actionLabel(kind, platform ?? '', content.url)}
+      <SourceMark platform={platform ?? ''} playable={kind === 'video' || kind === 'podcast'} />
+      <span>
+        {label.split(' ')[0]}
+        {!compact && <span className="bm-primary__place">{label.slice(label.indexOf(' '))}</span>}
+      </span>
     </a>
   );
   const moreButton = (
@@ -435,6 +464,14 @@ export function BookmarkPage({
       </header>
 
       <div className="bm-top">
+        <button
+          type="button"
+          className="bm-round bm-more"
+          aria-label="More actions"
+          onClick={() => openSheet(item.id)}
+        >
+          <Ellipsis aria-hidden />
+        </button>
         <section className="bm-lead">
           {kind === 'post' ? (
             <div className="bm-posts">
@@ -461,48 +498,39 @@ export function BookmarkPage({
             </>
           )}
           <div className="bm-actions" ref={lead}>
+            {/* The API has no way to un-save short of deleting, so on a save this only shows state. */}
+            <button
+              type="button"
+              className="bm-round bm-round--large bm-round--state"
+              aria-label={saved ? 'Saved' : 'Save'}
+              aria-pressed={saved}
+              disabled={saved || locked}
+              onClick={() =>
+                void act(
+                  () => api.patch(item.id, { status: 'saved' }),
+                  item.id,
+                  'Saved to your Zine.'
+                )
+              }
+            >
+              <Bookmark aria-hidden fill={saved ? 'currentColor' : 'none'} />
+            </button>
             {primary(false)}
-            {item.status === 'saved' ? (
-              <button
-                type="button"
-                className="bm-round bm-round--large"
-                aria-label={done ? 'Mark as not finished' : 'Mark as finished'}
-                aria-pressed={done}
-                disabled={locked}
-                onClick={() =>
-                  void act(
-                    () => api.progress(item.id, { completed: !done }),
-                    item.id,
-                    done ? 'Marked as not finished.' : 'Marked as finished.'
-                  )
-                }
-              >
-                <Check aria-hidden />
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="bm-outline"
-                disabled={locked}
-                onClick={() =>
-                  void act(
-                    () => api.patch(item.id, { status: 'saved' }),
-                    item.id,
-                    'Saved to your Zine.'
-                  )
-                }
-              >
-                <Plus aria-hidden />
-                Save
-              </button>
-            )}
             <button
               type="button"
               className="bm-round bm-round--large"
-              aria-label="More actions"
-              onClick={() => openSheet(item.id)}
+              aria-label={done ? 'Mark as not finished' : 'Mark as finished'}
+              aria-pressed={done}
+              disabled={locked || !saved}
+              onClick={() =>
+                void act(
+                  () => api.progress(item.id, { completed: !done }),
+                  item.id,
+                  done ? 'Marked as not finished.' : 'Marked as finished.'
+                )
+              }
             >
-              <Ellipsis aria-hidden />
+              <Check aria-hidden />
             </button>
           </div>
           {(failure || error) && (
