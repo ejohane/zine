@@ -231,8 +231,10 @@ button opens the original, and the three dots still open the item's sheet.
 - **Buttons (2 Dec 2026, after a screenshot of the native app).** One row: a round bookmark, the
   white pill for the original, a round tick. The bookmark is filled when the item is saved and
   saves an inbox item; on a save it only shows state, because the API cannot un-save short of
-  deleting. The tick marks a save finished. The pill ("Watch on YouTube", "Listen on Spotify",
-  "Open on X", "Read on example.com") leads with the service's mark in the pill's one colour,
+  deleting. The tick marks a save finished. The pill says where it opens, as the native app
+  does: "Open in YouTube", "Open in Spotify", "Open in X", or "Open example.com" for any other
+  site (Erik asked for this over "Watch on…" the same day). It gives up its side padding before
+  it cuts a letter; only a long site name is ever shortened. It leads with the service's mark in the pill's one colour,
   never the service's own; a service without a mark gets a play triangle or an arrow. The three
   dots for the sheet (collections, archive, saved text) sit in the page's top right corner.
 - **No back button** (Erik removed it on 2 Dec 2026). The browser's back, the swipe-back

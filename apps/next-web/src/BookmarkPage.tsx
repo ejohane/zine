@@ -368,7 +368,7 @@ export function BookmarkPage({
     }
   };
   const locked = busy || offline;
-  const label = actionLabel(kind, platform ?? '', content.url);
+  const label = actionLabel(platform ?? '', content.url);
   const primary = (compact: boolean) => (
     <a
       className={compact ? 'bm-primary bm-primary--compact' : 'bm-primary'}
@@ -379,7 +379,7 @@ export function BookmarkPage({
       <SourceMark platform={platform ?? ''} playable={kind === 'video' || kind === 'podcast'} />
       <span>
         {label.split(' ')[0]}
-        {!compact && <span className="bm-primary__place">{label.slice(label.indexOf(' '))}</span>}
+        {!compact && label.includes(' ') && label.slice(label.indexOf(' '))}
       </span>
     </a>
   );

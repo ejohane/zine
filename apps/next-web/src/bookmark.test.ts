@@ -72,15 +72,12 @@ describe('labels', () => {
     expect(chapterStamp(244)).toBe('4:04');
     expect(chapterStamp(3700)).toBe('1:01:40');
   });
-  test('the main button names the kind and the place', () => {
-    expect(actionLabel('video', 'youtube', 'https://www.youtube.com/watch?v=a')).toBe(
-      'Watch on YouTube'
-    );
-    expect(actionLabel('podcast', 'spotify', 'https://open.spotify.com/episode/a')).toBe(
-      'Listen on Spotify'
-    );
-    expect(actionLabel('article', 'web', 'https://www.example.com/a')).toBe('Read on example.com');
-    expect(actionLabel('post', 'web', 'not a url')).toBe('Open');
+  test('the main button says where it opens', () => {
+    expect(actionLabel('youtube', 'https://www.youtube.com/watch?v=a')).toBe('Open in YouTube');
+    expect(actionLabel('spotify', 'https://open.spotify.com/episode/a')).toBe('Open in Spotify');
+    expect(actionLabel('x', 'https://x.com/i/status/1')).toBe('Open in X');
+    expect(actionLabel('web', 'https://www.example.com/a')).toBe('Open example.com');
+    expect(actionLabel('web', 'not a url')).toBe('Open');
   });
   test('only YouTube chapters link to their moment', () => {
     expect(chapterUrl('https://www.youtube.com/watch?v=abc', 'youtube', 93.4)).toBe(

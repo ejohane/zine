@@ -118,11 +118,15 @@ const services: Record<string, string> = {
   substack: 'Substack',
 };
 
-/** What the main button says: the verb for the kind, and where it opens. */
-export function actionLabel(kind: BookmarkKind, platform: string, url: string) {
-  const verb = { video: 'Watch', podcast: 'Listen', article: 'Read', post: 'Open' }[kind];
-  const place = services[platform] ?? hostOf(url);
-  return place ? `${verb} on ${place}` : verb;
+/**
+ * What the main button says: "Open in YouTube" for a service with a name, as in the native app
+ * (Erik asked for this over "Watch on…", 2026-12-02), "Open example.com" for any other site.
+ */
+export function actionLabel(platform: string, url: string) {
+  const service = services[platform];
+  if (service) return `Open in ${service}`;
+  const host = hostOf(url);
+  return host ? `Open ${host}` : 'Open';
 }
 
 export function initials(name: string) {
