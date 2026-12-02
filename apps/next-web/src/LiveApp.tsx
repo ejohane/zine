@@ -15,7 +15,7 @@ import type { Destination } from './DestinationNav';
 import { BentoFeed } from './HomeFeed';
 import { SpotlightHome } from './SpotlightHome';
 import { BookmarkPage } from './BookmarkPage';
-import { readPageColour, writePageColour } from './bookmark';
+import { bookmarkChange, readPageColour, writePageColour } from './bookmark';
 import { LibraryTabs } from './LibraryTabs';
 import { progress, resumeLabel, safeURL, timestamp } from './model';
 import type { Item, Section } from './model';
@@ -716,6 +716,29 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
       setBusy(false);
     }
   }
+  // The bookmark and finished toggles show their new state at once (the page and the inbox rail
+  // keep it themselves), so these do not take the app's busy lock or wait their turn behind it.
+  // Each reads the item first: a toggle tapped twice quickly must act on what the first one left.
+  async function quietChange(id: string, change: (current: RemoteItem) => Promise<unknown>) {
+    if (!navigator.onLine) throw Error('Connect to save changes.');
+    try {
+      await change(await api.item(id));
+      await refreshItem(id);
+    } catch (error) {
+      if (error instanceof ServiceError && [403, 404, 410].includes(error.status))
+        await forgetDenied(id);
+      throw Error(message(error));
+    }
+  }
+  const setBookmarked = (id: string, on: boolean) =>
+    quietChange(id, async (current) => {
+      const body = bookmarkChange(current, on);
+      if (body) await api.patch(id, body);
+    });
+  const setFinished = (id: string, on: boolean) =>
+    quietChange(id, async (current) => {
+      if (!!current.progress.completedAt !== on) await api.progress(id, { completed: on });
+    });
   async function save(body: unknown) {
     if (offline || busy) throw Error('Connect to save a link.');
     setBusy(true);
@@ -763,6 +786,8 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
             busy={busy}
             offline={offline}
             mutation={mutation}
+            setBookmarked={setBookmarked}
+            setFinished={setFinished}
             open={openBookmark}
             openSheet={navigate}
             hrefFor={bookmarkHref}
@@ -852,16 +877,7 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
                 open={navigate}
                 openPage={openBookmark}
                 hrefFor={bookmarkHref}
-                saveInbox={(id) =>
-                  mutation(
-                    () => api.patch(id, { status: 'saved' }),
-                    id,
-                    'Saved to your Zine.'
-                  ).then(
-                    () => true,
-                    () => false
-                  )
-                }
+                setBookmarked={setBookmarked}
                 openInbox={() => chooseDestination('Inbox')}
               />
             ) : (

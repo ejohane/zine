@@ -154,8 +154,9 @@ function Scaled(props: {
 
 function InboxRail(props: {
   items: CardItem[];
-  saved: ReadonlySet<string>;
-  save: (id: string) => void;
+  /** Bookmarks tapped in the rail this visit: true for filled. */
+  saved: ReadonlyMap<string, boolean>;
+  toggle: (id: string) => void;
   openPage: (id: string) => void;
   hrefFor: (id: string) => string;
   openInbox: () => void;
@@ -195,8 +196,8 @@ function InboxRail(props: {
             key={item.id}
             item={item}
             size="tile"
-            action={props.saved.has(item.id) ? 'bookmarked' : 'bookmark'}
-            onAction={(card) => props.save(card.id)}
+            action={props.saved.get(item.id) ? 'bookmarked' : 'bookmark'}
+            onAction={(card) => props.toggle(card.id)}
             href={props.hrefFor(item.id)}
             onOpen={(card) => props.openPage(card.id)}
           />
@@ -219,7 +220,7 @@ export function SpotlightHome({
   open,
   openPage,
   hrefFor,
-  saveInbox,
+  setBookmarked,
   openInbox,
 }: {
   home: Home | undefined;
@@ -229,12 +230,13 @@ export function SpotlightHome({
   open: (id: string) => void;
   openPage: (id: string) => void;
   hrefFor: (id: string) => string;
-  /** Saves an inbox item; resolves to whether it worked. */
-  saveInbox: (id: string) => Promise<boolean>;
+  /** Turns an item's bookmark on or off; rejects when the change does not go through. */
+  setBookmarked: (id: string, on: boolean) => Promise<void>;
   openInbox: () => void;
 }) {
   const saves = useMemo(() => spotlightItems(home, items, section), [home, items, section]);
-  const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set());
+  const [kept, setKept] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const queue = useRef<Promise<void>>(Promise.resolve());
   const waiting = useMemo(() => inboxCards(inbox, kept).slice(0, 16), [inbox, kept]);
   const shapes = usePostPictureShapes(saves);
   const spreads = toSpreads(saves.map((item) => withShape(item, shapes)));
@@ -271,12 +273,21 @@ export function SpotlightHome({
             <InboxRail
               items={waiting}
               saved={kept}
-              save={(id) => {
-                // The API cannot un-save, so a filled bookmark has nothing left to do.
-                if (kept.has(id)) return;
-                void saveInbox(id).then((ok) => {
-                  if (ok) setKept((previous) => new Set(previous).add(id));
-                });
+              toggle={(id) => {
+                // Filled or emptied at once; put back if the change does not go through.
+                const on = !kept.get(id);
+                const before = kept.get(id);
+                setKept((previous) => new Map(previous).set(id, on));
+                queue.current = queue.current.then(() =>
+                  setBookmarked(id, on).catch(() =>
+                    setKept((previous) => {
+                      const next = new Map(previous);
+                      if (before === undefined) next.delete(id);
+                      else next.set(id, before);
+                      return next;
+                    })
+                  )
+                );
               }}
               openPage={openPage}
               hrefFor={hrefFor}

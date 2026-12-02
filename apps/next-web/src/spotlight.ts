@@ -34,14 +34,12 @@ export function spotlightItems(
 }
 
 /**
- * Inbox items as cards for the sideways rail. Something saved from the rail this visit (`kept`)
- * stays where it was, so its bookmark can show that it is saved.
+ * Inbox items as cards for the sideways rail. Something whose bookmark was tapped in the rail
+ * this visit (`kept`) stays where it was, whatever became of it, so the bookmark can be undone.
  */
-export const inboxCards = (items: RemoteItem[], kept?: ReadonlySet<string>) =>
+export const inboxCards = (items: RemoteItem[], kept?: { has(id: string): boolean }) =>
   cards(
-    items.filter(
-      (item) => !item.archived && (item.status === 'received' || (kept?.has(item.id) ?? false))
-    )
+    items.filter((item) => kept?.has(item.id) || (item.status === 'received' && !item.archived))
   );
 
 /**

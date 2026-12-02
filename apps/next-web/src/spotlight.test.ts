@@ -75,6 +75,8 @@ describe('what Home shows', () => {
   test('something saved from the rail this visit keeps its place', () => {
     const inbox = [saved('a', { status: 'received' }), saved('b'), saved('c')];
     expect(ids(inboxCards(inbox, new Set(['b'])))).toEqual(['a', 'b']);
+    const archived = [saved('a', { status: 'received' }), saved('b', { archived: true })];
+    expect(ids(inboxCards(archived, new Map([['b', false]])))).toEqual(['a', 'b']);
   });
 });
 

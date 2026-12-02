@@ -3,10 +3,12 @@ import {
   NEUTRAL_TINT,
   aboutText,
   actionLabel,
+  bookmarkChange,
   chapterStamp,
   chapterUrl,
   episodeLinks,
   initials,
+  isBookmarked,
   kindOf,
   lengthLabel,
   linkParts,
@@ -298,5 +300,24 @@ describe('page colour setting', () => {
     };
     expect(readPageColour(broken)).toBe(false);
     expect(() => writePageColour(true, broken)).not.toThrow();
+  });
+});
+
+describe('the bookmark toggle', () => {
+  const inbox = { status: 'received', archived: false } as const;
+  const save = { status: 'saved', archived: false } as const;
+  const archived = { status: 'saved', archived: true } as const;
+  test('filled only for a save that is not archived', () => {
+    expect([inbox, save, archived].map(isBookmarked)).toEqual([false, true, false]);
+  });
+  test('on saves an inbox item or brings a save back; off archives a save', () => {
+    expect(bookmarkChange(inbox, true)).toEqual({ status: 'saved' });
+    expect(bookmarkChange(archived, true)).toEqual({ archived: false });
+    expect(bookmarkChange(save, false)).toEqual({ archived: true });
+  });
+  test('nothing to send when it is already there', () => {
+    expect(bookmarkChange(save, true)).toBeNull();
+    expect(bookmarkChange(inbox, false)).toBeNull();
+    expect(bookmarkChange(archived, false)).toBeNull();
   });
 });

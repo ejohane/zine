@@ -260,10 +260,6 @@
 .bm-outline:disabled {
   opacity: 0.5;
 }
-/* The bookmark of something already saved is not dimmed: it is showing that it is saved. */
-.bm-round--state[aria-pressed='true']:disabled {
-  opacity: 1;
-}
 .bm-outline {
   display: inline-flex;
   align-items: center;

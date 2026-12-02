@@ -396,3 +396,21 @@ export function writePageColour(on: boolean, storage?: Pick<Storage, 'setItem'>)
     // Best effort: the choice still holds for this visit.
   }
 }
+
+/** Whether an item's bookmark shows filled: saved, and not put away in the archive. */
+export const isBookmarked = (item: Pick<RemoteItem, 'status' | 'archived'>) =>
+  item.status === 'saved' && !item.archived;
+
+/**
+ * The change that turns an item's bookmark on or off, or null when it is already there. On saves
+ * an inbox item, or brings a save back from the archive. Off archives a save: the API has no way
+ * to un-save one, and archiving is the step that can be undone.
+ */
+export function bookmarkChange(
+  item: Pick<RemoteItem, 'status' | 'archived'>,
+  on: boolean
+): { status: 'saved' } | { archived: boolean } | null {
+  if (on === isBookmarked(item)) return null;
+  if (on) return item.status === 'saved' ? { archived: false } : { status: 'saved' };
+  return item.status === 'saved' ? { archived: true } : null;
+}

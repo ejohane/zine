@@ -10,6 +10,7 @@ import {
   chapterUrl,
   dayLabel,
   episodeLinks,
+  isBookmarked,
   hostOf,
   initials,
   kindOf,
@@ -212,6 +213,8 @@ export function BookmarkPage({
   busy,
   offline,
   mutation,
+  setBookmarked,
+  setFinished,
   open,
   openSheet,
   hrefFor,
@@ -224,6 +227,9 @@ export function BookmarkPage({
   busy: boolean;
   offline: boolean;
   mutation: Mutation;
+  /** Turn the bookmark or the finished tick on or off; rejects with a message when it fails. */
+  setBookmarked: (id: string, on: boolean) => Promise<void>;
+  setFinished: (id: string, on: boolean) => Promise<void>;
   open: (id: string) => void;
   openSheet: (id: string) => void;
   hrefFor: (id: string) => string;
@@ -246,6 +252,11 @@ export function BookmarkPage({
   const [allLinks, setAllLinks] = useState(false);
   const [note, setNote] = useState('');
   const [failure, setFailure] = useState('');
+  // What the two toggles show while their change is on its way: they answer the tap at once and
+  // fall back to the item's real state when the last change lands, or fails.
+  const [shown, setShown] = useState<{ bookmarked?: boolean; finished?: boolean }>({});
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const waiting = useRef({ bookmarked: 0, finished: 0 });
   const [scrolled, setScrolled] = useState(false);
   const lead = useRef<HTMLDivElement>(null);
 
@@ -256,6 +267,8 @@ export function BookmarkPage({
     setNote('');
     setFailure('');
     setLists(undefined);
+    setShown({});
+    waiting.current = { bookmarked: 0, finished: 0 };
   }, [itemId]);
 
   useEffect(() => {
@@ -345,8 +358,27 @@ export function BookmarkPage({
   const host = hostOf(content.url);
   const title = content.title?.trim() || host;
   const length = lengthLabel(content.durationSeconds);
-  const done = !!item.progress.completedAt;
-  const saved = item.status === 'saved';
+  const done = shown.finished ?? !!item.progress.completedAt;
+  const bookmarked = shown.bookmarked ?? isBookmarked(item);
+  const toggle = (key: 'bookmarked' | 'finished', on: boolean) => {
+    const id = item.id;
+    setFailure('');
+    setShown((previous) => ({ ...previous, [key]: on }));
+    waiting.current[key]++;
+    // One at a time and in order, so two quick taps end where the second one pointed.
+    queue.current = queue.current.then(async () => {
+      let problem = '';
+      try {
+        await (key === 'bookmarked' ? setBookmarked : setFinished)(id, on);
+      } catch (error) {
+        problem = error instanceof Error ? error.message : 'Changes could not be saved.';
+      }
+      if (--waiting.current[key] > 0 && !problem) return;
+      if (problem) waiting.current[key] = 0;
+      setShown((previous) => ({ ...previous, [key]: undefined }));
+      if (problem) setFailure(problem);
+    });
+  };
   const position = item.progress.position;
   const left =
     !done && position && item.progress.unit === 'seconds' && content.durationSeconds
@@ -503,22 +535,15 @@ export function BookmarkPage({
             </>
           )}
           <div className="bm-actions" ref={lead}>
-            {/* The API has no way to un-save short of deleting, so on a save this only shows state. */}
             <button
               type="button"
-              className="bm-round bm-round--large bm-round--state"
-              aria-label={saved ? 'Saved' : 'Save'}
-              aria-pressed={saved}
-              disabled={saved || locked}
-              onClick={() =>
-                void act(
-                  () => api.patch(item.id, { status: 'saved' }),
-                  item.id,
-                  'Saved to your Zine.'
-                )
-              }
+              className="bm-round bm-round--large"
+              aria-label={bookmarked ? 'Saved. Tap to archive' : 'Save'}
+              aria-pressed={bookmarked}
+              disabled={offline}
+              onClick={() => toggle('bookmarked', !bookmarked)}
             >
-              <Bookmark aria-hidden fill={saved ? 'currentColor' : 'none'} />
+              <Bookmark aria-hidden fill={bookmarked ? 'currentColor' : 'none'} />
             </button>
             {primary(false)}
             <button
@@ -526,14 +551,8 @@ export function BookmarkPage({
               className="bm-round bm-round--large"
               aria-label={done ? 'Mark as not finished' : 'Mark as finished'}
               aria-pressed={done}
-              disabled={locked || !saved}
-              onClick={() =>
-                void act(
-                  () => api.progress(item.id, { completed: !done }),
-                  item.id,
-                  done ? 'Marked as not finished.' : 'Marked as finished.'
-                )
-              }
+              disabled={offline || !(item.status === 'saved' || bookmarked)}
+              onClick={() => toggle('finished', !done)}
             >
               <Check aria-hidden />
             </button>
