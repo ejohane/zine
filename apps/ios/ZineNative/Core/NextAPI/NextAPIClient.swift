@@ -35,7 +35,8 @@ enum NextContentFilter: String, CaseIterable, Hashable, Sendable {
     }
 }
 
-/// The new API (`apps/api`, `/v1`). Read-only for now: Home is the first screen on it.
+/// The new API (`apps/api`, `/v1`). Home reads through it; the bookmark page's calls, including
+/// its few changes, are in `NextAPIClient+Bookmark.swift`.
 struct NextAPIClient: Sendable {
     typealias TokenProvider = @Sendable () async throws -> String
 
@@ -74,10 +75,31 @@ struct NextAPIClient: Sendable {
     }
 
     func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
-        var components = URLComponents(url: baseURL.appending(path: path), resolvingAgainstBaseURL: false)!
-        if !query.isEmpty { components.queryItems = query }
+        try await send("GET", path, query: query)
+    }
+
+    /// Sends a request with an optional JSON body and decodes the answer. `path` is already
+    /// percent-encoded (see `pathSegment`); query values are encoded here, strictly enough that a
+    /// `+` or `&` inside a value (a URL, a cursor, a creator's name) reaches the server intact.
+    func send<T: Decodable>(
+        _ method: String, _ path: String, query: [URLQueryItem] = [], body: (any Encodable & Sendable)? = nil
+    ) async throws -> T {
+        var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)!
+        var basePath = components.percentEncodedPath
+        if basePath.hasSuffix("/") { basePath.removeLast() }
+        components.percentEncodedPath = basePath + path
+        if !query.isEmpty {
+            components.percentEncodedQueryItems = query.map {
+                URLQueryItem(name: Self.queryEncoded($0.name), value: $0.value.map(Self.queryEncoded))
+            }
+        }
         var request = URLRequest(url: components.url!)
+        request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(body)
+        }
         let token: String
         do {
             token = try await tokenProvider()
@@ -116,6 +138,19 @@ struct NextAPIClient: Sendable {
 }
 
 extension NextAPIClient {
+    private static let queryAllowed = CharacterSet(charactersIn:
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~,")
+    private static let segmentAllowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
+
+    static func queryEncoded(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: queryAllowed) ?? value
+    }
+
+    /// One path segment, with `/` and anything else unsafe in a path percent-encoded.
+    static func pathSegment(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: segmentAllowed) ?? value
+    }
+
     static func describe(_ error: Error) -> String {
         if error is CancellationError { return "cancelled by the app" }
         let error = error as NSError

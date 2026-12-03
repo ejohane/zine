@@ -1,0 +1,371 @@
+import Foundation
+import XCTest
+@testable import ZineCore
+
+final class NextBookmarkAPITests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        NextBookmarkServer.reset { _ in .json(NextBookmarkFixture.item(id: "itm_1")) }
+    }
+
+    // MARK: Decoding
+
+    func testDecodesAFullItemLeniently() throws {
+        let item = try JSONDecoder().decode(NextItem.self, from: Data(NextBookmarkFixture.fullItem.utf8))
+        XCTAssertEqual(item.id, "itm_full")
+        XCTAssertEqual(item.content.id, "cnt_1")
+        XCTAssertEqual(item.content.creator, NextCreator(name: "Lex Fridman", url: "https://www.youtube.com/@lexfridman"))
+        XCTAssertEqual(item.creatorName, "Lex Fridman")
+        XCTAssertEqual(item.content.source, NextSource(name: "Lex Fridman Podcast", url: "https://www.youtube.com/@lexfridman", kind: "channel"))
+        XCTAssertEqual(item.content.chapters, [
+            NextChapter(startSeconds: 0, title: "Introduction"), NextChapter(startSeconds: 244, title: "Origins"),
+        ], "A malformed chapter is dropped, not fatal")
+        XCTAssertEqual(item.content.entities, [NextEntity(name: "OpenAI", kind: "organization"), NextEntity(name: "Sam", kind: nil)])
+        XCTAssertEqual(item.content.topics, ["ai", "startups"])
+        XCTAssertEqual(item.content.publishedAt, "2026-11-20T12:00:00.000Z")
+        XCTAssertEqual(item.context.map(\.text), ["Watch the part about chips"])
+        XCTAssertEqual(item.context.first?.origin, "explicit")
+        XCTAssertEqual(item.occurrences, [
+            NextOccurrence(id: "occ_1", route: "subscription", subscriptionId: "sub_1", createdAt: "2026-11-20T13:00:00.000Z"),
+        ])
+        XCTAssertEqual(item.enrichment.fields, ["title", "creator", "thread"])
+        XCTAssertTrue(item.hasThread)
+        XCTAssertEqual(item.enrichment.components.first?.status, "complete")
+    }
+
+    func testOddEnrichmentValuesDoNotFailTheItem() throws {
+        let json = #"""
+        {"id":"x","status":"received","archived":false,"savedAt":null,
+         "progress":{"position":null,"unit":null,"completedAt":null},
+         "content":{"url":"https://example.com/a","type":"article","platform":"web",
+                    "chapters":"none","entities":{"a":1},"topics":["ok",3],"source":"Example","publishedAt":17},
+         "context":"nope","occurrences":[{"route":"save"},{"nothing":true}],"enrichment":{"fields":[]}}
+        """#
+        let item = try JSONDecoder().decode(NextItem.self, from: Data(json.utf8))
+        XCTAssertNil(item.content.chapters)
+        XCTAssertNil(item.content.entities)
+        XCTAssertEqual(item.content.topics, ["ok"])
+        XCTAssertNil(item.content.source)
+        XCTAssertNil(item.content.publishedAt)
+        XCTAssertEqual(item.context, [])
+        XCTAssertEqual(item.occurrences.map(\.route), ["save"])
+        XCTAssertFalse(item.hasThread)
+        XCTAssertNil(item.creatorName)
+    }
+
+    func testHomeCardsStillDecodeWithoutTheNewFields() throws {
+        let json = #"""
+        {"editionId":"e","generatedAt":null,"sections":[{"id":"recent","kind":"recent","title":"Recent","cards":[
+          {"id":"a","savedAt":null,"progress":{"position":null,"unit":null,"completedAt":null},
+           "content":{"url":"https://x.com/a/status/1","type":"post","creator":"Someone","preview":"Hi","threadPosts":3}}]}]}
+        """#
+        let home = try JSONDecoder().decode(NextHome.self, from: Data(json.utf8))
+        let content = home.sections[0].cards[0].content
+        XCTAssertEqual(content.creator?.name, "Someone")
+        XCTAssertNil(content.creator?.url)
+        XCTAssertEqual(content.threadPosts, 3)
+        XCTAssertNil(content.chapters)
+    }
+
+    // MARK: Requests
+
+    func testItemReadsOneItemWithItsIdEncoded() async throws {
+        _ = try await NextBookmarkServer.client().item(id: "itm_1")
+        XCTAssertEqual(NextBookmarkServer.log, [.init("GET", "/v1/items/itm_1")])
+        _ = try await NextBookmarkServer.client().item(id: "a/b c")
+        XCTAssertEqual(NextBookmarkServer.log.last?.rawPath, "/v1/items/a%2Fb%20c")
+    }
+
+    func testSiblingsAskForTheWebsThreeLists() async throws {
+        NextBookmarkServer.reset { request in
+            .json(#"{"items":[\#(NextBookmarkFixture.item(id: "s-" + (request.query["limit"] ?? "")))],"nextCursor":null}"#)
+        }
+        let pages = try await NextBookmarkServer.client().siblings(creator: "A+B & C", platform: "youtube")
+        XCTAssertEqual(pages.saved.map(\.id), ["s-30"])
+        XCTAssertEqual(pages.feed.map(\.id), ["s-12"])
+        let queries = Set(NextBookmarkServer.log.map(\.query))
+        XCTAssertEqual(queries, [
+            ["creator": "A+B & C", "platform": "youtube", "limit": "30", "completed": "false", "archived": "false"],
+            ["creator": "A+B & C", "platform": "youtube", "limit": "12", "status": "received"],
+            ["creator": "A+B & C", "platform": "youtube", "limit": "12", "completed": "true"],
+        ])
+        XCTAssertTrue(NextBookmarkServer.log.allSatisfy { $0.method == "GET" && $0.path == "/v1/items" })
+        XCTAssertTrue(
+            NextBookmarkServer.log[0].rawQuery.contains("creator=A%2BB%20%26%20C"),
+            "A + in a value must not arrive as a space")
+    }
+
+    func testURLLookupTriesSavesThenTheInbox() async throws {
+        NextBookmarkServer.reset { request in
+            request.query["status"] == "received"
+                ? .json(#"{"items":[\#(NextBookmarkFixture.item(id: "inbox", status: "received"))],"nextCursor":null}"#)
+                : .json(#"{"items":[],"nextCursor":null}"#)
+        }
+        let url = "https://www.youtube.com/watch?v=abcdefghijk&t=10"
+        let found = try await NextBookmarkServer.client().item(matchingURL: url)
+        XCTAssertEqual(found?.id, "inbox")
+        XCTAssertEqual(NextBookmarkServer.log.map(\.query), [
+            ["url": url, "status": "saved", "limit": "1"],
+            ["url": url, "status": "received", "limit": "1"],
+        ])
+
+        NextBookmarkServer.reset { _ in .json(#"{"items":[\#(NextBookmarkFixture.item(id: "saved"))],"nextCursor":null}"#) }
+        let saved = try await NextBookmarkServer.client().item(matchingURL: url)
+        XCTAssertEqual(saved?.id, "saved")
+        XCTAssertEqual(NextBookmarkServer.log.count, 1)
+
+        NextBookmarkServer.reset { _ in .json(#"{"items":[],"nextCursor":null}"#) }
+        let none = try await NextBookmarkServer.client().item(matchingURL: url)
+        XCTAssertNil(none)
+
+        NextBookmarkServer.reset { _ in .error(422, code: "unsafe_url") }
+        let unsafe = try await NextBookmarkServer.client().item(matchingURL: "http://localhost/x")
+        XCTAssertNil(unsafe, "A link the server cannot identify matches nothing")
+        XCTAssertEqual(NextBookmarkServer.log.count, 1)
+    }
+
+    func testChangesSendExactBodies() async throws {
+        NextBookmarkServer.reset { request in
+            request.path.hasSuffix("/context")
+                ? .json(#"{"id":"ctx_1","text":"Good bit","origin":"explicit","contributor":"user","createdAt":"2026-12-03T00:00:00Z"}"#, status: 201)
+                : .json(NextBookmarkFixture.item(id: "itm_1"))
+        }
+        let client = NextBookmarkServer.client()
+        try await client.setStatusSaved(itemID: "itm_1")
+        try await client.setArchived(itemID: "itm_1", true)
+        try await client.setArchived(itemID: "itm_1", false)
+        try await client.setCompleted(itemID: "itm_1", true)
+        let entry = try await client.addNote(itemID: "itm_1", text: "Good bit")
+        XCTAssertEqual(entry.id, "ctx_1")
+        XCTAssertEqual(NextBookmarkServer.allRequests, [
+            .init("PATCH", "/v1/items/itm_1", body: #"{"status":"saved"}"#),
+            .init("PATCH", "/v1/items/itm_1", body: #"{"archived":true}"#),
+            .init("PATCH", "/v1/items/itm_1", body: #"{"archived":false}"#),
+            .init("PATCH", "/v1/items/itm_1/progress", body: #"{"completed":true}"#),
+            .init("POST", "/v1/items/itm_1/context", body: #"{"origin":"explicit","text":"Good bit"}"#),
+        ])
+        XCTAssertTrue(NextBookmarkServer.allRequests.allSatisfy { $0.contentType == "application/json" })
+    }
+
+    func testMaterialDecodesTheValueAsTheCallersType() async throws {
+        struct Thread: Decodable, Equatable {
+            struct Post: Decodable, Equatable { var id: String; var text: String? }
+            var selectedId: String?
+            var posts: [Post]
+        }
+        NextBookmarkServer.reset { _ in
+            .json(#"{"field":"thread","value":{"selectedId":"2","posts":[{"id":"1","text":"a"},{"id":"2"}]},"provenance":{"method":"x_api"}}"#)
+        }
+        let thread: Thread = try await NextBookmarkServer.client().material(itemID: "itm_1", field: "thread")
+        XCTAssertEqual(thread, Thread(selectedId: "2", posts: [.init(id: "1", text: "a"), .init(id: "2", text: nil)]))
+        XCTAssertEqual(NextBookmarkServer.log, [.init("GET", "/v1/items/itm_1/thread")])
+
+        NextBookmarkServer.reset { _ in .error(404, code: "material_unavailable") }
+        do {
+            _ = try await NextBookmarkServer.client().material(itemID: "itm_1", field: "thread", as: Thread.self)
+            XCTFail("Expected an error")
+        } catch let NextAPIError.service(status, code, _, _) {
+            XCTAssertEqual(status, 404)
+            XCTAssertEqual(code, "material_unavailable")
+        }
+    }
+
+    // MARK: Rules
+
+    func testTheBookmarkToggle() {
+        // As `bookmark.test.ts` ("the bookmark toggle").
+        let inbox = (status: "received", archived: false)
+        let save = (status: "saved", archived: false)
+        let archived = (status: "saved", archived: true)
+        XCTAssertEqual([inbox, save, archived].map { NextBookmarkChange.isBookmarked(status: $0.status, archived: $0.archived) }, [false, true, false])
+        XCTAssertEqual(NextBookmarkChange.change(status: inbox.status, archived: inbox.archived, on: true), NextItemPatch(status: "saved"))
+        XCTAssertEqual(NextBookmarkChange.change(status: archived.status, archived: archived.archived, on: true), NextItemPatch(archived: false))
+        XCTAssertEqual(NextBookmarkChange.change(status: save.status, archived: save.archived, on: false), NextItemPatch(archived: true))
+        XCTAssertNil(NextBookmarkChange.change(status: save.status, archived: save.archived, on: true))
+        XCTAssertNil(NextBookmarkChange.change(status: inbox.status, archived: inbox.archived, on: false))
+        XCTAssertNil(NextBookmarkChange.change(status: archived.status, archived: archived.archived, on: false))
+    }
+
+    func testPageColourOnlyCountsWithThePageOn() {
+        XCTAssertEqual(NextBookmarkPreference.key, "zine.nextBookmark.enabled")
+        XCTAssertEqual(NextBookmarkPreference.pageColourKey, "zine.nextBookmark.pageColour")
+        XCTAssertTrue(NextBookmarkPreference.usesPageColour(pageEnabled: true, colourEnabled: true))
+        XCTAssertFalse(NextBookmarkPreference.usesPageColour(pageEnabled: true, colourEnabled: false))
+        XCTAssertFalse(NextBookmarkPreference.usesPageColour(pageEnabled: false, colourEnabled: true))
+        XCTAssertFalse(NextBookmarkPreference.usesPageColour(pageEnabled: false, colourEnabled: false))
+    }
+}
+
+// MARK: - Test server
+
+/// Answers requests to `https://bookmark.invalid` from a handler and records each one.
+final class NextBookmarkServer: URLProtocol, @unchecked Sendable {
+    struct Request: Hashable, CustomStringConvertible {
+        var method: String
+        /// Percent-decoded.
+        var path: String
+        var rawPath = ""
+        var query: [String: String] = [:]
+        var rawQuery = ""
+        /// The JSON body with sorted keys.
+        var body: String?
+        var contentType: String?
+
+        init(_ method: String, _ path: String, query: [String: String] = [:], body: String? = nil) {
+            self.method = method
+            self.path = path
+            self.query = query
+            self.body = body
+        }
+
+        // Compared on what the tests assert; the raw forms and headers are checked separately.
+        static func == (a: Request, b: Request) -> Bool {
+            a.method == b.method && a.path == b.path && a.query == b.query && a.body == b.body
+        }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(method)
+            hasher.combine(path)
+        }
+
+        var description: String {
+            "\(method) \(path)\(query.isEmpty ? "" : " \(query)")\(body.map { " \($0)" } ?? "")"
+        }
+    }
+
+    struct Response {
+        var status: Int
+        var body: String
+        var delay: TimeInterval = 0
+
+        static func json(_ body: String, status: Int = 200, delay: TimeInterval = 0) -> Response {
+            Response(status: status, body: body, delay: delay)
+        }
+
+        /// Every answer carries the request id `req-9`.
+        static func error(_ status: Int, code: String = "failed", message: String = "It failed") -> Response {
+            Response(status: status, body: #"{"error":{"code":"\#(code)","message":"\#(message)"}}"#)
+        }
+    }
+
+    typealias Handler = @Sendable (Request) -> Response
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var handler: Handler = { _ in .error(500) }
+    nonisolated(unsafe) private static var requests: [Request] = []
+
+    static func reset(_ handler: @escaping Handler) {
+        lock.withLock {
+            self.handler = handler
+            requests = []
+        }
+    }
+
+    /// Every request since the last reset, in arrival order.
+    static var log: [Request] { lock.withLock { requests } }
+    static var allRequests: [Request] { log }
+
+    static func client() -> NextAPIClient {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [NextBookmarkServer.self]
+        return NextAPIClient(
+            baseURL: URL(string: "https://bookmark.invalid")!, tokenProvider: { "token" },
+            session: URLSession(configuration: configuration))
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "bookmark.invalid" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let url = request.url!
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+        var recorded = Request(request.httpMethod ?? "GET", components.path)
+        recorded.rawPath = components.percentEncodedPath
+        recorded.rawQuery = components.percentEncodedQuery ?? ""
+        for item in components.queryItems ?? [] { recorded.query[item.name] = item.value ?? "" }
+        recorded.contentType = request.value(forHTTPHeaderField: "Content-Type")
+        if let data = Self.body(of: request),
+           let object = try? JSONSerialization.jsonObject(with: data),
+           let sorted = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) {
+            recorded.body = String(decoding: sorted, as: UTF8.self)
+        }
+        let handler = Self.lock.withLock {
+            Self.requests.append(recorded)
+            return Self.handler
+        }
+        let answer = handler(recorded)
+        let deliver = { [self] in
+            let response = HTTPURLResponse(
+                url: url, statusCode: answer.status, httpVersion: nil, headerFields: ["x-request-id": "req-9"])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(answer.body.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+        if answer.delay > 0 {
+            DispatchQueue.global().asyncAfter(deadline: .now() + answer.delay, execute: deliver)
+        } else {
+            deliver()
+        }
+    }
+
+    override func stopLoading() {}
+
+    private static func body(of request: URLRequest) -> Data? {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return nil }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count <= 0 { break }
+            data.append(buffer, count: count)
+        }
+        return data
+    }
+}
+
+enum NextBookmarkFixture {
+    static func item(
+        id: String, status: String = "saved", archived: Bool = false, completed: Bool = false,
+        title: String = "Title", creator: String? = "Maker", platform: String? = "youtube"
+    ) -> String {
+        let creatorJSON = creator.map { #","creator":{"name":"\#($0)"}"# } ?? ""
+        let platformJSON = platform.map { #","platform":"\#($0)""# } ?? ""
+        let completedAt = completed ? #""2026-12-01T00:00:00.000Z""# : "null"
+        return #"""
+        {"id":"\#(id)","status":"\#(status)","archived":\#(archived),"revision":1,
+         "createdAt":"2026-11-01T00:00:00.000Z","savedAt":null,"updatedAt":"2026-11-01T00:00:00.000Z",
+         "progress":{"position":null,"unit":null,"completedAt":\#(completedAt),"updatedAt":null},
+         "content":{"id":"cnt_\#(id)","url":"https://example.com/\#(id)","type":"video","title":"\#(title)"\#(creatorJSON)\#(platformJSON)},
+         "context":[],"tags":[],"collectionIds":[],"occurrences":[],"enrichment":{"fields":{},"components":[]}}
+        """#
+    }
+
+    /// Shaped like `getItem` in `apps/api/src/items.ts`.
+    static let fullItem = #"""
+    {"id":"itm_full","status":"saved","archived":false,"createdAt":"2026-11-20T13:00:00.000Z",
+     "ingestedAt":"2026-11-20T13:00:00.000Z","savedAt":"2026-11-21T08:00:00.000Z","updatedAt":"2026-11-21T08:00:00.000Z",
+     "revision":4,
+     "content":{"id":"cnt_1","url":"https://www.youtube.com/watch?v=abcdefghijk","platform":"youtube","type":"video",
+       "title":"A long talk","creator":{"name":"Lex Fridman","url":"https://www.youtube.com/@lexfridman"},
+       "creatorImageUrl":"https://yt3.ggpht.com/a.jpg","thumbnail":"https://i.ytimg.com/vi/abcdefghijk/hq.jpg",
+       "description":"About things\n0:00 Introduction","summary":"A summary","durationSeconds":7380,
+       "source":{"name":"Lex Fridman Podcast","url":"https://www.youtube.com/@lexfridman","kind":"channel"},
+       "chapters":[{"startSeconds":0,"title":"Introduction"},{"title":"No start"},{"startSeconds":244,"title":"Origins"}],
+       "entities":[{"name":"OpenAI","kind":"organization"},{"name":"Sam"}],
+       "topics":["ai","startups"],"publishedAt":"2026-11-20T12:00:00.000Z","language":"en"},
+     "context":[{"id":"ctx_1","text":"Watch the part about chips","origin":"explicit","contributor":"user:1",
+       "createdAt":"2026-11-21T09:00:00.000Z","updatedAt":"2026-11-21T09:00:00.000Z"}],
+     "tags":["later"],"collectionIds":[],
+     "progress":{"position":120,"unit":"seconds","completedAt":null,"updatedAt":"2026-11-21T10:00:00.000Z"},
+     "enrichment":{"fields":{
+       "title":{"contributionId":"c1","category":"source","provenance":{"method":"youtube_api"}},
+       "creator":{"contributionId":"c2","category":"source","provenance":{}},
+       "thread":{"contributionId":"c3","category":"enrichment","provenance":{"coverage":"full"}}},
+       "components":[{"component":"metadata","status":"complete","reasonCode":null}]},
+     "occurrences":[{"id":"occ_1","route":"subscription","inputUrl":null,"contributor":"system",
+       "subscriptionId":"sub_1","createdAt":"2026-11-20T13:00:00.000Z"}]}
+    """#
+}
