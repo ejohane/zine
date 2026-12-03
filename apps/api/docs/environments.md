@@ -32,6 +32,10 @@ Then `bun run --cwd apps/next-web dev` and open http://localhost:5194/next/. The
 forwards `/v1` to :8890 and adds the local token, so there is no Clerk sign-in locally; that code
 exists only in the dev server and `import.meta.env.DEV` branches, never in a build.
 
+- The repository's `bun run dev:worktree` (native app) starts `local:dev` itself on a free port
+  (`NEXT_API_PORT`, from 8900), pulls this copy first if it is missing and `CLOUDFLARE_API_TOKEN`
+  is set, and builds the Debug app with that address and the local token. The app accepts the
+  token only in Debug builds and only for a loopback `http` address.
 - `wrangler.local.jsonc` has no production database, bucket, AI, vector index, routes, schedules or
   provider secrets. Semantic search and provider ingestion don't work locally; keyword search does.
 - The local token belongs to the account with the most saves in the backup (Erik's).

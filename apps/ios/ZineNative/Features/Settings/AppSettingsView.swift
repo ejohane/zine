@@ -52,6 +52,7 @@ struct AppSettingsView: View {
     @State private var store = SettingsStore()
     @State private var isShowingSourcesReplay = false
     @AppStorage(PodcastPlayer.preferenceKey) private var podcastPlayer = PodcastPlayer.overcast.rawValue
+    @AppStorage(NextHomePreference.key) private var usesNextHome = false
 
     init(
         client: APIClient,
@@ -119,6 +120,16 @@ struct AppSettingsView: View {
                         }
                         .accessibilityIdentifier("settings-podcast-player")
                         Text("Used for episodes from followed feeds. Original podcast share links keep opening in their original app.")
+                            .font(.caption)
+                            .foregroundStyle(ZineTheme.secondaryText)
+                    }
+                    .padding(20)
+                    .background(ZineTheme.surface, in: .rect(cornerRadius: 22))
+                    VStack(alignment: .leading, spacing: 10) {
+                        Toggle("New Home (preview)", isOn: $usesNextHome)
+                            .tint(ZineTheme.brandAccent)
+                            .accessibilityIdentifier("settings-next-home")
+                        Text("Home from the new Zine service, as on the web. Read-only for now: a card opens the original.")
                             .font(.caption)
                             .foregroundStyle(ZineTheme.secondaryText)
                     }

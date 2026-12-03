@@ -1,0 +1,58 @@
+import CoreGraphics
+import XCTest
+@testable import ZineCore
+
+final class NextHomeLayoutTests: XCTestCase {
+    func testPhoneWidthStacksAtHomesTypeScale() {
+        let layout = NextHomeLayout(pageWidth: 390)
+        XCTAssertFalse(layout.twoColumns)
+        XCTAssertEqual(layout.margin, 16)
+        let block = layout.block(1)
+        XCTAssertFalse(block.heroOnRight, "Stacked blocks never swap sides")
+        XCTAssertEqual(block.heroWidth, 358)
+        XCTAssertEqual(block.rowScale, 0.88, accuracy: 0.0001)
+        XCTAssertEqual(layout.heroStage(block, rowCount: 3), NextCardDesign.stage * 0.88, accuracy: 0.01)
+    }
+
+    func testTabletWidthsKeepTwoColumnsAndSwapSides() {
+        for width: CGFloat in [600, 676, 1000, 1366] {
+            let layout = NextHomeLayout(pageWidth: width)
+            XCTAssertTrue(layout.twoColumns, "\(width)")
+            let first = layout.block(0), second = layout.block(1)
+            XCTAssertFalse(first.heroOnRight)
+            XCTAssertTrue(second.heroOnRight)
+            XCTAssertGreaterThan(first.heroWidth, first.rowsWidth)
+            XCTAssertEqual(first.heroWidth + first.gap + first.rowsWidth, layout.content, accuracy: 0.001)
+            XCTAssertLessThanOrEqual(first.heroScale, first.rowScale)
+        }
+    }
+
+    func testBigCardBesideThreeRowsIsAsTallAsTheList() {
+        let layout = NextHomeLayout(pageWidth: 1000)
+        let block = layout.block(0)
+        let stage = layout.heroStage(block, rowCount: 3)
+        XCTAssertEqual(stage + NextCardDesign.largeText * block.heroScale,
+                       layout.rowsHeight(3, scale: block.rowScale), accuracy: 0.001)
+        XCTAssertEqual(layout.heroStage(block, rowCount: 1), min(block.heroWidth * 9 / 16,
+                       NextCardDesign.stage * block.heroOwnScale), accuracy: 0.001)
+    }
+
+    func testAFoldFallsBetweenTheColumns() {
+        let layout = NextHomeLayout(pageWidth: 1020, fold: 500...520)
+        let first = layout.block(0), second = layout.block(1)
+        XCTAssertEqual(first.heroWidth, 440)
+        XCTAssertEqual(first.rowsWidth, 440)
+        XCTAssertEqual(layout.margin + first.heroWidth + NextHomeLayout.foldClearance, 500)
+        XCTAssertEqual(first.gap, 44)
+        XCTAssertTrue(second.heroOnRight)
+
+        let uneven = NextHomeLayout(pageWidth: 1020, fold: 600...620)
+        XCTAssertEqual(uneven.block(0).heroWidth, 540)
+        XCTAssertEqual(uneven.block(1).heroWidth, 340, "A flipped block's big card takes the right side")
+
+        let nearEdge = NextHomeLayout(pageWidth: 1020, fold: 250...270)
+        XCTAssertNil(nearEdge.foldColumns)
+        XCTAssertTrue(nearEdge.twoColumns)
+        XCTAssertNil(NextHomeLayout(pageWidth: 400, fold: 190...210).foldColumns)
+    }
+}

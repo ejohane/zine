@@ -85,6 +85,10 @@
 	</array>
 	<key>ZINEAPIBaseURL</key>
 	<string>$(ZINE_API_BASE_URL)</string>
+	<key>ZINENextAPIBaseURL</key>
+	<string>$(ZINE_NEXT_API_BASE_URL)</string>
+	<key>ZINENextAPILocalToken</key>
+	<string>$(ZINE_NEXT_API_LOCAL_TOKEN)</string>
 	<key>ZINEClerkPublishableKey</key>
 	<string>$(ZINE_CLERK_PUBLISHABLE_KEY)</string>
 	<key>ZINEGoogleClientID</key>

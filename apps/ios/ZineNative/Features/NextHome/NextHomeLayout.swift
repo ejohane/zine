@@ -1,0 +1,114 @@
+import CoreGraphics
+
+/// Home's layout for a page width, after `apps/next-web` (`SpotlightHome.tsx`,
+/// `spotlight-home.css`). It depends on the page, never the device model, so every iPhone Duo
+/// posture and rotation gets what its screen has room for: a big card beside three rows, or
+/// stacked over them. A fold running top to bottom falls in the gap between the columns.
+struct NextHomeLayout: Equatable {
+    /// Home draws cards a little under their designed size (Erik, 28 Nov 2026).
+    static let typeScale: CGFloat = 0.88
+    static let rowMax: CGFloat = 1.25
+    static let heroMax: CGFloat = 1.7
+    /// Space kept between content and a fold.
+    static let foldClearance: CGFloat = 12
+    /// The narrowest column worth splitting at a fold.
+    static let foldColumnMin: CGFloat = 260
+
+    let pageWidth: CGFloat
+    /// A fold running top to bottom, in page coordinates.
+    var fold: ClosedRange<CGFloat>? = nil
+
+    /// One block's columns and magnification.
+    struct Block: Equatable {
+        var twoColumns: Bool
+        /// The big card's column, and whether it sits on the right.
+        var heroWidth: CGFloat
+        var heroOnRight: Bool
+        var rowsWidth: CGFloat
+        var gap: CGFloat
+        var rowScale: CGFloat
+        var heroScale: CGFloat
+        /// The big card's magnification were it drawn whole.
+        var heroOwnScale: CGFloat
+    }
+
+    var margin: CGFloat { pageWidth > 900 ? 48 : pageWidth > 520 ? 24 : 16 }
+    var content: CGFloat { max(0, pageWidth - 2 * margin) }
+
+    /// The columns either side of the fold, when both have room.
+    var foldColumns: (left: CGFloat, right: CGFloat)? {
+        guard let fold else { return nil }
+        let left = fold.lowerBound - Self.foldClearance - margin
+        let right = pageWidth - margin - fold.upperBound - Self.foldClearance
+        return left >= Self.foldColumnMin && right >= Self.foldColumnMin ? (left, right) : nil
+    }
+
+    /// Only a page as narrow as a phone stacks the big card over its rows.
+    var twoColumns: Bool { foldColumns != nil || content > 540 }
+    /// Between blocks, and around the inbox rail.
+    var blockGap: CGFloat { pageWidth <= 520 ? 44 : content <= 720 ? 56 : 72 }
+    /// Above each list row after the first, under its dividing line.
+    var rowTop: CGFloat { pageWidth <= 520 ? 20 : 28 }
+    let rowBottom: CGFloat = 6
+    var tabsBottom: CGFloat { pageWidth <= 900 ? 28 : 40 }
+    var tileScale: CGFloat { pageWidth <= 520 ? 0.9 : 0.95 }
+
+    /// Magnification for a card given `width`: never under the designed size (before Home's type
+    /// scale), never over `limit`.
+    static func fit(_ width: CGFloat, _ limit: CGFloat) -> CGFloat {
+        min(limit, max(1, width / NextCardDesign.wide)) * typeScale
+    }
+
+    /// Block `index` swaps sides with the one before it.
+    func block(_ index: Int) -> Block {
+        let flipped = index % 2 == 1
+        let hero: CGFloat, rows: CGFloat, gap: CGFloat
+        if let sides = foldColumns {
+            (hero, rows) = flipped ? (sides.right, sides.left) : (sides.left, sides.right)
+            gap = content - sides.left - sides.right
+        } else if twoColumns {
+            gap = content <= 720 ? 28 : min(112, max(40, content * 0.06))
+            let share: CGFloat = content <= 720 ? 1.15 / 2.15 : 1.25 / 2.25
+            hero = (content - gap) * share
+            rows = content - gap - hero
+        } else {
+            (hero, rows) = (content, content)
+            gap = min(112, max(40, content * 0.06))
+        }
+        let rowScale = Self.fit(rows, Self.rowMax)
+        let own = Self.fit(hero, Self.heroMax)
+        return Block(
+            twoColumns: twoColumns, heroWidth: hero, heroOnRight: twoColumns && flipped,
+            rowsWidth: rows, gap: gap, rowScale: rowScale,
+            // The big card's type matches the rows' (Erik, 2 Dec 2026).
+            heroScale: min(own, rowScale), heroOwnScale: own)
+    }
+
+    func rowsHeight(_ count: Int, scale: CGFloat) -> CGFloat {
+        guard count > 0 else { return 0 }
+        return CGFloat(count) * NextCardDesign.row * scale + CGFloat(count - 1) * (rowTop + rowBottom + 1)
+    }
+
+    /// The big card's picture height. Beside a full list of three the card is exactly as tall as
+    /// the list; otherwise the picture keeps the size it would have if the card were magnified whole.
+    func heroStage(_ block: Block, rowCount: Int) -> CGFloat {
+        if block.twoColumns, rowCount >= 3 {
+            let matched = rowsHeight(3, scale: block.rowScale) - NextCardDesign.largeText * block.heroScale
+            if matched > 80 * block.heroScale { return matched }
+        }
+        return min(block.heroWidth * 9 / 16, NextCardDesign.stage * block.heroOwnScale)
+    }
+}
+
+/// Designed card sizes, in the web cards' units.
+enum NextCardDesign {
+    static let wide: CGFloat = 392
+    static let large: CGFloat = 368
+    static let stage: CGFloat = wide * 9 / 16
+    /// What a large card holds under its picture.
+    static let largeText: CGFloat = large - stage
+    /// A list row on Home: the compact card plus room between its text and footer.
+    static let row: CGFloat = 84 + 20
+    static let tileWidth: CGFloat = 188
+    static let tileHeight: CGFloat = 258
+}

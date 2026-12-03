@@ -151,6 +151,15 @@ share sheet-specific semantic roles. Sheets keep native rounding, drag indicator
 and medium/large detents. Standalone reader sheets use neutral charcoal and do
 not extract creator colors. System share sheets retain their native appearance.
 
+## Screens rebuilt on the new backend
+
+The app is being replaced screen by screen with screens that read only the new API
+(`apps/api`, `/v1`, client in `ZineNative/Core/NextAPI`), starting with Home. Their design
+follows the web experiment channel (`apps/next-web`) and the Zine Next "Ember" language in
+`packages/next-design/DESIGN.md`. They use `ZineNative/Core/ZineNextTokens.swift`, which
+`bun run --cwd packages/next-design generate` writes from `tokens.json`; never edit it by hand.
+These screens do not mix `ZineTheme` roles with Ember tokens, and older screens keep `ZineTheme`.
+
 ## Verification
 
 When changing a semantic role or applying the palette to a new screen:

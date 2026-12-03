@@ -14,7 +14,7 @@
     "local:reset": "bun run scripts/local-data.ts reset",
     "local:token": "bun run scripts/local-data.ts token",
     "preview": "bun run scripts/preview.ts",
-    "local:dev": "bunx wrangler@4.158.0 dev --config wrangler.local.jsonc --persist-to .local-data/dev/state --port 8890",
+    "local:dev": "bunx wrangler@4.158.0 dev --config wrangler.local.jsonc --persist-to .local-data/dev/state --port ${NEXT_API_PORT:-8890} --inspector-port ${NEXT_API_INSPECTOR_PORT:-9229}",
     "deploy": "bunx wrangler@4.158.0 deploy",
     "cli": "bun run scripts/zine.ts",
     "doctor": "bun run scripts/doctor.ts"

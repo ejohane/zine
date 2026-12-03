@@ -1,4 +1,9 @@
 ZINE_API_BASE_URL = https:/$()/api.myzine.app
+// The new API (apps/api, /v1). Screens rebuilt on the new backend call only this.
+ZINE_NEXT_API_BASE_URL = https:/$()/api-next.myzine.app
+// Set only by scripts/ios-simulator.sh for a local apps/api copy; Debug builds use it for a
+// loopback ZINE_NEXT_API_BASE_URL only. Never set it here.
+ZINE_NEXT_API_LOCAL_TOKEN =
 ZINE_CLERK_PUBLISHABLE_KEY = pk_live_Y2xlcmsubXl6aW5lLmFwcCQ
 ZINE_GOOGLE_CLIENT_ID = 973421703522-58dfb15bdqdhvhs2r9tt88ubgg45dkq1.apps.googleusercontent.com
 ZINE_GOOGLE_REVERSED_CLIENT_ID = com.googleusercontent.apps.973421703522-58dfb15bdqdhvhs2r9tt88ubgg45dkq1

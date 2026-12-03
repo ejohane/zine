@@ -26,7 +26,8 @@ Mockup canvas (private to Erik): <https://claude.ai/artifact/PXyjQy6YbHiQ4vWRhaf
 - `generated/tokens.css`: CSS custom properties (`--zn-*`) using `light-dark()`; set
   `data-theme="light"` or `"dark"` on `:root` to force a mode.
 - `generated/ZineNextTokens.swift`: adaptive SwiftUI colors and type, radius, size and space
-  constants. It has not been compiled yet; verify it when `apps/next-ios` first adopts it.
+  constants. The same file is also written to `apps/ios/ZineNative/Core/ZineNextTokens.swift`,
+  where the native app compiles it (first built 2 Dec 2026, for the native Home on `/v1`).
 
 `bun test` fails if the generated files are stale or a text/background pair drops below 4.5:1.
 
@@ -265,4 +266,4 @@ with a real account.
 - Reader body text has not been revisited since the move to Inter.
 - Inter comes from Google Fonts in the mockups and gallery; bundling for web and iOS is undecided.
 - Save dates in the mockups are invented; the sample data has none. The footer action does nothing yet.
-- `ZineNextTokens.swift` has never been compiled, and there is no SwiftUI version of the cards.
+- There is no SwiftUI version of the cards yet. The native app has no Inter font: it falls back to the system font.

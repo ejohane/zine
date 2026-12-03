@@ -75,6 +75,7 @@
   - Computes an available worker port (default range `8700-8799`)
   - Provisions sanitized production D1 and article bodies when local state is absent; otherwise preserves local edits
   - Applies local D1 migrations
+  - Starts the new API (`apps/api` `local:dev`) on its cleaned local copy for native screens rebuilt on `/v1`; see `apps/api/docs/environments.md`
   - Never copies or symlinks Worker secrets from the main worktree
   - Detects the current Tailscale IPv4 when available for web and physical-device API access
   - Falls back to `localhost` when Tailscale is unavailable

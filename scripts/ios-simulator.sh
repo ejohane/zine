@@ -88,6 +88,8 @@ if [[ "${ZINE_SKIP_IOS_BUILD:-0}" != "1" ]]; then
     -derivedDataPath "$derived_data_path" \
     -quiet \
     "ZINE_API_BASE_URL=${ZINE_LOCAL_API_URL:?Start with bun run dev:worktree to select a local API}" \
+    "ZINE_NEXT_API_BASE_URL=${ZINE_NEXT_LOCAL_API_URL:?Start with bun run dev:worktree to select a local new API}" \
+    "ZINE_NEXT_API_LOCAL_TOKEN=${ZINE_NEXT_API_LOCAL_TOKEN:-}" \
     "${local_api_build_settings[@]}" \
     build &
   build_pid=$!
@@ -109,6 +111,12 @@ if [[ "$installed_api_url" != "${ZINE_LOCAL_API_URL:?Start with bun run dev:work
   exit 1
 fi
 echo "Verified installed native API: $installed_api_url"
+installed_next_api_url="$(/usr/libexec/PlistBuddy -c 'Print :ZINENextAPIBaseURL' "$installed_app_path/Info.plist")"
+if [[ "$installed_next_api_url" != "${ZINE_NEXT_LOCAL_API_URL:?Start with bun run dev:worktree}" ]]; then
+  echo "Installed app's new API does not match this local stack. Rebuild without ZINE_SKIP_IOS_BUILD." >&2
+  exit 1
+fi
+echo "Verified installed native new API: $installed_next_api_url"
 installed_extension_api_url="$(/usr/libexec/PlistBuddy -c 'Print :ZINEAPIBaseURL' "$installed_app_path/PlugIns/Zine.appex/Info.plist")"
 if [[ "$installed_extension_api_url" != "${ZINE_LOCAL_API_URL:?Start with bun run dev:worktree}" ]]; then
   echo "Installed share extension API does not match this local stack. Rebuild without ZINE_SKIP_IOS_BUILD." >&2

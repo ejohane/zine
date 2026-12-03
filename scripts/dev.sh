@@ -15,8 +15,9 @@ set -e
 #   3. Requires real Clerk authentication; never copies Worker secrets
 #   4. Generates web .env.local with a reachable API URL
 #   5. Starts a public dev proxy when non-localhost access is needed
-#   6. Builds, installs, and launches the native iOS app in Apple Simulator
-#   7. Starts all services via turbo
+#   6. Starts the new API (apps/api) on its cleaned local copy, for screens rebuilt on /v1
+#   7. Builds, installs, and launches the native iOS app in Apple Simulator
+#   8. Starts all other services via turbo
 #
 # USAGE:
 #   bun run dev:worktree                                # Normal usage
@@ -121,6 +122,10 @@ fi
 WORKER_INSPECTOR_PORT=$(find_available_port_from $((9200 + PORT_OFFSET)))
 X_ARCHIVE_INSPECTOR_PORT=$(find_available_port_from $((9300 + PORT_OFFSET)))
 X_ARCHIVE_PORT=$(find_available_port_from "${X_ARCHIVE_PORT:-8890}")
+# The new API (apps/api, /v1). Native screens rebuilt on the new backend read it on loopback.
+NEXT_API_PORT=$(find_available_port_from "${ZINE_NEXT_API_PORT:-$((8900 + PORT_OFFSET))}")
+NEXT_API_INSPECTOR_PORT=$(find_available_port_from $((9400 + PORT_OFFSET)))
+NEXT_API_URL="http://localhost:$NEXT_API_PORT"
 
 # Web port: 5173 for main, 8200+ for worktrees
 if [ "$WORKTREE_PATH" = "$MAIN_WORKTREE" ]; then
@@ -159,6 +164,7 @@ else
   echo "   API:      $API_BASE_URL"
   echo "   Web:      http://localhost:$WEB_PORT"
 fi
+echo "   New API:  $NEXT_API_URL (apps/api, cleaned local copy)"
 
 # Port conflict detection is now handled above in find_available_port
 
@@ -177,6 +183,27 @@ if [ -d "$STATE_DIR" ]; then
     else
         echo "   ✓ Database schema up to date"
     fi
+fi
+
+# -----------------------------------------------------------------------------
+# New API data: a cleaned copy of the nightly backup (apps/api/docs/environments.md).
+# Pulled only when absent; local edits are kept. Production is never read directly.
+# -----------------------------------------------------------------------------
+NEXT_API_DATA="apps/api/.local-data/dev"
+NEXT_API_TOKEN=""
+if [ ! -f "$NEXT_API_DATA/token" ]; then
+    if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+        echo "   📦 Pulling the new API's cleaned local copy (bun run local:pull)..."
+        if ! bun run --cwd apps/api local:pull; then
+            echo "   ⚠️  local:pull failed; screens on the new API will show a connection error."
+        fi
+    else
+        echo "   ⚠️  No new API copy. Run 'bun run --cwd apps/api local:pull' with CLOUDFLARE_API_TOKEN set;"
+        echo "      until then, screens on the new API show a connection error."
+    fi
+fi
+if [ -f "$NEXT_API_DATA/token" ]; then
+    NEXT_API_TOKEN=$(tr -d '[:space:]' < "$NEXT_API_DATA/token")
 fi
 
 # -----------------------------------------------------------------------------
@@ -231,8 +258,17 @@ export WORKER_INSPECTOR_PORT
 export X_ARCHIVE_PORT
 export X_ARCHIVE_INSPECTOR_PORT
 export WEB_PORT
+export ZINE_NEXT_LOCAL_API_URL="$NEXT_API_URL"
+export ZINE_NEXT_API_LOCAL_TOKEN="$NEXT_API_TOKEN"
 
 source ./scripts/dev-processes.sh
+
+if [ -n "$NEXT_API_TOKEN" ]; then
+  echo "   🧭 Starting the new API on $NEXT_API_PORT..."
+  NEXT_API_PORT="$NEXT_API_PORT" NEXT_API_INSPECTOR_PORT="$NEXT_API_INSPECTOR_PORT" \
+    bun run --cwd apps/api local:dev &
+  NEXT_API_PID=$!
+fi
 
 if [ "$PUBLIC_API_PORT" != "$WORKER_PORT" ]; then
   echo "   🔀 Starting API proxy on $PUBLIC_API_PORT -> $WORKER_PORT..."
@@ -248,7 +284,8 @@ echo ""
 echo "   Starting services..."
 echo ""
 
-bun run dev &
+# apps/api's own `dev` (production config, empty state, fixed port) is replaced by local:dev above.
+bun run dev -- --filter='!@zine/api' &
 SERVICES_PID=$!
 
 echo "   📱 Building and launching Zine in Apple Simulator..."

@@ -1,0 +1,148 @@
+import Foundation
+
+enum NextAPIError: Error, Equatable, LocalizedError {
+    case missingSession
+    case invalidResponse
+    /// Getting the sign-in token failed before any request was sent.
+    case token(String)
+    /// The request never got an answer from the server.
+    case transport(path: String, code: Int, description: String)
+    case service(status: Int, code: String, message: String, requestID: String?)
+
+    var errorDescription: String? {
+        switch self {
+        case .missingSession: "Your session ended. Sign in again."
+        case .invalidResponse: "Zine sent a response this version of the app cannot read."
+        case let .token(detail): "Your sign-in token could not be fetched (\(detail))."
+        case let .transport(path, code, description): "No answer for \(path): \(description) (\(code))."
+        case let .service(_, _, message, _): message
+        }
+    }
+}
+
+/// The format filters Home offers, as the new API names content types.
+enum NextContentFilter: String, CaseIterable, Hashable, Sendable {
+    case all, articles, videos, podcasts, posts
+
+    var types: [String] {
+        switch self {
+        case .all: []
+        case .articles: ["article"]
+        case .videos: ["video"]
+        case .podcasts: ["podcast_episode"]
+        case .posts: ["post", "thread"]
+        }
+    }
+}
+
+/// The new API (`apps/api`, `/v1`). Read-only for now: Home is the first screen on it.
+struct NextAPIClient: Sendable {
+    typealias TokenProvider = @Sendable () async throws -> String
+
+    static let pageSize = 30
+
+    let baseURL: URL
+    let tokenProvider: TokenProvider
+    var session: URLSession = .shared
+
+    /// `GET /v1/home`: the composed edition, including what you have started.
+    func home() async throws -> NextHome {
+        try await get("/v1/home")
+    }
+
+    /// Open saves (not archived, not finished), newest first as the API orders them.
+    func openSaves(filter: NextContentFilter = .all, cursor: String? = nil) async throws -> NextItemPage {
+        var query = [
+            URLQueryItem(name: "limit", value: String(Self.pageSize)),
+            URLQueryItem(name: "archived", value: "false"),
+            URLQueryItem(name: "completed", value: "false"),
+        ]
+        if !filter.types.isEmpty {
+            query.append(URLQueryItem(name: "type", value: filter.types.joined(separator: ",")))
+        }
+        if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
+        return try await get("/v1/items", query: query)
+    }
+
+    /// The first page of what waits in the inbox.
+    func inbox() async throws -> NextItemPage {
+        try await get("/v1/items", query: [
+            URLQueryItem(name: "status", value: "received"),
+            URLQueryItem(name: "archived", value: "false"),
+            URLQueryItem(name: "limit", value: String(Self.pageSize)),
+        ])
+    }
+
+    func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
+        var components = URLComponents(url: baseURL.appending(path: path), resolvingAgainstBaseURL: false)!
+        if !query.isEmpty { components.queryItems = query }
+        var request = URLRequest(url: components.url!)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let token: String
+        do {
+            token = try await tokenProvider()
+        } catch let error as NextAPIError {
+            throw error
+        } catch {
+            Self.log("token failed for \(path): \(String(reflecting: error))")
+            throw NextAPIError.token(Self.describe(error))
+        }
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let data: Data, response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            Self.log("request failed for \(path) (task cancelled: \(Task.isCancelled)): \(String(reflecting: error))")
+            let code = (error as? URLError)?.errorCode ?? (error as NSError).code
+            throw NextAPIError.transport(path: path, code: code, description: Self.describe(error))
+        }
+        guard let http = response as? HTTPURLResponse else { throw NextAPIError.invalidResponse }
+        guard (200..<300).contains(http.statusCode) else {
+            if http.statusCode == 401 { Self.log("401 for \(path); token claims: \(Self.claimSummary(token))") }
+            let body = (try? JSONDecoder().decode(NextErrorEnvelope.self, from: data))?.error
+            throw NextAPIError.service(
+                status: http.statusCode,
+                code: body?.code ?? "request_failed",
+                message: body?.message ?? "The request could not be completed (\(http.statusCode)).",
+                requestID: http.value(forHTTPHeaderField: "x-request-id")
+            )
+        }
+        do {
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            throw NextAPIError.invalidResponse
+        }
+    }
+}
+
+extension NextAPIClient {
+    static func describe(_ error: Error) -> String {
+        if error is CancellationError { return "cancelled by the app" }
+        let error = error as NSError
+        return "\(error.domain) \(error.code): \(error.localizedDescription)"
+    }
+
+    /// Which party the token was issued to and which claims it carries. Never the token itself.
+    static func claimSummary(_ jwt: String) -> String {
+        let parts = jwt.split(separator: ".")
+        guard parts.count == 3 else { return "not a JWT" }
+        var base64 = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        base64 += String(repeating: "=", count: (4 - base64.count % 4) % 4)
+        guard let data = Data(base64Encoded: base64),
+              let claims = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return "unreadable" }
+        let azp = claims["azp"].map { "\($0)" } ?? "absent"
+        return "azp=\(azp) sid=\(claims["sid"] != nil) aud=\(claims["aud"] != nil) keys=\(claims.keys.sorted())"
+    }
+
+    /// Printed so a device console (`devicectl ... --console`) shows what went wrong.
+    static func log(_ message: String) {
+        print("[NextAPI] \(message)")
+    }
+}
+
+/// The new API's error body: `{ "error": { "code", "message" } }`.
+private struct NextErrorEnvelope: Decodable {
+    struct Body: Decodable { var code: String?; var message: String? }
+    var error: Body?
+}

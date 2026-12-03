@@ -3,6 +3,7 @@
 PROXY_PID=""
 IOS_SIMULATOR_PID=""
 SERVICES_PID=""
+NEXT_API_PID=""
 
 collect_process_tree() {
   local root_pid=$1 child_pid
@@ -31,6 +32,7 @@ cleanup() {
   stop_process_tree "$SERVICES_PID"
   stop_process_tree "$IOS_SIMULATOR_PID"
   stop_process_tree "$PROXY_PID"
+  stop_process_tree "$NEXT_API_PID"
 }
 
 trap cleanup EXIT

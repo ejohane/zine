@@ -100,6 +100,8 @@ export function renderSwift(): string {
 export const outputs = {
   'generated/tokens.css': renderCss,
   'generated/ZineNextTokens.swift': renderSwift,
+  // The native app compiles its own copy; `bun test` fails when it drifts from tokens.json.
+  '../../apps/ios/ZineNative/Core/ZineNextTokens.swift': renderSwift,
 } as const;
 
 if (import.meta.main) {

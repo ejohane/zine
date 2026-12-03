@@ -136,6 +136,9 @@ struct AuthenticatedAppView: View {
     private let configuration: AppConfiguration
     private let userID: String
     @State private var session: AuthenticatedAppSession
+    /// The new API, for screens rebuilt on it (Home first).
+    private let nextClient: NextAPIClient
+    @AppStorage(NextHomePreference.key) private var usesNextHome = false
     private var client: APIClient { session.client }
     private var inboxCache: InboxCache { session.inboxCache }
     private var libraryCache: LibraryCache { session.libraryCache }
@@ -184,6 +187,17 @@ struct AuthenticatedAppView: View {
         _sourcesPresentation = State(initialValue: replayRequested
             ? .replay
             : (shouldPresentFirstUse ? .firstUse : nil))
+        let localToken = configuration.nextAPILocalToken
+        nextClient = NextAPIClient(
+            baseURL: configuration.nextAPIBaseURL,
+            tokenProvider: { @MainActor in
+                if let localToken { return localToken }
+                guard let token = try await Clerk.shared.auth.getToken() else {
+                    throw NextAPIError.missingSession
+                }
+                return token
+            }
+        )
         _session = State(initialValue: initialSession ?? AuthenticatedAppSession(
             baseURL: configuration.apiBaseURL, userID: userID,
             tokenProvider: {
@@ -335,6 +349,9 @@ struct AuthenticatedAppView: View {
                 }
 
                 Tab("Home", systemImage: "house", value: AppTab.home) {
+                    if usesNextHome {
+                        NextHomeView(client: nextClient)
+                    } else {
                     HomeView(
                         client: client,
                         store: homeStore,
@@ -348,6 +365,7 @@ struct AuthenticatedAppView: View {
                         titleCollapseState: homeTitleCollapseState
                     )
                     .tint(ZineTheme.brandAccent)
+                    }
                 }
             }
             .zineTabShellChrome()
