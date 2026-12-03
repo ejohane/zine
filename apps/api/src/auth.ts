@@ -4,6 +4,31 @@ import { ApiError, digest, now, ownerGeneration, stmt } from './lib';
 import type { AppEnv } from './types';
 import { tokenScopes } from './permissions';
 
+/** What the native app's Clerk session tokens are recorded as. */
+export const nativeAppContributor = 'native-app';
+
+/**
+ * Who a Clerk session token (no audience configured) was issued to, or a throw when it may not
+ * call this API. A browser token names its origin in `azp`, which must be an allowed party. The
+ * native iOS app's tokens carry no `azp` at all; they pass only when `allowNative` is set, and
+ * like browser tokens they must name a session and carry no audience. A token that names an
+ * unlisted party is refused whatever `allowNative` says.
+ */
+export function sessionContributor(
+  payload: { azp?: unknown; sid?: unknown; aud?: unknown },
+  parties: readonly string[],
+  allowNative: boolean
+): string {
+  if (typeof payload.sid !== 'string' || !payload.sid)
+    throw new Error('Session token without a session');
+  if (payload.aud !== undefined && payload.aud !== null)
+    throw new Error('Session token with an audience');
+  if (payload.azp === undefined && allowNative) return nativeAppContributor;
+  if (typeof payload.azp !== 'string' || !parties.includes(payload.azp))
+    throw new Error('Invalid session authorized party');
+  return payload.azp;
+}
+
 const keysets = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
 export const authenticate: MiddlewareHandler<AppEnv> = async (c, next) => {
   const auth = c.req.header('authorization');
@@ -77,21 +102,14 @@ export const authenticate: MiddlewareHandler<AppEnv> = async (c, next) => {
       payload.iat > Date.now() / 1000 + 30
     )
       throw new Error('Invalid subject or issuance');
-    if (
-      !audience &&
-      (typeof payload.azp !== 'string' ||
-        !parties.includes(payload.azp) ||
-        typeof payload.sid !== 'string' ||
-        (payload.aud !== undefined && payload.aud !== null))
-    )
-      throw new Error('Invalid session authorized party');
     // Contributor comes from signed claims, never from caller-controlled JSON.
-    const client =
-      typeof payload.azp === 'string'
+    const client = audience
+      ? typeof payload.azp === 'string'
         ? payload.azp
         : typeof payload.client_id === 'string'
           ? payload.client_id
-          : 'authenticated';
+          : 'authenticated'
+      : sessionContributor(payload, parties, c.env.AUTH_ALLOW_NATIVE_SESSIONS === 'true');
     c.set('principal', { userId: payload.sub, contributor: client });
   } catch {
     throw new ApiError(401, 'invalid_token', 'A valid, unexpired token for this API is required');

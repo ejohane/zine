@@ -5,3 +5,5 @@ apps/mobile/
 # Local build of the Zine Next card gallery; ignored by git.
 packages/next-ui/.gallery/
 apps/next-web/output/
+# Local Claude Code settings and worktrees; not formatted.
+.claude/

@@ -3,6 +3,23 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Native iOS app sessions (2026-12-02, not yet released)
+
+- Branch `claude/api-native-sessions`. Nothing was deployed from this session.
+- Why: the native iOS app (`apps/ios`) is moving to `/v1`, starting with Home. Its Clerk iOS SDK
+  session tokens carry `sid` and no `aud`, but no `azp` (observed claim keys: `exp, fva, iat, iss,
+nbf, sid, sts, sub, v`), so every request got 401 `invalid_token`.
+- `sessionContributor` in `src/auth.ts`: when `AUTH_AUDIENCE` is empty, a token that names an
+  `azp` must still name an allowed party, exactly as before (the web app is unchanged, and preview
+  origins stay refused in production). A token with no `azp` is accepted only when
+  `AUTH_ALLOW_NATIVE_SESSIONS` is exactly `"true"`, and only with a session and no audience; it is
+  recorded as contributor `native-app`. Signature, issuer, expiry and `iat` checks are unchanged.
+  Audience mode (`AUTH_AUDIENCE` set) is untouched.
+- Set to `"true"` in `wrangler.jsonc` and `wrangler.staging.jsonc`. Branch previews leave it unset.
+- Checks: `typecheck`, `lint`, full `bun run test` (223 pass, 7 new in
+  `test/session-auth.test.ts`), dry-run `build`. Not verified: a deployed Worker with a real
+  native token.
+
 ## Creator filter for the web bookmark page (2026-11-29, not yet released)
 
 - Branch `claude/clever-meitner-8gie8a`. Nothing was deployed from this session.

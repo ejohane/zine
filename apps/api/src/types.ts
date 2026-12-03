@@ -16,6 +16,8 @@ export interface Env {
   AUTH_AUDIENCE: string;
   AUTH_JWKS_URL?: string;
   AUTH_AUTHORIZED_PARTIES?: string;
+  /** "true" lets Clerk session tokens with no `azp` (the native iOS app's) through. */
+  AUTH_ALLOW_NATIVE_SESSIONS?: string;
   CLERK_PUBLISHABLE_KEY?: string;
   ALLOWED_ORIGINS: string;
   EMBEDDING_MODEL: string;
