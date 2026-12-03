@@ -74,34 +74,36 @@ struct HomeSectionListView: View {
             }
             .contentTypeFilterChrome(background: background)
             .navigationDestination(for: Bookmark.self) { bookmark in
-                BookmarkDetailView(
-                    bookmark: bookmark,
-                    client: client,
-                    onUpdate: { updated in
-                        store.update(updated)
-                        if route != .inbox {
-                            onItemVisibilityChanged(updated.id, updated.state == "BOOKMARKED" && !updated.isFinished)
-                        }
-                        onContentChanged()
-                    },
-                    onBookmarkChange: { changed, isBookmarked, _ in
-                        store.setBookmarked(changed, isBookmarked: isBookmarked)
-                        if route != .inbox {
-                            onItemVisibilityChanged(changed.id, isBookmarked && !changed.isFinished)
-                        }
-                        onContentChanged()
-                    },
-                    onBookmarkCommit: { changed, isBookmarked in
-                        if route != .inbox {
-                            onItemVisibilityChanged(changed.id, isBookmarked && !changed.isFinished)
-                        }
-                        if isBookmarked {
-                            Task { await store.removeCachedInboxItem(id: changed.id) }
-                        }
-                        onContentChanged()
-                    },
-                    onExternalOpen: onExternalOpen
-                )
+                NextBookmarkGate(url: bookmark.canonicalUrl) {
+                    BookmarkDetailView(
+                        bookmark: bookmark,
+                        client: client,
+                        onUpdate: { updated in
+                            store.update(updated)
+                            if route != .inbox {
+                                onItemVisibilityChanged(updated.id, updated.state == "BOOKMARKED" && !updated.isFinished)
+                            }
+                            onContentChanged()
+                        },
+                        onBookmarkChange: { changed, isBookmarked, _ in
+                            store.setBookmarked(changed, isBookmarked: isBookmarked)
+                            if route != .inbox {
+                                onItemVisibilityChanged(changed.id, isBookmarked && !changed.isFinished)
+                            }
+                            onContentChanged()
+                        },
+                        onBookmarkCommit: { changed, isBookmarked in
+                            if route != .inbox {
+                                onItemVisibilityChanged(changed.id, isBookmarked && !changed.isFinished)
+                            }
+                            if isBookmarked {
+                                Task { await store.removeCachedInboxItem(id: changed.id) }
+                            }
+                            onContentChanged()
+                        },
+                        onExternalOpen: onExternalOpen
+                    )
+                }
                 .navigationTransition(
                     .zoom(sourceID: bookmark.id, in: bookmarkTransition)
                 )

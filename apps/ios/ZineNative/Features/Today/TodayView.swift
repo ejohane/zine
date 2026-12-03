@@ -304,34 +304,36 @@ private struct EditorialSourceDestination: View {
     var body: some View {
         Group {
             if let userItemID, let source {
-                BookmarkDetailView(
-                    source: source,
-                    presentation: presentation,
-                    userItemID: userItemID,
-                    client: client,
-                    onUpdate: { updated in
-                        store.setSourceFinished(id: sourceID, isFinished: updated.isFinished)
-                        onContentChanged()
-                    },
-                    onBookmarkChange: { _, isBookmarked, _ in
-                        store.setSourceSaved(id: sourceID, isSaved: isBookmarked)
-                    },
-                    onBookmarkCommit: { _, _ in onContentChanged() },
-                    onExternalOpen: { bookmark in
-                        if let bookmark {
-                            onExternalOpen(bookmark)
-                            Task {
-                                await store.recordAction(
-                                    targetType: .source,
-                                    targetID: sourceID,
-                                    eventType: .opened
-                                )
+                NextBookmarkGate(url: source.canonicalUrl) {
+                    BookmarkDetailView(
+                        source: source,
+                        presentation: presentation,
+                        userItemID: userItemID,
+                        client: client,
+                        onUpdate: { updated in
+                            store.setSourceFinished(id: sourceID, isFinished: updated.isFinished)
+                            onContentChanged()
+                        },
+                        onBookmarkChange: { _, isBookmarked, _ in
+                            store.setSourceSaved(id: sourceID, isSaved: isBookmarked)
+                        },
+                        onBookmarkCommit: { _, _ in onContentChanged() },
+                        onExternalOpen: { bookmark in
+                            if let bookmark {
+                                onExternalOpen(bookmark)
+                                Task {
+                                    await store.recordAction(
+                                        targetType: .source,
+                                        targetID: sourceID,
+                                        eventType: .opened
+                                    )
+                                }
+                            } else {
+                                Task { await store.sourceOpened(id: sourceID) }
                             }
-                        } else {
-                            Task { await store.sourceOpened(id: sourceID) }
                         }
-                    }
-                )
+                    )
+                }
             } else {
                 EditorialExternalSourceView(sourceID: sourceID, store: store)
             }

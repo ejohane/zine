@@ -160,6 +160,18 @@ follows the web experiment channel (`apps/next-web`) and the Zine Next "Ember" l
 `bun run --cwd packages/next-design generate` writes from `tokens.json`; never edit it by hand.
 These screens do not mix `ZineTheme` roles with Ember tokens, and older screens keep `ZineTheme`.
 
+The bookmark page (`Features/NextBookmark`, after `apps/next-web/src/BookmarkPage.tsx` and the
+"Bookmark page" section of `packages/next-design/DESIGN.md`) sits behind two Settings switches,
+both off by default: "New bookmark page (preview)" opens saves on it (from New Home, and from the
+older screens through `NextBookmarkGate` when the new API has the item), and "Page colour from the
+creator's picture", which only counts while the first is on. With the colour off the page uses
+the Ember tokens in day and night. With it on, the page is the one exception to Ember neutrals:
+`NextBookmarkPalette` draws white on a colour derived from the creator's avatar (the item's
+picture only when there is no avatar; near-black `#141416` while it loads, for a grey avatar or
+a failure), forces dark appearance in day and night, and keeps those whites, the dark band and
+the `#FF6A1F` accent inside that one palette file. Nothing is read from the avatar for colour
+while the switch is off.
+
 ## Verification
 
 When changing a semantic role or applying the palette to a new screen:

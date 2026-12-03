@@ -41,7 +41,7 @@ let package = Package(
             ],
             sources: [
                 "Core/Share", "Core/NextAPI", "Features/NextHome/NextHomeStore.swift", "Features/NextHome/NextHomeLayout.swift",
-                "Features/NextBookmark/NextBookmarkStore.swift", "Features/NextBookmark/NextBookmarkPreference.swift","Features/Home/HomeStore.swift", "Core/Widgets/JumpBackInWidgetSnapshot.swift", "Core/Persistence/HomeCache.swift", "Core/API", "Core/Automation", "Core/Models", "Core/Persistence/ArticleBodyCache.swift",
+                "Features/NextBookmark/NextBookmarkStore.swift", "Features/NextBookmark/NextBookmarkPreference.swift", "Features/NextBookmark/NextBookmarkPage.swift", "Features/Home/HomeStore.swift", "Core/Widgets/JumpBackInWidgetSnapshot.swift", "Core/Persistence/HomeCache.swift", "Core/API", "Core/Automation", "Core/Models", "Core/Persistence/ArticleBodyCache.swift",
                 "Core/Persistence/LibraryCache.swift", "Core/Persistence/OfflineBookmarkMutationOutbox.swift",
                 "Features/Library/LibraryStore.swift", "Features/Reader/ArticleReaderStore.swift",
                 "Features/Subscriptions/SubscriptionModels.swift",

@@ -139,6 +139,7 @@ struct AuthenticatedAppView: View {
     /// The new API, for screens rebuilt on it (Home first).
     private let nextClient: NextAPIClient
     @AppStorage(NextHomePreference.key) private var usesNextHome = false
+    @AppStorage(NextBookmarkPreference.key) private var usesNextBookmark = false
     private var client: APIClient { session.client }
     private var inboxCache: InboxCache { session.inboxCache }
     private var libraryCache: LibraryCache { session.libraryCache }
@@ -234,6 +235,7 @@ struct AuthenticatedAppView: View {
                 .environment(\.articleReaderWindowIsPortrait, geometry.size.height >= geometry.size.width)
         }
         .environment(\.nativeCommandSession, commandSession)
+        .environment(\.nextAPIClient, nextClient)
         .environment(\.articleReaderImmersion, ArticleReaderImmersionAction { id, immersive in
             if immersive { immersiveReaders.insert(id) } else { immersiveReaders.remove(id) }
         })
@@ -350,7 +352,12 @@ struct AuthenticatedAppView: View {
 
                 Tab("Home", systemImage: "house", value: AppTab.home) {
                     if usesNextHome {
-                        NextHomeView(client: nextClient)
+                        NextHomeView(
+                            client: nextClient,
+                            openBookmark: usesNextBookmark
+                                ? { navigationPath.append(NextBookmarkRoute(id: $0.id)) }
+                                : nil
+                        )
                     } else {
                     HomeView(
                         client: client,
@@ -437,14 +444,20 @@ struct AuthenticatedAppView: View {
                     .zinePushedDestinationChrome()
             }
             .navigationDestination(for: WidgetBookmarkRoute.self) { route in
-                BookmarkDetailView(
-                    bookmark: route.bookmark, client: client,
-                    resumesArticleReading: route.bookmark.contentType == .article,
-                    onUpdate: { _ in markBookmarkContentChanged() },
-                    onBookmarkCommit: { _, _ in markBookmarkContentChanged() },
-                    onExternalOpen: handleExternalOpen
-                )
+                NextBookmarkGate(url: route.bookmark.canonicalUrl) {
+                    BookmarkDetailView(
+                        bookmark: route.bookmark, client: client,
+                        resumesArticleReading: route.bookmark.contentType == .article,
+                        onUpdate: { _ in markBookmarkContentChanged() },
+                        onBookmarkCommit: { _, _ in markBookmarkContentChanged() },
+                        onExternalOpen: handleExternalOpen
+                    )
+                }
                 .zinePushedDestinationChrome()
+            }
+            .navigationDestination(for: NextBookmarkRoute.self) { route in
+                NextBookmarkView(itemID: route.id, item: route.item, client: nextClient)
+                    .zinePushedDestinationChrome()
             }
             .navigationDestination(for: HomeSectionRoute.self) { route in
                 homeSectionDestination(for: route)
@@ -695,8 +708,14 @@ struct AuthenticatedAppView: View {
         libraryRevision += 1
     }
 
-    @ViewBuilder
     private func homeDestination(for route: HomeNavigationRoute) -> some View {
+        NextBookmarkGate(url: route.destination.canonicalURL) {
+            legacyHomeDestination(for: route)
+        }
+    }
+
+    @ViewBuilder
+    private func legacyHomeDestination(for route: HomeNavigationRoute) -> some View {
         switch route.destination {
         case .item(let item):
             BookmarkDetailView(
@@ -803,13 +822,15 @@ struct AuthenticatedAppView: View {
     }
 
     private func bookmarkDestination(for bookmark: Bookmark) -> some View {
-        BookmarkDetailView(
-            bookmark: bookmark,
-            client: client,
-            onUpdate: { _ in markBookmarkContentChanged() },
-            onBookmarkChange: { _, _, _ in markBookmarkContentChanged() },
-            onExternalOpen: handleExternalOpen
-        )
+        NextBookmarkGate(url: bookmark.canonicalUrl) {
+            BookmarkDetailView(
+                bookmark: bookmark,
+                client: client,
+                onUpdate: { _ in markBookmarkContentChanged() },
+                onBookmarkChange: { _, _, _ in markBookmarkContentChanged() },
+                onExternalOpen: handleExternalOpen
+            )
+        }
     }
 
     @ViewBuilder

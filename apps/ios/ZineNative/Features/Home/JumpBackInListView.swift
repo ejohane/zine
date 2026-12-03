@@ -39,23 +39,25 @@ struct JumpBackInListView: View {
             }
             .contentTypeFilterChrome(background: ZineTheme.surface)
             .navigationDestination(for: Bookmark.self) { bookmark in
-                BookmarkDetailView(
-                    bookmark: bookmark,
-                    client: client,
-                    onUpdate: { updated in
-                        store.update(updated)
-                        onContentChanged()
-                    },
-                    onBookmarkChange: { changed, isBookmarked, phase in
-                        store.setBookmarked(changed, isBookmarked: isBookmarked, phase: phase)
-                        onContentChanged()
-                    },
-                    onBookmarkCommit: { _, _ in onContentChanged() },
-                    onExternalOpen: { opened in
-                        store.promote(opened)
-                        onExternalOpen(opened)
-                    }
-                )
+                NextBookmarkGate(url: bookmark.canonicalUrl) {
+                    BookmarkDetailView(
+                        bookmark: bookmark,
+                        client: client,
+                        onUpdate: { updated in
+                            store.update(updated)
+                            onContentChanged()
+                        },
+                        onBookmarkChange: { changed, isBookmarked, phase in
+                            store.setBookmarked(changed, isBookmarked: isBookmarked, phase: phase)
+                            onContentChanged()
+                        },
+                        onBookmarkCommit: { _, _ in onContentChanged() },
+                        onExternalOpen: { opened in
+                            store.promote(opened)
+                            onExternalOpen(opened)
+                        }
+                    )
+                }
                 .navigationTransition(
                     .zoom(sourceID: bookmark.id, in: bookmarkTransition)
                 )

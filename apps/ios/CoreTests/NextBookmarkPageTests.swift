@@ -1,0 +1,214 @@
+import Foundation
+import XCTest
+@testable import ZineCore
+
+final class NextBookmarkPageTests: XCTestCase {
+    private let now = ISO8601DateFormatter().date(from: "2026-12-03T12:00:00Z")!
+
+    /// Decoded rather than built, so new optional fields on the models do not touch these tests.
+    private func item(_ json: String) -> NextItem {
+        try! JSONDecoder().decode(NextItem.self, from: Data(json.utf8))
+    }
+
+    private func video(
+        status: String = "saved", archived: Bool = false, progress: String = "{}", extra: String = "",
+        occurrences: String = "[]", platform: String = "youtube", creator: String = "\"Fireship\""
+    ) -> NextItem {
+        item(#"""
+        {"id":"v1","status":"\#(status)","archived":\#(archived),"savedAt":"2026-11-23T10:00:00Z",
+         "progress":\#(progress),"occurrences":\#(occurrences),
+         "content":{"url":"https://www.youtube.com/watch?v=abc","platform":"\#(platform)","type":"video",
+           "title":"  Rust in 100 seconds ","creator":\#(creator),"durationSeconds":3600,
+           "publishedAt":"2025-06-01T12:00:00Z"\#(extra)}}
+        """#)
+    }
+
+    private func page(_ item: NextItem, finished: Bool = false, loaded: Bool = true, count: Int = 0) -> NextBookmarkPage {
+        NextBookmarkPage(item: item, isFinished: finished, siblingsLoaded: loaded, siblingCount: count, now: now)
+    }
+
+    // MARK: Meta line
+
+    func testMetaLineGivesKindLengthAndPublishedDate() {
+        let page = page(video())
+        XCTAssertEqual(page.title, "Rust in 100 seconds")
+        XCTAssertNil(page.left)
+        XCTAssertEqual(page.meta, ["Video", "1 hr", "Published 1 Jun 2025"])
+        XCTAssertEqual(page.actionLabel, "Open in YouTube")
+        XCTAssertEqual(page.host, "youtube.com")
+    }
+
+    func testSomethingStartedShowsWhatIsLeftInsteadOfItsLength() {
+        let started = video(progress: #"{"position":1500,"unit":"seconds"}"#)
+        XCTAssertEqual(page(started).left, "35 min")
+        XCTAssertEqual(page(started).meta, ["Video", "Published 1 Jun 2025"])
+        // At least a minute is left, and nothing once it is finished.
+        XCTAssertEqual(page(video(progress: #"{"position":3599,"unit":"seconds"}"#)).left, "1 min")
+        XCTAssertNil(page(started, finished: true).left)
+        XCTAssertNil(page(video(progress: #"{"position":0.5,"unit":"fraction"}"#)).left)
+    }
+
+    func testTitleFallsBackToTheHost() {
+        let untitled = item(#"{"id":"a","status":"saved","archived":false,"progress":{},"content":{"url":"https://www.example.com/x","type":"article"}}"#)
+        XCTAssertEqual(page(untitled).title, "example.com")
+        XCTAssertEqual(page(untitled).meta, ["Article"])
+        XCTAssertEqual(page(untitled).actionLabel, "Open example.com")
+    }
+
+    // MARK: Footer
+
+    func testFooterSaysHowItArrivedAndWhereItIs() {
+        let arrived = video(occurrences: #"[{"route":"subscription"}]"#)
+        XCTAssertEqual(page(arrived).footer, "Arrived from your Fireship subscription · Saved 23 Nov")
+        XCTAssertEqual(page(video(archived: true), finished: true).footer, "Saved 23 Nov · Archived · Finished")
+        XCTAssertEqual(page(video(status: "received")).footer, "In your inbox, not saved")
+        XCTAssertEqual(page(video(status: "dismissed")).footer, "Dismissed")
+    }
+
+    // MARK: Sections
+
+    func testMoreFromIsExpectedWhileTheListLoadsAndWhenItHasRows() {
+        XCTAssertTrue(page(video(), loaded: false).expectSiblings)
+        XCTAssertFalse(page(video(), loaded: true, count: 0).expectSiblings)
+        XCTAssertTrue(page(video(), loaded: true, count: 2).expectSiblings)
+        // Nothing to look up without a creator or a platform.
+        XCTAssertFalse(page(video(platform: ""), loaded: false).expectSiblings)
+    }
+
+    func testSummarySitsUnderTheButtonsBesideMoreFromElseTheColumnHoldsTheAbout() {
+        let described = video(extra: #","summary":"Short.","description":"A tour of Rust.\n\n0:00 Intro\n1:00 Next","topics":["Rust"]"#)
+        let beside = page(described, count: 1)
+        XCTAssertEqual(beside.summaryUnderActions, "Short.")
+        XCTAssertEqual(beside.aboutHeading, "About this episode")
+        XCTAssertEqual(beside.about, "A tour of Rust.")
+        XCTAssertNotNil(beside.fullDescription)
+        XCTAssertTrue(beside.hasAboutBlock)
+
+        let alone = page(described, count: 0)
+        XCTAssertNil(alone.summaryUnderActions)
+        XCTAssertTrue(alone.showsGlanceInSide)
+        XCTAssertEqual(alone.aboutHeading, "About")
+
+        let summaryOnly = page(video(extra: #","summary":"Short.""#), count: 0)
+        XCTAssertEqual(summaryOnly.aboutHeading, "At a glance")
+        XCTAssertEqual(summaryOnly.aboutBlockSummary, "Short.")
+        XCTAssertFalse(summaryOnly.showsGlanceInSide)
+    }
+
+    func testAPostBesideMoreFromDoesNotRepeatItsSummary() {
+        let post = item(#"{"id":"p","status":"saved","archived":false,"progress":{},"content":{"url":"https://x.com/a/status/1","platform":"x","type":"post","creator":"A","summary":"S.","description":"words"}}"#)
+        let beside = page(post, count: 1)
+        XCTAssertEqual(beside.about, "")
+        XCTAssertFalse(beside.hasAboutBlock)
+        XCTAssertEqual(beside.aboutHeading, "Topics")
+        XCTAssertTrue(page(post, count: 0).hasAboutBlock)
+    }
+
+    func testChaptersAndLinksShowOnlyWhenThereIsMoreThanOne() {
+        let one = video(extra: #","chapters":[{"startSeconds":0,"title":"Intro"}],"description":"Replit https://replit.com""#)
+        XCTAssertEqual(page(one).chapters, [])
+        XCTAssertEqual(page(one).links, [])
+        let two = video(extra: #","chapters":[{"startSeconds":0,"title":"Intro"},{"startSeconds":60,"title":""},{"startSeconds":90,"title":"End"}],"description":"Replit https://replit.com\nZed https://zed.dev""#)
+        XCTAssertEqual(page(two).chapters.map(\.title), ["Intro", "End"])
+        XCTAssertEqual(page(two).links.map(\.label), ["Replit", "Zed"])
+    }
+
+    func testEntitiesSplitIntoPeopleAndThings() {
+        let mentioned = video(extra: #","entities":[{"name":"Ada Lovelace","kind":"person"},{"name":"Rust","kind":"technology"},{"name":"Plain"}]"#)
+        XCTAssertEqual(page(mentioned).people.map(\.name), ["Ada Lovelace"])
+        XCTAssertEqual(page(mentioned).mentioned.map(\.name), ["Rust", "Plain"])
+    }
+
+    // MARK: Words
+
+    func testButtonLabelsMatchTheWeb() {
+        XCTAssertEqual(NextBookmarkPage.bookmarkLabel(true), "Saved. Tap to archive")
+        XCTAssertEqual(NextBookmarkPage.bookmarkLabel(false), "Save")
+        XCTAssertEqual(NextBookmarkPage.finishedLabel(true), "Mark as not finished")
+        XCTAssertEqual(NextBookmarkPage.finishedLabel(false), "Mark as finished")
+        XCTAssertNil(NextBookmarkPage.groupTitle(.saved))
+        XCTAssertEqual(NextBookmarkPage.groupTitle(.feed), "From your feed, not saved")
+        XCTAssertEqual(NextBookmarkPage.groupTitle(.finished), "Finished")
+        XCTAssertEqual(NextBookmarkPage.showAllSiblings(12, showingAll: false), "Show all 12")
+        XCTAssertEqual(NextBookmarkPage.showAllSiblings(12, showingAll: true), "Show fewer")
+        XCTAssertEqual(NextBookmarkPage.showAllLinks(9, showingAll: false), "Show all 9 links")
+    }
+
+    func testSiblingLabelSkipsTitlesThatAreOnlyTheAuthorOrALink() {
+        let titled = item(#"{"id":"s","status":"saved","archived":false,"progress":{},"content":{"url":"https://x.com/a/status/2","type":"post","title":"A","description":"\n First line \nsecond"}}"#)
+        XCTAssertEqual(NextBookmarkPage.siblingLabel(titled, creator: "A"), "First line")
+        XCTAssertEqual(NextBookmarkPage.siblingLabel(titled, creator: "B"), "A")
+        let linked = item(#"{"id":"s","status":"saved","archived":false,"progress":{},"content":{"url":"https://example.com/p","type":"article","title":"https://example.com/p"}}"#)
+        XCTAssertEqual(NextBookmarkPage.siblingLabel(linked, creator: nil), "https://example.com/p")
+        let bare = item(#"{"id":"s","status":"saved","archived":false,"progress":{},"content":{"url":"https://www.example.com/p","type":"article"}}"#)
+        XCTAssertEqual(NextBookmarkPage.siblingLabel(bare, creator: nil), "example.com")
+    }
+
+    func testSiblingMetaGivesLengthAndWhenItWasSaved() {
+        XCTAssertEqual(NextBookmarkPage.siblingMeta(video(), now: now), "1 hr · Saved 23 Nov")
+        let unsaved = item(#"{"id":"s","status":"received","archived":false,"progress":{},"content":{"url":"https://e.com","type":"article","publishedAt":"2026-11-02T12:00:00"}}"#)
+        XCTAssertEqual(NextBookmarkPage.siblingMeta(unsaved, now: now), "2 Nov")
+    }
+
+    func testPostBylineJoinsHandleAndDay() {
+        let post = NextPost(id: "1", name: "A", handle: "@a", avatarURL: nil, date: "2026-11-23T10:00:00Z",
+                            headline: nil, text: "hi", pictures: [])
+        XCTAssertEqual(NextBookmarkPage.postByline(post, now: now), "@a · 23 Nov")
+    }
+
+    // MARK: Gate
+
+    func testGateLooksUpOnlyWebLinksWithTheSwitchOn() {
+        let link = URL(string: "https://example.com/a")!
+        XCTAssertEqual(NextBookmarkGateDecision.start(enabled: true, hasClient: true, url: link),
+                       .resolve("https://example.com/a"))
+        XCTAssertEqual(NextBookmarkGateDecision.start(enabled: false, hasClient: true, url: link), .legacy)
+        XCTAssertEqual(NextBookmarkGateDecision.start(enabled: true, hasClient: false, url: link), .legacy)
+        XCTAssertEqual(NextBookmarkGateDecision.start(enabled: true, hasClient: true, url: nil), .legacy)
+        XCTAssertEqual(NextBookmarkGateDecision.start(
+            enabled: true, hasClient: true, url: URL(string: "spotify:episode:1")!), .legacy)
+        XCTAssertEqual(NextBookmarkGateDecision.start(
+            enabled: true, hasClient: true, url: URL(string: "file:///tmp/a")!), .legacy)
+    }
+
+    func testGateFallsBackToTheOldPageForNoMatchOrAFailure() {
+        let found = video()
+        XCTAssertEqual(NextBookmarkGateDecision.finish(.success(found)), .page(found))
+        XCTAssertEqual(NextBookmarkGateDecision.finish(.success(nil)), .legacy)
+        XCTAssertEqual(NextBookmarkGateDecision.finish(.failure(NextAPIError.invalidResponse)), .legacy)
+    }
+
+    // MARK: Palette
+
+    func testPaletteIsNeutralWithTheColourOffAndNearBlackUntilATintArrives() {
+        let tint = NextPageTint.Color(red: 10, green: 20, blue: 30)
+        XCTAssertEqual(NextBookmarkPaletteMode.resolve(colourOn: false, tint: tint), .neutral)
+        XCTAssertEqual(NextBookmarkPaletteMode.resolve(colourOn: true, tint: nil), .tinted(NextPageTint.neutral))
+        XCTAssertEqual(NextBookmarkPaletteMode.resolve(colourOn: true, tint: tint), .tinted(tint))
+        XCTAssertEqual(NextPageTint.neutral.hex, "#141416")
+    }
+
+    func testPageColourCountsOnlyWhileThePageIsOn() {
+        XCTAssertFalse(NextBookmarkPreference.usesPageColour(pageEnabled: false, colourEnabled: true))
+        XCTAssertTrue(NextBookmarkPreference.usesPageColour(pageEnabled: true, colourEnabled: true))
+    }
+
+    // MARK: Pixels
+
+    func testUnpremultiplyGivesTheStraightAlphaACanvasReturns() {
+        // Opaque pixels are unchanged; transparent ones are zero; half-covered ones are scaled back up.
+        let premultiplied: [UInt8] = [200, 100, 50, 255, 9, 9, 9, 0, 64, 32, 0, 128]
+        XCTAssertEqual(NextBookmarkPixels.unpremultiplied(premultiplied),
+                       [200, 100, 50, 255, 0, 0, 0, 0, 128, 64, 0, 128])
+        // Never above 255, even for values a premultiplied buffer should not hold.
+        XCTAssertEqual(NextBookmarkPixels.unpremultiplied([200, 0, 0, 100]), [255, 0, 0, 100])
+    }
+
+    func testUnpremultipliedHalfCoveredColourStillCountsForTheTint() {
+        // A red half-covered (alpha 128) square: premultiplied it would read as dark red, too dark.
+        var pixels: [UInt8] = []
+        for _ in 0..<(32 * 32) { pixels += [110, 20, 20, 128] }
+        let straight = NextBookmarkPixels.unpremultiplied(pixels)
+        XCTAssertNotEqual(NextPageTint.tint(fromRGBA: straight), NextPageTint.neutral)
+    }
+}

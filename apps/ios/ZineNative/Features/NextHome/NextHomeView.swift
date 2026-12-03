@@ -14,9 +14,12 @@ enum NextHomePreference {
 struct NextHomeView: View {
     @State private var store: NextHomeStore
     @Environment(\.openURL) private var openURL
+    /// Opens a card on the new bookmark page; without it a card opens the original.
+    private let openBookmark: ((NextCardItem) -> Void)?
 
-    init(client: NextAPIClient) {
+    init(client: NextAPIClient, openBookmark: ((NextCardItem) -> Void)? = nil) {
         _store = State(initialValue: NextHomeStore(client: client))
+        self.openBookmark = openBookmark
     }
 
     var body: some View {
@@ -48,7 +51,11 @@ struct NextHomeView: View {
     }
 
     private func open(_ item: NextCardItem) {
-        openURL(item.url)
+        if let openBookmark {
+            openBookmark(item)
+        } else {
+            openURL(item.url)
+        }
     }
 
     // MARK: Filters

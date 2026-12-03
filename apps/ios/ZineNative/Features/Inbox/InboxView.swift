@@ -40,22 +40,24 @@ struct InboxView: View {
                     }
                 }
                 .navigationDestination(for: Bookmark.self) { bookmark in
-                    BookmarkDetailView(
-                        bookmark: bookmark,
-                        client: client,
-                        onUpdate: { _ in },
-                        onBookmarkChange: { changed, isBookmarked, phase in
-                            store.handleDetailBookmarkChange(
-                                changed,
-                                isBookmarked: isBookmarked,
-                                phase: phase
-                            )
-                        },
-                        onBookmarkCommit: { changed, _ in
-                            store.commitDetailBookmarkChange(id: changed.id)
-                        },
-                        onExternalOpen: onExternalOpen
-                    )
+                    NextBookmarkGate(url: bookmark.canonicalUrl) {
+                        BookmarkDetailView(
+                            bookmark: bookmark,
+                            client: client,
+                            onUpdate: { _ in },
+                            onBookmarkChange: { changed, isBookmarked, phase in
+                                store.handleDetailBookmarkChange(
+                                    changed,
+                                    isBookmarked: isBookmarked,
+                                    phase: phase
+                                )
+                            },
+                            onBookmarkCommit: { changed, _ in
+                                store.commitDetailBookmarkChange(id: changed.id)
+                            },
+                            onExternalOpen: onExternalOpen
+                        )
+                    }
                     .navigationTransition(
                         .zoom(sourceID: bookmark.id, in: bookmarkTransition)
                     )

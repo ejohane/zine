@@ -411,14 +411,16 @@ struct CreatorView: View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(bookmarks) { bookmark in
                 NavigationLink {
-                    BookmarkDetailView(
-                        bookmark: bookmark,
-                        client: client,
-                        onUpdate: onBookmarkUpdate,
-                        onBookmarkChange: onBookmarkChange,
-                        onBookmarkCommit: onBookmarkCommit,
-                        onExternalOpen: onExternalOpen
-                    )
+                    NextBookmarkGate(url: bookmark.canonicalUrl) {
+                        BookmarkDetailView(
+                            bookmark: bookmark,
+                            client: client,
+                            onUpdate: onBookmarkUpdate,
+                            onBookmarkChange: onBookmarkChange,
+                            onBookmarkCommit: onBookmarkCommit,
+                            onExternalOpen: onExternalOpen
+                        )
+                    }
                 } label: {
                     creatorContentRow(
                         thumbnailUrl: bookmark.thumbnailUrl,

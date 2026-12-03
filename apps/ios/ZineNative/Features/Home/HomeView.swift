@@ -239,8 +239,14 @@ struct HomeView: View {
         usesComposition ? [] : density.visibleSections(from: store.sections)
     }
 
-    @ViewBuilder
     private func destination(for route: HomeNavigationRoute) -> some View {
+        NextBookmarkGate(url: route.destination.canonicalURL) {
+            legacyDestination(for: route)
+        }
+    }
+
+    @ViewBuilder
+    private func legacyDestination(for route: HomeNavigationRoute) -> some View {
         switch route.destination {
         case .item(let item):
             BookmarkDetailView(

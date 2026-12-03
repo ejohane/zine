@@ -53,6 +53,8 @@ struct AppSettingsView: View {
     @State private var isShowingSourcesReplay = false
     @AppStorage(PodcastPlayer.preferenceKey) private var podcastPlayer = PodcastPlayer.overcast.rawValue
     @AppStorage(NextHomePreference.key) private var usesNextHome = false
+    @AppStorage(NextBookmarkPreference.key) private var usesNextBookmark = false
+    @AppStorage(NextBookmarkPreference.pageColourKey) private var usesNextBookmarkColour = false
 
     init(
         client: APIClient,
@@ -135,6 +137,7 @@ struct AppSettingsView: View {
                     }
                     .padding(20)
                     .background(ZineTheme.surface, in: .rect(cornerRadius: 22))
+                    nextBookmarkCard
                 }
 
                 VStack(alignment: .leading, spacing: 12) {
@@ -156,6 +159,31 @@ struct AppSettingsView: View {
         .background(ZineTheme.canvas)
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// The bookmark page on the new service, and its page colour, which only counts while the page is on.
+    private var nextBookmarkCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle("New bookmark page (preview)", isOn: $usesNextBookmark)
+                .tint(ZineTheme.brandAccent)
+                .accessibilityIdentifier("settings-next-bookmark")
+            Text("Opens saves on the bookmark page from the new Zine service, as on the web. Anything the new service doesn’t have yet opens the current page.")
+                .font(.caption)
+                .foregroundStyle(ZineTheme.secondaryText)
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle("Page colour from the creator's picture", isOn: $usesNextBookmarkColour)
+                    .tint(ZineTheme.brandAccent)
+                    .accessibilityIdentifier("settings-next-bookmark-colour")
+                Text("Colours the bookmark page from the creator’s picture, always dark. Off, the page follows your light or dark appearance.")
+                    .font(.caption)
+                    .foregroundStyle(ZineTheme.secondaryText)
+            }
+            .padding(.top, 8)
+            .disabled(!usesNextBookmark)
+            .opacity(usesNextBookmark ? 1 : 0.45)
+        }
+        .padding(20)
+        .background(ZineTheme.surface, in: .rect(cornerRadius: 22))
     }
 
     private var settingsHeader: some View {
