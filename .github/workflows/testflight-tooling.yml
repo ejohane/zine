@@ -24,7 +24,9 @@ permissions:
 
 jobs:
   offline-tests:
-    runs-on: ubuntu-latest
+    # Python 3.9 is the floor the tooling supports (macOS's own python3). ubuntu-latest became
+    # 26.04, which has no 3.9 build for setup-python; 24.04 still does.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
