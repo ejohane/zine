@@ -20,7 +20,10 @@ backup bucket and separate webhook-proof receiver are administrative resources.
 The API release workflow verifies lint, types, tests and dry-run build, then
 releases the exact source to staging. Main pushes stage automatically. An explicit
 production workflow dispatch stages and promotes that same commit. It runs only
-from main and takes a native D1/referenced-R2 backup first. Release and backup
+from main. Before a release that applies a migration it takes a native
+D1/referenced-R2 backup; a code-only release instead records the current D1 Time
+Travel bookmark in its release receipt as the restore point (the nightly backup
+stands behind it). Pass `-f backup=true` to archive anyway. Release and backup
 workflows serialize their control-plane work.
 
 ```sh
@@ -77,7 +80,8 @@ promotion; read the script and ensure the current staging release is reviewed.
 bun run scripts/backup.ts production
 ```
 
-The daily GitHub backup workflow and every production release run this command.
+The daily GitHub backup workflow runs this command, and so does every production
+release that applies a migration (or sets `ZINE_RELEASE_FORCE_BACKUP=1`).
 Local operators need SQLite 3.50 or newer because native D1 dumps use `unistr()`.
 The workflows install official SQLite 3.54.1 with its published SHA3-256 checksum;
 the backup checks this capability before starting a native export.

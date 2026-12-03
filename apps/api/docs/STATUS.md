@@ -3,6 +3,19 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Production releases archive only before migrations (2026-12-03, not yet released)
+
+- Why: the pre-deploy archive (`scripts/backup.ts production`) made every production release take
+  about 15 minutes, though only a migration changes data in a way a Worker rollback cannot undo.
+- `scripts/release.ts`: production archives first only when a migration is pending, or with
+  `ZINE_RELEASE_FORCE_BACKUP=1` (workflow input `backup`). Otherwise it records the current D1 Time
+  Travel bookmark as `preDeployRestorePoint` in the release receipt. The receipt also lists
+  `pendingMigrations`. The workflow uploads the backup receipt artifact only when one was written.
+- Observed 2026-12-03: Time Travel is active on `zine-api-next` and resolves a bookmark 20 days
+  back; the nightly archive runs at 07:30 UTC.
+- Checks: `typecheck`, `lint`. Not verified: a production release taking the new path (the next
+  code-only merge will).
+
 ## Native iOS app sessions (2026-12-02, not yet released)
 
 - Branch `claude/api-native-sessions`. Nothing was deployed from this session.

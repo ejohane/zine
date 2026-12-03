@@ -14,6 +14,10 @@ on:
         type: choice
         options: [staging, production]
         default: staging
+      backup:
+        description: Archive production before releasing even when no migration is pending
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -69,6 +73,8 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # The release archives production only before a migration; this forces it otherwise.
+      ZINE_RELEASE_FORCE_BACKUP: ${{ inputs.backup && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -82,7 +88,18 @@ jobs:
         working-directory: apps/api
       - run: bun run scripts/release.ts production
         working-directory: apps/api
+      # A release without an archive leaves the committed receipt untouched; upload only a fresh one.
+      - name: Check for a fresh backup receipt
+        id: receipt
+        working-directory: apps/api
+        run: |
+          if git diff --quiet -- evidence/backup-latest.json; then
+            echo "fresh=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "fresh=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/upload-artifact@v4
+        if: steps.receipt.outputs.fresh == 'true'
         with:
           name: sanitized-predeployment-backup-receipt
           path: apps/api/evidence/backup-latest.json
