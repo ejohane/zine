@@ -49,6 +49,15 @@ type Edition = { id: string; generatedAt: string; draft: HomeDraft };
 type Post = { id?: string; text?: string; author_id?: string };
 type Thread = { selectedId?: string; posts?: Post[] };
 const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
+/** Minutes to read a fully retained article; undefined for other types or partial text. */
+export function readingMinutes(
+  type: unknown,
+  article: { text?: string; coverage?: string } | undefined
+) {
+  return type === 'article' && article?.text && article.coverage !== 'partial'
+    ? Math.max(1, Math.ceil(words(article.text) / 230))
+    : undefined;
+}
 
 // Opening text for a card: whole paragraphs while they fit, then whole sentences, never mid-word.
 export function openingText(text: string, limit = 700) {
@@ -113,10 +122,7 @@ export function homeCard(item: Item) {
   const description = typeof content.description === 'string' ? content.description : undefined;
   const source = article?.text || thread.text || summary || description;
   const preview = typeof source === 'string' ? openingText(source) : undefined;
-  const readMinutes =
-    type === 'article' && article?.text && article.coverage !== 'partial'
-      ? Math.max(1, Math.ceil(words(article.text) / 230))
-      : undefined;
+  const readMinutes = readingMinutes(type, article);
   return {
     id,
     savedAt,

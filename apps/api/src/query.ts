@@ -134,6 +134,17 @@ function decode(
   }
 }
 
+/** The owner's distinct tags on non-deleted items, most used first, then by name. */
+export async function listTags(env: Env, owner: string) {
+  const tags = await all<{ name: string; count: number }>(
+    env.DB,
+    `SELECT t.tag AS name,COUNT(*) AS count FROM item_tags t JOIN personal_items p ON p.id=t.item_id
+    WHERE p.owner_id=? AND p.status!='deleted' GROUP BY t.tag ORDER BY count DESC,name ASC`,
+    owner
+  );
+  return { tags: tags.map(({ name, count }) => ({ name, count })) };
+}
+
 export async function listItems(
   env: Env,
   owner: string,

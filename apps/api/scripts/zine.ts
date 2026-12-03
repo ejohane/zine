@@ -28,6 +28,8 @@ Authentication: inject ZINE_API_TOKEN (never pass credentials as command argumen
 Verification login: secretsctl run zine.test -- bun run scripts/zine.ts <command>
 
 save URL [--context TEXT] [--tag TAG] [--collection ID] [--key KEY]
+preview URL [--shared-text TEXT]
+tags
 get ITEM_ID [--include transcript,article,thread]
 list [--type TYPE] [--tag TAG] [--status saved|received|dismissed] [--archived true|false]
 search QUERY [--match keyword|semantic|hybrid] [--tag TAG] [--type TYPE]
@@ -54,6 +56,16 @@ try {
       ...(flags.has('tag') ? { tags: flags.get('tag') } : {}),
       ...(flags.has('collection') ? { collectionIds: flags.get('collection') } : {}),
     };
+  } else if (command === 'preview') {
+    if (!positional[0]) throw new Error('A URL is required');
+    path = '/v1/saves/preview';
+    method = 'POST';
+    body = {
+      url: positional[0],
+      ...(flag('shared-text') ? { sharedText: flag('shared-text') } : {}),
+    };
+  } else if (command === 'tags') {
+    path = '/v1/tags';
   } else if (command === 'get') {
     if (!/^itm_[a-f0-9]+$/.test(positional[0] ?? ''))
       throw new Error('A personal item ID is required');

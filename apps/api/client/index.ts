@@ -1,5 +1,6 @@
 import type { z } from 'zod4';
 import type { getItem, saveSchema } from '../src/items';
+import type { SavePreview, savePreviewSchema } from '../src/save-preview';
 import type { filterSchema, listItems, searchItems, searchSchema } from '../src/query';
 import type { subscribeSchema } from '../src/subscriptions';
 
@@ -9,6 +10,11 @@ export interface SaveReceipt {
   item: { id: string; contentId: string; status: 'saved'; archived: boolean; url: string };
   save: { id: string; outcome: 'created' | 'reactivated' | 'already_saved' };
   enrichment: { status: 'available' | 'processing' | 'pending' };
+}
+export type SavePreviewInput = z.input<typeof savePreviewSchema>;
+export type { SavePreview };
+export interface TagList {
+  tags: { name: string; count: number }[];
 }
 export type ItemPage = Awaited<ReturnType<typeof listItems>>;
 export type SearchInput = z.input<typeof searchSchema>;
@@ -76,6 +82,7 @@ export class ZineClient {
     const safe =
       method === 'GET' ||
       (method === 'POST' && path === '/v1/items/search') ||
+      (method === 'POST' && path === '/v1/saves/preview') ||
       (method === 'POST' && path === '/v1/saves' && !!options.idempotencyKey);
     const retries = safe ? Math.max(0, Math.min(5, this.options.retries ?? 2)) : 0;
     for (let attempt = 0; ; attempt++) {
@@ -150,6 +157,13 @@ export class ZineClient {
   }
   save(input: SaveInput, idempotencyKey: string = crypto.randomUUID()) {
     return this.request<SaveReceipt>('POST', '/v1/saves', input, { idempotencyKey });
+  }
+  /** Read-only: what a save of this URL would show, and the existing item if any. */
+  previewSave(input: SavePreviewInput) {
+    return this.request<SavePreview>('POST', '/v1/saves/preview', input);
+  }
+  tags() {
+    return this.request<TagList>('GET', '/v1/tags');
   }
   item(id: string, include: string[] = []) {
     return this.request<Item>(

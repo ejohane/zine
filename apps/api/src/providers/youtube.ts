@@ -115,7 +115,8 @@ async function pageTranscript(html: string, initial: Obj | null) {
   return { segments };
 }
 
-async function youtubeEmbedMetadata(url: string): Promise<Extraction> {
+/** oEmbed: title, channel and thumbnail from one small public request. */
+export async function youtubeEmbedMetadata(url: string): Promise<Extraction> {
   const endpoint = new URL('https://www.youtube.com/oembed');
   endpoint.searchParams.set('url', url);
   endpoint.searchParams.set('format', 'json');

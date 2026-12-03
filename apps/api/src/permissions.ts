@@ -36,6 +36,9 @@ export function requiredScope(method: string, path: string): TokenScope | null |
   if (/^\/v1\/(?:items|collections|jobs|export)(?:\/|$)/.test(path))
     return read ? 'library:read' : 'library:write';
   if (path === '/v1/saves' && method === 'POST') return 'library:write';
+  // A preview fetches on the owner's behalf for an impending save, so it needs save capability.
+  if (path === '/v1/saves/preview' && method === 'POST') return 'library:write';
+  if (path === '/v1/tags') return read ? 'library:read' : 'unsupported';
   return 'unsupported';
 }
 

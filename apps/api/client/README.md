@@ -42,7 +42,10 @@ failed/cancelled states too; inspect `status` and `errorCode`. A wait timeout le
 the accepted save intact. Keyword search can retrieve explicit context while rich
 extraction is pending; semantic visibility also depends on the derived index.
 
-The helper retries reads, search and saves with a stable idempotency key. A retry
+`previewSave({ url, sharedText })` returns a read-only link preview and the existing
+item, if any; `tags()` lists the owner's tags with counts.
+
+The helper retries reads, search, save previews and saves with a stable idempotency key. A retry
 inside one save call reuses the same key. Across process restarts, supply the
 persisted key again. Other mutations are not retried silently. Long quota resets
 return `ZineError` with `code`, `details`, `requestId` and `retryAfterMs`; schedule

@@ -3,6 +3,27 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Share sheet preview and tag list (2026-12-03, not yet released)
+
+- Branch `share-v1-api`. Nothing was deployed from this session. No migration.
+- Why: the iOS share sheet and Add bookmark sheet move fully to `/v1` (contract in the session
+  notes `share-sheet-v1-contract.md`); they need a link preview before Save and a tag picker.
+- `POST /v1/saves/preview` (`src/save-preview.ts`, scope `library:write`): resolves the URL with
+  `personalContentIdentity` like a save (same 422 codes, aliases followed) and returns `preview`
+  (`url`, `platform`, `type`, then nullable `title`, `creator`, `creatorImageUrl`,
+  `thumbnailUrl`, `siteName`, `description`, `durationSeconds`, `readingTimeMinutes`) and
+  `existing` (`itemId`, `status`, `archived`) or `null`. An existing enriched item answers from
+  stored metadata, with proxied images. Otherwise it fetches with the enrichment adapters under
+  the same provider budget lease (cooldown or held lease → nulls), capped at 4 s; X posts use one
+  post lookup and YouTube videos the Data API or oEmbed instead of the full extraction. Failures
+  return 200 with nulls. `sharedText` only fills a missing title/description; never stored.
+  Writes no item, content, occurrence, job, contribution or idempotency row (tested).
+- `GET /v1/tags` (`listTags` in `src/query.ts`, scope `library:read`): distinct tags on
+  non-deleted items with counts, count descending then name.
+- Added to `openapi.ts`, `docs/usage.md`, the thin client (`previewSave`, `tags`) and CLI
+  (`preview`, `tags`). Tests in `test/save-preview.test.ts`.
+- Not verified: a deployed Worker, real provider responses for the preview path.
+
 ## Production releases archive only before migrations (2026-12-03, not yet released)
 
 - Why: the pre-deploy archive (`scripts/backup.ts production`) made every production release take

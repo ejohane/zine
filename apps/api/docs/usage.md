@@ -24,6 +24,17 @@ platform is accessible or that transcript extraction, AI or indexing has finishe
 Use `GET /v1/items/{itemId}`, its enrichment components, and
 `GET /v1/items/{itemId}/jobs` to observe those independent outcomes.
 
+Before saving, `POST /v1/saves/preview` with `{ "url": "…", "sharedText": "…" }`
+(`sharedText` optional) returns what a share sheet shows: `preview` with the `url`,
+`platform` and `type` a save would use, plus `title`, `creator`, `creatorImageUrl`,
+`thumbnailUrl`, `siteName`, `description`, `durationSeconds` and `readingTimeMinutes`,
+each `null` when unknown; and `existing` (`itemId`, `status`, `archived`) or `null`. It
+writes nothing. A URL a save would reject gets the same 422. When the item already exists
+and has been enriched, its stored metadata is returned; otherwise the provider is asked
+within about four seconds, under the same provider budget as enrichment, and anything it
+cannot get is `null`. `sharedText` only fills a missing title or description and is never
+stored. It needs the same `library:write` capability as a save.
+
 A deliberate later save uses a new key and can add context. Replaying a key does
 not append context. Reusing a key with a changed body returns 409. After deletion,
 an old save receipt returns 410; an intentional new save starts fresh personal
@@ -37,6 +48,9 @@ singular query names such as `platform`, `tag`, `sourceId`, `subscriptionId` and
 `collectionId`; comma-separated values select multiple values. Follow `nextCursor`
 with the same filters. Do not decode or repurpose cursors. `creator` selects items whose
 shown creator name matches exactly (one name, not a list); pair it with `platform`.
+
+`GET /v1/tags` lists the distinct tags on non-deleted items with their counts,
+`{ "tags": [{ "name": "design", "count": 12 }] }`, most used first, then by name.
 
 Search uses `POST /v1/items/search`:
 

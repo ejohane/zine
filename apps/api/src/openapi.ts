@@ -5,6 +5,7 @@ import { alertSchema } from './operations';
 import { eventSchema, webhookSchema, webhookInputSchema, webhookPatchSchema } from './events';
 import { googleCredentialSchema } from './connections';
 import { saveSchema, patchItemSchema, progressSchema } from './items';
+import { savePreviewSchema } from './save-preview';
 import { homeDraftSchema, homePublishSchema } from './home';
 import { searchSchema } from './query';
 import {
@@ -167,6 +168,32 @@ const material = z.object({ field: z.string(), value: z.unknown(), provenance: z
 const schemaSources: Record<string, z.ZodType> = {
   SaveInput: saveSchema,
   SaveReceipt: receipt,
+  SavePreviewInput: savePreviewSchema,
+  SavePreview: z.object({
+    preview: z.object({
+      url: z.string(),
+      platform: z.string(),
+      type: z.string(),
+      title: nullableString,
+      creator: nullableString,
+      creatorImageUrl: nullableString,
+      thumbnailUrl: nullableString,
+      siteName: nullableString,
+      description: nullableString,
+      durationSeconds: z.number().nullable(),
+      readingTimeMinutes: z.number().int().positive().nullable(),
+    }),
+    existing: z
+      .object({
+        itemId: z.string(),
+        status: z.enum(['saved', 'received', 'dismissed']),
+        archived: z.boolean(),
+      })
+      .nullable(),
+  }),
+  TagList: z.object({
+    tags: z.array(z.object({ name: z.string(), count: z.number().int().positive() })),
+  }),
   Item: item,
   ItemPatch: patchItemSchema,
   ItemPatchResult: z.object({ id: z.string(), status: z.string(), archived: z.boolean() }),
@@ -693,6 +720,20 @@ op(
   'SaveInput',
   'SaveReceipt',
   201
+);
+op(
+  'post',
+  `${p}/saves/preview`,
+  'Preview a URL before saving it: the identity a save would use, metadata Zine holds or can fetch within a few seconds (nulls when it cannot), and the existing item if already saved. Writes nothing. `sharedText` only fills a missing title or description and is never stored',
+  'SavePreviewInput',
+  'SavePreview'
+);
+op(
+  'get',
+  `${p}/tags`,
+  'List the distinct tags on non-deleted items with their counts, most used first, then by name',
+  undefined,
+  'TagList'
 );
 const browse = op(
   'get',

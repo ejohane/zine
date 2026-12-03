@@ -20,7 +20,8 @@ import { personalRoutes } from './personal';
 import { relationshipRoutes } from './relationships';
 import { reconciliationRoutes } from './reconciliation';
 import { enrichmentRoutes } from './enrichment';
-import { filterSchema, listItems, material, searchItems, searchSchema } from './query';
+import { filterSchema, listItems, listTags, material, searchItems, searchSchema } from './query';
+import { savePreview, savePreviewSchema } from './save-preview';
 import { subscriptionRoutes } from './subscriptions';
 import { queue, scheduled, dispatchOutbox } from './jobs';
 import { memberRoutes } from './members';
@@ -167,6 +168,28 @@ app.post('/v1/saves', async (c) => {
   // The stored idempotency response keeps original URLs; only this response is rewritten.
   return c.json(await clientImages(c, result.body), result.status as ContentfulStatusCode);
 });
+// Read-only: resolves like a save, writes no item, receipt or job (see save-preview.ts).
+app.post('/v1/saves/preview', async (c) =>
+  c.json(
+    await savePreview(
+      c.env,
+      c.get('principal').userId,
+      await parseBody(c.req.raw, savePreviewSchema),
+      {
+        waitUntil: (promise) => c.executionCtx.waitUntil(promise),
+        itemImages: async (itemId, stored) => {
+          const { content } = await clientImages(c, { id: itemId, content: stored });
+          return Object.fromEntries(
+            (Object.keys(stored) as (keyof typeof stored)[])
+              .filter((key) => content[key] !== stored[key])
+              .map((key) => [key, content[key]])
+          );
+        },
+      }
+    )
+  )
+);
+app.get('/v1/tags', async (c) => c.json(await listTags(c.env, c.get('principal').userId)));
 app.get('/v1/home', async (c) =>
   c.json(await clientImages(c, await getHome(c.env, c.get('principal').userId)))
 );
