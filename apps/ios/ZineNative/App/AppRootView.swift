@@ -496,9 +496,9 @@ struct AuthenticatedAppView: View {
         .sheet(isPresented: $isShowingAddBookmark) {
             AddBookmarkSheet(
                 client: BookmarkShareClient.live(
-                    baseURL: client.baseURL,
-                    session: client.session,
-                    tokenProvider: { try await client.tokenProvider() }
+                    baseURL: nextClient.baseURL,
+                    session: nextClient.session,
+                    tokenProvider: { try await nextClient.tokenProvider() }
                 ),
                 onSaved: markBookmarkContentChanged
             )

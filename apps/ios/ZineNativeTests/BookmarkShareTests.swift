@@ -7,7 +7,9 @@ import UniformTypeIdentifiers
 @testable import ZineNative
 #endif
 
+/// Serialized: the live-client tests share one stub URL protocol handler.
 @MainActor
+@Suite(.serialized)
 struct BookmarkShareTests {
     @Test
     func extractsURLFromJoinedKindleShareText() throws {
@@ -45,7 +47,7 @@ struct BookmarkShareTests {
     @Test
     func loadsPreviewAndSavesCreatedBookmark() async throws {
         let preview = makeBookmarkSharePreview()
-        let savedTags = TagRecorder()
+        let saves = SaveRecorder()
         let client = BookmarkShareClient(
             preview: { url in
                 #expect(url.absoluteString == "https://example.com/story")
@@ -53,18 +55,13 @@ struct BookmarkShareTests {
             },
             listTags: {
                 [
-                    BookmarkShareTag(id: "tag-1", name: "Design"),
-                    BookmarkShareTag(id: "tag-2", name: "Reading"),
+                    BookmarkShareTag(name: "Design", count: 3),
+                    BookmarkShareTag(name: "Reading", count: 1),
                 ]
             },
-            save: { _, tags in
-                await savedTags.record(tags)
-                return BookmarkShareSaveResult(
-                    status: .created,
-                    itemID: "item-1",
-                    userItemID: "user-item-1",
-                    item: preview
-                )
+            save: { _, tags, key in
+                await saves.record(tags: tags, key: key)
+                return makeSaveResult()
             }
         )
         let store = BookmarkShareStore(
@@ -83,7 +80,54 @@ struct BookmarkShareTests {
         #expect(await store.save())
         #expect(store.phase == .saved)
         #expect(store.saveStatus == .created)
-        #expect(await savedTags.tags == ["Design", "Product Research"])
+        // The save response has no metadata: the loaded preview stays on screen.
+        #expect(store.preview == preview)
+        #expect(await saves.attempts.map(\.tags) == [["Design", "Product Research"]])
+        #expect(await saves.attempts.first?.key.isEmpty == false)
+    }
+
+    @Test
+    func retryingTheSameSaveReusesItsIdempotencyKeyAndAChangedSaveGetsANewOne() async throws {
+        let saves = SaveRecorder()
+        var generated = 0
+        let client = BookmarkShareClient(
+            preview: { _ in makeBookmarkSharePreview() },
+            listTags: { [] },
+            save: { _, tags, key in
+                await saves.record(tags: tags, key: key)
+                // The first two attempts lose their response; the third succeeds.
+                if await saves.attempts.count < 3 {
+                    throw URLError(.networkConnectionLost)
+                }
+                return makeSaveResult(status: .alreadySaved)
+            }
+        )
+        let store = BookmarkShareStore(
+            loadURL: { URL(string: "https://example.com/story")! },
+            client: client,
+            makeIdempotencyKey: {
+                generated += 1
+                return "key-\(generated)"
+            }
+        )
+
+        await store.load()
+        #expect(store.selectTag(named: "Design"))
+        #expect(!(await store.save()))
+        #expect(store.phase == .failed)
+
+        await store.retry()
+        #expect(store.phase == .ready)
+        #expect(!(await store.save()))
+
+        await store.retry()
+        #expect(store.selectTag(named: "Reading"))
+        #expect(await store.save())
+        #expect(store.saveStatus == .alreadySaved)
+
+        let attempts = await saves.attempts
+        #expect(attempts.map(\.key) == ["key-1", "key-1", "key-2"])
+        #expect(attempts.map(\.tags) == [["Design"], ["Design"], ["Design", "Reading"]])
     }
 
     @Test
@@ -97,14 +141,9 @@ struct BookmarkShareTests {
                 Issue.record("Tags should not be requested for a non-web URL")
                 return []
             },
-            save: { _, _ in
+            save: { _, _, _ in
                 Issue.record("Save should not be requested for a non-web URL")
-                return BookmarkShareSaveResult(
-                    status: .created,
-                    itemID: "item-1",
-                    userItemID: "user-item-1",
-                    item: makeBookmarkSharePreview()
-                )
+                return makeSaveResult()
             }
         )
         let store = BookmarkShareStore(
@@ -120,20 +159,12 @@ struct BookmarkShareTests {
 
     @Test
     func tagLoadingFailureDoesNotBlockSaving() async {
-        let preview = makeBookmarkSharePreview()
         let client = BookmarkShareClient(
-            preview: { _ in preview },
+            preview: { _ in makeBookmarkSharePreview() },
             listTags: {
                 throw BookmarkShareError.server(status: 500, message: "Unavailable")
             },
-            save: { _, _ in
-                BookmarkShareSaveResult(
-                    status: .created,
-                    itemID: "item-1",
-                    userItemID: "user-item-1",
-                    item: preview
-                )
-            }
+            save: { _, _, _ in makeSaveResult() }
         )
         let store = BookmarkShareStore(
             loadURL: { URL(string: "https://example.com/story")! },
@@ -153,14 +184,7 @@ struct BookmarkShareTests {
         let client = BookmarkShareClient(
             preview: { _ in makeBookmarkSharePreview() },
             listTags: { [] },
-            save: { _, _ in
-                BookmarkShareSaveResult(
-                    status: .created,
-                    itemID: "item-1",
-                    userItemID: "user-item-1",
-                    item: makeBookmarkSharePreview()
-                )
-            }
+            save: { _, _, _ in makeSaveResult() }
         )
         let store = BookmarkShareStore(
             loadURL: { URL(string: "https://example.com/story")! },
@@ -170,6 +194,7 @@ struct BookmarkShareTests {
         #expect(store.selectTag(named: "  Design   Systems "))
         #expect(store.selectTag(named: "design systems"))
         #expect(store.selectedTags == ["Design Systems"])
+        #expect(store.availableTags.map(\.id) == ["Design Systems"])
         #expect(!store.selectTag(named: String(repeating: "a", count: 33)))
 
         for index in 1..<BookmarkShareStore.maximumTagCount {
@@ -183,154 +208,340 @@ struct BookmarkShareTests {
     @Test
     func formatsSaveOutcomesForTheConfirmationState() {
         #expect(BookmarkShareSaveStatus.created.confirmationTitle == "Saved to Zine")
-        #expect(
-            BookmarkShareSaveStatus.alreadyBookmarked.confirmationTitle
-                == "Already in your library"
+        #expect(BookmarkShareSaveStatus.alreadySaved.confirmationTitle == "Already in your library")
+        #expect(BookmarkShareSaveStatus.reactivated.confirmationTitle == "Added back to your library")
+    }
+
+    @Test
+    func labelsV1ContentTypesAndLengths() {
+        let article = makeBookmarkSharePreview()
+        #expect(article.contentTypeLabel == "Article")
+        #expect(article.lengthLabel == "5 min read")
+        #expect(article.creatorLabel == "Example")
+        #expect(article.isPodcast == false)
+
+        let video = BookmarkSharePreview(
+            url: "https://www.youtube.com/watch?v=1",
+            platform: "youtube",
+            type: "video",
+            title: "A talk",
+            durationSeconds: 3_900
         )
-        #expect(
-            BookmarkShareSaveStatus.rebookmarked.confirmationTitle
-                == "Added back to your library"
-        )
+        #expect(video.contentTypeLabel == "Video")
+        #expect(video.lengthLabel == "1 hr 5 min")
+        #expect(video.creatorLabel == nil)
+        #expect(video.sourceLabel == "youtube.com")
+
+        #expect(BookmarkSharePreview(url: "https://x.com/a/1", platform: "x", type: "post").contentTypeLabel == "Post")
+        #expect(BookmarkSharePreview(url: "https://x.com/a/2", platform: "x", type: "thread").contentTypeLabel == "Thread")
     }
 
     @Test
     func podcastPreviewClearlyLabelsMissingPublicMetadata() {
         let preview = BookmarkSharePreview(
-            provider: "WEB",
-            contentType: "PODCAST",
+            url: "https://overcast.fm/+episode",
+            platform: "web",
+            type: "podcast_episode",
             title: "Podcast episode",
             creator: "Unknown",
-            creatorImageUrl: nil,
-            thumbnailUrl: nil,
-            canonicalUrl: "https://overcast.fm/+episode",
-            duration: nil,
-            description: nil,
-            siteName: "Overcast",
-            readingTimeMinutes: nil
+            siteName: "Overcast"
         )
 
+        #expect(preview.contentTypeLabel == "Podcast")
         #expect(preview.creatorLabel == "Unknown show")
         #expect(preview.lengthLabel == "Duration unavailable")
         #expect(preview.sourceLabel == "Overcast")
+        #expect(preview.isPodcast)
     }
 
     @Test
-    func liveClientSendsBearerTokenAndDecodesShareRequests() async throws {
+    func liveClientSendsTheV1ShareRequests() async throws {
         let recorder = RequestRecorder()
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [BookmarkShareURLProtocol.self]
         BookmarkShareURLProtocol.handler = { request in
             await recorder.record(request)
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 200,
-                httpVersion: nil,
-                headerFields: ["Content-Type": "application/json"]
-            )!
-            let item =
-                """
-                {
-                  "provider": "WEB",
-                  "contentType": "ARTICLE",
-                  "title": "A useful story",
-                  "creator": "Example",
-                  "canonicalUrl": "https://example.com/story",
-                  "siteName": "Example"
-                }
-                """
-            let payload: String
             switch request.url?.path {
-            case "/api/v1/tags":
-                payload = "{\"tags\":[{\"id\":\"tag-1\",\"name\":\"Design\"}]}"
-            case "/api/v1/bookmarks":
-                payload =
-                    """
-                    {
-                      "bookmark": {
-                        "itemId": "item-1",
-                        "userItemId": "user-item-1",
-                        "status": "created"
-                      },
-                      "item": \(item)
-                    }
-                    """
+            case "/v1/saves/preview":
+                return (Self.response(for: request, status: 200), Data(Self.fullPreviewPayload.utf8))
+            case "/v1/tags":
+                return (Self.response(for: request, status: 200), Data(Self.tagsPayload.utf8))
             default:
-                payload = "{\"item\":\(item)}"
+                return (Self.response(for: request, status: 201), Data(Self.savePayload(outcome: "created").utf8))
             }
-            let data = Data(payload.utf8)
-            return (response, data)
         }
-        let session = URLSession(configuration: configuration)
-        let client = BookmarkShareClient.live(
-            baseURL: URL(string: "https://api.myzine.app")!,
-            session: session,
-            tokenProvider: { "clerk-token" },
-            sharedTextProvider: { "I think you might like this book: A Book by An Authorhttps://example.com/story" }
+        let client = Self.liveClient(
+            sharedText: "I think you might like this book: A Book by An Authorhttps://example.com/story"
         )
+        let url = try #require(URL(string: "https://example.com/story"))
 
-        let preview = try await client.preview(URL(string: "https://example.com/story")!)
-        let tags = try await client.listTags()
-        let saved = try await client.save(
-            URL(string: "https://example.com/story")!,
-            ["Design", "Reading"]
-        )
+        _ = try await client.preview(url)
+        _ = try await client.listTags()
+        let saved = try await client.save(url, ["Design", "Reading"], "key-1")
+        // A retry of the same save sends the same key.
+        _ = try await client.save(url, ["Design", "Reading"], "key-1")
+
         let requests = await recorder.requests
-        let recordedSaveBody = await recorder.saveBody
-        let saveBody = try #require(recordedSaveBody)
-        let savePayload = try #require(
-            JSONSerialization.jsonObject(with: saveBody) as? [String: Any]
-        )
-
-        #expect(preview.title == "A useful story")
-        #expect(tags.map(\.name) == ["Design"])
-        #expect(saved.status == .created)
-        #expect(requests.map(\.url?.path) == [
-            "/api/v1/bookmarks/preview",
-            "/api/v1/tags",
-            "/api/v1/bookmarks",
+        #expect(requests.map { "\($0.httpMethod ?? "") \($0.url?.path ?? "")" } == [
+            "POST /v1/saves/preview",
+            "GET /v1/tags",
+            "POST /v1/saves",
+            "POST /v1/saves",
         ])
-        #expect(
-            requests.allSatisfy {
-                $0.value(forHTTPHeaderField: "Authorization") == "Bearer clerk-token"
-            }
-        )
+        #expect(requests.allSatisfy { $0.url?.host == "localhost" && $0.url?.port == 8790 })
+        #expect(requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer clerk-token" })
+        #expect(requests.allSatisfy { $0.value(forHTTPHeaderField: "Accept") == "application/json" })
+        #expect(requests[0].value(forHTTPHeaderField: "Content-Type") == "application/json")
+        #expect(requests[0].value(forHTTPHeaderField: "Idempotency-Key") == nil)
+        #expect(requests[1].value(forHTTPHeaderField: "Idempotency-Key") == nil)
+        #expect(requests[2].value(forHTTPHeaderField: "Idempotency-Key") == "key-1")
+        #expect(requests[3].value(forHTTPHeaderField: "Idempotency-Key") == "key-1")
+
+        let bodies = await recorder.bodies
+        let previewPayload = try #require(bodies[0].flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] })
+        #expect(Set(previewPayload.keys) == ["url", "sharedText"])
+        #expect(previewPayload["url"] as? String == "https://example.com/story")
+        #expect(previewPayload["sharedText"] as? String == "I think you might like this book: A Book by An Authorhttps://example.com/story")
+        #expect(bodies[1] == nil)
+        let savePayload = try #require(bodies[2].flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] })
+        #expect(Set(savePayload.keys) == ["url", "tags"])
+        #expect(savePayload["url"] as? String == "https://example.com/story")
         #expect(savePayload["tags"] as? [String] == ["Design", "Reading"])
-        #expect(savePayload["sharedText"] as? String == "I think you might like this book: A Book by An Authorhttps://example.com/story")
-        let recordedPreviewBody = await recorder.previewBody
-        let previewBody = try #require(recordedPreviewBody)
-        let previewPayload = try #require(JSONSerialization.jsonObject(with: previewBody) as? [String: Any])
-        #expect(previewPayload["sharedText"] as? String == savePayload["sharedText"] as? String)
+        #expect(saved == BookmarkShareSaveResult(status: .created, itemID: "itm_1", saveID: "sav_1"))
     }
 
+    @Test
+    func previewRequestOmitsSharedTextWhenThereIsNone() async throws {
+        let recorder = RequestRecorder()
+        BookmarkShareURLProtocol.handler = { request in
+            await recorder.record(request)
+            return (Self.response(for: request, status: 200), Data(Self.nullPreviewPayload.utf8))
+        }
+
+        _ = try await Self.liveClient().preview(URL(string: "https://example.com/story")!)
+
+        let body = try #require(await recorder.bodies.first ?? nil)
+        let payload = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(Set(payload.keys) == ["url"])
+    }
+
+    @Test
+    func decodesAFullPreview() async throws {
+        BookmarkShareURLProtocol.handler = { request in
+            (Self.response(for: request, status: 200), Data(Self.fullPreviewPayload.utf8))
+        }
+
+        let preview = try await Self.liveClient().preview(URL(string: "https://example.com/story?utm=1")!)
+
+        #expect(preview == BookmarkSharePreview(
+            url: "https://example.com/story",
+            platform: "web",
+            type: "article",
+            title: "A useful story",
+            creator: "Ada Writer",
+            creatorImageUrl: "https://img.example/ada.jpg",
+            thumbnailUrl: "https://img.example/story.jpg",
+            siteName: "Example Weekly",
+            description: "A story worth saving.",
+            durationSeconds: nil,
+            readingTimeMinutes: 7
+        ))
+        #expect(preview.title == "A useful story")
+        #expect(preview.creatorLabel == "Ada Writer")
+        #expect(preview.sourceLabel == "Example Weekly")
+        #expect(preview.contentTypeLabel == "Article")
+        #expect(preview.lengthLabel == "7 min read")
+        #expect(preview.thumbnailURL?.absoluteString == "https://img.example/story.jpg")
+    }
+
+    @Test
+    func decodesAPreviewWithOnlyRequiredFields() async throws {
+        BookmarkShareURLProtocol.handler = { request in
+            (Self.response(for: request, status: 200), Data(Self.nullPreviewPayload.utf8))
+        }
+
+        let preview = try await Self.liveClient().preview(URL(string: "https://www.example.com/thin")!)
+
+        #expect(preview.url == "https://www.example.com/thin")
+        #expect(preview.rawTitle == nil)
+        #expect(preview.creator == nil)
+        #expect(preview.thumbnailURL == nil)
+        #expect(preview.title == "example.com")
+        #expect(preview.sourceLabel == "example.com")
+        #expect(preview.creatorLabel == nil)
+        #expect(preview.lengthLabel == nil)
+        #expect(preview.contentTypeLabel == "Article")
+    }
+
+    @Test
+    func mapsEachSaveOutcomeToItsConfirmationTitle() async throws {
+        let expected: [(String, Int, BookmarkShareSaveStatus, String)] = [
+            ("created", 201, .created, "Saved to Zine"),
+            ("already_saved", 200, .alreadySaved, "Already in your library"),
+            ("reactivated", 200, .reactivated, "Added back to your library"),
+        ]
+
+        for (outcome, status, saveStatus, title) in expected {
+            BookmarkShareURLProtocol.handler = { request in
+                (Self.response(for: request, status: status), Data(Self.savePayload(outcome: outcome).utf8))
+            }
+            let result = try await Self.liveClient().save(URL(string: "https://example.com/story")!, [], "key")
+            #expect(result.status == saveStatus)
+            #expect(result.status.confirmationTitle == title)
+        }
+    }
+
+    @Test
+    func decodesTags() async throws {
+        BookmarkShareURLProtocol.handler = { request in
+            (Self.response(for: request, status: 200), Data(Self.tagsPayload.utf8))
+        }
+
+        let tags = try await Self.liveClient().listTags()
+
+        #expect(tags == [BookmarkShareTag(name: "design", count: 12), BookmarkShareTag(name: "reading", count: 3)])
+        #expect(tags.map(\.id) == ["design", "reading"])
+    }
+
+    @Test
+    func mapsV1ErrorsToShareErrors() async throws {
+        let cases: [(Int, BookmarkShareError)] = [
+            (401, .signedOut),
+            (403, .signedOut),
+            (422, .unsupportedURL),
+            (500, .server(status: 500, message: "The preview service is down.")),
+            (409, .server(status: 409, message: "The preview service is down.")),
+        ]
+
+        for (status, expected) in cases {
+            BookmarkShareURLProtocol.handler = { request in
+                let envelope = #"{"error":{"code":"upstream_failed","message":"The preview service is down."}}"#
+                return (Self.response(for: request, status: status), Data(envelope.utf8))
+            }
+            await #expect(throws: expected) {
+                _ = try await Self.liveClient().preview(URL(string: "https://example.com/story")!)
+            }
+        }
+
+        BookmarkShareURLProtocol.handler = { request in
+            (Self.response(for: request, status: 502), Data("<html>Bad gateway</html>".utf8))
+        }
+        await #expect(throws: BookmarkShareError.server(
+            status: 502,
+            message: HTTPURLResponse.localizedString(forStatusCode: 502)
+        )) {
+            _ = try await Self.liveClient().listTags()
+        }
+    }
+
+    @Test
+    func localTokenAppliesOnlyToLoopbackHTTP() throws {
+        let local = try #require(URL(string: "http://localhost:8790"))
+        #expect(NextAPILocalToken.resolve(" local-token ", for: local) == "local-token")
+        #expect(NextAPILocalToken.resolve("local-token", for: URL(string: "http://127.0.0.1:8790")!) == "local-token")
+        #expect(NextAPILocalToken.resolve("", for: local) == nil)
+        #expect(NextAPILocalToken.resolve(nil, for: local) == nil)
+        #expect(NextAPILocalToken.resolve("local-token", for: URL(string: "https://localhost:8790")!) == nil)
+        #expect(NextAPILocalToken.resolve("local-token", for: URL(string: "https://api-next.myzine.app")!) == nil)
+        #expect(NextAPILocalToken.resolve("local-token", for: URL(string: "http://100.64.0.1:8790")!) == nil)
+    }
+
+    // MARK: - Live-client stubs
+
+    private static func liveClient(sharedText: String? = nil) -> BookmarkShareClient {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [BookmarkShareURLProtocol.self]
+        return BookmarkShareClient.live(
+            baseURL: URL(string: "http://localhost:8790")!,
+            session: URLSession(configuration: configuration),
+            tokenProvider: { "clerk-token" },
+            sharedTextProvider: { sharedText }
+        )
+    }
+
+    nonisolated private static func response(for request: URLRequest, status: Int) -> HTTPURLResponse {
+        HTTPURLResponse(
+            url: request.url!,
+            statusCode: status,
+            httpVersion: nil,
+            headerFields: ["Content-Type": "application/json"]
+        )!
+    }
+
+    nonisolated private static let fullPreviewPayload = """
+        {
+          "preview": {
+            "url": "https://example.com/story",
+            "platform": "web",
+            "type": "article",
+            "title": "A useful story",
+            "creator": "Ada Writer",
+            "creatorImageUrl": "https://img.example/ada.jpg",
+            "thumbnailUrl": "https://img.example/story.jpg",
+            "siteName": "Example Weekly",
+            "description": "A story worth saving.",
+            "durationSeconds": null,
+            "readingTimeMinutes": 7
+          },
+          "existing": { "itemId": "itm_1", "status": "saved", "archived": false }
+        }
+        """
+
+    nonisolated private static let nullPreviewPayload = """
+        {
+          "preview": {
+            "url": "https://www.example.com/thin",
+            "platform": "web",
+            "type": "article",
+            "title": null,
+            "creator": null,
+            "creatorImageUrl": null,
+            "thumbnailUrl": null,
+            "siteName": null,
+            "description": null,
+            "durationSeconds": null,
+            "readingTimeMinutes": null
+          },
+          "existing": null
+        }
+        """
+
+    nonisolated private static let tagsPayload =
+        #"{"tags":[{"name":"design","count":12},{"name":"reading","count":3}]}"#
+
+    nonisolated private static func savePayload(outcome: String) -> String {
+        """
+        {
+          "item": { "id": "itm_1", "contentId": "cnt_1", "status": "saved", "archived": false, "url": "https://example.com/story" },
+          "save": { "id": "sav_1", "outcome": "\(outcome)" },
+          "enrichment": { "status": "queued" }
+        }
+        """
+    }
 }
 
 private func makeBookmarkSharePreview() -> BookmarkSharePreview {
     BookmarkSharePreview(
-        provider: "WEB",
-        contentType: "ARTICLE",
+        url: "https://example.com/story",
+        platform: "web",
+        type: "article",
         title: "A useful story",
         creator: "Example",
-        creatorImageUrl: nil,
-        thumbnailUrl: nil,
-        canonicalUrl: "https://example.com/story",
-        duration: nil,
-        description: "A story worth saving.",
         siteName: "Example",
+        description: "A story worth saving.",
         readingTimeMinutes: 5
     )
 }
 
+private func makeSaveResult(status: BookmarkShareSaveStatus = .created) -> BookmarkShareSaveResult {
+    BookmarkShareSaveResult(status: status, itemID: "itm_1", saveID: "sav_1")
+}
+
 private actor RequestRecorder {
     private(set) var requests: [URLRequest] = []
-    private(set) var saveBody: Data?
-    private(set) var previewBody: Data?
+    private(set) var bodies: [Data?] = []
 
     func record(_ request: URLRequest) {
         requests.append(request)
-        if request.url?.path == "/api/v1/bookmarks/preview" { previewBody = Self.bodyData(from: request) }
-        if request.url?.path == "/api/v1/bookmarks" {
-            saveBody = Self.bodyData(from: request)
-        }
+        bodies.append(Self.bodyData(from: request))
     }
 
     private static func bodyData(from request: URLRequest) -> Data? {
@@ -353,11 +564,16 @@ private actor RequestRecorder {
     }
 }
 
-private actor TagRecorder {
-    private(set) var tags: [String] = []
+private actor SaveRecorder {
+    struct Attempt: Equatable {
+        let tags: [String]
+        let key: String
+    }
 
-    func record(_ tags: [String]) {
-        self.tags = tags
+    private(set) var attempts: [Attempt] = []
+
+    func record(tags: [String], key: String) {
+        attempts.append(Attempt(tags: tags, key: key))
     }
 }
 

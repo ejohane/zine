@@ -116,8 +116,10 @@ values.
 ## Share extension
 
 The `ZineShareExtension` target appears as Zine in the iOS share sheet for web
-links. It loads a bookmark preview from the configured REST API (production by default) and lets the
-user save the link to their Zine library without opening the full app.
+links. It loads a preview from the new API (`ZINE_NEXT_API_BASE_URL`, `POST /v1/saves/preview`;
+production by default) and lets the user save the link with `POST /v1/saves` without opening the
+full app. The in-app Add Bookmark sheet uses the same client. A Debug build pointed at a loopback
+`apps/api` copy uses `ZINE_NEXT_API_LOCAL_TOKEN` there, by the same rule as the app.
 
 The app and extension share the Clerk session through the
 `app.zine.native` keychain access group. A user who is not signed in is prompted

@@ -28,13 +28,20 @@ final class BookmarkShareStore {
 
     private let loadURL: () async throws -> URL
     private let client: BookmarkShareClient
+    private let makeIdempotencyKey: () -> String
+    /// The key of the last save attempt and the payload it was sent with. A retry of the same
+    /// payload reuses the key, so a lost response cannot save twice; a changed payload needs a
+    /// new key, because the API rejects a reused key with a different body.
+    private var lastSaveAttempt: (key: String, url: URL, tags: [String])?
 
     init(
         loadURL: @escaping () async throws -> URL,
-        client: BookmarkShareClient
+        client: BookmarkShareClient,
+        makeIdempotencyKey: @escaping () -> String = { UUID().uuidString.lowercased() }
     ) {
         self.loadURL = loadURL
         self.client = client
+        self.makeIdempotencyKey = makeIdempotencyKey
     }
 
     func load() async {
@@ -105,7 +112,7 @@ final class BookmarkShareStore {
 
         if !availableTags.contains(where: { Self.tagKey($0.name) == key }) {
             availableTags.append(
-                BookmarkShareTag(id: "local-\(key)", name: canonicalName)
+                BookmarkShareTag(name: canonicalName)
             )
         }
         return true
@@ -131,10 +138,18 @@ final class BookmarkShareStore {
         phase = .saving
         errorMessage = nil
 
+        let tags = selectedTags
+        let key: String
+        if let lastSaveAttempt, lastSaveAttempt.url == url, lastSaveAttempt.tags == tags {
+            key = lastSaveAttempt.key
+        } else {
+            key = makeIdempotencyKey()
+            lastSaveAttempt = (key, url, tags)
+        }
+
         do {
-            let result = try await client.save(url, selectedTags)
+            let result = try await client.save(url, tags, key)
             saveStatus = result.status
-            preview = result.item
             phase = .saved
             return true
         } catch is CancellationError {
@@ -201,7 +216,7 @@ final class BookmarkShareStore {
 
     private func mergeAvailableTags(_ tags: [BookmarkShareTag]) {
         let selected = selectedTags.map {
-            BookmarkShareTag(id: "local-\(Self.tagKey($0))", name: $0)
+            BookmarkShareTag(name: $0)
         }
         availableTags = Self.uniqueTags(tags + selected)
     }

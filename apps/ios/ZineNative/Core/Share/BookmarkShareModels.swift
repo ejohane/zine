@@ -1,57 +1,97 @@
 import Foundation
 
+/// One of the owner's tags from `GET /v1/tags`. Tags have no id there: the name is the identity.
 struct BookmarkShareTag: Decodable, Equatable, Identifiable, Sendable {
-    let id: String
     let name: String
+    var count: Int = 0
+
+    var id: String { name }
 }
 
+/// The link preview from `POST /v1/saves/preview`. Only `url`, `platform` and `type` are always
+/// set; every other field may be null, so the labels below fall back to the link itself.
 struct BookmarkSharePreview: Decodable, Equatable, Sendable {
-    let provider: String
-    let contentType: String
-    let title: String
-    let creator: String
+    let url: String
+    let platform: String
+    /// The `/v1/items` vocabulary: `article`, `video`, `podcast_episode`, `post`, `thread`, ….
+    let type: String
+    let rawTitle: String?
+    let creator: String?
     let creatorImageUrl: String?
     let thumbnailUrl: String?
-    let canonicalUrl: String
-    let duration: Int?
-    let description: String?
     let siteName: String?
+    let description: String?
+    let durationSeconds: Int?
     let readingTimeMinutes: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case url, platform, type
+        case rawTitle = "title"
+        case creator, creatorImageUrl, thumbnailUrl, siteName, description, durationSeconds, readingTimeMinutes
+    }
+
+    init(
+        url: String,
+        platform: String,
+        type: String,
+        title: String? = nil,
+        creator: String? = nil,
+        creatorImageUrl: String? = nil,
+        thumbnailUrl: String? = nil,
+        siteName: String? = nil,
+        description: String? = nil,
+        durationSeconds: Int? = nil,
+        readingTimeMinutes: Int? = nil
+    ) {
+        self.url = url
+        self.platform = platform
+        self.type = type
+        rawTitle = title
+        self.creator = creator
+        self.creatorImageUrl = creatorImageUrl
+        self.thumbnailUrl = thumbnailUrl
+        self.siteName = siteName
+        self.description = description
+        self.durationSeconds = durationSeconds
+        self.readingTimeMinutes = readingTimeMinutes
+    }
+
+    var isPodcast: Bool { type == "podcast_episode" }
 
     var thumbnailURL: URL? {
         thumbnailUrl.flatMap(URL.init(string:))
     }
 
+    /// The page title, else the link's host, else the link itself.
+    var title: String {
+        Self.nonEmpty(rawTitle) ?? host ?? url
+    }
+
     var sourceLabel: String {
-        if let siteName, !siteName.isEmpty {
-            return siteName
-        }
-
-        if let host = URL(string: canonicalUrl)?.host(percentEncoded: false) {
-            return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-        }
-
-        return provider.replacingOccurrences(of: "_", with: " ").capitalized
+        if let siteName = Self.nonEmpty(siteName) { return siteName }
+        if let host { return host }
+        return platform.replacingOccurrences(of: "_", with: " ").capitalized
     }
 
     var contentTypeLabel: String {
-        contentType.replacingOccurrences(of: "_", with: " ").capitalized
+        switch type {
+        case "podcast_episode": "Podcast"
+        default: type.replacingOccurrences(of: "_", with: " ").capitalized
+        }
     }
 
-    var creatorLabel: String {
-        let normalized = creator.trimmingCharacters(in: .whitespacesAndNewlines)
-        if contentType.uppercased() == "PODCAST",
-           normalized.isEmpty || normalized.caseInsensitiveCompare("Unknown") == .orderedSame
-        {
-            return "Unknown show"
-        }
+    /// Nil when the page names no creator, except for podcasts, which say so plainly.
+    var creatorLabel: String? {
+        let normalized = Self.nonEmpty(creator)
+        let isUnknown = normalized == nil || normalized?.caseInsensitiveCompare("Unknown") == .orderedSame
+        if isPodcast, isUnknown { return "Unknown show" }
         return normalized
     }
 
     var lengthLabel: String? {
-        if let duration, duration > 0 {
-            let hours = duration / 3600
-            let minutes = (duration % 3600) / 60
+        if let durationSeconds, durationSeconds > 0 {
+            let hours = durationSeconds / 3600
+            let minutes = (durationSeconds % 3600) / 60
             if hours > 0 {
                 return minutes > 0 ? "\(hours) hr \(minutes) min" : "\(hours) hr"
             }
@@ -62,36 +102,45 @@ struct BookmarkSharePreview: Decodable, Equatable, Sendable {
             return "\(readingTimeMinutes) min read"
         }
 
-        if contentType.uppercased() == "PODCAST" {
-            return "Duration unavailable"
-        }
+        return isPodcast ? "Duration unavailable" : nil
+    }
 
-        return nil
+    private var host: String? {
+        guard let host = URL(string: url)?.host(percentEncoded: false), !host.isEmpty else { return nil }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+
+    private static func nonEmpty(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed
     }
 }
 
+/// `save.outcome` from `POST /v1/saves`.
 enum BookmarkShareSaveStatus: String, Decodable, Equatable, Sendable {
     case created
-    case alreadyBookmarked = "already_bookmarked"
-    case rebookmarked
+    case alreadySaved = "already_saved"
+    case reactivated
 
     var confirmationTitle: String {
         switch self {
         case .created:
             "Saved to Zine"
-        case .alreadyBookmarked:
+        case .alreadySaved:
             "Already in your library"
-        case .rebookmarked:
+        case .reactivated:
             "Added back to your library"
         }
     }
 }
 
+/// The save response carries no metadata; the sheet keeps showing the preview it already has.
 struct BookmarkShareSaveResult: Equatable, Sendable {
     let status: BookmarkShareSaveStatus
     let itemID: String
-    let userItemID: String
-    let item: BookmarkSharePreview
+    let saveID: String
 }
 
 enum BookmarkShareError: LocalizedError, Equatable, Sendable {
@@ -120,6 +169,20 @@ enum BookmarkShareError: LocalizedError, Equatable, Sendable {
     }
 }
 
+/// A token for a local `apps/api` copy, so a Debug build can call it without Clerk. Shared by the
+/// app (`AppConfiguration`) and the share extension: honoured only in Debug builds, and only for
+/// a plain-HTTP loopback base URL. Always nil otherwise.
+enum NextAPILocalToken {
+    static func resolve(_ value: String?, for url: URL) -> String? {
+        #if DEBUG
+        let token = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let loopback = ["localhost", "127.0.0.1", "::1"].contains(url.host() ?? "")
+        return loopback && url.scheme == "http" && !token.isEmpty ? token : nil
+        #else
+        return nil
+        #endif
+    }
+}
 
 /// Start detection at an explicit web URL, even when a source app omits its preceding space.
 enum SharedLinkText {

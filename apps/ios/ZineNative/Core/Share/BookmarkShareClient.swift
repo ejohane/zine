@@ -1,12 +1,14 @@
 import Foundation
 
+/// The share extension's and Add bookmark sheet's calls to the new API (`apps/api`, `/v1`).
 struct BookmarkShareClient: Sendable {
     typealias SharedTextProvider = @MainActor @Sendable () async -> String?
     typealias TokenProvider = @MainActor @Sendable () async throws -> String
 
     var preview: @Sendable (_ url: URL) async throws -> BookmarkSharePreview
     var listTags: @Sendable () async throws -> [BookmarkShareTag]
-    var save: @Sendable (_ url: URL, _ tags: [String]) async throws -> BookmarkShareSaveResult
+    /// `idempotencyKey` must be reused when retrying the same save, and changed with the payload.
+    var save: @Sendable (_ url: URL, _ tags: [String], _ idempotencyKey: String) async throws -> BookmarkShareSaveResult
 
     static func live(
         baseURL: URL,
@@ -23,25 +25,26 @@ struct BookmarkShareClient: Sendable {
         return BookmarkShareClient(
             preview: { url in
                 let response: PreviewResponse = try await transport.post(
-                    path: "/api/v1/bookmarks/preview",
-                    body: BookmarkURLBody(url: url.absoluteString, sharedText: await sharedTextProvider())
+                    path: "/v1/saves/preview",
+                    body: PreviewBody(url: url.absoluteString, sharedText: await sharedTextProvider())
                 )
-                return response.item
+                return response.preview
             },
             listTags: {
-                let response: TagsResponse = try await transport.get(path: "/api/v1/tags")
+                let response: TagsResponse = try await transport.get(path: "/v1/tags")
                 return response.tags
             },
-            save: { url, tags in
+            save: { url, tags, idempotencyKey in
+                // The shared text only helps the preview; `POST /v1/saves` takes url and tags.
                 let response: SaveResponse = try await transport.post(
-                    path: "/api/v1/bookmarks",
-                    body: SaveBookmarkBody(url: url.absoluteString, tags: tags, sharedText: await sharedTextProvider())
+                    path: "/v1/saves",
+                    body: SaveBody(url: url.absoluteString, tags: tags),
+                    headers: ["Idempotency-Key": idempotencyKey]
                 )
                 return BookmarkShareSaveResult(
-                    status: response.bookmark.status,
-                    itemID: response.bookmark.itemId,
-                    userItemID: response.bookmark.userItemId,
-                    item: response.item
+                    status: response.save.outcome,
+                    itemID: response.item.id,
+                    saveID: response.save.id
                 )
             }
         )
@@ -60,11 +63,15 @@ private struct BookmarkShareTransport: Sendable {
 
     func post<Body: Encodable & Sendable, Response: Decodable & Sendable>(
         path: String,
-        body: Body
+        body: Body,
+        headers: [String: String] = [:]
     ) async throws -> Response {
         var request = try await authorizedRequest(path: path, method: "POST")
         request.httpBody = try JSONEncoder().encode(body)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        for (name, value) in headers {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
 
         return try await execute(request)
     }
@@ -88,16 +95,16 @@ private struct BookmarkShareTransport: Sendable {
         }
 
         guard (200..<300).contains(http.statusCode) else {
-            let payload = try? JSONDecoder().decode(ErrorResponse.self, from: data)
             switch http.statusCode {
             case 401, 403:
                 throw BookmarkShareError.signedOut
             case 422:
                 throw BookmarkShareError.unsupportedURL
             default:
+                let envelope = try? JSONDecoder().decode(ErrorEnvelope.self, from: data)
                 throw BookmarkShareError.server(
                     status: http.statusCode,
-                    message: payload?.error
+                    message: envelope?.error.message
                         ?? HTTPURLResponse.localizedString(forStatusCode: http.statusCode)
                 )
             }
@@ -111,19 +118,19 @@ private struct BookmarkShareTransport: Sendable {
     }
 }
 
-private struct BookmarkURLBody: Encodable, Sendable {
+/// Synthesized encoding leaves a nil `sharedText` out, which the strict request schema needs.
+private struct PreviewBody: Encodable, Sendable {
     let url: String
     let sharedText: String?
 }
 
-private struct SaveBookmarkBody: Encodable, Sendable {
+private struct SaveBody: Encodable, Sendable {
     let url: String
     let tags: [String]
-    let sharedText: String?
 }
 
 private struct PreviewResponse: Decodable, Sendable {
-    let item: BookmarkSharePreview
+    let preview: BookmarkSharePreview
 }
 
 private struct TagsResponse: Decodable, Sendable {
@@ -131,16 +138,25 @@ private struct TagsResponse: Decodable, Sendable {
 }
 
 private struct SaveResponse: Decodable, Sendable {
-    struct BookmarkResult: Decodable, Sendable {
-        let itemId: String
-        let userItemId: String
-        let status: BookmarkShareSaveStatus
+    struct Item: Decodable, Sendable {
+        let id: String
     }
 
-    let bookmark: BookmarkResult
-    let item: BookmarkSharePreview
+    struct Save: Decodable, Sendable {
+        let id: String
+        let outcome: BookmarkShareSaveStatus
+    }
+
+    let item: Item
+    let save: Save
 }
 
-private struct ErrorResponse: Decodable {
-    let error: String
+/// The `/v1` error envelope: `{ "error": { "code", "message" } }`.
+private struct ErrorEnvelope: Decodable {
+    struct Body: Decodable {
+        let code: String
+        let message: String
+    }
+
+    let error: Body
 }

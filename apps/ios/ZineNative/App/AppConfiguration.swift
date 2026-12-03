@@ -37,13 +37,8 @@ struct AppConfiguration {
         )
     }()
 
+    /// The rule lives in `Core/Share` so the share extension applies the same one.
     static func localToken(_ value: String?, for url: URL) -> String? {
-        #if DEBUG
-        let token = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let loopback = ["localhost", "127.0.0.1", "::1"].contains(url.host() ?? "")
-        return loopback && url.scheme == "http" && !token.isEmpty ? token : nil
-        #else
-        return nil
-        #endif
+        NextAPILocalToken.resolve(value, for: url)
     }
 }

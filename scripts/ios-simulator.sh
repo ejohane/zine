@@ -117,8 +117,9 @@ if [[ "$installed_next_api_url" != "${ZINE_NEXT_LOCAL_API_URL:?Start with bun ru
   exit 1
 fi
 echo "Verified installed native new API: $installed_next_api_url"
-installed_extension_api_url="$(/usr/libexec/PlistBuddy -c 'Print :ZINEAPIBaseURL' "$installed_app_path/PlugIns/Zine.appex/Info.plist")"
-if [[ "$installed_extension_api_url" != "${ZINE_LOCAL_API_URL:?Start with bun run dev:worktree}" ]]; then
+# The share extension saves through the new API only.
+installed_extension_api_url="$(/usr/libexec/PlistBuddy -c 'Print :ZINENextAPIBaseURL' "$installed_app_path/PlugIns/Zine.appex/Info.plist")"
+if [[ "$installed_extension_api_url" != "${ZINE_NEXT_LOCAL_API_URL:?Start with bun run dev:worktree}" ]]; then
   echo "Installed share extension API does not match this local stack. Rebuild without ZINE_SKIP_IOS_BUILD." >&2
   exit 1
 fi

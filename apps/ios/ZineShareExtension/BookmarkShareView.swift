@@ -326,8 +326,10 @@ private struct BookmarkPreviewCard: View {
                     .lineLimit(3)
 
                 HStack(spacing: 4) {
-                    Text(preview.creatorLabel)
-                    Text("·")
+                    if let creatorLabel = preview.creatorLabel {
+                        Text(creatorLabel)
+                        Text("·")
+                    }
                     Text(preview.sourceLabel)
                 }
                 .font(.subheadline)
@@ -362,7 +364,7 @@ private struct BookmarkPreviewCard: View {
                     if let image = phase.image {
                         image
                             .resizable()
-                            .aspectRatio(contentMode: preview.contentType.uppercased() == "BOOK" ? .fit : .fill)
+                            .aspectRatio(contentMode: preview.type == "book" ? .fit : .fill)
                     } else if phase.error != nil {
                         imagePlaceholder
                     } else {
@@ -384,11 +386,11 @@ private struct BookmarkPreviewCard: View {
     }
 
     private var contentTypeIcon: String {
-        switch preview.contentType.uppercased() {
-        case "VIDEO": "play.rectangle"
-        case "PODCAST": "waveform"
-        case "POST": "text.bubble"
-        case "BOOK": "book.closed"
+        switch preview.type {
+        case "video", "short_video": "play.rectangle"
+        case "podcast_episode": "waveform"
+        case "post", "thread": "text.bubble"
+        case "book": "book.closed"
         default: "doc.text"
         }
     }

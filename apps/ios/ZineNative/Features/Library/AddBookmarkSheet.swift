@@ -166,7 +166,7 @@ private struct AddBookmarkPreview: View {
             ) {
                 ZStack {
                     ZineTheme.raised
-                    Image(systemName: preview.contentType.uppercased() == "PODCAST" ? "waveform" : "bookmark")
+                    Image(systemName: preview.isPodcast ? "waveform" : "bookmark")
                         .font(.system(size: 36))
                         .foregroundStyle(ZineTheme.secondaryText)
                 }
@@ -190,9 +190,11 @@ private struct AddBookmarkPreview: View {
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(ZineTheme.primaryText)
 
-                Text(preview.creatorLabel)
-                    .font(.subheadline)
-                    .foregroundStyle(ZineTheme.secondaryText)
+                if let creatorLabel = preview.creatorLabel {
+                    Text(creatorLabel)
+                        .font(.subheadline)
+                        .foregroundStyle(ZineTheme.secondaryText)
+                }
 
                 Text(preview.sourceLabel)
                     .font(.caption)

@@ -25,9 +25,11 @@ final class ShareViewController: UIViewController {
                 )
             )
 
+            let localToken = configuration.nextAPILocalToken
             client = .live(
-                baseURL: configuration.apiBaseURL,
+                baseURL: configuration.nextAPIBaseURL,
                 tokenProvider: {
+                    if let localToken { return localToken }
                     guard let token = try await Clerk.shared.auth.getToken() else {
                         throw BookmarkShareError.signedOut
                     }
@@ -41,7 +43,7 @@ final class ShareViewController: UIViewController {
             client = BookmarkShareClient(
                 preview: { _ in throw BookmarkShareError.invalidConfiguration },
                 listTags: { throw BookmarkShareError.invalidConfiguration },
-                save: { _, _ in throw BookmarkShareError.invalidConfiguration }
+                save: { _, _, _ in throw BookmarkShareError.invalidConfiguration }
             )
         }
 
@@ -88,7 +90,10 @@ final class ShareViewController: UIViewController {
 }
 
 private struct ShareExtensionConfiguration {
-    let apiBaseURL: URL
+    /// The new API (`apps/api`, `/v1`), configured exactly as the app's `AppConfiguration`.
+    let nextAPIBaseURL: URL
+    /// Set only for a Debug build pointed at a loopback `apps/api` copy (`NextAPILocalToken`).
+    let nextAPILocalToken: String?
     let clerkPublishableKey: String
     let keychainService: String
     let keychainAccessGroup: String
@@ -102,10 +107,15 @@ private struct ShareExtensionConfiguration {
 
     static var current: ShareExtensionConfiguration {
         let values = Bundle.main.infoDictionary ?? [:]
-        let baseURLString = values["ZINEAPIBaseURL"] as? String ?? "https://api.myzine.app"
+        let nextAPIURL = (values["ZINENextAPIBaseURL"] as? String).flatMap(URL.init(string:))
+            ?? URL(string: "https://api-next.myzine.app")!
 
         return ShareExtensionConfiguration(
-            apiBaseURL: URL(string: baseURLString) ?? URL(string: "https://api.myzine.app")!,
+            nextAPIBaseURL: nextAPIURL,
+            nextAPILocalToken: NextAPILocalToken.resolve(
+                values["ZINENextAPILocalToken"] as? String,
+                for: nextAPIURL
+            ),
             clerkPublishableKey: values["ZINEClerkPublishableKey"] as? String ?? "",
             keychainService: values["ZINEKeychainService"] as? String ?? "app.zine.native",
             keychainAccessGroup: values["ZINEKeychainAccessGroup"] as? String ?? ""
