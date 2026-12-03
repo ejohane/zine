@@ -37,7 +37,10 @@ The [completion audit](docs/completion-audit.md) records what remains unproven.
 ## Authentication
 
 The API independently verifies Clerk sessions from the configured issuer and
-checks their audience or authorized party. Interactive sign-in can issue a Zine
+checks their audience or authorized party. The native iOS app's Clerk tokens name no
+authorized party; with `AUTH_ALLOW_NATIVE_SESSIONS=true` (production and staging) they are
+accepted when they name a session and no audience, and are recorded as `native-app`.
+Interactive sign-in can issue a Zine
 API token at `POST /v1/tokens`. Its value is returned once; only a hash is stored.
 Bearer API tokens can operate on content but cannot mint more credentials, manage
 provider grants, or erase an account. Revocation takes effect on the next request.
