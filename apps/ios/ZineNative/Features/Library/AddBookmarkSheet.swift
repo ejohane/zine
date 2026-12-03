@@ -112,7 +112,7 @@ private struct AddBookmarkFlow: View {
                                         .controlSize(.small)
                                         .tint(ZineTheme.onAccent)
                                 }
-                                Text(store.phase == .saving ? "Saving…" : "Save to Library")
+                                Text(store.phase == .saving ? "Saving…" : "Save to Zine")
                                     .fontWeight(.semibold)
                             }
                             .frame(maxWidth: .infinity, minHeight: 44)
@@ -131,7 +131,7 @@ private struct AddBookmarkFlow: View {
                     systemImage: "checkmark.circle.fill"
                 )
             } description: {
-                Text("The bookmark is ready in Library.")
+                Text("The bookmark is saved to Zine.")
             } actions: {
                 Button("Done") { dismiss() }
                     .buttonStyle(.borderedProminent)
