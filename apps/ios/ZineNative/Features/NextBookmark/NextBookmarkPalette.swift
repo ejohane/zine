@@ -26,6 +26,15 @@ struct NextBookmarkPalette: Equatable {
     var bubble: Color { isTinted ? .white.opacity(0.14) : Ember.bubble }
     /// The band under the first screen: a darker strip of the same colour.
     var band: Color { isTinted ? .black.opacity(0.24) : Ember.ink.opacity(0.05) }
+    /// A faint light behind the artwork on a tinted page, so the feathered picture glows out of
+    /// the page colour. Nothing on a neutral page, where the picture keeps a clean edge.
+    var glow: Color { isTinted ? .white.opacity(0.10) : .clear }
+    /// The circle behind a person's initials: a soft grey gradient of the page's ink.
+    var avatarFill: LinearGradient {
+        LinearGradient(
+            colors: [ink.opacity(isTinted ? 0.30 : 0.20), ink.opacity(isTinted ? 0.14 : 0.09)],
+            startPoint: .top, endPoint: .bottom)
+    }
     var accentText: Color { isTinted ? Self.tintedAccent : Ember.accentText }
     var accent: Color { isTinted ? Self.tintedAccent : Ember.accent }
 

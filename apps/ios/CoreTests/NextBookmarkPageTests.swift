@@ -75,33 +75,100 @@ final class NextBookmarkPageTests: XCTestCase {
         XCTAssertFalse(page(video(platform: ""), loaded: false).expectSiblings)
     }
 
-    func testSummarySitsUnderTheButtonsBesideMoreFromElseTheColumnHoldsTheAbout() {
+    // MARK: Description
+
+    func testHeroDescriptionIsTheCreatorsProseAndTheSummaryBecomesAGlance() {
         let described = video(extra: #","summary":"Short.","description":"A tour of Rust.\n\n0:00 Intro\n1:00 Next","topics":["Rust"]"#)
-        let beside = page(described, count: 1)
-        XCTAssertEqual(beside.summaryUnderActions, "Short.")
-        XCTAssertEqual(beside.aboutHeading, "About this episode")
-        XCTAssertEqual(beside.about, "A tour of Rust.")
-        XCTAssertNotNil(beside.fullDescription)
-        XCTAssertTrue(beside.hasAboutBlock)
-
-        let alone = page(described, count: 0)
-        XCTAssertNil(alone.summaryUnderActions)
-        XCTAssertTrue(alone.showsGlanceInSide)
-        XCTAssertEqual(alone.aboutHeading, "About")
-
-        let summaryOnly = page(video(extra: #","summary":"Short.""#), count: 0)
-        XCTAssertEqual(summaryOnly.aboutHeading, "At a glance")
-        XCTAssertEqual(summaryOnly.aboutBlockSummary, "Short.")
-        XCTAssertFalse(summaryOnly.showsGlanceInSide)
+        let page = page(described, count: 1)
+        let hero = page.heroDescription
+        XCTAssertEqual(hero?.short, "A tour of Rust.")
+        XCTAssertEqual(hero?.isSummary, false)
+        XCTAssertNotNil(hero?.full)
+        XCTAssertEqual(hero?.expandedText, hero?.full)
+        XCTAssertEqual(page.glance, "Short.")
     }
 
-    func testAPostBesideMoreFromDoesNotRepeatItsSummary() {
+    func testWithoutProseTheSummaryIsTheDescriptionAndIsNotRepeated() {
+        let summaryOnly = page(video(extra: #","summary":"Short.""#))
+        XCTAssertEqual(summaryOnly.heroDescription,
+                       NextBookmarkDescription(short: "Short.", full: nil, isSummary: true))
+        XCTAssertEqual(summaryOnly.heroDescription?.expandedText, "Short.")
+        XCTAssertNil(summaryOnly.glance)
+        XCTAssertFalse(summaryOnly.sideSections.contains(.glance))
+        XCTAssertFalse(summaryOnly.bandSections.contains(.glance))
+        XCTAssertNil(page(video()).heroDescription)
+    }
+
+    func testAPostsDescriptionIsItsSummaryNeverItsOwnWords() {
         let post = item(#"{"id":"p","status":"saved","archived":false,"progress":{},"content":{"url":"https://x.com/a/status/1","platform":"x","type":"post","creator":"A","summary":"S.","description":"words"}}"#)
         let beside = page(post, count: 1)
         XCTAssertEqual(beside.about, "")
-        XCTAssertFalse(beside.hasAboutBlock)
-        XCTAssertEqual(beside.aboutHeading, "Topics")
-        XCTAssertTrue(page(post, count: 0).hasAboutBlock)
+        XCTAssertEqual(beside.heroDescription?.short, "S.")
+        XCTAssertNil(beside.glance)
+    }
+
+    // MARK: Layout
+
+    func testTheSideListIsChaptersThenMoreFromThenNothing() {
+        let chaptered = video(extra: #","chapters":[{"startSeconds":0,"title":"Intro"},{"startSeconds":60,"title":"End"}]"#)
+        XCTAssertEqual(page(chaptered, count: 3).sideList, .chapters)
+        XCTAssertEqual(page(video(), count: 3).sideList, .siblings)
+        XCTAssertEqual(page(video(), loaded: false).sideList, .siblings, "Still loading: keep its place")
+        XCTAssertEqual(page(video(), count: 0).sideList, .none)
+    }
+
+    func testSideHoldsListLinksAndFactsAndTheBandEndsWithNotes() {
+        let full = video(extra: #","summary":"Short.","description":"A tour.\nReplit https://replit.com\nZed https://zed.dev","topics":["Rust"],"entities":[{"name":"Ada","kind":"person"}]"#)
+        let page = page(full, count: 2)
+        XCTAssertEqual(page.sideSections, [.siblings, .links, .facts])
+        XCTAssertEqual(page.bandSections, [.people, .glance, .topics, .notes])
+    }
+
+    func testMoreFromBecomesCardsInTheBandWhenChaptersTakeTheSide() {
+        let chaptered = video(extra: #","chapters":[{"startSeconds":0,"title":"Intro"},{"startSeconds":60,"title":"End"}]"#)
+        XCTAssertEqual(page(chaptered, count: 2).sideSections, [.chapters, .facts])
+        XCTAssertEqual(page(chaptered, count: 2).bandSections, [.siblingCards, .notes])
+        XCTAssertEqual(page(chaptered, count: 0).bandSections, [.notes])
+    }
+
+    func testWithNoListNorLinksTheGlanceAndTopicsMoveBesideTheHero() {
+        let lone = video(extra: #","summary":"Short.","description":"A tour.","topics":["Rust"]"#)
+        let page = page(lone, count: 0)
+        XCTAssertEqual(page.sideSections, [.glance, .topics, .facts])
+        XCTAssertEqual(page.bandSections, [.notes])
+        XCTAssertEqual(self.page(video(), count: 0).sideSections, [.facts])
+    }
+
+    // MARK: People
+
+    func testMentionsGiveInitialsAndARole() {
+        let podcast = item(#"{"id":"e","status":"saved","archived":false,"progress":{},"content":{"url":"https://example.com/e","type":"podcast_episode","creator":"David Senra","entities":[{"name":"Rust","kind":"programming_language"},{"name":"david senra","kind":"person"},{"name":"Carl Pei","kind":"person"},{"name":"Plain"}]}}"#)
+        let page = page(podcast)
+        XCTAssertEqual(page.mentions, [
+            NextBookmarkMention(name: "david senra", initials: "DS", role: "Host"),
+            NextBookmarkMention(name: "Carl Pei", initials: "CP", role: "Mentioned"),
+            NextBookmarkMention(name: "Rust", initials: "R", role: "Programming language"),
+            NextBookmarkMention(name: "Plain", initials: "P", role: "Mentioned"),
+        ])
+        XCTAssertEqual(page.mentionsHeading, "People and things mentioned")
+        let ada = NextEntity(name: "Ada", kind: "person")
+        XCTAssertEqual(NextBookmarkPage.role(ada, creator: "Ada", kind: .video), "Creator")
+        XCTAssertEqual(NextBookmarkPage.role(ada, creator: "Ada", kind: .article), "Author")
+        XCTAssertEqual(NextBookmarkPage.role(ada, creator: nil, kind: .podcast), "Mentioned")
+    }
+
+    func testMentionsHeadingNamesWhatIsThere() {
+        let people = video(extra: #","entities":[{"name":"Ada","kind":"person"}]"#)
+        let things = video(extra: #","entities":[{"name":"Rust","kind":"technology"}]"#)
+        XCTAssertEqual(page(people).mentionsHeading, "People")
+        XCTAssertEqual(page(things).mentionsHeading, "Mentioned")
+    }
+
+    func testArchiveIsOfferedOnlyForASaveNotYetArchived() {
+        XCTAssertTrue(NextBookmarkPage.canArchive(status: "saved", isBookmarked: true))
+        XCTAssertFalse(NextBookmarkPage.canArchive(status: "saved", isBookmarked: false))
+        XCTAssertFalse(NextBookmarkPage.canArchive(status: "received", isBookmarked: false))
+        XCTAssertFalse(NextBookmarkPage.canArchive(status: nil, isBookmarked: true))
     }
 
     func testChaptersAndLinksShowOnlyWhenThereIsMoreThanOne() {

@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// The bookmark page on the new API, after `apps/next-web/src/BookmarkPage.tsx`: the item and its
-/// buttons, more from its creator, then a darker band with chapters, the description, people,
-/// links, your notes and how it arrived. Two columns when there is room, as on the web; a phone
-/// stacks them. The words and order come from `NextBookmarkPage`.
+/// The bookmark page on the new API, laid out like an album or show page: a hero (artwork, centred
+/// title and creator, one row of buttons, a two-line description) beside a list (chapters, or more
+/// from the creator, then links and small facts), then a darker full-width band (people, cards,
+/// glance, topics, your notes). Two columns when there is room; a phone stacks them in that order.
+/// The words and order come from `NextBookmarkPage`.
 struct NextBookmarkView: View {
     @State private var store: NextBookmarkStore
     private let client: NextAPIClient
@@ -61,6 +62,7 @@ struct NextBookmarkView: View {
         .toolbarColorScheme(palette.isTinted ? .dark : nil, for: .navigationBar)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { toolbar }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("next-bookmark-page")
         .task { await store.load() }
@@ -93,8 +95,9 @@ struct NextBookmarkView: View {
         let layout = NextBookmarkPage(
             item: item, isFinished: store.isFinished, siblingsLoaded: store.siblingsLoaded, siblingCount: count)
         let posts = posts(for: item, kind: layout.kind)
-        let lead = NextBookmarkLead(
-            item: item, page: layout, posts: posts, store: store, palette: palette, metrics: metrics)
+        let hero = NextBookmarkHero(
+            item: item, page: layout, posts: posts, store: store, palette: palette, metrics: metrics,
+            expanded: $expanded)
         let side = NextBookmarkSide(
             item: item, page: layout, everything: siblings, store: store, client: client,
             palette: palette, metrics: metrics, expanded: $expanded)
@@ -102,12 +105,12 @@ struct NextBookmarkView: View {
             Group {
                 if metrics.twoColumns {
                     HStack(alignment: .top, spacing: metrics.columnGap) {
-                        lead.frame(maxWidth: .infinity, alignment: .topLeading)
-                        side.padding(.top, 4).frame(maxWidth: .infinity, alignment: .topLeading)
+                        hero.frame(maxWidth: .infinity, alignment: .top)
+                        side.frame(maxWidth: .infinity, alignment: .topLeading)
                     }
                 } else {
-                    VStack(alignment: .leading, spacing: 32) {
-                        lead
+                    VStack(alignment: .leading, spacing: 40) {
+                        hero
                         side
                     }
                 }
@@ -117,14 +120,46 @@ struct NextBookmarkView: View {
             .padding(.top, 12)
             .padding(.bottom, 44)
 
-            NextBookmarkBelow(item: item, page: layout, store: store, palette: palette, expanded: $expanded)
-                .frame(maxWidth: 920, alignment: .topLeading)
-                .frame(maxWidth: .infinity)
-                .padding(.leading, metrics.leading)
-                .padding(.trailing, metrics.trailing)
-                .padding(.top, metrics.twoColumns ? 56 : 40)
+            NextBookmarkBand(
+                item: item, page: layout, everything: siblings, store: store, client: client,
+                palette: palette, metrics: metrics)
+                .padding(.top, metrics.twoColumns ? 48 : 36)
                 .padding(.bottom, 72)
                 .background(palette.band)
+        }
+    }
+
+    // MARK: Toolbar
+
+    /// Share and a "more" menu as ordinary trailing bar items, so the system places them (on an
+    /// opened Duo it moves them to the right edge). The system back button stays.
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        if let item = store.item, let url = URL(string: item.content.url) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                ShareLink(item: url) {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+                .accessibilityIdentifier("next-bookmark-share")
+                Menu {
+                    Button {
+                        openURL(url)
+                    } label: {
+                        Label("Open original", systemImage: "safari")
+                    }
+                    if NextBookmarkPage.canArchive(status: item.status, isBookmarked: store.isBookmarked) {
+                        Button {
+                            ActionRowHaptics.play(style: .medium)
+                            store.setBookmarked(false)
+                        } label: {
+                            Label("Archive", systemImage: "archivebox")
+                        }
+                        .accessibilityIdentifier("next-bookmark-archive")
+                    }
+                } label: {
+                    Label("More", systemImage: "ellipsis")
+                }
+                .accessibilityIdentifier("next-bookmark-more")
+            }
         }
     }
 

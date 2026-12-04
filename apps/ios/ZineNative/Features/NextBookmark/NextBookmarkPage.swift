@@ -64,35 +64,103 @@ struct NextBookmarkPage: Sendable {
         footer = Self.footer(item, isFinished: isFinished, now: now)
     }
 
-    /// Zine's summary under the buttons, when "More from" takes the column beside them.
-    var summaryUnderActions: String? { expectSiblings ? summary : nil }
+    // MARK: Layout
 
-    /// A post beside a "More from" list already has the summary under its buttons.
-    private var summaryShownAbove: Bool { kind == .post && expectSiblings }
-
-    /// Whether the about block (description, or summary, and topics) has anything to show.
-    var hasAboutBlock: Bool {
-        !about.isEmpty || (summary != nil && !summaryShownAbove) || !topics.isEmpty
+    /// The description under the hero's buttons, from one source so the page never says the same
+    /// thing twice: the creator's description prose when there is some, else Zine's summary.
+    var heroDescription: NextBookmarkDescription? {
+        if !about.isEmpty { return NextBookmarkDescription(short: about, full: fullDescription, isSummary: false) }
+        if let summary { return NextBookmarkDescription(short: summary, full: nil, isSummary: true) }
+        return nil
     }
 
-    /// The summary the about block shows when there is no description prose.
-    var aboutBlockSummary: String? {
-        about.isEmpty && !summaryShownAbove ? summary : nil
+    /// Zine's summary as "At a glance", only when the hero shows the creator's description.
+    var glance: String? { heroDescription?.isSummary == false ? summary : nil }
+
+    /// The list beside the hero (below it on a narrow page): chapters when the item has them,
+    /// else the creator's other items.
+    var sideList: NextBookmarkSideList {
+        if !chapters.isEmpty { return .chapters }
+        return expectSiblings ? .siblings : .none
     }
 
-    /// With nothing else from the creator, the column beside the item holds what it is about:
-    /// "At a glance" first when there is both a summary and a description.
-    var showsGlanceInSide: Bool { !expectSiblings && summary != nil && !about.isEmpty }
+    /// What sits beside the hero, in order: the list, the description's links, then the small
+    /// facts. With neither a list nor links, the glance and topics move up beside the hero.
+    var sideSections: [NextBookmarkSection] {
+        var sections: [NextBookmarkSection] = []
+        switch sideList {
+        case .chapters: sections.append(.chapters)
+        case .siblings: sections.append(.siblings)
+        case .none: break
+        }
+        if !links.isEmpty { sections.append(.links) }
+        if sections.isEmpty {
+            if glance != nil { sections.append(.glance) }
+            if !topics.isEmpty { sections.append(.topics) }
+        }
+        sections.append(.facts)
+        return sections
+    }
 
-    /// The about block's heading beside the item (no siblings) or in the band below (siblings).
-    var aboutHeading: String {
-        if !expectSiblings { return about.isEmpty ? "At a glance" : "About" }
-        switch kind {
-        case .video, .podcast: return "About this episode"
-        case .post: return "Topics"
-        case .article: return "About"
+    /// The full-width band below, in order. "More from" shows there as cards only when chapters
+    /// took the list beside the hero. Your notes always end it.
+    var bandSections: [NextBookmarkSection] {
+        let side = sideSections
+        var sections: [NextBookmarkSection] = []
+        if !people.isEmpty || !mentioned.isEmpty { sections.append(.people) }
+        if sideList == .chapters, expectSiblings { sections.append(.siblingCards) }
+        if glance != nil, !side.contains(.glance) { sections.append(.glance) }
+        if !topics.isEmpty, !side.contains(.topics) { sections.append(.topics) }
+        sections.append(.notes)
+        return sections
+    }
+
+    /// The people and things mentioned, people first, each with the line under its avatar.
+    var mentions: [NextBookmarkMention] {
+        (people + mentioned).map { entity in
+            NextBookmarkMention(
+                name: entity.name, initials: NextBookmarkText.initials(entity.name),
+                role: Self.role(entity, creator: creator, kind: kind))
         }
     }
+
+    var mentionsHeading: String {
+        switch (people.isEmpty, mentioned.isEmpty) {
+        case (false, true): "People"
+        case (true, false): "Mentioned"
+        default: "People and things mentioned"
+        }
+    }
+
+    /// The line under an avatar: the item's own creator by what they do on it, anyone else as
+    /// mentioned, a thing by its kind ("Company").
+    static func role(_ entity: NextEntity, creator: String?, kind: NextBookmarkKind) -> String {
+        let entityKind = trimmed(entity.kind)?.lowercased()
+        if entityKind == "person" {
+            let isCreator = creator.map {
+                $0.compare(entity.name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+            } ?? false
+            guard isCreator else { return "Mentioned" }
+            switch kind {
+            case .podcast: return "Host"
+            case .video: return "Creator"
+            case .article, .post: return "Author"
+            }
+        }
+        guard let entityKind else { return "Mentioned" }
+        let words = entityKind.replacingOccurrences(of: "_", with: " ")
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
+    /// The "more" menu offers Archive only for a save that is not archived yet; it does what the
+    /// bookmark toggle's off does.
+    static func canArchive(status: String?, isBookmarked: Bool) -> Bool {
+        status == "saved" && isBookmarked
+    }
+
+    /// The inline words that open and close the hero's description.
+    static let moreLabel = "MORE"
+    static let lessLabel = "LESS"
 
     // MARK: Words
 
@@ -184,6 +252,33 @@ struct NextBookmarkPage: Sendable {
         let text = NextBookmarkText.trim(value ?? "")
         return text.isEmpty ? nil : text
     }
+}
+
+/// The hero's description: `short` cut to two lines, `full` (when longer) shown on MORE.
+struct NextBookmarkDescription: Equatable, Sendable {
+    var short: String
+    var full: String?
+    /// Zine's summary standing in for a missing description.
+    var isSummary: Bool
+
+    /// What the description shows open.
+    var expandedText: String { full ?? short }
+}
+
+enum NextBookmarkSideList: Equatable, Sendable {
+    case chapters, siblings, none
+}
+
+/// The sections of the page after the hero, beside it or in the band below.
+enum NextBookmarkSection: Equatable, Sendable {
+    case chapters, siblings, links, glance, topics, facts, people, siblingCards, notes
+}
+
+/// One avatar in the people row.
+struct NextBookmarkMention: Equatable, Sendable {
+    var name: String
+    var initials: String
+    var role: String
 }
 
 /// The page's title sizes. `bookmark-page.css` draws the title at 26px up to 760 wide and 30px

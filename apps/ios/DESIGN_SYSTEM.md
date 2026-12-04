@@ -172,6 +172,28 @@ a failure), forces dark appearance in day and night, and keeps those whites, the
 the `#FF6A1F` accent inside that one palette file. Nothing is read from the avatar for colour
 while the switch is off.
 
+The page is laid out like an album or show page. From 588 points wide it has two columns that
+scroll together; narrower, the same parts stack in one column in the same order. The hero (left)
+has the artwork (16:9 for video and articles, a square for podcasts; a post shows its own stack,
+left-aligned, instead), the title centred in bold with the creator under it at the same size in
+regular weight, one muted meta line ("X left" keeps the accent), one centred row of buttons (the
+wide ink Open pill between round bookmark and finished buttons), any failure or notice, then the
+description: two muted lines (body token, 15pt, line spacing 8) with an inline bold MORE that
+opens it in place, and LESS to close; open or closed it keeps the same size and spacing. The
+description is the creator's prose, or Zine's summary when there is none, never both; the
+summary then shows as "At a glance". Beside the hero (below it when narrow) is one list on
+hairlines, never in boxes: chapters when there are any, otherwise "More from {creator}" (date
+line, bold title, a small Save or Finish pill, the picture on the right), then the description's
+links and the small muted facts (how it arrived, the source). Below both, a full-width darker band
+(`palette.band`) holds bold 21pt section titles: people and mentions as a horizontal row of large
+initials circles with a role under each name, "More from" as a card carousel only when chapters
+took the list, the glance, topics and your notes. With the page colour on, the artwork has no
+edge: it feathers into the page colour on all sides over a faint glow (static masks and
+gradients). With it off, the picture is a rounded rectangle with a hairline border on the Ember
+neutrals. Share and a "more" menu (Open original, and Archive for a save not yet archived) are
+ordinary trailing toolbar items; the page draws no bar or back button of its own. The page leaves
+out ratings, reviews, a mini player, shuffle, per-row menus and explicit badges.
+
 From New Home the page zooms out of the card that was tapped (a full-screen push with the
 system zoom transition; each card is its own source, so an item on both a block and the inbox
 rail returns to the right one). New Home has its own navigation stack inside the Home tab (as
