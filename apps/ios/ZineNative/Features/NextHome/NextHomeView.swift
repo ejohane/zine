@@ -14,11 +14,18 @@ enum NextHomePreference {
 struct NextHomeView: View {
     @State private var store: NextHomeStore
     @Environment(\.openURL) private var openURL
-    /// Opens a card on the new bookmark page; without it a card opens the original.
-    private let openBookmark: ((NextCardItem) -> Void)?
+    /// Opens a card on the new bookmark page, with the card it came from; without it a card opens
+    /// the original.
+    private let openBookmark: ((NextCardItem, NextCardSourceID) -> Void)?
+    /// The namespace the bookmark page zooms in, so each card is a zoom source.
+    private let transition: Namespace.ID?
 
-    init(client: NextAPIClient, openBookmark: ((NextCardItem) -> Void)? = nil) {
+    init(
+        client: NextAPIClient, transition: Namespace.ID? = nil,
+        openBookmark: ((NextCardItem, NextCardSourceID) -> Void)? = nil
+    ) {
         _store = State(initialValue: NextHomeStore(client: client))
+        self.transition = transition
         self.openBookmark = openBookmark
     }
 
@@ -46,13 +53,12 @@ struct NextHomeView: View {
 
     /// A fold running top to bottom, in this view's coordinates.
     private static func verticalFold(_ proxy: GeometryProxy) -> ClosedRange<CGFloat>? {
-        guard let division = proxy.zineDivision, division.height > division.width else { return nil }
-        return division.minX...division.maxX
+        NextHomeLayout.verticalFold(division: proxy.zineDivision)
     }
 
-    private func open(_ item: NextCardItem) {
+    private func open(_ item: NextCardItem, from source: NextCardSourceID) {
         if let openBookmark {
-            openBookmark(item)
+            openBookmark(item, source)
         } else {
             openURL(item.url)
         }
@@ -145,7 +151,7 @@ struct NextHomeView: View {
         let hero = NextCardView(
             item: spread.hero,
             size: .large(stage: layout.heroStage(block, rowCount: spread.rows.count)),
-            scale: block.heroScale, width: block.heroWidth, open: open)
+            scale: block.heroScale, width: block.heroWidth, transition: transition, open: open)
         if spread.rows.isEmpty {
             hero
         } else if block.twoColumns {
@@ -176,7 +182,8 @@ struct NextHomeView: View {
                         .frame(height: 1)
                         .padding(.bottom, layout.rowTop)
                 }
-                NextCardView(item: item, size: .row, scale: block.rowScale, width: block.rowsWidth, open: open)
+                NextCardView(item: item, size: .row, scale: block.rowScale, width: block.rowsWidth,
+                             transition: transition, open: open)
                     .padding(.bottom, index < items.count - 1 ? layout.rowBottom : 0)
             }
         }
@@ -196,7 +203,7 @@ struct NextHomeView: View {
                 LazyHStack(alignment: .top, spacing: 20 * scale) {
                     ForEach(store.inboxCards) { item in
                         NextCardView(item: item, size: .tile, scale: scale,
-                                     width: NextCardDesign.tileWidth * scale, open: open)
+                                     width: NextCardDesign.tileWidth * scale, transition: transition, open: open)
                     }
                 }
                 .scrollTargetLayout()

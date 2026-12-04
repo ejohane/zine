@@ -42,10 +42,22 @@ struct NextCardView: View {
     /// Outer width in points.
     let width: CGFloat
     var now = Date()
-    let open: (NextCardItem) -> Void
+    /// Where the bookmark page zooms from; nil draws no zoom source.
+    var transition: Namespace.ID?
+    let open: (NextCardItem, NextCardSourceID) -> Void
+
+    /// Unique per card on screen: the same item can be both in a block and on the inbox rail.
+    var sourceID: NextCardSourceID {
+        let placement: NextCardPlacement = switch size {
+        case .large: .hero
+        case .row: .row
+        case .tile: .inbox
+        }
+        return NextCardSourceID(placement: placement, itemID: item.id)
+    }
 
     var body: some View {
-        Button { open(item) } label: {
+        Button { open(item, sourceID) } label: {
             content
                 .frame(width: width, height: height, alignment: .topLeading)
                 .contentShape(.rect)
@@ -54,6 +66,7 @@ struct NextCardView: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint("Opens the original")
+        .modifier(NextCardZoomSource(id: sourceID, namespace: transition))
     }
 
     var height: CGFloat {
@@ -330,6 +343,20 @@ struct NextCreatorLine: View {
             }
         }
         .frame(height: max(avatar, 18) * scale, alignment: .leading)
+    }
+}
+
+/// The whole card is the zoom source, as on the older Home cards.
+private struct NextCardZoomSource: ViewModifier {
+    let id: NextCardSourceID
+    let namespace: Namespace.ID?
+
+    func body(content: Content) -> some View {
+        if let namespace {
+            content.matchedTransitionSource(id: id, in: namespace)
+        } else {
+            content
+        }
     }
 }
 

@@ -8,6 +8,8 @@ struct ScreenshotArticleReaderView: View {
     let unavailable: Bool
 
     @State private var isImmersive = false
+    /// The fixture opens on Library, though Home is the first tab as in the app.
+    @State private var shellTab = "library"
     @State private var path: [Destination] = [.reader]
 
     private let metadata = ArticleReaderMetadata(
@@ -30,8 +32,9 @@ struct ScreenshotArticleReaderView: View {
     var body: some View {
         if ProcessInfo.processInfo.arguments.contains("-screenshot-reader-tab-shell") {
             NavigationStack {
-                TabView {
-                    Tab("Library", systemImage: "books.vertical") {
+                TabView(selection: $shellTab) {
+                    Tab("Home", systemImage: "house", value: "home") { Text("Home") }
+                    Tab("Library", systemImage: "books.vertical", value: "library") {
                         NavigationSplitView(columnVisibility: .constant(.detailOnly), preferredCompactColumn: .constant(.detail)) {
                             Text("Library")
                         } detail: {
@@ -39,10 +42,9 @@ struct ScreenshotArticleReaderView: View {
                         }
                         .toolbarVisibility(isImmersive ? .hidden : .visible, for: .tabBar)
                     }
-                    Tab("Home Lab", systemImage: "flask") { Text("Home Lab") }
-                    Tab("Search", systemImage: "magnifyingglass") { Text("Search") }
-                    Tab("Inbox", systemImage: "tray") { Text("Inbox") }
-                    Tab("Home", systemImage: "house") { Text("Home") }
+                    Tab("Home Lab", systemImage: "flask", value: "homeLab") { Text("Home Lab") }
+                    Tab("Search", systemImage: "magnifyingglass", value: "search") { Text("Search") }
+                    Tab("Inbox", systemImage: "tray", value: "inbox") { Text("Inbox") }
                 }
                 .toolbarVisibility(isImmersive ? .hidden : .visible, for: .navigationBar)
                 .environment(\.articleReaderImmersion, ArticleReaderImmersionAction { _, immersive in

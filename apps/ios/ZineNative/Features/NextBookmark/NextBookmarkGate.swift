@@ -14,10 +14,12 @@ extension EnvironmentValues {
     }
 }
 
-/// A push of the new bookmark page by `/v1` item id, with the item when it is already known.
+/// A push of the new bookmark page by `/v1` item id, with the item when it is already known and
+/// the Home card it zooms from.
 struct NextBookmarkRoute: Hashable {
     var id: String
     var item: NextItem?
+    var sourceID: NextCardSourceID?
 }
 
 /// Where a previous screen would open its bookmark detail. With the "New bookmark page" switch on

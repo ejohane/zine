@@ -14,8 +14,8 @@ struct NextBookmarkPostView: View {
             byline
             if let headline = post.headline, !context {
                 Text(headline)
-                    .font(.system(size: metrics.headlineSize, weight: .bold))
-                    .tracking(-0.03 * metrics.headlineSize)
+                    .font(.system(size: metrics.headlineSize, weight: metrics.titleWeight))
+                    .tracking(metrics.headlineTracking)
                     .foregroundStyle(palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 4)

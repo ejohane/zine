@@ -186,6 +186,24 @@ struct NextBookmarkPage: Sendable {
     }
 }
 
+/// The page's title sizes. `bookmark-page.css` draws the title at 26px up to 760 wide and 30px
+/// beyond. Native starts from the type ramp's `title` (`ZineNextTokens.TypeScale.title`, 21pt)
+/// up to 760 points and takes the web's step up (30 / 26) beyond it, rounded: 24 from 21.
+enum NextBookmarkTitleScale {
+    static let wideFrom: CGFloat = 760
+    static let webStep: CGFloat = 30.0 / 26.0
+
+    /// The item's title: `base` (the title token's size) up to 760 points, a step up beyond.
+    static func titleSize(base: CGFloat, width: CGFloat) -> CGFloat {
+        width <= wideFrom ? base : (base * webStep).rounded()
+    }
+
+    /// Tracking at `size` that keeps the token's em value (`baseTracking` points at `base`).
+    static func tracking(base: CGFloat, baseTracking: CGFloat, size: CGFloat) -> CGFloat {
+        base > 0 ? baseTracking / base * size : 0
+    }
+}
+
 /// Whether a legacy entry point opens the new bookmark page.
 enum NextBookmarkGateDecision: Equatable, Sendable {
     /// Show the previous detail view at once.

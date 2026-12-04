@@ -55,4 +55,18 @@ final class NextHomeLayoutTests: XCTestCase {
         XCTAssertTrue(nearEdge.twoColumns)
         XCTAssertNil(NextHomeLayout(pageWidth: 400, fold: 190...210).foldColumns)
     }
+
+    func testOnlyATallDivisionIsAVerticalFold() {
+        XCTAssertEqual(NextHomeLayout.verticalFold(division: CGRect(x: 500, y: 0, width: 20, height: 900)), 500...520)
+        XCTAssertNil(NextHomeLayout.verticalFold(division: CGRect(x: 0, y: 400, width: 900, height: 20)),
+                     "A fold running across (the Duo on its side) is not one")
+        XCTAssertNil(NextHomeLayout.verticalFold(division: nil))
+    }
+
+    func testCardSourcesDifferForTheSameItemInTwoPlaces() {
+        let inBlock = NextCardSourceID(placement: .row, itemID: "i1")
+        let onRail = NextCardSourceID(placement: .inbox, itemID: "i1")
+        XCTAssertNotEqual(inBlock, onRail, "The zoom returns to the card that was tapped")
+        XCTAssertEqual(inBlock, NextCardSourceID(placement: .row, itemID: "i1"))
+    }
 }

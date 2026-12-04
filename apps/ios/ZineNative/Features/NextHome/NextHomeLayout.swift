@@ -112,3 +112,26 @@ enum NextCardDesign {
     static let tileWidth: CGFloat = 188
     static let tileHeight: CGFloat = 258
 }
+
+extension NextHomeLayout {
+    /// A fold running top to bottom (an opened iPhone Duo): the horizontal span of a hinge rect
+    /// that is taller than wide, or nil without one.
+    static func verticalFold(division: CGRect?) -> ClosedRange<CGFloat>? {
+        guard let division, division.height > division.width else { return nil }
+        return division.minX...division.maxX
+    }
+}
+
+/// Where a card sits on Home. The same item can show twice (in a block and on the inbox rail),
+/// so the zoom into the bookmark page comes from, and returns to, the card that was tapped.
+enum NextCardPlacement: String, Hashable, Sendable {
+    case hero
+    case row
+    case inbox
+}
+
+/// The matched-transition source of one card on Home.
+struct NextCardSourceID: Hashable, Sendable {
+    var placement: NextCardPlacement
+    var itemID: String
+}

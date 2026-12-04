@@ -172,6 +172,12 @@ struct AuthenticatedAppView: View {
     @State private var externalOpenEvent: ExternalBookmarkOpenEvent?
     @State private var externalOpenError: String?
     @Namespace private var navigationTransition
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// An opened iPhone Duo: its fold runs top to bottom and the tab bar sits on the right.
+    @State private var hasVerticalFold = false
+    /// The new bookmark page shown inside the Home tab rather than pushed, so the tab bar stays
+    /// beside it on an opened Duo. Nil while Home shows its cards.
+    @State private var inlineNextBookmark: NextBookmarkRoute?
 
     init(configuration: AppConfiguration, pendingBookmarkLink: Binding<BookmarkLinkRequest?> = .constant(nil), userID: String, userCreatedAt: Date, userEmail: String?, initialSession: AuthenticatedAppSession? = nil, pendingWidgetURL: Binding<URL?> = .constant(nil)) {
         self.configuration = configuration
@@ -233,6 +239,9 @@ struct AuthenticatedAppView: View {
         GeometryReader { geometry in
             tabStack
                 .environment(\.articleReaderWindowIsPortrait, geometry.size.height >= geometry.size.width)
+                .onChange(of: NextHomeLayout.verticalFold(division: geometry.zineDivision) != nil, initial: true) {
+                    hasVerticalFold = $1
+                }
         }
         .environment(\.nativeCommandSession, commandSession)
         .environment(\.nextAPIClient, nextClient)
@@ -274,6 +283,26 @@ struct AuthenticatedAppView: View {
     private var tabStack: some View {
         NavigationStack(path: $navigationPath) {
             TabView(selection: tabSelection) {
+                Tab("Home", systemImage: "house", value: AppTab.home) {
+                    if usesNextHome {
+                        nextHome
+                    } else {
+                    HomeView(
+                        client: client,
+                        store: homeStore,
+                        density: .compact,
+                        onContentChanged: markBookmarkContentChanged,
+                        onExternalOpen: handleExternalOpen,
+                        onHomeItemExternalOpen: handleHomeItemExternalOpen,
+                        tabReselection: homeTabReselection,
+                        transitionNamespace: navigationTransition,
+                        registersNavigationDestinations: false,
+                        titleCollapseState: homeTitleCollapseState
+                    )
+                    .tint(ZineTheme.brandAccent)
+                    }
+                }
+
                 Tab("Library", systemImage: "books.vertical", value: AppTab.library) {
                     libraryBrowser {
                         LibraryView(
@@ -349,31 +378,6 @@ struct AuthenticatedAppView: View {
                     )
                     .tint(ZineTheme.brandAccent)
                 }
-
-                Tab("Home", systemImage: "house", value: AppTab.home) {
-                    if usesNextHome {
-                        NextHomeView(
-                            client: nextClient,
-                            openBookmark: usesNextBookmark
-                                ? { navigationPath.append(NextBookmarkRoute(id: $0.id)) }
-                                : nil
-                        )
-                    } else {
-                    HomeView(
-                        client: client,
-                        store: homeStore,
-                        density: .compact,
-                        onContentChanged: markBookmarkContentChanged,
-                        onExternalOpen: handleExternalOpen,
-                        onHomeItemExternalOpen: handleHomeItemExternalOpen,
-                        tabReselection: homeTabReselection,
-                        transitionNamespace: navigationTransition,
-                        registersNavigationDestinations: false,
-                        titleCollapseState: homeTitleCollapseState
-                    )
-                    .tint(ZineTheme.brandAccent)
-                    }
-                }
             }
             .zineTabShellChrome()
             .navigationTitle(selectedRootTitle)
@@ -409,7 +413,20 @@ struct AuthenticatedAppView: View {
                         .accessibilityIdentifier("library-add-bookmark")
                     }
                 }
-                if selectedTab == .home && navigationPath.isEmpty {
+                if selectedTab == .home && navigationPath.isEmpty && inlineNextBookmark != nil {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(action: closeInlineNextBookmark) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 20, weight: .medium))
+                                .foregroundStyle(ZineTheme.primaryText)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Back")
+                        .accessibilityIdentifier("next-bookmark-inline-back")
+                    }
+                }
+                if selectedTab == .home && navigationPath.isEmpty && inlineNextBookmark == nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             navigationPath.append(SettingsEntryRoute.root)
@@ -457,6 +474,7 @@ struct AuthenticatedAppView: View {
             }
             .navigationDestination(for: NextBookmarkRoute.self) { route in
                 NextBookmarkView(itemID: route.id, item: route.item, client: nextClient)
+                    .modifier(NextBookmarkZoom(sourceID: route.sourceID, namespace: navigationTransition))
                     .zinePushedDestinationChrome()
             }
             .navigationDestination(for: HomeSectionRoute.self) { route in
@@ -560,6 +578,7 @@ struct AuthenticatedAppView: View {
             defer { if pendingWidgetURL == url { pendingWidgetURL = nil } }
             if url.absoluteString == "zine://widget/home" {
                 navigationPath = NavigationPath()
+                inlineNextBookmark = nil
                 selectedTab = .home
                 return
             }
@@ -595,6 +614,10 @@ struct AuthenticatedAppView: View {
                 homeStore.rollbackOpened(id: event.bookmark.id, openedAt: event.openedAt)
             }
         }
+        .onChange(of: selectedTab) {
+            // Leaving Home, by tap or by a link, closes a page shown inside it.
+            inlineNextBookmark = nil
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 homeRevision += 1
@@ -626,6 +649,44 @@ struct AuthenticatedAppView: View {
         )
     }
 
+    /// Home on the new API. A card zooms into the bookmark page as a full-screen push; on an
+    /// opened Duo the page shows here instead, over Home (kept alive so its scroll position
+    /// survives), and the tab bar stays where it is.
+    private var nextHome: some View {
+        ZStack {
+            NextHomeView(
+                client: nextClient,
+                transition: navigationTransition,
+                openBookmark: usesNextBookmark ? openNextBookmark : nil
+            )
+            .allowsHitTesting(inlineNextBookmark == nil)
+            .accessibilityHidden(inlineNextBookmark != nil)
+
+            if let route = inlineNextBookmark {
+                NextBookmarkView(itemID: route.id, item: route.item, client: nextClient)
+                    .id(route)
+                    .transition(reduceMotion ? .identity : .scale(scale: 0.96).combined(with: .opacity))
+                    .zIndex(1)
+            }
+        }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: inlineNextBookmark)
+    }
+
+    private func openNextBookmark(_ item: NextCardItem, from source: NextCardSourceID) {
+        let route = NextBookmarkRoute(id: item.id, sourceID: source)
+        // Once open inline the page stays inline, even if the Duo is closed meanwhile; only the
+        // next card decides afresh, so the page is never lost or shown twice.
+        if hasVerticalFold {
+            inlineNextBookmark = route
+        } else {
+            navigationPath.append(route)
+        }
+    }
+
+    private func closeInlineNextBookmark() {
+        inlineNextBookmark = nil
+    }
+
     private var selectedRootTitle: String {
         switch selectedTab {
         case .home, .homeLab, .library, .inbox:
@@ -650,7 +711,8 @@ struct AuthenticatedAppView: View {
         case .homeLab:
             ("Home Lab", 0)
         case .home:
-            ("Home", 0)
+            // The bookmark page inside Home has no root title over it.
+            inlineNextBookmark == nil ? ("Home", 0) : nil
         case .inbox:
             ("Inbox", 0)
         case .library:
@@ -689,7 +751,11 @@ struct AuthenticatedAppView: View {
         case .homeLab:
             homeLabTabReselection += 1
         case .home:
-            homeTabReselection += 1
+            if inlineNextBookmark != nil {
+                closeInlineNextBookmark()
+            } else {
+                homeTabReselection += 1
+            }
         case .inbox:
             inboxTabReselection += 1
         case .library:
@@ -916,6 +982,20 @@ struct AuthenticatedAppView: View {
         }
 
         homeRevision += 1
+    }
+}
+
+/// The new bookmark page zooms out of the Home card that opened it; without a card it is a plain push.
+private struct NextBookmarkZoom: ViewModifier {
+    let sourceID: NextCardSourceID?
+    let namespace: Namespace.ID
+
+    func body(content: Content) -> some View {
+        if let sourceID {
+            content.navigationTransition(.zoom(sourceID: sourceID, in: namespace))
+        } else {
+            content
+        }
     }
 }
 

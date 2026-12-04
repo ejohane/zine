@@ -172,6 +172,14 @@ a failure), forces dark appearance in day and night, and keeps those whites, the
 the `#FF6A1F` accent inside that one palette file. Nothing is read from the avatar for colour
 while the switch is off.
 
+From New Home the page zooms out of the card that was tapped (a full-screen push with the
+system zoom transition; each card is its own source, so an item on both a block and the inbox
+rail returns to the right one). On an opened iPhone Duo (a fold running top to bottom) it opens
+inside the Home tab instead, over Home, so the tab bar stays on the right; a leading chevron
+closes it, as do re-selecting Home and switching tabs. Its title uses the `title` type token
+(21pt) up to 760 points wide and the web's 26-to-30 step beyond (24pt); a post's headline stays
+at 21pt. Home is the first tab: Home, Library, Home Lab, Search, Inbox.
+
 ## Verification
 
 When changing a semantic role or applying the palette to a new screen:

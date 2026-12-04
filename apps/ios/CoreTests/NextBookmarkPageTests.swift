@@ -211,4 +211,19 @@ final class NextBookmarkPageTests: XCTestCase {
         let straight = NextBookmarkPixels.unpremultiplied(pixels)
         XCTAssertNotEqual(NextPageTint.tint(fromRGBA: straight), NextPageTint.neutral)
     }
+
+    // MARK: Title size
+
+    func testTitleIsTheTitleTokenUpTo760AndTheWebsStepBeyond() {
+        // The title token is 21pt with -0.63pt tracking (-0.03em).
+        for width: CGFloat in [320, 390, 587, 588, 760] {
+            XCTAssertEqual(NextBookmarkTitleScale.titleSize(base: 21, width: width), 21, "\(width)")
+        }
+        for width: CGFloat in [761, 1024, 1366] {
+            XCTAssertEqual(NextBookmarkTitleScale.titleSize(base: 21, width: width), 24, "\(width)")
+        }
+        XCTAssertEqual(NextBookmarkTitleScale.titleSize(base: 26, width: 900), 30, "The web's own 26 to 30")
+        XCTAssertEqual(NextBookmarkTitleScale.tracking(base: 21, baseTracking: -0.63, size: 21), -0.63, accuracy: 0.0001)
+        XCTAssertEqual(NextBookmarkTitleScale.tracking(base: 21, baseTracking: -0.63, size: 24), -0.72, accuracy: 0.0001)
+    }
 }

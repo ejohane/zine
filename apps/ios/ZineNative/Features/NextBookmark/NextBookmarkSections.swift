@@ -28,8 +28,8 @@ struct NextBookmarkLead: View {
             } else {
                 picture
                 Text(page.title)
-                    .font(.system(size: metrics.titleSize, weight: .bold))
-                    .tracking(-0.03 * metrics.titleSize)
+                    .font(.system(size: metrics.titleSize, weight: metrics.titleWeight))
+                    .tracking(metrics.titleTracking)
                     .foregroundStyle(palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 10)

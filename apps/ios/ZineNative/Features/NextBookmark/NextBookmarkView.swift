@@ -206,8 +206,20 @@ struct NextBookmarkMetrics {
     var leading: CGFloat { isPhone ? 16 : 24 }
     var trailing: CGFloat { width <= 760 ? (isPhone ? 16 : 24) : 48 }
     var columnGap: CGFloat { width <= 760 ? 40 : 56 }
-    var titleSize: CGFloat { width <= 760 ? 26 : 30 }
-    var headlineSize: CGFloat { width <= 760 ? 22 : 24 }
+    /// The type ramp's title; see `NextBookmarkTitleScale` for how it grows on wide pages.
+    static let titleStyle = ZineNextTokens.TypeScale.title
+    var titleWeight: Font.Weight { Self.titleStyle.weight }
+    var titleSize: CGFloat { NextBookmarkTitleScale.titleSize(base: Self.titleStyle.size, width: width) }
+    var titleTracking: CGFloat { tracking(at: titleSize) }
+    /// A post's headline is its page heading in place of a title (web: 22/24, under the title's
+    /// 26/30). It stays at the title token at every width, so it is never larger than a title.
+    var headlineSize: CGFloat { Self.titleStyle.size }
+    var headlineTracking: CGFloat { tracking(at: headlineSize) }
+
+    private func tracking(at size: CGFloat) -> CGFloat {
+        NextBookmarkTitleScale.tracking(
+            base: Self.titleStyle.size, baseTracking: Self.titleStyle.tracking, size: size)
+    }
     /// The width of one column, for picture sizes.
     var columnWidth: CGFloat {
         let inner = max(0, width - leading - trailing)
