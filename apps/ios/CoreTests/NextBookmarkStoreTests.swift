@@ -23,6 +23,11 @@ private final class FakeLibrary: @unchecked Sendable {
     var listsFail = false
     /// A request ("PATCH /v1/items/x") that answers with this failure instead.
     var failures: [String: NextBookmarkServer.Response] = [:]
+    /// The answer to every change, sent after the change has been made.
+    var changeAnswer: NextBookmarkServer.Response?
+    /// Reads of the item fail with this after the first change has been made.
+    var readFailureAfterChange: NextBookmarkServer.Response?
+    private var changed = false
     var delay: TimeInterval = 0
 
     subscript(id: String) -> Item? {
@@ -61,26 +66,37 @@ private final class FakeLibrary: @unchecked Sendable {
         let id = lock.withLock { aliases[parts[2]] ?? parts[2] }
         guard var item = self[id] else { return .error(404, code: "not_found", message: "Item not found") }
         let body = request.body.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] } ?? [:]
+        // Changes answer as the API does (see `NextBookmarkFixture`): partial records, not the
+        // item. `changeAnswer`, when set, replaces that body after the change has been made.
+        let response: NextBookmarkServer.Response
         switch (request.method, parts.count == 4 ? parts[3] : "") {
         case ("GET", ""):
-            break
+            if let failure = lock.withLock({ changed ? readFailureAfterChange : nil }) { return failure }
+            return .json(json(id)!)
         case ("PATCH", ""):
             if let status = body["status"] as? String {
                 if status != item.status { item.archived = false }
                 item.status = status
             }
             if let archived = body["archived"] as? Bool { item.archived = archived }
+            response = .json(#"{"id":"\#(id)","status":"\#(item.status)","archived":\#(item.archived)}"#)
         case ("PATCH", "progress"):
             if let completed = body["completed"] as? Bool { item.completed = completed }
+            let completedAt = item.completed ? #""2026-12-04T02:30:15.728Z""# : "null"
+            response = .json(#"{"position":null,"unit":null,"completedAt":\#(completedAt),"updatedAt":"2026-12-04T02:30:15.728Z"}"#)
         case ("POST", "context"):
-            item.notes.append(body["text"] as? String ?? "")
-            self[id] = item
-            return .json(#"{"id":"ctx_new","text":"\#(body["text"] as? String ?? "")","origin":"explicit"}"#, status: 201)
+            let text = body["text"] as? String ?? ""
+            item.notes.append(text)
+            response = .json(
+                #"{"id":"ctx_new","text":"\#(text)","origin":"explicit","contributor":"test-client","createdAt":"2026-12-04T02:30:15.734Z"}"#,
+                status: 201)
         default:
             return .error(404)
         }
         self[id] = item
-        return .json(json(id)!)
+        lock.withLock { changed = true }
+        if let changeAnswer = lock.withLock({ changeAnswer }) { return changeAnswer }
+        return response
     }
 }
 
@@ -285,6 +301,68 @@ final class NextBookmarkStoreTests: XCTestCase {
         await second?.value
         XCTAssertFalse(store.isBookmarked)
         XCTAssertEqual(store.item?.status, "received")
+    }
+
+    /// A 2xx means the server changed; an answer this build cannot read must not undo the toggle
+    /// or report a failure (the owner's "cannot read" report on un-bookmarking).
+    func testAChangeAnsweredWithAnUnexpectedBodyStillLands() async throws {
+        for answer: NextBookmarkServer.Response in [.json(""), .json("<html>"), .json(#"{"surprise":[1]}"#), .json("", status: 204)] {
+            library["itm_1"] = .init()
+            library.changeAnswer = answer
+            let store = store(preloaded: try decoded("itm_1"))
+            await store.setBookmarked(false)?.value
+            XCTAssertNil(store.failure, "\(answer.body)")
+            XCTAssertFalse(store.isBookmarked)
+            XCTAssertEqual(store.item?.archived, true, "Shows what the server now has")
+            XCTAssertEqual(library["itm_1"]?.archived, true)
+            await store.setFinished(true)?.value
+            XCTAssertNil(store.failure)
+            XCTAssertTrue(store.isFinished)
+            XCTAssertEqual(library["itm_1"]?.completed, true)
+            let noted = await store.addNote("Kept")
+            XCTAssertTrue(noted)
+            XCTAssertEqual(store.item?.context.map(\.text), ["Kept"])
+        }
+        library.changeAnswer = .json("??")
+        library["f1"] = .init(status: "received")
+        let saved = await store().saveSibling(id: "f1")
+        XCTAssertTrue(saved)
+        XCTAssertEqual(library["f1"]?.status, "saved")
+    }
+
+    /// When the change landed but reading the item again fails, the page keeps the change it
+    /// knows the server made instead of going back to the old state, and reports nothing.
+    func testAChangeThatLandedSurvivesAFailedReread() async throws {
+        library["itm_1"] = .init()
+        library.readFailureAfterChange = .error(503, message: "Busy")
+        let store = store(preloaded: try decoded("itm_1"))
+        await store.setBookmarked(false)?.value
+        XCTAssertNil(store.failure)
+        XCTAssertNil(store.shownBookmarked)
+        XCTAssertFalse(store.isBookmarked)
+        XCTAssertEqual(store.item?.status, "saved")
+        XCTAssertEqual(store.item?.archived, true)
+        XCTAssertEqual(library["itm_1"]?.archived, true)
+        XCTAssertEqual(requests, ["GET /v1/items/itm_1", #"PATCH /v1/items/itm_1 {"archived":true}"#, "GET /v1/items/itm_1"])
+
+        resetLog()
+        library["itm_2"] = .init(status: "received")
+        let inbox = self.store("itm_2", preloaded: try decoded("itm_2"))
+        // Reads already fail after the change above, so this one fails before any change: reported.
+        await inbox.setBookmarked(true)?.value
+        XCTAssertEqual(inbox.failure, "Busy · Reference req-9")
+        XCTAssertFalse(inbox.isBookmarked)
+        XCTAssertEqual(library["itm_2"]?.status, "received")
+    }
+
+    func testANoteThatLandedIsNotReportedAsFailedWhenTheRereadFails() async throws {
+        library["itm_1"] = .init()
+        library.readFailureAfterChange = .error(500)
+        let store = store(preloaded: try decoded("itm_1"))
+        let added = await store.addNote("Once")
+        XCTAssertTrue(added, "Not reported as failed, so it is not sent twice")
+        XCTAssertNil(store.failure)
+        XCTAssertEqual(library["itm_1"]?.notes, ["Once"])
     }
 
     func testFinishedOnlyForSavesAndSendsProgress() async throws {

@@ -32,4 +32,13 @@ enum NextBookmarkChange {
     static func change(_ item: NextItem, on: Bool) -> NextItemPatch? {
         change(status: item.status, archived: item.archived, on: on)
     }
+
+    /// What a patch the server accepted leaves on the item, by the server's rule
+    /// (`patchCanonicalItem` in `apps/api/src/items.ts`): a new status clears `archived` unless
+    /// the patch sets it.
+    static func apply(_ patch: NextItemPatch, to item: inout NextItem) {
+        let status = patch.status ?? item.status
+        item.archived = patch.archived ?? (status != item.status ? false : item.archived)
+        item.status = status
+    }
 }

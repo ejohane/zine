@@ -155,24 +155,32 @@ final class NextBookmarkStore {
     }
 
     /// Reads the item first, so a toggle tapped twice quickly acts on what the first change left,
-    /// sends the change only when it differs, then reads the item again.
+    /// sends the change only when it differs, then reads the item again. Once the change has
+    /// landed it is never reported as failed: if the second read fails, the page shows the change
+    /// it knows the server made instead of going back to what was there before.
     private func perform(_ key: Toggle, _ on: Bool, _ id: String) async {
         var problem: String?
+        var landed: NextItem?
         do {
-            let current = try await client.item(id: id)
+            var current = try await client.item(id: id)
             switch key {
             case .bookmarked:
                 if let patch = NextBookmarkChange.change(current, on: on) {
                     try await client.patchItem(id: current.id, patch)
+                    NextBookmarkChange.apply(patch, to: &current)
                 }
             case .finished:
                 if (current.progress.completedAt != nil) != on {
                     try await client.setCompleted(itemID: current.id, on)
+                    current.progress.completedAt = on ? Self.timestamp() : nil
                 }
             }
-            _ = try await fetchItem(current.id).get()
+            landed = current
+            _ = try await fetchItem(current.id, orShow: current).get()
         } catch {
-            problem = Self.message(error)
+            // After the change landed, only a gone item is worth reporting; `fetchItem` has
+            // already shown the changed item in place of the failed read.
+            if landed == nil || Self.isGone(error) { problem = Self.message(error) }
             if Self.isGone(error) { markGone() }
         }
         // A failure resets the count, so changes queued before it may land below zero; clamp.
@@ -215,7 +223,9 @@ final class NextBookmarkStore {
     }
 
     /// Adds a note of your own to the item, then reads the item again so the note shows.
-    /// Returns false for an empty note or a failure (then `failure` says why).
+    /// Returns false for an empty note or a failure (then `failure` says why). Once the note is
+    /// saved, a failed read only delays showing it: it is not reported as failed, so it is not
+    /// sent twice.
     @discardableResult
     func addNote(_ text: String) async -> Bool {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -226,7 +236,7 @@ final class NextBookmarkStore {
         defer { isSavingNote = false }
         let saved = await act({
             try await client.addNote(itemID: id, text: text)
-            _ = try await self.fetchItem(id).get()
+            if case let .failure(error) = await self.fetchItem(id), Self.isGone(error) { throw error }
         }, success: "Note saved to Zine.", isPageItem: true)
         return saved
     }
@@ -263,23 +273,36 @@ final class NextBookmarkStore {
         return [item.id, creator, platform].joined(separator: "\u{1F}")
     }
 
-    /// Reads the item and shows it unless a newer read has already been shown.
+    /// Reads the item and shows it unless a newer read has already been shown. When the read fails
+    /// (other than gone), `fallback`, if given, is shown in its place: what the item is known to be
+    /// after a change that landed.
     @discardableResult
-    private func fetchItem(_ id: String) async -> Result<NextItem, Error> {
+    private func fetchItem(_ id: String, orShow fallback: NextItem? = nil) async -> Result<NextItem, Error> {
         fetchTicket += 1
         let ticket = fetchTicket
         do {
             let value = try await client.item(id: id)
-            if ticket > appliedTicket, phase != .gone {
-                appliedTicket = ticket
-                item = value
-                // An id merged into another item answers with that item: follow it.
-                if value.id != itemID { itemID = value.id }
-            }
+            show(value, ticket: ticket)
             return .success(value)
         } catch {
+            if let fallback, !Self.isGone(error) { show(fallback, ticket: ticket) }
             return .failure(error)
         }
+    }
+
+    private func show(_ value: NextItem, ticket: Int) {
+        guard ticket > appliedTicket, phase != .gone else { return }
+        appliedTicket = ticket
+        item = value
+        // An id merged into another item answers with that item: follow it.
+        if value.id != itemID { itemID = value.id }
+    }
+
+    /// Now, as the API writes times (`2026-12-03T10:00:00.000Z`).
+    private static func timestamp() -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.string(from: Date())
     }
 
     private func setSiblings(_ pages: NextSiblingPages?) {

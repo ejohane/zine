@@ -84,6 +84,28 @@ struct NextAPIClient: Sendable {
     func send<T: Decodable>(
         _ method: String, _ path: String, query: [URLQueryItem] = [], body: (any Encodable & Sendable)? = nil
     ) async throws -> T {
+        let data = try await exchange(method, path, query: query, body: body)
+        do {
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            Self.log("unreadable \(T.self) for \(method) \(path): \(String(reflecting: error))")
+            throw NextAPIError.invalidResponse
+        }
+    }
+
+    /// Sends a change whose answer the caller does not read. A 2xx status means the change landed,
+    /// whatever the body says, so the body is not decoded: a change that happened is never reported
+    /// as failed because its answer has a shape this build does not know.
+    func change(
+        _ method: String, _ path: String, body: (any Encodable & Sendable)? = nil
+    ) async throws {
+        _ = try await exchange(method, path, body: body)
+    }
+
+    /// Sends the request and returns the body of a 2xx answer; any other status throws `.service`.
+    private func exchange(
+        _ method: String, _ path: String, query: [URLQueryItem] = [], body: (any Encodable & Sendable)? = nil
+    ) async throws -> Data {
         var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)!
         var basePath = components.percentEncodedPath
         if basePath.hasSuffix("/") { basePath.removeLast() }
@@ -129,11 +151,7 @@ struct NextAPIClient: Sendable {
                 requestID: http.value(forHTTPHeaderField: "x-request-id")
             )
         }
-        do {
-            return try JSONDecoder().decode(T.self, from: data)
-        } catch {
-            throw NextAPIError.invalidResponse
-        }
+        return data
     }
 }
 

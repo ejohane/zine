@@ -66,36 +66,39 @@ extension NextAPIClient {
         return nil
     }
 
-    /// `PATCH /v1/items/{id}` with any of `status` and `archived`.
-    @discardableResult
-    func patchItem(id: String, _ patch: NextItemPatch) async throws -> NextItem {
-        try await send("PATCH", Self.itemPath(id), body: patch)
+    // The changes below answer with partial records, not the item (`apps/api/src/items.ts`
+    // `patchCanonicalItem` and `updateCanonicalProgress`, `apps/api/src/personal.ts` context POST).
+    // Like the web (`LiveApp.tsx`, `BookmarkPage.tsx`), the page reads the item again after each
+    // change instead of reading these answers, so a 2xx is enough and the body is not decoded.
+
+    /// `PATCH /v1/items/{id}` with any of `status` and `archived`. The API answers
+    /// `{"id","status","archived"}` (`ItemPatchResult` in its OpenAPI document).
+    func patchItem(id: String, _ patch: NextItemPatch) async throws {
+        try await change("PATCH", Self.itemPath(id), body: patch)
     }
 
     /// Saves an item from the inbox (`{"status":"saved"}`).
-    @discardableResult
-    func setStatusSaved(itemID: String) async throws -> NextItem {
+    func setStatusSaved(itemID: String) async throws {
         try await patchItem(id: itemID, .save)
     }
 
     /// Archives a save, or brings it back (`{"archived":...}`).
-    @discardableResult
-    func setArchived(itemID: String, _ archived: Bool) async throws -> NextItem {
+    func setArchived(itemID: String, _ archived: Bool) async throws {
         try await patchItem(id: itemID, .archive(archived))
     }
 
-    /// `PATCH /v1/items/{id}/progress` with `{"completed":...}`.
-    @discardableResult
-    func setCompleted(itemID: String, _ completed: Bool) async throws -> NextItem {
+    /// `PATCH /v1/items/{id}/progress` with `{"completed":...}`. The API answers with the progress
+    /// record alone: `{"position","unit","completedAt","updatedAt"}` (`Progress`).
+    func setCompleted(itemID: String, _ completed: Bool) async throws {
         struct Body: Encodable, Sendable { var completed: Bool }
-        return try await send("PATCH", Self.itemPath(itemID, "/progress"), body: Body(completed: completed))
+        try await change("PATCH", Self.itemPath(itemID, "/progress"), body: Body(completed: completed))
     }
 
     /// `POST /v1/items/{id}/context` with `{"text":...,"origin":"explicit"}`: a note of your own.
-    @discardableResult
-    func addNote(itemID: String, text: String) async throws -> NextContextEntry {
+    /// The API answers 201 with the new entry (`Context`).
+    func addNote(itemID: String, text: String) async throws {
         struct Body: Encodable, Sendable { var text: String; var origin = "explicit" }
-        return try await send("POST", Self.itemPath(itemID, "/context"), body: Body(text: text))
+        try await change("POST", Self.itemPath(itemID, "/context"), body: Body(text: text))
     }
 
     /// The `value` of `GET /v1/items/{id}/{field}` (`transcript`, `article` or `thread`), decoded as

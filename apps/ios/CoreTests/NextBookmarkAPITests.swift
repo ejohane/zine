@@ -125,18 +125,13 @@ final class NextBookmarkAPITests: XCTestCase {
     }
 
     func testChangesSendExactBodies() async throws {
-        NextBookmarkServer.reset { request in
-            request.path.hasSuffix("/context")
-                ? .json(#"{"id":"ctx_1","text":"Good bit","origin":"explicit","contributor":"user","createdAt":"2026-12-03T00:00:00Z"}"#, status: 201)
-                : .json(NextBookmarkFixture.item(id: "itm_1"))
-        }
+        NextBookmarkServer.reset(NextBookmarkFixture.realChangeAnswers)
         let client = NextBookmarkServer.client()
         try await client.setStatusSaved(itemID: "itm_1")
         try await client.setArchived(itemID: "itm_1", true)
         try await client.setArchived(itemID: "itm_1", false)
         try await client.setCompleted(itemID: "itm_1", true)
-        let entry = try await client.addNote(itemID: "itm_1", text: "Good bit")
-        XCTAssertEqual(entry.id, "ctx_1")
+        try await client.addNote(itemID: "itm_1", text: "Good bit")
         XCTAssertEqual(NextBookmarkServer.allRequests, [
             .init("PATCH", "/v1/items/itm_1", body: #"{"status":"saved"}"#),
             .init("PATCH", "/v1/items/itm_1", body: #"{"archived":true}"#),
@@ -145,6 +140,58 @@ final class NextBookmarkAPITests: XCTestCase {
             .init("POST", "/v1/items/itm_1/context", body: #"{"origin":"explicit","text":"Good bit"}"#),
         ])
         XCTAssertTrue(NextBookmarkServer.allRequests.allSatisfy { $0.contentType == "application/json" })
+    }
+
+    /// The owner's report: un-bookmarking said "Zine sent a response this version of the app cannot
+    /// read" because the client decoded the PATCH answer as a whole item. It is not one.
+    func testTheAPIsChangeAnswersAreNotItems() throws {
+        for answer in [NextBookmarkFixture.patchArchived, NextBookmarkFixture.patchSaved, NextBookmarkFixture.progressCompleted] {
+            XCTAssertThrowsError(try JSONDecoder().decode(NextItem.self, from: Data(answer.utf8)), answer)
+        }
+        let progress = try JSONDecoder().decode(NextProgress.self, from: Data(NextBookmarkFixture.progressCompleted.utf8))
+        XCTAssertEqual(progress.completedAt, "2026-12-04T02:30:15.728Z")
+        let cleared = try JSONDecoder().decode(NextProgress.self, from: Data(NextBookmarkFixture.progressCleared.utf8))
+        XCTAssertNil(cleared.completedAt)
+        let note = try JSONDecoder().decode(NextContextEntry.self, from: Data(NextBookmarkFixture.noteCreated.utf8))
+        XCTAssertEqual(note, NextContextEntry(
+            id: "ctx_748e8acf2b594b32a0edb5c12248b335", text: "A note of my own", origin: "explicit",
+            contributor: "test-client", createdAt: "2026-12-04T02:30:15.734Z"))
+    }
+
+    func testEveryChangeSucceedsOnTheAPIsRealAnswer() async throws {
+        NextBookmarkServer.reset(NextBookmarkFixture.realChangeAnswers)
+        let client = NextBookmarkServer.client()
+        try await client.patchItem(id: "itm_1", NextItemPatch(archived: true))
+        try await client.setStatusSaved(itemID: "itm_1")
+        try await client.setArchived(itemID: "itm_1", false)
+        try await client.setCompleted(itemID: "itm_1", true)
+        try await client.setCompleted(itemID: "itm_1", false)
+        try await client.addNote(itemID: "itm_1", text: "A note of my own")
+        XCTAssertEqual(NextBookmarkServer.log.count, 6)
+    }
+
+    func testAChangeWithA2xxStatusLandsWhateverItsBody() async throws {
+        for (status, body) in [(200, ""), (200, "not json"), (200, #"{"unexpected":true}"#), (204, ""), (201, "[]")] {
+            NextBookmarkServer.reset { _ in .json(body, status: status) }
+            let client = NextBookmarkServer.client()
+            try await client.setArchived(itemID: "itm_1", true)
+            try await client.setCompleted(itemID: "itm_1", true)
+            try await client.addNote(itemID: "itm_1", text: "x")
+        }
+    }
+
+    func testARejectedChangeStillFails() async throws {
+        // `{}` is rejected by `patchItemSchema`; this is the API's real 422 body for it.
+        NextBookmarkServer.reset { _ in .json(NextBookmarkFixture.validationError, status: 422) }
+        do {
+            try await NextBookmarkServer.client().setArchived(itemID: "itm_1", true)
+            XCTFail("Expected an error")
+        } catch let NextAPIError.service(status, code, message, requestID) {
+            XCTAssertEqual(status, 422)
+            XCTAssertEqual(code, "validation_error")
+            XCTAssertEqual(message, "Invalid request")
+            XCTAssertEqual(requestID, "req-9")
+        }
     }
 
     func testMaterialDecodesTheValueAsTheCallersType() async throws {
@@ -327,6 +374,41 @@ final class NextBookmarkServer: URLProtocol, @unchecked Sendable {
 }
 
 enum NextBookmarkFixture {
+    // The API's answers to the bookmark page's changes, copied verbatim from real responses: the
+    // `apps/api` Worker (at 09e7d767) run in its own Miniflare harness (as `apps/api/test/
+    // foundation.test.ts` sets it up) against a fresh save, the requests being the ones this app
+    // sends. They match the handlers (`patchCanonicalItem` → `{ id, status, archived }`,
+    // `updateCanonicalProgress` → `{ position, unit, completedAt, updatedAt }` in
+    // `apps/api/src/items.ts`; the context POST in `apps/api/src/personal.ts`) and the OpenAPI
+    // schemas `ItemPatchResult`, `Progress` and `Context` (`apps/api/src/openapi.ts`).
+
+    /// `PATCH /v1/items/{id}` `{"archived":true}` → 200.
+    static let patchArchived = #"{"id":"itm_4fa7ce9fa1277322d11958a179924d2f4d3c4d56","status":"saved","archived":true}"#
+    /// `PATCH /v1/items/{id}` `{"archived":false}` or `{"status":"saved"}` → 200.
+    static let patchSaved = #"{"id":"itm_4fa7ce9fa1277322d11958a179924d2f4d3c4d56","status":"saved","archived":false}"#
+    /// `PATCH /v1/items/{id}/progress` `{"completed":true}` → 200.
+    static let progressCompleted = #"{"position":null,"unit":null,"completedAt":"2026-12-04T02:30:15.728Z","updatedAt":"2026-12-04T02:30:15.728Z"}"#
+    /// `PATCH /v1/items/{id}/progress` `{"completed":false}` → 200.
+    static let progressCleared = #"{"position":null,"unit":null,"completedAt":null,"updatedAt":"2026-12-04T02:30:15.731Z"}"#
+    /// `POST /v1/items/{id}/context` `{"text":"A note of my own","origin":"explicit"}` → 201.
+    static let noteCreated = #"{"id":"ctx_748e8acf2b594b32a0edb5c12248b335","text":"A note of my own","origin":"explicit","contributor":"test-client","createdAt":"2026-12-04T02:30:15.734Z"}"#
+    /// `PATCH /v1/items/{id}` `{}` → 422.
+    static let validationError = #"{"error":{"code":"validation_error","message":"Invalid request","details":[{"path":[],"message":"At least one change is required"}],"requestId":"req_4d9f7570c16b42699a0ff8def91d3d39"}}"#
+
+    /// Answers each change as the API does; reads of the item answer with a full item.
+    static let realChangeAnswers: NextBookmarkServer.Handler = { request in
+        switch (request.method, request.path.hasSuffix("/progress"), request.path.hasSuffix("/context")) {
+        case ("PATCH", true, _):
+            return .json(request.body?.contains(#""completed":true"#) == true ? progressCompleted : progressCleared)
+        case ("PATCH", _, _):
+            return .json(request.body?.contains(#""archived":true"#) == true ? patchArchived : patchSaved)
+        case ("POST", _, true):
+            return .json(noteCreated, status: 201)
+        default:
+            return .json(item(id: "itm_1"))
+        }
+    }
+
     static func item(
         id: String, status: String = "saved", archived: Bool = false, completed: Bool = false,
         title: String = "Title", creator: String? = "Maker", platform: String? = "youtube"
