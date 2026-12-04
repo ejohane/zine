@@ -172,6 +172,22 @@ final class NextHomePagerTests: XCTestCase {
         XCTAssertEqual(reported(), [.podcasts])
     }
 
+    /// Home taken out of the window under a pushed page and put back: a pass with no width, then
+    /// the pager measured again with its offset reset to the first page. No finger chose that page,
+    /// so the selection stays and its page is put back.
+    func testComingBackWithAResetOffsetKeepsTheSelectedPage() {
+        let (pager, reported) = makePager(selected: .videos)
+        pager.scrolled(pager.probe(offset: 2 * width, width: 0))
+        pager.scrolled(pager.probe(offset: 0, width: width))
+        XCTAssertEqual(pager.selected, .videos, "The pill and the pages stay on Videos")
+        XCTAssertEqual(pager.scrollRequest?.page, .videos)
+        XCTAssertEqual(pager.scrollRequest?.animated, false)
+        XCTAssertEqual(pager.target, .videos, "The offsets on the way back are ignored")
+        pager.scrolled(pager.probe(offset: 2 * width, width: width))
+        XCTAssertNil(pager.target)
+        XCTAssertEqual(reported(), [])
+    }
+
     func testInitialSelectionAndFirstGeometryAreNotChanges() {
         let (pager, reported) = makePager(selected: .posts)
         XCTAssertEqual(pager.selected, .posts)

@@ -5,19 +5,30 @@ import UIKit
 /// `-screenshot-next-home-fixture`: new Home inside the same shell as the app (a navigation stack
 /// around the tab view, Home's own stack inside its tab, both bars hidden the way `AppRootView`
 /// hides them), reading fixture cards from an in-process stub of the new API. No network, no
-/// sign-in. Optional self-driving arguments, read by `NextHomeDebugDriver`:
-/// `-next-home-select <filter>` taps a pill through the same code path as a finger, and
-/// `-next-home-swipe <pages>` drags the pager by that many pages (fractions stop part-way).
+/// sign-in. A card opens the real bookmark page on the fixture API, pushed where `AppRootView`
+/// pushes it: on the outer stack over the tab view (a phone, a folded Duo), or with
+/// `-next-home-duo-path` on Home's own stack (an opened Duo). Optional self-driving arguments, read
+/// by `NextHomeDebugDriver`: `-next-home-select <filter>` taps a pill through the same code path as
+/// a finger, `-next-home-swipe <pages>` drags the pager by that many pages (fractions stop
+/// part-way), and `-next-home-open-then-back` scrolls the selected page down, opens a card, goes
+/// back after a while and logs Home's state before and after (`-next-home-scroll <points>` sets how
+/// far down; `-next-home-landscape` turns the device first, for side safe areas).
 struct ScreenshotNextHomeShell: View {
     @State private var tab = 0
+    @State private var path = NavigationPath()
+    @State private var homePath = NavigationPath()
+    @Namespace private var transition
+    private let pushesOnHomeStack = ProcessInfo.processInfo.arguments.contains("-next-home-duo-path")
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             TabView(selection: $tab) {
                 Tab("Home", systemImage: "house", value: 0) {
-                    NavigationStack {
-                        NextHomeView(client: NextHomeFixtureServer.client, openSettings: {})
+                    NavigationStack(path: $homePath) {
+                        NextHomeView(client: NextHomeFixtureServer.client, transition: transition,
+                                     openBookmark: open, openSettings: {})
                             .toolbarVisibility(.hidden, for: .navigationBar)
+                            .navigationDestination(for: NextBookmarkRoute.self) { page($0) }
                     }
                 }
                 Tab("Library", systemImage: "books.vertical", value: 1) {
@@ -31,7 +42,35 @@ struct ScreenshotNextHomeShell: View {
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .zineRootNavigationChrome(compactTitle: nil, collapseProgress: 0, barVisibility: .hidden)
+            .navigationDestination(for: NextBookmarkRoute.self) { page($0) }
         }
+    }
+
+    private func open(_ item: NextCardItem, from source: NextCardSourceID) {
+        let route = NextBookmarkRoute(id: item.id, sourceID: source)
+        if pushesOnHomeStack {
+            homePath.append(route)
+        } else {
+            path.append(route)
+        }
+    }
+
+    private func page(_ route: NextBookmarkRoute) -> some View {
+        NextBookmarkView(itemID: route.id, item: route.item, client: NextHomeFixtureServer.client)
+            .navigationTransition(.zoom(sourceID: route.sourceID, in: transition))
+            .zinePushedDestinationChrome()
+            .task {
+                // `-next-home-open-then-back`: Back, as the system button does it, after a while.
+                guard NextHomeDebugDriver.opensThenGoesBack else { return }
+                try? await Task.sleep(for: .seconds(4))
+                guard !Task.isCancelled else { return }
+                NSLog("NextHomeDebugDriver: back")
+                if pushesOnHomeStack { homePath.removeLast() } else { path.removeLast() }
+                Task {
+                    try? await Task.sleep(for: .seconds(3))
+                    NextHomeDebugDriver.logState("after back")
+                }
+            }
     }
 }
 
@@ -54,14 +93,23 @@ final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         let url = request.url!
         let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let value = { (name: String) in query.first { $0.name == name }?.value }
+        let creator = { (item: Fixture) in value("creator").map { $0 == item.creator } ?? true }
         let body: String
         if url.path == "/v1/home" {
             body = Self.home
-        } else if query.contains(where: { $0.name == "status" && $0.value == "received" }) {
-            body = Self.page(Self.inbox)
+        } else if url.path.hasPrefix("/v1/items/") {
+            // The bookmark page's item; its extra materials are not served.
+            let id = String(url.path.dropFirst("/v1/items/".count))
+            let all = Self.saves + Self.inbox
+            body = all.firstIndex { $0.id == id }.map { Self.json(all[$0], index: $0) } ?? "{}"
+        } else if value("completed") == "true" {
+            body = Self.page([])
+        } else if value("status") == "received" {
+            body = Self.page(Self.inbox.filter(creator))
         } else {
-            let types = query.first { $0.name == "type" }?.value?.split(separator: ",").map(String.init)
-            body = Self.page(Self.saves.filter { types == nil || types!.contains($0.type) })
+            let types = value("type")?.split(separator: ",").map(String.init)
+            body = Self.page(Self.saves.filter { (types == nil || types!.contains($0.type)) && creator($0) })
         }
         let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
         // A little latency, as a real answer has.
@@ -152,18 +200,42 @@ final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
             """
         }
     }
+
+    private static func json(_ item: Fixture, index: Int) -> String {
+        let url = item.type == "post"
+            ? "https://x.com/ada/status/\(1000 + index)" : "https://example.com/\(item.id)"
+        let minutes = item.type == "article" ? #","readMinutes":\#(6 + index % 9)"# : #","durationSeconds":\#(600 + index * 137)"#
+        return """
+        {"id":"\(item.id)","status":"\(item.status)","archived":false,"savedAt":"2026-12-0\(1 + index % 3)T09:00:00Z",\
+        "progress":{"position":null,"unit":null,"completedAt":null},\
+        "content":{"url":"\(url)","type":"\(item.type)","title":"\(item.title)","creator":"\(item.creator)",\
+        "preview":"\(item.title)"\(minutes)}}
+        """
+    }
 }
 
 /// Drives new Home from launch arguments in Debug builds, so a shell-only Simulator run can check
 /// a tap and a swipe without UI automation. Does nothing without its arguments.
 enum NextHomeDebugDriver {
+    static let opensThenGoesBack = ProcessInfo.processInfo.arguments.contains("-next-home-open-then-back")
+    /// Home's task runs again each time Home reappears; the drive happens once.
+    @MainActor private static var started = false
+
+    /// `open` opens the card at this index of the selected page, as a tap on it would.
     @MainActor
-    static func run(select: (NextContentFilter) -> Void) async {
+    static func run(select: (NextContentFilter) -> Void, open: (Int) -> Void) async {
         let arguments = ProcessInfo.processInfo.arguments
         func value(_ name: String) -> String? {
             arguments.firstIndex(of: name).flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
         }
-        guard value("-next-home-select") != nil || value("-next-home-swipe") != nil else { return }
+        guard !started, value("-next-home-select") != nil || value("-next-home-swipe") != nil || opensThenGoesBack
+        else { return }
+        started = true
+        if arguments.contains("-next-home-landscape") {
+            // Side safe areas, as the opened Duo's side tab bar gives Home.
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?
+                .requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
+        }
         try? await Task.sleep(for: .seconds(1.5))
         if let name = value("-next-home-select"),
            let filter = NextContentFilter.allCases.first(where: { $0.rawValue == name.lowercased() }) {
@@ -173,6 +245,27 @@ enum NextHomeDebugDriver {
         if let pages = value("-next-home-swipe").flatMap(Double.init) {
             await drag(pages: CGFloat(pages))
         }
+        guard opensThenGoesBack else { return }
+        // Down the page a known way (`-next-home-scroll <points>`, 700 by default), so a return to
+        // the top shows.
+        if let page = shownPageScrollView() {
+            let distance = value("-next-home-scroll").flatMap(Double.init) ?? 700
+            page.setContentOffset(CGPoint(x: 0, y: page.contentOffset.y + distance), animated: false)
+        }
+        try? await Task.sleep(for: .seconds(2))
+        logState("before open")
+        try? await Task.sleep(for: .seconds(2))
+        NSLog("NextHomeDebugDriver: open")
+        // The fifth card: the hero of the second block, on screen after the scroll above.
+        open(4)
+    }
+
+    /// The pager's offset and the vertical offset of the page on screen.
+    @MainActor
+    static func logState(_ label: String) {
+        let pager = pagerScrollView()
+        let page = shownPageScrollView()
+        NSLog("NextHomeDebugDriver: \(label): pager x=\(pager?.contentOffset.x ?? -1), shown page y=\(page?.contentOffset.y ?? -1)")
     }
 
     /// Moves the pager's scroll view as a finger would, a frame at a time, without letting go.
@@ -201,8 +294,26 @@ enum NextHomeDebugDriver {
         var queue: [UIView] = windows
         while !queue.isEmpty {
             let view = queue.removeFirst()
-            if let scroll = view as? UIScrollView, scroll.bounds.height > 400,
+            if let scroll = view as? UIScrollView, scroll.bounds.height > 250,
                scroll.contentSize.width > scroll.bounds.width * 4 {
+                return scroll
+            }
+            queue.append(contentsOf: view.subviews)
+        }
+        return nil
+    }
+
+    /// The vertical scroll view of the page the pager shows: taller content than it is, inside the
+    /// pager, at the window's leading edge.
+    @MainActor
+    private static func shownPageScrollView() -> UIScrollView? {
+        guard let pager = pagerScrollView() else { return nil }
+        var queue: [UIView] = pager.subviews
+        while !queue.isEmpty {
+            let view = queue.removeFirst()
+            if let scroll = view as? UIScrollView, scroll.bounds.height > 250,
+               scroll.contentSize.height > scroll.bounds.height,
+               abs(scroll.convert(scroll.bounds.origin, to: nil).x) < 2 {
                 return scroll
             }
             queue.append(contentsOf: view.subviews)

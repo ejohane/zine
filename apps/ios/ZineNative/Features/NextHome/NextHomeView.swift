@@ -74,7 +74,14 @@ struct NextHomeView: View {
         .task {
             load(pager.selected, neighbours: true)
 #if DEBUG
-            await NextHomeDebugDriver.run(select: show)
+            await NextHomeDebugDriver.run(select: show) { index in
+                let filter = pager.selected
+                guard let cards = stores[filter]?.cards, cards.indices.contains(index) else { return }
+                let item = cards[index]
+                let hero = stores[filter]?.spreads.contains { $0.hero.id == item.id } ?? false
+                NextHomeOpen(bookmark: openBookmark, url: openURL)(
+                    item, NextCardSourceID(placement: hero ? .hero : .row, itemID: item.id, page: filter))
+            }
 #endif
         }
     }

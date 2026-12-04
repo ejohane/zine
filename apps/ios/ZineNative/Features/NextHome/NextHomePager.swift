@@ -83,8 +83,9 @@ final class NextHomePager {
         let old = probe
         probe = new
         guard new.width > 0 else { return }
-        if let old, old.width > 0, old.width != new.width {
-            // Folded or unfolded: the offset was measured against the old width, so it says
+        if let old, old.width != new.width {
+            // Folded or unfolded, or measured again after a pass with no width (off screen): the
+            // offset was measured against another width, or reset while there was none, so it says
             // nothing about where the finger is. Keep the selection and put its page back in place.
             target = new.index == selectedIndex ? nil : selected
             request(selected, animated: false)
