@@ -418,7 +418,9 @@ struct AuthenticatedAppView: View {
                         Button(action: closeInlineNextBookmark) {
                             Image(systemName: "chevron.left")
                                 .font(.system(size: 20, weight: .medium))
-                                .foregroundStyle(ZineTheme.primaryText)
+                                // The page beneath may be dark in either appearance (page colour),
+                                // so follow the bar's colour scheme rather than the app theme.
+                                .foregroundStyle(.primary)
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                         }
