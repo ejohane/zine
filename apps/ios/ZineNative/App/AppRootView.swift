@@ -207,7 +207,8 @@ struct AuthenticatedAppView: View {
             tokenProvider: {
                 if let localToken { return localToken }
                 return try await tokens.token()
-            }
+            },
+            tokenRejected: { tokens.invalidate() }
         )
         // Start reading new Home's cached answers now, off the main thread, so they are ready by
         // Home's first frame.

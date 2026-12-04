@@ -45,6 +45,9 @@ struct NextAPIClient: Sendable {
     let baseURL: URL
     let tokenProvider: TokenProvider
     var session: URLSession = .shared
+    /// Called when the service answers 401: the token is forgotten (`NextTokenCache.invalidate`)
+    /// and the request is sent once more with a new one.
+    var tokenRejected: (@Sendable () -> Void)?
 
     /// `GET /v1/home`: the composed edition, including what you have started.
     func home() async throws -> NextHome {
@@ -130,7 +133,8 @@ struct NextAPIClient: Sendable {
 
     /// Sends the request and returns the body of a 2xx answer; any other status throws `.service`.
     private func exchange(
-        _ method: String, _ path: String, query: [URLQueryItem] = [], body: (any Encodable & Sendable)? = nil
+        _ method: String, _ path: String, query: [URLQueryItem] = [], body: (any Encodable & Sendable)? = nil,
+        retrying: Bool = false
     ) async throws -> Data {
         var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)!
         var basePath = components.percentEncodedPath
@@ -181,6 +185,10 @@ struct NextAPIClient: Sendable {
         perfBytes = data.count
         guard (200..<300).contains(http.statusCode) else {
             if http.statusCode == 401 { Self.log("401 for \(path); token claims: \(Self.claimSummary(token))") }
+            if http.statusCode == 401, !retrying, let tokenRejected {
+                tokenRejected()
+                return try await exchange(method, path, query: query, body: body, retrying: true)
+            }
             let body = (try? JSONDecoder().decode(NextErrorEnvelope.self, from: data))?.error
             throw NextAPIError.service(
                 status: http.statusCode,
