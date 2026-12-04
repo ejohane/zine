@@ -1,7 +1,9 @@
 import Foundation
 import Observation
 
-/// Home on the new API: what you have started, your open saves and the inbox, read-only.
+/// One page of Home on the new API, for one filter: under "All" what you have started, your open
+/// saves and the inbox; under a format filter only those saves. Read-only. Home keeps one store per
+/// filter, so each page keeps its cards while you swipe between them.
 @MainActor
 @Observable
 final class NextHomeStore {
@@ -17,14 +19,15 @@ final class NextHomeStore {
     private(set) var nextCursor: String?
     private(set) var isLoadingMore = false
     private(set) var loadMoreError: String?
-    private(set) var filter = NextContentFilter.all
+    let filter: NextContentFilter
 
     private let client: NextAPIClient
     /// Bumped by each load so an older response never replaces a newer one.
     private var generation = 0
 
-    init(client: NextAPIClient) {
+    init(client: NextAPIClient, filter: NextContentFilter = .all) {
         self.client = client
+        self.filter = filter
     }
 
     var cards: [NextCardItem] { NextHomeFeed.items(home: home, saves: saves, filter: filter) }
@@ -33,22 +36,24 @@ final class NextHomeStore {
     /// The inbox rail shows under "All" once at least three things are waiting.
     var showsInboxRail: Bool { filter == .all && inboxCards.count >= 3 }
 
-    /// Loads everything, keeping what is on screen until the new copy arrives. Home and the inbox
-    /// are extras, as on the web: only a failure of the saves themselves fails the page.
+    /// Loads the page, keeping what is on screen until the new copy arrives. Home and the inbox are
+    /// extras, as on the web, fetched only under "All", which shows them: only a failure of the
+    /// saves themselves fails the page.
     func load() async {
         generation += 1
         let ticket = generation
-        let filter = filter
         if saves.isEmpty { phase = .loading }
         NextAPIClient.log("load \(ticket) started (filter \(filter), task cancelled: \(Task.isCancelled))")
-        async let homeResult = Self.attempt { try await self.client.home() }
-        async let inboxResult = Self.attempt { try await self.client.inbox() }
+        let extras = filter == .all
+        async let homeResult: Result<NextHome, Error>? = extras ? Self.attempt { try await self.client.home() } : nil
+        async let inboxResult: Result<NextItemPage, Error>? = extras
+            ? Self.attempt { try await self.client.inbox() } : nil
         let savesResult = await Self.attempt { try await self.client.openSaves(filter: filter) }
         let (home, inbox) = await (homeResult, inboxResult)
-        NextAPIClient.log("load \(ticket) finished: saves \(savesResult.isSuccess), home \(home.isSuccess), inbox \(inbox.isSuccess)")
+        NextAPIClient.log("load \(ticket) finished: saves \(savesResult.isSuccess), home \(home?.isSuccess ?? false), inbox \(inbox?.isSuccess ?? false)")
         guard ticket == generation else { return }
-        if case let .success(value) = home { self.home = value }
-        if case let .success(value) = inbox { self.inbox = value.items }
+        if case let .success(value)? = home { self.home = value }
+        if case let .success(value)? = inbox { self.inbox = value.items }
         switch savesResult {
         case let .success(page):
             saves = page.items
@@ -57,26 +62,6 @@ final class NextHomeStore {
             phase = .loaded
         case let .failure(error):
             phase = saves.isEmpty ? .failed(Self.message(error)) : .loaded
-        }
-    }
-
-    func select(_ filter: NextContentFilter) async {
-        guard filter != self.filter else { return }
-        self.filter = filter
-        saves = []
-        nextCursor = nil
-        generation += 1
-        let ticket = generation
-        phase = .loading
-        let result = await Self.attempt { try await self.client.openSaves(filter: filter) }
-        guard ticket == generation else { return }
-        switch result {
-        case let .success(page):
-            saves = page.items
-            nextCursor = page.nextCursor
-            phase = .loaded
-        case let .failure(error):
-            phase = .failed(Self.message(error))
         }
     }
 

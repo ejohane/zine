@@ -120,31 +120,53 @@ final class NextHomeStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testHomeFailureStillShowsSavesAndFilterReloads() async {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [NextAPIStub.self]
-        let store = NextHomeStore(client: NextAPIClient(
-            baseURL: URL(string: "https://next.invalid")!, tokenProvider: { "t" },
-            session: URLSession(configuration: configuration)))
+    func testHomeFailureStillShowsSaves() async {
+        let store = NextHomeStore(client: Self.stubClient())
+        XCTAssertEqual(store.filter, .all)
         await store.load()
         XCTAssertEqual(store.phase, .loaded)
         XCTAssertNil(store.home)
         XCTAssertEqual(store.cards.map(\.id), ["p"])
         XCTAssertFalse(store.showsInboxRail)
-        await store.select(.posts)
-        XCTAssertEqual(store.filter, .posts)
-        XCTAssertEqual(store.phase, .loaded)
+    }
+
+    /// Home keeps one store per filter: a format page asks only for its own saves, never Home or
+    /// the inbox, and keeps its cards apart from the other pages.
+    @MainActor
+    func testAFilterPageLoadsOnlyItsOwnSaves() async {
+        NextAPIStub.urls = []
+        let all = NextHomeStore(client: Self.stubClient())
+        let posts = NextHomeStore(client: Self.stubClient(), filter: .posts)
+        XCTAssertEqual(posts.phase, .idle, "A page loads when first shown, not when made")
+        await posts.load()
+        XCTAssertEqual(posts.filter, .posts)
+        XCTAssertEqual(posts.phase, .loaded)
+        XCTAssertEqual(posts.cards.map(\.id), ["p"])
+        XCTAssertEqual(all.phase, .idle)
+        XCTAssertTrue(all.cards.isEmpty)
+        XCTAssertEqual(NextAPIStub.urls.filter { $0.contains("/v1/home") || $0.contains("status=received") }, [])
+        XCTAssertEqual(NextAPIStub.urls.count, 1)
         let query = URLComponents(url: NextAPIStub.lastRequest!.url!, resolvingAgainstBaseURL: false)?.queryItems
         XCTAssertEqual(query?.first { $0.name == "type" }?.value, "post,thread")
+    }
+
+    private static func stubClient() -> NextAPIClient {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [NextAPIStub.self]
+        return NextAPIClient(
+            baseURL: URL(string: "https://next.invalid")!, tokenProvider: { "t" },
+            session: URLSession(configuration: configuration))
     }
 }
 
 private final class NextAPIStub: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var lastRequest: URLRequest?
+    nonisolated(unsafe) static var urls: [String] = []
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "next.invalid" }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         Self.lastRequest = request
+        Self.urls.append(request.url?.absoluteString ?? "")
         let isHome = request.url?.path == "/v1/home"
         let body = isHome
             ? #"{"error":{"code":"invalid_token","message":"Nope"}}"#

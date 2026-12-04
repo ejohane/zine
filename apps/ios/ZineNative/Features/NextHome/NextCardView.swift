@@ -44,16 +44,19 @@ struct NextCardView: View {
     var now = Date()
     /// Where the bookmark page zooms from; nil draws no zoom source.
     var transition: Namespace.ID?
+    /// The filter page the card is on.
+    var page: NextContentFilter = .all
     let open: (NextCardItem, NextCardSourceID) -> Void
 
-    /// Unique per card on screen: the same item can be both in a block and on the inbox rail.
+    /// Unique per card on screen: the same item can be both in a block and on the inbox rail, and on
+    /// more than one filter page.
     var sourceID: NextCardSourceID {
         let placement: NextCardPlacement = switch size {
         case .large: .hero
         case .row: .row
         case .tile: .inbox
         }
-        return NextCardSourceID(placement: placement, itemID: item.id)
+        return NextCardSourceID(placement: placement, itemID: item.id, page: page)
     }
 
     var body: some View {

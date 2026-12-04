@@ -51,6 +51,12 @@ struct NextHomeLayout: Equatable {
     var rowTop: CGFloat { pageWidth <= 520 ? 20 : 28 }
     let rowBottom: CGFloat = 6
     var tabsBottom: CGFloat { pageWidth <= 900 ? 28 : 40 }
+    /// Between the filter pills, spread out a little (Erik, 3 Dec 2026).
+    let tabGap: CGFloat = 16
+    /// The filter row's height: the pills and the Settings button beside them.
+    static let tabHeight: CGFloat = 48
+    /// Above the filter row, under the status bar.
+    static let tabsTop: CGFloat = 8
     var tileScale: CGFloat { pageWidth <= 520 ? 0.9 : 0.95 }
 
     /// Magnification for a card given `width`: never under the designed size (before Home's type
@@ -130,8 +136,10 @@ enum NextCardPlacement: String, Hashable, Sendable {
     case inbox
 }
 
-/// The matched-transition source of one card on Home.
+/// The matched-transition source of one card on Home. Each filter is its own page and an item can
+/// be on more than one (under "All" and under its format), so the page is part of the source too.
 struct NextCardSourceID: Hashable, Sendable {
     var placement: NextCardPlacement
     var itemID: String
+    var page: NextContentFilter = .all
 }

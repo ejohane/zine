@@ -7,6 +7,8 @@ final class NextHomeLayoutTests: XCTestCase {
         let layout = NextHomeLayout(pageWidth: 390)
         XCTAssertFalse(layout.twoColumns)
         XCTAssertEqual(layout.margin, 16)
+        XCTAssertEqual(layout.tabGap, 16, "The filter pills are spread out")
+        XCTAssertEqual(NextHomeLayout.tabHeight, 48)
         let block = layout.block(1)
         XCTAssertFalse(block.heroOnRight, "Stacked blocks never swap sides")
         XCTAssertEqual(block.heroWidth, 358)
@@ -68,5 +70,7 @@ final class NextHomeLayoutTests: XCTestCase {
         let onRail = NextCardSourceID(placement: .inbox, itemID: "i1")
         XCTAssertNotEqual(inBlock, onRail, "The zoom returns to the card that was tapped")
         XCTAssertEqual(inBlock, NextCardSourceID(placement: .row, itemID: "i1"))
+        XCTAssertNotEqual(inBlock, NextCardSourceID(placement: .row, itemID: "i1", page: .articles),
+                          "The same item on two filter pages is two sources")
     }
 }

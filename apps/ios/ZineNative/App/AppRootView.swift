@@ -234,9 +234,11 @@ struct AuthenticatedAppView: View {
         selectedTab == .library || selectedTab == .search
     }
 
-    /// New Home shows a page pushed on its own stack, which brings its own navigation bar.
-    private var nextHomeShowsPage: Bool {
-        selectedTab == .home && usesNextHome && !nextHomePath.isEmpty
+    /// The Home tab shows new Home. The shell's bar is hidden over it: its filter row sits right
+    /// under the status bar with Settings at its end, and a page on Home's own stack has the inner
+    /// bar. Pages pushed on the shell's stack (Settings, the bookmark page on a phone) keep theirs.
+    private var showsNextHome: Bool {
+        selectedTab == .home && usesNextHome
     }
 
     private var appShell: some View {
@@ -391,8 +393,9 @@ struct AuthenticatedAppView: View {
                 collapseProgress: selectedCompactRootTitle?.progress ?? 0,
                 collapseState: selectedTitleCollapseState
             )
-            // A page in Home's own stack has the inner bar; the shell's empty bar would sit above it.
-            .toolbarVisibility(isReaderImmersive || nextHomeShowsPage ? .hidden : .visible, for: .navigationBar)
+            // New Home draws its own top row, and a page in its own stack has the inner bar; the
+            // shell's empty bar would sit above either.
+            .toolbarVisibility(isReaderImmersive || showsNextHome ? .hidden : .visible, for: .navigationBar)
             .onChange(of: isReaderImmersive) { _, immersive in
                 if immersive {
                     libraryVisibilityBeforeReading = libraryVisibility
@@ -418,7 +421,8 @@ struct AuthenticatedAppView: View {
                         .accessibilityIdentifier("library-add-bookmark")
                     }
                 }
-                if selectedTab == .home && navigationPath.isEmpty && !nextHomeShowsPage {
+                // New Home has its own Settings button at the end of its filter row.
+                if selectedTab == .home && navigationPath.isEmpty && !usesNextHome {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             navigationPath.append(SettingsEntryRoute.root)
@@ -642,14 +646,15 @@ struct AuthenticatedAppView: View {
     /// Home on the new API, in its own stack inside the tab (as Library keeps its detail stack).
     /// A card zooms into the bookmark page as a full-screen push over the tab bar; on an opened
     /// Duo it is pushed on this stack instead, so the tab bar stays and the system draws the back
-    /// button and the page's items. The root's empty inner bar is hidden: Home's title and
-    /// Settings stay in the shell's bar, as before.
+    /// button and the page's items. Both bars are hidden over Home's cards: Settings is the round
+    /// button at the end of its filter row, pushed on the shell's stack as before.
     private var nextHome: some View {
         NavigationStack(path: $nextHomePath) {
             NextHomeView(
                 client: nextClient,
                 transition: navigationTransition,
-                openBookmark: usesNextBookmark ? openNextBookmark : nil
+                openBookmark: usesNextBookmark ? openNextBookmark : nil,
+                openSettings: { navigationPath.append(SettingsEntryRoute.root) }
             )
             .toolbarVisibility(.hidden, for: .navigationBar)
             .navigationDestination(for: NextBookmarkRoute.self) { route in
@@ -699,8 +704,8 @@ struct AuthenticatedAppView: View {
         case .homeLab:
             ("Home Lab", 0)
         case .home:
-            // A page in Home's own stack has no root title over it.
-            nextHomeShowsPage ? nil : ("Home", 0)
+            // New Home's bar is hidden, with or without a page in its own stack.
+            usesNextHome ? nil : ("Home", 0)
         case .inbox:
             ("Inbox", 0)
         case .library:
