@@ -174,9 +174,12 @@ while the switch is off.
 
 From New Home the page zooms out of the card that was tapped (a full-screen push with the
 system zoom transition; each card is its own source, so an item on both a block and the inbox
-rail returns to the right one). On an opened iPhone Duo (a fold running top to bottom) it opens
-inside the Home tab instead, over Home, so the tab bar stays on the right; a leading chevron
-closes it, as do re-selecting Home and switching tabs. Its title uses the `title` type token
+rail returns to the right one). New Home has its own navigation stack inside the Home tab (as
+Library keeps one for its detail); on an opened iPhone Duo (a fold running top to bottom) the
+page is pushed there, with the same zoom, so the tab bar stays visible and the system places the
+back button and the page's bar items (iOS 27.1's vertical bar, beside the tab bar). "More from"
+rows push in the same stack; re-selecting Home returns to its cards, and switching tabs keeps the
+page. The page hides no bars, and Zine draws no back control of its own. Its title uses the `title` type token
 (21pt) up to 760 points wide and the web's 26-to-30 step beyond (24pt); a post's headline stays
 at 21pt. Home is the first tab: Home, Library, Home Lab, Search, Inbox.
 

@@ -172,12 +172,11 @@ struct AuthenticatedAppView: View {
     @State private var externalOpenEvent: ExternalBookmarkOpenEvent?
     @State private var externalOpenError: String?
     @Namespace private var navigationTransition
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// An opened iPhone Duo: its fold runs top to bottom and the tab bar sits on the right.
     @State private var hasVerticalFold = false
-    /// The new bookmark page shown inside the Home tab rather than pushed, so the tab bar stays
-    /// beside it on an opened Duo. Nil while Home shows its cards.
-    @State private var inlineNextBookmark: NextBookmarkRoute?
+    /// New Home's own stack inside the Home tab. On an opened Duo the bookmark page is pushed
+    /// here, so the tab bar stays beside it and the system places its back button and items.
+    @State private var nextHomePath = NavigationPath()
 
     init(configuration: AppConfiguration, pendingBookmarkLink: Binding<BookmarkLinkRequest?> = .constant(nil), userID: String, userCreatedAt: Date, userEmail: String?, initialSession: AuthenticatedAppSession? = nil, pendingWidgetURL: Binding<URL?> = .constant(nil)) {
         self.configuration = configuration
@@ -233,6 +232,11 @@ struct AuthenticatedAppView: View {
 
     private var usesLibraryBrowser: Bool {
         selectedTab == .library || selectedTab == .search
+    }
+
+    /// New Home shows a page pushed on its own stack, which brings its own navigation bar.
+    private var nextHomeShowsPage: Bool {
+        selectedTab == .home && usesNextHome && !nextHomePath.isEmpty
     }
 
     private var appShell: some View {
@@ -387,7 +391,8 @@ struct AuthenticatedAppView: View {
                 collapseProgress: selectedCompactRootTitle?.progress ?? 0,
                 collapseState: selectedTitleCollapseState
             )
-            .toolbarVisibility(isReaderImmersive ? .hidden : .visible, for: .navigationBar)
+            // A page in Home's own stack has the inner bar; the shell's empty bar would sit above it.
+            .toolbarVisibility(isReaderImmersive || nextHomeShowsPage ? .hidden : .visible, for: .navigationBar)
             .onChange(of: isReaderImmersive) { _, immersive in
                 if immersive {
                     libraryVisibilityBeforeReading = libraryVisibility
@@ -413,26 +418,7 @@ struct AuthenticatedAppView: View {
                         .accessibilityIdentifier("library-add-bookmark")
                     }
                 }
-                if selectedTab == .home && navigationPath.isEmpty && inlineNextBookmark != nil {
-                    ToolbarItem(placement: .topBarLeading) {
-                        // A toolbar button keeps the bar's own look, so its feedback comes with the tap.
-                        Button {
-                            ActionRowHaptics.play()
-                            closeInlineNextBookmark()
-                        } label: {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 20, weight: .medium))
-                                // The page beneath may be dark in either appearance (page colour),
-                                // so follow the bar's colour scheme rather than the app theme.
-                                .foregroundStyle(.primary)
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("Back")
-                        .accessibilityIdentifier("next-bookmark-inline-back")
-                    }
-                }
-                if selectedTab == .home && navigationPath.isEmpty && inlineNextBookmark == nil {
+                if selectedTab == .home && navigationPath.isEmpty && !nextHomeShowsPage {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             navigationPath.append(SettingsEntryRoute.root)
@@ -479,9 +465,7 @@ struct AuthenticatedAppView: View {
                 .zinePushedDestinationChrome()
             }
             .navigationDestination(for: NextBookmarkRoute.self) { route in
-                NextBookmarkView(itemID: route.id, item: route.item, client: nextClient)
-                    .modifier(NextBookmarkZoom(sourceID: route.sourceID, namespace: navigationTransition))
-                    .zinePushedDestinationChrome()
+                nextBookmarkDestination(for: route)
             }
             .navigationDestination(for: HomeSectionRoute.self) { route in
                 homeSectionDestination(for: route)
@@ -584,7 +568,7 @@ struct AuthenticatedAppView: View {
             defer { if pendingWidgetURL == url { pendingWidgetURL = nil } }
             if url.absoluteString == "zine://widget/home" {
                 navigationPath = NavigationPath()
-                inlineNextBookmark = nil
+                nextHomePath = NavigationPath()
                 selectedTab = .home
                 return
             }
@@ -620,9 +604,9 @@ struct AuthenticatedAppView: View {
                 homeStore.rollbackOpened(id: event.bookmark.id, openedAt: event.openedAt)
             }
         }
-        .onChange(of: selectedTab) {
-            // Leaving Home, by tap or by a link, closes a page shown inside it.
-            inlineNextBookmark = nil
+        .onChange(of: usesNextHome) {
+            // Home's own stack belongs to new Home; the older Home never shows it.
+            nextHomePath = NavigationPath()
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
@@ -655,42 +639,40 @@ struct AuthenticatedAppView: View {
         )
     }
 
-    /// Home on the new API. A card zooms into the bookmark page as a full-screen push; on an
-    /// opened Duo the page shows here instead, over Home (kept alive so its scroll position
-    /// survives), and the tab bar stays where it is.
+    /// Home on the new API, in its own stack inside the tab (as Library keeps its detail stack).
+    /// A card zooms into the bookmark page as a full-screen push over the tab bar; on an opened
+    /// Duo it is pushed on this stack instead, so the tab bar stays and the system draws the back
+    /// button and the page's items. The root's empty inner bar is hidden: Home's title and
+    /// Settings stay in the shell's bar, as before.
     private var nextHome: some View {
-        ZStack {
+        NavigationStack(path: $nextHomePath) {
             NextHomeView(
                 client: nextClient,
                 transition: navigationTransition,
                 openBookmark: usesNextBookmark ? openNextBookmark : nil
             )
-            .allowsHitTesting(inlineNextBookmark == nil)
-            .accessibilityHidden(inlineNextBookmark != nil)
-
-            if let route = inlineNextBookmark {
-                NextBookmarkView(itemID: route.id, item: route.item, client: nextClient)
-                    .id(route)
-                    .transition(reduceMotion ? .identity : .scale(scale: 0.96).combined(with: .opacity))
-                    .zIndex(1)
+            .toolbarVisibility(.hidden, for: .navigationBar)
+            .navigationDestination(for: NextBookmarkRoute.self) { route in
+                nextBookmarkDestination(for: route)
             }
         }
-        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: inlineNextBookmark)
+    }
+
+    private func nextBookmarkDestination(for route: NextBookmarkRoute) -> some View {
+        NextBookmarkView(itemID: route.id, item: route.item, client: nextClient)
+            .modifier(NextBookmarkZoom(sourceID: route.sourceID, namespace: navigationTransition))
+            .zinePushedDestinationChrome()
     }
 
     private func openNextBookmark(_ item: NextCardItem, from source: NextCardSourceID) {
         let route = NextBookmarkRoute(id: item.id, sourceID: source)
-        // Once open inline the page stays inline, even if the Duo is closed meanwhile; only the
-        // next card decides afresh, so the page is never lost or shown twice.
+        // Each card decides afresh. A page stays in the stack it was pushed on when the Duo is
+        // folded or opened meanwhile, so it is never lost or shown twice.
         if hasVerticalFold {
-            inlineNextBookmark = route
+            nextHomePath.append(route)
         } else {
             navigationPath.append(route)
         }
-    }
-
-    private func closeInlineNextBookmark() {
-        inlineNextBookmark = nil
     }
 
     private var selectedRootTitle: String {
@@ -717,8 +699,8 @@ struct AuthenticatedAppView: View {
         case .homeLab:
             ("Home Lab", 0)
         case .home:
-            // The bookmark page inside Home has no root title over it.
-            inlineNextBookmark == nil ? ("Home", 0) : nil
+            // A page in Home's own stack has no root title over it.
+            nextHomeShowsPage ? nil : ("Home", 0)
         case .inbox:
             ("Inbox", 0)
         case .library:
@@ -757,8 +739,8 @@ struct AuthenticatedAppView: View {
         case .homeLab:
             homeLabTabReselection += 1
         case .home:
-            if inlineNextBookmark != nil {
-                closeInlineNextBookmark()
+            if usesNextHome && !nextHomePath.isEmpty {
+                nextHomePath = NavigationPath()
             } else {
                 homeTabReselection += 1
             }
