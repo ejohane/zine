@@ -12,6 +12,13 @@ legacy web app as part of these experiments.
   Cards come from `@zine/next-ui` and are magnified whole; the one exception (2026-12-02) is the
   big card, whose type matches the rows': compact type sizes and the rows' magnification. Erik chose it from the
   options in `design-lab/`; the rules are in `packages/next-design/DESIGN.md`.
+- In step with the iOS Home (2026-12-04): an edition's Spotlight section is one block, its big
+  card and at most three rows (Erik: "a spotlight card with list of 3 next to it, not 4";
+  `SECTION_CARD_LIMIT` in `spotlight.ts`). Its later cards wait as its backlog, neither shown nor
+  in "Everything else", so finishing a shown card moves the next one up in the same section.
+  Rail tiles keep fixed room for a three-line title, the creator, one line of description and
+  the footer, so every tile is one height with nothing cut off (`cards.css`). Filter tabs are
+  16px apart.
 - The format filters are tabs with names only (`LibraryTabs.tsx`); Erik asked on 2026-11-28 for
   no counts there or beside the Inbox rail. Home also draws its cards at a 0.88 type scale
   (`TYPE_SCALE` in `SpotlightHome.tsx`) and pins the list rows' footer to the bottom of the row, 20px below the text. Navigation is an icon rail by default that expands to a labelled sidebar (no

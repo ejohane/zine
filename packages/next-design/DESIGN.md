@@ -62,7 +62,12 @@ to see every card rendered from the sample saves.
 - **No format pill, no overlays on pictures, no open button.** The whole card is the link.
 - **Creator line:** small avatar and name, directly under the title. Posts add the handle.
 - **Title and content share the space.** The title takes the lines it needs, up to a limit; the
-  content gets only the whole lines that are left, and is hidden when none are.
+  content gets only the whole lines that are left, and is hidden when none are. Tiles are the
+  exception (4 Dec 2026, after the iOS rail tiles): each part keeps fixed room, filled or not
+  (a title of up to three lines, the creator, one line of description, the footer), so tiles
+  side by side have their text in the same places and nothing is cut off. The parts take 252
+  of the tile's 258; the rest sits above the footer. Post tiles keep their own layout in the
+  same outer size.
 - **Footer pinned to the bottom:** length and when it was saved on the left
   ("13 min · Saved 2d ago"), one three-dots action button on the right.
 
@@ -177,12 +182,19 @@ much empty space, one big thing, a short list beside it. It replaces the bento a
 - **Cards are magnified, not redesigned.** A card is laid out at its designed width and enlarged
   whole (up to 2.1x for the big card, 1.5x for rows), so every proportion holds. Never smaller
   than designed: a phone shows cards life-size at full width.
+- **A section is its card and three rows (4 Dec 2026).** With an edition, each Spotlight section
+  (Just saved, a collection) is one block: its big card and at most three rows, at every width
+  (Erik: "a spotlight card with list of 3 next to it, not 4"). Its later cards wait as its
+  backlog, not in "Everything else", so finishing a shown card moves the next one up in place.
+  The open saves after the sections, and pages without an edition, stay blocks of four. Same
+  on iOS (`NextHomeFeed.sectionCardLimit`).
 - **What leads.** Up to four things you have started, those with a picture first, then open saves.
 - **The inbox is a sideways rail** of Tiles after the first block, under "Inbox" and its count.
   Its tiles carry a bookmark in place of the three dots (Erik, 2 Dec 2026): it works as on the
   bookmark page, answers at once, and the tile stays for that visit so the tap can be undone.
-- **Tabs carry numbers.** All, Articles, Videos, Podcasts, Posts and Inbox, each with how many it
-  holds, the chosen one ink on canvas flipped. No page heading and no section titles.
+- **Tabs.** All, Articles, Videos, Podcasts, Posts and Inbox, the chosen one ink on canvas
+  flipped. No page heading. (They carried counts until Erik asked for names only on 28 Nov
+  2026; they are 16px apart since 4 Dec 2026, as on iOS.)
 - **Navigation is a quiet icon rail** on the left that expands to a labelled sidebar and
   remembers the choice. It sits on the page with no dividing line or panel: muted items, the
   current one marked by an orange icon (and by weight when expanded), Save as a small orange

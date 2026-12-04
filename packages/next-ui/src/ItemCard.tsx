@@ -38,7 +38,7 @@ const LOUD_POST_LENGTH = 90;
 const FIRST_GUESS: Record<CardSize, { summary: number; words: number }> = {
   large: { summary: 2, words: 9 },
   compact: { summary: 0, words: 2 },
-  tile: { summary: 2, words: 6 },
+  tile: { summary: 1, words: 6 },
   tall: { summary: 6, words: 18 },
 };
 

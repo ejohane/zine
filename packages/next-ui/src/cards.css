@@ -37,10 +37,40 @@
   --zn-card-title: 700 16px/19px var(--zn-font);
   --zn-card-summary: 400 13px/17px var(--zn-font);
   --zn-card-words: 500 13px/18px var(--zn-font);
-  --zn-card-title-lines: 4;
+  --zn-card-title-lines: 3;
   --zn-card-gap: 10px;
   width: var(--zn-size-card-narrow);
   height: var(--zn-size-card-tile);
+}
+
+/* A tile with a picture area keeps fixed room for each part, filled or not (4 Dec 2026, after the
+   iOS rail tiles, NextTileDesign): a title of up to three lines with room for three however short
+   it is, the creator row, one line of description kept even when there is none, then the footer
+   pinned to the bottom. So every tile on a rail has its text in the same places and nothing is
+   cut off. The parts take 252 of the tile's 258; the rest sits above the footer. Post tiles
+   have no picture and keep their own layout in the same outer size. */
+.zn-card--tile:not(.zn-card--post) .zn-card__text {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr);
+  /* Title lines and the gap under them; the creator row; the description line and its gap. */
+  --zn-tile-title: calc(var(--zn-card-title-lines) * 19px + 6px);
+  --zn-tile-summary: calc(4px + 17px);
+  grid-template-rows: var(--zn-tile-title) var(--zn-card-avatar) var(--zn-tile-summary);
+  align-content: start;
+}
+
+.zn-card--tile:not(.zn-card--post) .zn-card__title {
+  grid-row: 1;
+  align-self: start;
+}
+
+.zn-card--tile:not(.zn-card--post) .zn-card__creator {
+  grid-row: 2;
+}
+
+.zn-card--tile:not(.zn-card--post) .zn-card__fill {
+  grid-row: 3;
 }
 
 .zn-card--tall {
