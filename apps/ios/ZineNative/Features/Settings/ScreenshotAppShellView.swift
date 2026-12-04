@@ -17,6 +17,10 @@ import UIKit
 ///   then flip New Home), `toggle-back` (that, then Back),
 ///   `toggle-reopen` (that, then the gear again).
 /// - `-shell-stage widget`: a Jump Back In widget tap instead (its bookmark on the shell's stack).
+/// - `-shell-stage bookmark`: open card A and stay; `bookmark-abc`: open card A, Back, card B, Back, card C, Back, each Back popped
+///   on the real navigation controller as the system back button does; `settings-twice`: the gear,
+///   Back, the gear, Back, the same way. Each step logs both paths and every controller's depth.
+/// - `-shell-vertical-fold`: push the bookmark page as an opened Duo does, on Home's own stack.
 /// - `-shell-landscape`: turn the device first.
 /// - `-shell-settings-bottom`: scroll Settings to its end, where the preview switches are.
 /// - `-screenshot-light-mode` / `-screenshot-dark-mode`: the appearance, as for other fixtures.
@@ -85,9 +89,18 @@ struct ScreenshotAppShellView: View {
 /// Steps the shell from launch arguments; does nothing outside the fixture.
 enum AppShellFixtureDriver {
     @MainActor private static var started = false
-    @MainActor private static var pathCount: () -> Int = { -1 }
+    @MainActor private static var pathCounts: () -> (shell: Int, home: Int) = { (-1, -1) }
     /// The latest shell's Settings gear action, for in-app tests that host the shell.
     @MainActor private(set) static var openSettings: (() -> Void)?
+    /// The latest shell's card action, as a tap on a new Home card calls it.
+    @MainActor private(set) static var openBookmark: ((NextCardItem, NextCardSourceID) -> Void)?
+    /// The latest shell's action for a Settings row (Appearance, Sources).
+    @MainActor private(set) static var openSettingsPage: ((SettingsRoute) -> Void)?
+    /// Pushes the bookmark page as an opened Duo does, on new Home's own stack.
+    @MainActor static var forcesVerticalFold = ProcessInfo.processInfo.arguments.contains("-shell-vertical-fold")
+
+    /// The shell's path and new Home's, as the latest shell holds them.
+    @MainActor static var paths: (shell: Int, home: Int) { pathCounts() }
 
     static func value(_ name: String) -> String? {
         let arguments = ProcessInfo.processInfo.arguments
@@ -95,12 +108,15 @@ enum AppShellFixtureDriver {
     }
 
     @MainActor
-    static func run(openSettings: @escaping () -> Void, openSettingsPage: ((SettingsRoute) -> Void)?, back: () -> Void,
-                    pathCount: @escaping () -> Int) async {
+    static func run(openSettings: @escaping () -> Void, openSettingsPage: ((SettingsRoute) -> Void)?,
+                    openBookmark: @escaping (NextCardItem, NextCardSourceID) -> Void, back: () -> Void,
+                    pathCounts: @escaping () -> (shell: Int, home: Int)) async {
         self.openSettings = openSettings
+        self.openBookmark = openBookmark
+        self.openSettingsPage = openSettingsPage
+        self.pathCounts = pathCounts
         guard ScreenshotAppShellView.isActive, !started else { return }
         started = true
-        self.pathCount = pathCount
         let stage = value("-shell-stage") ?? "home"
         func pause(_ seconds: Double = 1.5) async { try? await Task.sleep(for: .seconds(seconds)) }
         await pause(2.5)
@@ -114,6 +130,27 @@ enum AppShellFixtureDriver {
         }
         logBars("home")
         guard stage != "home", stage != "widget" else { return }
+        if stage == "bookmark" {
+            openBookmark(card("A"), NextCardSourceID(placement: .row, itemID: card("A").id))
+            await pause(2)
+            logBars("opened A")
+            return
+        }
+        if stage == "bookmark-abc" || stage == "settings-twice" {
+            for round in ["A", "B", "C"].prefix(stage == "bookmark-abc" ? 3 : 2) {
+                if stage == "bookmark-abc" {
+                    openBookmark(card(round), NextCardSourceID(placement: .row, itemID: card(round).id))
+                } else {
+                    openSettings()
+                }
+                await pause(2)
+                logBars("opened \(round)")
+                NSLog("AppShellFixtureDriver: back from \(round): popped=\(popTopmost())")
+                await pause(2)
+                logBars("back from \(round)")
+            }
+            return
+        }
         NSLog("AppShellFixtureDriver: open settings")
         openSettings()
         await pause()
@@ -157,15 +194,41 @@ enum AppShellFixtureDriver {
     /// it has a back item.
     @MainActor
     static func logBars(_ label: String) {
-        NSLog("AppShellFixtureDriver: \(label): shell path count=\(pathCount())")
+        let paths = pathCounts()
+        NSLog("AppShellFixtureDriver: \(label): shell path count=\(paths.shell) home path count=\(paths.home) depths=\(navigationDepths())")
         for navigation in navigationControllers() {
             let bar = navigation.navigationBar
             NSLog("AppShellFixtureDriver: \(label): nav depth=\(navigation.viewControllers.count) hidden=\(navigation.isNavigationBarHidden) barHidden=\(bar.isHidden) frame=\(bar.frame) title=\(bar.topItem?.title ?? "nil") back=\(bar.backItem != nil)")
         }
     }
 
+    /// Fixture cards A, B and C: open saves `NextHomeFixtureServer` serves.
+    static func card(_ name: String) -> NextCardItem {
+        let id = ["A": "article-0", "B": "video-1", "C": "podcast_episode-2"][name] ?? name
+        let kind: NextCardKind = id.hasPrefix("video") ? .video : id.hasPrefix("podcast") ? .podcast : .article
+        return NextCardItem(id: id, kind: kind, url: URL(string: "https://example.com/\(id)")!,
+                            title: id, creator: .init(name: "Fixture"))
+    }
+
+    /// Every navigation controller in the app's windows, outermost first, with its depth.
     @MainActor
-    private static func navigationControllers() -> [UINavigationController] {
+    static func navigationDepths() -> [Int] {
+        navigationControllers().map(\.viewControllers.count)
+    }
+
+    /// Back as the system back button does it: the innermost controller showing a pushed page pops.
+    @MainActor
+    @discardableResult
+    static func popTopmost() -> Bool {
+        guard let navigation = navigationControllers().last(where: { $0.viewControllers.count > 1 }) else {
+            return false
+        }
+        navigation.popViewController(animated: true)
+        return true
+    }
+
+    @MainActor
+    static func navigationControllers() -> [UINavigationController] {
         let roots = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows).compactMap(\.rootViewController)
         func walk(_ controller: UIViewController) -> [UINavigationController] {

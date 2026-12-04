@@ -236,7 +236,7 @@ struct AuthenticatedAppView: View {
 
     /// The Home tab shows new Home. The shell's bar is hidden over it: its filter row sits right
     /// under the status bar with Settings at its end, and a page on Home's own stack has the inner
-    /// bar. Pages pushed on the shell's stack (Settings, the bookmark page on a phone) keep theirs.
+    /// bar (Settings, the bookmark page).
     private var showsNextHome: Bool {
         selectedTab == .home && usesNextHome
     }
@@ -438,8 +438,7 @@ struct AuthenticatedAppView: View {
                 }
             }
             .environment(\.zineTabNavigationActions, tabNavigationActions)
-            // New Home's own stack in the Home tab hides destinations declared out here from
-            // pushes on this stack (Settings from its gear, a widget's bookmark), so both declare them.
+            // The shell's path: other tabs, old Home. New Home's stack declares its own.
             .transform { shellDestinations($0) }
         }
         .environment(\.nativeCommandSession, commandSession)
@@ -496,8 +495,12 @@ struct AuthenticatedAppView: View {
             #if DEBUG
             await AppShellFixtureDriver.run(
                 openSettings: openSettings, openSettingsPage: tabNavigationActions.settings,
-                back: { if !navigationPath.isEmpty { navigationPath.removeLast() } },
-                pathCount: { navigationPath.count })
+                openBookmark: openNextBookmark,
+                back: {
+                    if !nextHomePath.isEmpty { nextHomePath.removeLast() }
+                    else if !navigationPath.isEmpty { navigationPath.removeLast() }
+                },
+                pathCounts: { (navigationPath.count, nextHomePath.count) })
             #endif
             #if DEBUG && targetEnvironment(simulator)
             if let bridge = SimulatorCommandBridge(session: commandSession) { await bridge.run() }
@@ -529,8 +532,9 @@ struct AuthenticatedAppView: View {
                 let bookmark = try await client.getBookmark(id: link.bookmarkID)
                 try Task.checkCancellation()
                 navigationPath = NavigationPath()
+                nextHomePath = NavigationPath()
                 selectedTab = .home
-                navigationPath.append(WidgetBookmarkRoute(bookmark: bookmark))
+                push(WidgetBookmarkRoute(bookmark: bookmark))
             } catch is CancellationError {
                 // A newer widget tap or sign-out superseded this request.
             } catch {
@@ -553,7 +557,9 @@ struct AuthenticatedAppView: View {
             }
         }
         .onChange(of: usesNextHome) { _, usesNextHome in
-            // Home's own stack belongs to new Home; the older Home never shows it.
+            // Home's own stack belongs to new Home; the older Home never shows it. Turned off in
+            // Settings opened from new Home: its pages move to the shell's path, so Settings stays.
+            if !usesNextHome && !nextHomePath.isEmpty { navigationPath = nextHomePath }
             nextHomePath = NavigationPath()
             // Turned on in Settings: SwiftUI drops the shell's pushed pages when Home's own stack
             // appears under them and shows new Home. Keep the path the same, or the next push
@@ -592,10 +598,10 @@ struct AuthenticatedAppView: View {
     }
 
     /// Home on the new API, in its own stack inside the tab (as Library keeps its detail stack).
-    /// A card zooms into the bookmark page as a full-screen push over the tab bar; on an opened
-    /// Duo it is pushed on this stack instead, so the tab bar stays and the system draws the back
-    /// button and the page's items. Both bars are hidden over Home's cards: Settings is the round
-    /// button at the end of its filter row, pushed on the shell's stack as before.
+    /// Everything opened from it (the bookmark page, Settings from the round button at the end of
+    /// its filter row, their sub-pages) is pushed on this stack's path, the one the system's Back
+    /// writes to (see `push`). A card zooms into the bookmark page, full screen over the tab bar
+    /// on a phone and beside it on an opened Duo. Both bars are hidden over Home's cards.
     private var nextHome: some View {
         NavigationStack(path: $nextHomePath) {
             NextHomeView(
@@ -609,10 +615,8 @@ struct AuthenticatedAppView: View {
         }
     }
 
-    /// Everything pushed on the shell's stack. Declared on the tab view and again inside new Home's
-    /// own stack: a stack nested in the Home tab hides the tab view's declarations, so a value
-    /// appended to `navigationPath` while new Home shows had no destination (a blank page with a
-    /// warning sign instead of Settings).
+    /// Every pushed page. Declared on the tab view for the shell's path and again inside new Home's
+    /// own stack for its path: a stack nested in the Home tab hides the tab view's declarations.
     private func shellDestinations<Content: View>(_ content: Content) -> some View {
         content
             .navigationDestination(for: SettingsEntryRoute.self) { _ in
@@ -683,24 +687,42 @@ struct AuthenticatedAppView: View {
 
     /// The Settings gear, on old Home's bar or at the end of new Home's filter row.
     private func openSettings() {
-        navigationPath.append(SettingsEntryRoute.root)
+        push(SettingsEntryRoute.root)
+    }
+
+    /// Every push goes on exactly one path. While new Home shows, SwiftUI backs the shell's stack
+    /// and Home's own with one navigation controller and writes the system's Back only to Home's
+    /// path: a page appended to the shell's path stayed in it after Back, and reappeared under the
+    /// next page pushed (Back from bookmark B showed bookmark A). So pages pushed over new Home go
+    /// on Home's path, where Back removes them; everywhere else on the shell's.
+    private func push<Value: Hashable>(_ value: Value) {
+        if showsNextHome {
+            nextHomePath.append(value)
+        } else {
+            navigationPath.append(value)
+        }
     }
 
     private func nextBookmarkDestination(for route: NextBookmarkRoute) -> some View {
         NextBookmarkView(itemID: route.id, item: route.item, client: nextClient)
             .modifier(NextBookmarkZoom(sourceID: route.sourceID, namespace: navigationTransition))
             .zinePushedDestinationChrome()
+            // Full screen over the tab bar on a phone; beside it on an opened Duo.
+            .toolbarVisibility(pushesBookmarkOnHomeStack ? .automatic : .hidden, for: .tabBar)
     }
 
+    /// An opened Duo keeps the tab bar beside the bookmark page. Fixtures can force it on an iPhone.
+    private var pushesBookmarkOnHomeStack: Bool {
+        #if DEBUG
+        if AppShellFixtureDriver.forcesVerticalFold { return true }
+        #endif
+        return hasVerticalFold
+    }
+
+    /// A card on new Home: the page goes on Home's own path, on a phone and an opened Duo alike
+    /// (see `push`), zooming out of the card.
     private func openNextBookmark(_ item: NextCardItem, from source: NextCardSourceID) {
-        let route = NextBookmarkRoute(id: item.id, sourceID: source)
-        // Each card decides afresh. A page stays in the stack it was pushed on when the Duo is
-        // folded or opened meanwhile, so it is never lost or shown twice.
-        if hasVerticalFold {
-            nextHomePath.append(route)
-        } else {
-            navigationPath.append(route)
-        }
+        nextHomePath.append(NextBookmarkRoute(id: item.id, sourceID: source))
     }
 
     private var selectedRootTitle: String {
@@ -740,25 +762,25 @@ struct AuthenticatedAppView: View {
 
     private var tabNavigationActions: ZineTabNavigationActions {
         ZineTabNavigationActions(
-            home: { navigationPath.append($0) },
+            home: { push($0) },
             homeSection: { route in
                 if route == .inbox {
                     selectedTab = .inbox
                 } else {
-                    navigationPath.append(route)
+                    push(route)
                 }
             },
-            homeLabCollection: { navigationPath.append($0) },
+            homeLabCollection: { push($0) },
             bookmark: { bookmark in
                 if selectedTab == .library || selectedTab == .search {
                     librarySelection = bookmark
                     libraryColumn = .detail
                 } else {
-                    navigationPath.append(bookmark)
+                    push(bookmark)
                 }
             },
-            settings: { navigationPath.append($0) },
-            creator: { navigationPath.append($0) }
+            settings: { push($0) },
+            creator: { push($0) }
         )
     }
 
