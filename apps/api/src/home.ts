@@ -144,15 +144,48 @@ export function homeCard(item: Item) {
   };
 }
 
+/** Saves older than this many days, never started, can resurface in "Ones you missed". */
+export const MISSED_AFTER_DAYS = 120;
+export const MISSED_CARDS = 10;
+const MISSED_MINIMUM = 3;
+const MISSED_POOL = 2000;
+
+/** cyrb53: a small, fast, deterministic 53-bit string hash. Not for security. */
+function cyrb53(text: string) {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    h1 = Math.imul(h1 ^ code, 2654435761);
+    h2 = Math.imul(h2 ^ code, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return 4294967296 * (2097151 & h2) + (h1 >>> 0);
+}
+
+/**
+ * The order "Ones you missed" offers candidates in on one UTC day. Each id is scored on its own
+ * (owner, day, id), so removing one candidate does not reshuffle the others, every read on the
+ * same day agrees, and the next day draws a different selection.
+ */
+export function missedOrder(owner: string, day: string, ids: readonly string[]) {
+  return ids
+    .map((itemId) => ({ itemId, score: cyrb53(`${owner}\u0000${day}\u0000${itemId}`) }))
+    .sort((a, b) => a.score - b.score || (a.itemId < b.itemId ? -1 : 1))
+    .map(({ itemId }) => itemId);
+}
+
 export function assembleHome(
   edition: Edition | null,
   resume: HomeCard[],
   recent: HomeCard[],
-  editorial: ReadonlyMap<string, HomeCard>
+  editorial: ReadonlyMap<string, HomeCard>,
+  missed: HomeCard[] = []
 ) {
   const sections: {
     id: string;
-    kind: 'resume' | 'recent' | 'collection';
+    kind: 'resume' | 'recent' | 'collection' | 'missed';
     title: string;
     cards: HomeCard[];
   }[] = [];
@@ -189,6 +222,13 @@ export function assembleHome(
   const recentIndex = sections.findIndex((section) => section.kind === 'recent');
   if (edition?.draft.leadBeforeRecent && recentIndex >= 0 && lead > recentIndex)
     sections.splice(recentIndex, 0, ...sections.splice(lead, 1));
+  // A rail of older saves sits outside the 30-card feed budget, always last, without repeating
+  // a card shown above.
+  const rail = [...new Map(missed.map((card) => [card.id, card])).values()]
+    .filter((card) => !used.has(card.id) && !((card.progress.position ?? 0) > 0))
+    .slice(0, MISSED_CARDS);
+  if (rail.length >= MISSED_MINIMUM)
+    sections.push({ id: 'missed', kind: 'missed', title: 'Ones you missed', cards: rail });
   return { editionId: edition?.id ?? null, generatedAt: edition?.generatedAt ?? null, sections };
 }
 
@@ -235,6 +275,31 @@ async function liveIds(env: Env, owner: string, resume: boolean) {
 }
 
 /**
+ * Ids of open Home-eligible saves older than the cutoff that were never started. The owner's
+ * saved-browse index bounds the scan to this owner's saves before the cutoff; the newest
+ * `MISSED_POOL` of them form the pool (the recent past is likelier to still matter than the
+ * oldest corner of a large import), and the daily ranking happens in the Worker.
+ */
+async function missedPool(env: Env, owner: string, cutoff: string) {
+  const { where, params } = filterSql(owner, homeFilters);
+  where.push(
+    'COALESCE(p.saved_at,p.created_at)<?',
+    'NOT EXISTS(SELECT 1 FROM progress pr WHERE pr.item_id=p.id AND pr.position>0)'
+  );
+  const rows = await all<{ id: string }>(
+    env.DB,
+    `
+    SELECT p.id FROM personal_items p JOIN content_items c ON c.id=p.content_id
+    WHERE ${where.join(' AND ')}
+    ORDER BY COALESCE(p.saved_at,p.created_at) DESC,p.id DESC LIMIT ?`,
+    ...params,
+    cutoff,
+    MISSED_POOL
+  );
+  return rows.map((row) => row.id);
+}
+
+/**
  * How much the library holds, for clients that label their filters with numbers: open saves by
  * content type, and what is waiting in the inbox.
  */
@@ -256,8 +321,9 @@ async function libraryCounts(env: Env, owner: string) {
   return counts;
 }
 
-export async function getHome(env: Env, owner: string, preview?: HomeDraft) {
-  const [row, resumeIds, recentIds, counts] = await Promise.all([
+export async function getHome(env: Env, owner: string, preview?: HomeDraft, at: Date = new Date()) {
+  const cutoff = new Date(at.getTime() - MISSED_AFTER_DAYS * 86_400_000).toISOString();
+  const [row, resumeIds, recentIds, counts, poolIds] = await Promise.all([
     preview
       ? null
       : stmt(
@@ -268,9 +334,10 @@ export async function getHome(env: Env, owner: string, preview?: HomeDraft) {
     liveIds(env, owner, true),
     liveIds(env, owner, false),
     libraryCounts(env, owner),
+    missedPool(env, owner, cutoff),
   ]);
   const edition = preview
-    ? { id: 'preview', generatedAt: now(), draft: preview }
+    ? { id: 'preview', generatedAt: at.toISOString(), draft: preview }
     : row
       ? {
           id: row.id,
@@ -279,9 +346,17 @@ export async function getHome(env: Env, owner: string, preview?: HomeDraft) {
         }
       : null;
   const editorialIds = edition?.draft.collections.flatMap((collection) => collection.itemIds) ?? [];
-  const hydrated = await hydrate(env, owner, [
-    ...new Set([...resumeIds, ...recentIds, ...editorialIds]),
-  ]);
+  // Walk the day's ranking until it holds the rail plus two spares beyond ids the other sections
+  // may show; those are hydrated anyway, so the rail can still use one a section left out.
+  const shown = new Set([...resumeIds, ...recentIds, ...editorialIds]);
+  const missedIds: string[] = [];
+  let fresh = 0;
+  for (const itemId of missedOrder(owner, at.toISOString().slice(0, 10), poolIds)) {
+    if (fresh >= MISSED_CARDS + 2) break;
+    missedIds.push(itemId);
+    if (!shown.has(itemId)) fresh++;
+  }
+  const hydrated = await hydrate(env, owner, [...new Set([...shown, ...missedIds])]);
   const cards = (ids: string[]) =>
     ids.flatMap((itemId) => {
       const card = hydrated.get(itemId);
@@ -292,7 +367,8 @@ export async function getHome(env: Env, owner: string, preview?: HomeDraft) {
       edition,
       cards(resumeIds).filter((card) => (card.progress.position ?? 0) > 0),
       cards(recentIds),
-      hydrated
+      hydrated,
+      cards(missedIds)
     ),
     counts,
   };

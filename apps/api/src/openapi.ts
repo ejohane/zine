@@ -213,7 +213,7 @@ const schemaSources: Record<string, z.ZodType> = {
     sections: z.array(
       z.object({
         id: z.string(),
-        kind: z.enum(['resume', 'recent', 'collection']),
+        kind: z.enum(['resume', 'recent', 'collection', 'missed']),
         title: z.string(),
         cards: z.array(
           item.pick({ id: true, savedAt: true, progress: true }).extend({

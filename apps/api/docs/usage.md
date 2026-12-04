@@ -170,6 +170,22 @@ saved are computed from the current library. Editorial sections contain a
 title and ordered cards. Completion, archive, deletion, ownership, and format
 eligibility are checked during every read. Live sections win duplicate cards.
 A collection is omitted when fewer than two eligible cards survive.
+Jump back in, Just saved and the collections together show at most 30 cards,
+filled in that order, so when the live sections are full an edition's 24
+editorial cards can be cut and later collections dropped.
+
+The last section, `kind: "missed"` (id `missed`, title "Ones you missed"),
+is a horizontal rail of older saves. A card qualifies when it meets the usual
+Home rules (saved, unarchived, unfinished, one of the four Home formats), was
+saved more than 120 days ago (`COALESCE(saved_at, created_at)`), was never
+started (no progress or position 0), and is not already shown in another
+section of the same response. Candidates are the newest 2,000 qualifying saves
+past the cutoff. Each is scored with a hash of owner, UTC date and item id and
+the lowest ten are shown, so every read in one UTC day agrees, the selection
+changes the next day, and removing one save does not reshuffle the others. The
+rail sits outside the 30-card cap and never shortens the collections. It is
+omitted when fewer than three cards qualify. Clients should ignore section
+kinds they do not recognize.
 It also returns `counts` for clients that label their filters with numbers:
 `saved` and `inbox` totals and `savedByType`, all over unarchived items.
 

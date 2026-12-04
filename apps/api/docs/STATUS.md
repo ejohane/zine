@@ -527,3 +527,14 @@ The standalone Next clients are in `apps/next-ios` and `apps/next-web`. The web
 Home still uses its local composition. The card-role prototype is a design
 reference for a future Home contract. Edition generation currently runs on
 demand with the preview CLI.
+
+Update 2026-12-04: Home ends with a "Ones you missed" rail (`kind: "missed"`)
+of up to ten unstarted saves older than 120 days, rotated per UTC day and kept
+outside the 30-card feed cap; see [Personal Home](usage.md#personal-home). The
+candidate query reads ids only and is bounded by the existing
+`personal_owner_saved_browse` index (owner, status, save time below the cutoff)
+with `LIMIT 2000`; `EXPLAIN QUERY PLAN` showed an index range search with
+primary-key progress lookups, so no migration was added. The shipped iOS app
+decodes `kind` as a string and the web types it as a union without runtime
+checks, so the new kind does not break either. Not verified: a deployed Worker
+or a client rendering the rail.
