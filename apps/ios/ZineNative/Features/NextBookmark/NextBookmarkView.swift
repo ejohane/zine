@@ -21,6 +21,10 @@ struct NextBookmarkView: View {
     /// When the page first appeared, so a colour that arrives while it is still zooming in is
     /// eased in quickly rather than over a slow fade.
     @State private var appearedAt: Date?
+    /// Whether the list beside the hero and the band below are drawn. False for the push frame,
+    /// so it lays out only the hero and the placeholder rows; set a frame later, so the rest of a
+    /// page already known (a reopen, kept siblings) is not built in the same frame as the hero.
+    @State private var drawsRest = false
 
     /// `item` shows at once; `isPreview` marks it as only what a Home card knew (see
     /// `NextItem(preview:)`). `cache` keeps items and lists between visits, so a page opened again
@@ -121,7 +125,10 @@ struct NextBookmarkView: View {
         default:
             if let item = store.item, let layout = store.layout {
                 content(item, layout: layout, metrics: metrics, palette: palette)
-                    .onAppear { NextPerf.endAfterFrame("bookmark.open.first") }
+                    .onAppear {
+                        NextPerf.endAfterFrame("bookmark.open.first")
+                        drawRestAfterThisFrame()
+                    }
             } else {
                 message("Opening this save…", palette: palette, metrics: metrics)
             }
@@ -129,9 +136,10 @@ struct NextBookmarkView: View {
     }
 
     /// The hero draws from the first frame (from the card's preview when that is all there is).
-    /// Until the whole item has arrived, the list beside it holds placeholder rows of about its
-    /// size and the band waits, so chapters, "More from", links and notes arrive in one step,
-    /// below the hero, instead of pushing each other about.
+    /// Until the whole item has arrived, and for the push frame even when it is known, the list
+    /// beside it holds placeholder rows of about its size and the band waits, so chapters,
+    /// "More from", links and notes arrive in one step, below the hero, instead of pushing each
+    /// other about.
     private func content(
         _ item: NextItem, layout: NextBookmarkLayout, metrics: NextBookmarkMetrics, palette: NextBookmarkPalette
     ) -> some View {
@@ -140,13 +148,16 @@ struct NextBookmarkView: View {
         let hero = NextBookmarkHero(
             item: item, page: page, posts: posts, store: store, palette: palette, metrics: metrics,
             expanded: $expanded)
-        let detailed = store.hasDetail
+        let detailed = store.hasDetail && drawsRest
         let side = Group {
             if detailed {
                 NextBookmarkSide(
                     item: item, layout: layout, store: store, client: client,
                     palette: palette, metrics: metrics, expanded: $expanded)
                     .transition(.opacity)
+            } else if store.hasDetail && page.sideSections.isEmpty {
+                // Known to have nothing beside the hero: no placeholder for the frame it waits.
+                EmptyView()
             } else {
                 NextBookmarkPlaceholderRows(palette: palette, metrics: metrics)
                     .transition(.opacity)
@@ -181,7 +192,15 @@ struct NextBookmarkView: View {
                     .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: detailed)
+        // Fades when the item arrives; the frame-later swap of a known page is not animated.
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: store.hasDetail)
+    }
+
+    /// Lets the push frame commit with the hero alone, then draws the rest on the next turn of
+    /// the main run loop, behind the placeholders that already hold its place.
+    private func drawRestAfterThisFrame() {
+        guard !drawsRest else { return }
+        DispatchQueue.main.async { drawsRest = true }
     }
 
     // MARK: Toolbar

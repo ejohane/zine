@@ -17,7 +17,7 @@ import UIKit
 ///   then flip New Home), `toggle-back` (that, then Back),
 ///   `toggle-reopen` (that, then the gear again).
 /// - `-shell-stage widget`: a Jump Back In widget tap instead (its bookmark on the shell's stack).
-/// - `-shell-stage bookmark`: open card A and stay; `bookmark-abc`: open card A, Back, card B, Back, card C, Back, each Back popped
+/// - `-shell-stage bookmark`: open card A (or `-shell-card <item id>`) and stay; `bookmark-abc`: open card A, Back, card B, Back, card C, Back, each Back popped
 ///   on the real navigation controller as the system back button does; `settings-twice`: the gear,
 ///   Back, the gear, Back, the same way. Each step logs both paths and every controller's depth.
 /// - `-shell-vertical-fold`: push the bookmark page as an opened Duo does, on Home's own stack.
@@ -131,9 +131,11 @@ enum AppShellFixtureDriver {
         logBars("home")
         guard stage != "home", stage != "widget" else { return }
         if stage == "bookmark" {
-            openBookmark(card("A"), NextCardSourceID(placement: .row, itemID: card("A").id))
+            // `-shell-card <id>`: that card instead of A (a fixture item id, e.g. perf-article-3).
+            let opened = value("-shell-card").map(card) ?? card("A")
+            openBookmark(opened, NextCardSourceID(placement: .row, itemID: opened.id))
             await pause(2)
-            logBars("opened A")
+            logBars("opened \(opened.id)")
             return
         }
         if stage == "bookmark-abc" || stage == "settings-twice" {
