@@ -51,9 +51,9 @@ const missedSection = (home: Home | undefined) =>
  */
 export const missedCards = (home: Home | undefined) => cards(missedSection(home)?.cards ?? []);
 
-/** The missed rail's heading: the API's title, or "Ones you missed" without one. */
+/** The missed rail's heading: the API's title, or "The ones that got away" without one. */
 export const missedTitle = (home: Home | undefined) =>
-  missedSection(home)?.title.trim() || 'Ones you missed';
+  missedSection(home)?.title.trim() || 'The ones that got away';
 
 /**
  * Groups of four, in order. The first item with a picture in each group is its big card; the

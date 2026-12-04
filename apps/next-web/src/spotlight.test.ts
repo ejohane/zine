@@ -34,7 +34,7 @@ const home = (cards: HomeCard[]): Home => ({
   editionId: null,
   generatedAt: null,
   sections: [
-    { id: 'resume', kind: 'resume', title: 'Jump back in', cards },
+    { id: 'resume', kind: 'resume', title: 'Recently opened', cards },
     { id: 'recent', kind: 'recent', title: 'Just saved', cards: [started('z')] },
   ],
 });
@@ -93,21 +93,21 @@ describe('the missed rail', () => {
   });
 
   test("takes the API's missed section in its order, with its title", () => {
-    const value = withMissed('Ones you missed', [old('m3'), old('m1'), old('m2')]);
+    const value = withMissed('The ones that got away', [old('m3'), old('m1'), old('m2')]);
     expect(ids(missedCards(value))).toEqual(['m3', 'm1', 'm2']);
-    expect(missedTitle(value)).toBe('Ones you missed');
+    expect(missedTitle(value)).toBe('The ones that got away');
   });
 
   test('is empty without the section, and the heading falls back when the title is blank', () => {
     expect(missedCards(home([started('a')]))).toEqual([]);
     expect(missedCards(undefined)).toEqual([]);
-    expect(missedTitle(undefined)).toBe('Ones you missed');
-    expect(missedTitle(withMissed('  ', [old('m1')]))).toBe('Ones you missed');
+    expect(missedTitle(undefined)).toBe('The ones that got away');
+    expect(missedTitle(withMissed('  ', [old('m1')]))).toBe('The ones that got away');
     expect(missedTitle(withMissed('Forgotten gems', [old('m1')]))).toBe('Forgotten gems');
   });
 
   test('does not change what the main feed shows', () => {
-    const value = withMissed('Ones you missed', [old('m1'), old('m2'), old('m3')]);
+    const value = withMissed('The ones that got away', [old('m1'), old('m2'), old('m3')]);
     const library = [saved('c'), saved('m1')];
     expect(ids(spotlightItems(value, library, 'Home'))).toEqual(['a', 'c', 'm1']);
   });
