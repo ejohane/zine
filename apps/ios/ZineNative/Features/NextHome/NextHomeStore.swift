@@ -35,6 +35,11 @@ final class NextHomeStore {
     var inboxCards: [NextCardItem] { Array(NextHomeFeed.inbox(inbox).prefix(16)) }
     /// The inbox rail shows under "All" once at least three things are waiting.
     var showsInboxRail: Bool { filter == .all && inboxCards.count >= 3 }
+    /// Old saves you never started, from Home's `missed` section. Only "All" loads Home.
+    var missedCards: [NextCardItem] { filter == .all ? NextHomeFeed.missed(home: home) : [] }
+    var missedTitle: String { NextHomeFeed.missedTitle(home: home) }
+    /// The missed rail shows under "All" once at least three cards came back, as the inbox rail.
+    var showsMissedRail: Bool { filter == .all && missedCards.count >= 3 }
 
     /// Loads the page, keeping what is on screen until the new copy arrives. Home and the inbox are
     /// extras, as on the web, fetched only under "All", which shows them: only a failure of the

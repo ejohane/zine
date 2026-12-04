@@ -120,7 +120,7 @@ struct NextHomeCard: Decodable, Hashable, Identifiable, Sendable {
 
 struct NextHomeSection: Decodable, Hashable, Identifiable, Sendable {
     var id: String
-    /// `resume`, `recent` or `collection`.
+    /// `resume`, `recent`, `collection` or `missed` (old saves never started, always last).
     var kind: String
     var title: String
     var cards: [NextHomeCard]

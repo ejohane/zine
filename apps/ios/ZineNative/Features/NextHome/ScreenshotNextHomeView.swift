@@ -56,7 +56,7 @@ final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
         let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let body: String
         if url.path == "/v1/home" {
-            body = #"{"sections":[]}"#
+            body = Self.home
         } else if query.contains(where: { $0.name == "status" && $0.value == "received" }) {
             body = Self.page(Self.inbox)
         } else {
@@ -118,19 +118,39 @@ final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
                 title: "Waiting in the inbox, number \($0 + 1)", creator: "Newsletter", status: "received")
     }
 
+    /// Old saves never started, resurfaced by Home's `missed` section.
+    private static let missed: [Fixture] = [
+        ("article", "The New Yorker", "The case for slow mornings"),
+        ("video", "Kurzgesagt", "What if the moon disappeared?"),
+        ("podcast_episode", "99% Invisible", "The accidental history of the stop sign"),
+        ("article", "Aeon", "On keeping a commonplace book"),
+        ("video", "Tom Scott", "The bridge that was built backwards"),
+        ("article", "Wired", "The last typewriter repair shop"),
+    ].enumerated().map { index, entry in
+        Fixture(id: "missed-\(index)", type: entry.0, title: entry.2, creator: entry.1)
+    }
+
+    private static let home = #"{"sections":[{"id":"missed","kind":"missed","title":"Ones you missed","cards":["#
+        + cards(missed, savedAt: "2026-03-01T09:00:00Z").joined(separator: ",") + "]}]}"
+
     private static func page(_ items: [Fixture]) -> String {
-        let json = items.enumerated().map { index, item in
+        #"{"items":["# + cards(items).joined(separator: ",") + #"],"nextCursor":null}"#
+    }
+
+    /// Items as `/v1/items` writes them; Home's cards read the same fields.
+    private static func cards(_ items: [Fixture], savedAt: String? = nil) -> [String] {
+        items.enumerated().map { index, item in
+            let savedAt = savedAt ?? "2026-12-0\(1 + index % 3)T09:00:00Z"
             let url = item.type == "post"
                 ? "https://x.com/ada/status/\(1000 + index)" : "https://example.com/\(item.id)"
             let minutes = item.type == "article" ? #","readMinutes":\#(6 + index % 9)"# : #","durationSeconds":\#(600 + index * 137)"#
             return """
-            {"id":"\(item.id)","status":"\(item.status)","archived":false,"savedAt":"2026-12-0\(1 + index % 3)T09:00:00Z",\
+            {"id":"\(item.id)","status":"\(item.status)","archived":false,"savedAt":"\(savedAt)",\
             "progress":{"position":null,"unit":null,"completedAt":null},\
             "content":{"url":"\(url)","type":"\(item.type)","title":"\(item.title)","creator":"\(item.creator)",\
             "preview":"\(item.title)"\(minutes)}}
             """
         }
-        return #"{"items":["# + json.joined(separator: ",") + #"],"nextCursor":null}"#
     }
 }
 

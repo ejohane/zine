@@ -10,7 +10,8 @@ enum NextHomePreference {
 }
 
 /// Home on the new API ("Spotlight", after `apps/next-web`): blocks of one big card beside three
-/// rows, sides swapping from block to block, with the inbox as a sideways rail after the first.
+/// rows, sides swapping from block to block, with the inbox as a sideways rail after the first and
+/// old saves you missed as another after the third.
 /// The filter pills sit at the top with Settings beside them; under them each filter is a page of
 /// its own, side by side, so a swipe moves to the next or previous filter.
 ///
@@ -245,7 +246,7 @@ private struct NextHomePillStyle: ButtonStyle {
 // MARK: Pages
 
 /// One page per filter, side by side, following the finger and coming to rest one page per
-/// swipe. A swipe that starts on the inbox rail scrolls the rail; the pill row sits above.
+/// swipe. A swipe that starts on a sideways rail scrolls the rail; the pill row sits above.
 private struct NextHomePagerView: View {
     let pager: NextHomePager
     let stores: [NextContentFilter: NextHomeStore]
@@ -378,11 +379,17 @@ private struct NextHomePage: View, Equatable {
     }
 
     private func spreads(_ layout: NextHomeLayout) -> some View {
-        LazyVStack(alignment: .leading, spacing: layout.blockGap) {
-            ForEach(Array(store.spreads.enumerated()), id: \.element.id) { index, spread in
+        let spreads = store.spreads
+        // After the third block, or the last when there are fewer, so it never follows the inbox.
+        let missedAfter = min(2, spreads.count - 1)
+        return LazyVStack(alignment: .leading, spacing: layout.blockGap) {
+            ForEach(Array(spreads.enumerated()), id: \.element.id) { index, spread in
                 block(spread, layout: layout, index: index)
                 if index == 0, store.showsInboxRail {
-                    inboxRail(layout)
+                    rail("Inbox", cards: store.inboxCards, layout: layout)
+                }
+                if index == missedAfter, store.showsMissedRail {
+                    rail(store.missedTitle, cards: store.missedCards, layout: layout)
                 }
             }
             more
@@ -444,18 +451,19 @@ private struct NextHomePage: View, Equatable {
         .frame(width: block.rowsWidth, alignment: .topLeading)
     }
 
-    /// What waits in the inbox, sideways, running off the right edge of the page.
-    private func inboxRail(_ layout: NextHomeLayout) -> some View {
+    /// A sideways rail of tiles running off the right edge of the page: what waits in the inbox, or
+    /// old saves you missed.
+    private func rail(_ title: String, cards: [NextCardItem], layout: NextHomeLayout) -> some View {
         let scale = layout.tileScale
         return VStack(alignment: .leading, spacing: 20) {
-            Text("Inbox")
+            Text(title)
                 .font(.system(size: layout.pageWidth <= 520 ? 22 : 26, weight: .bold))
                 .tracking(-0.04 * 26)
                 .foregroundStyle(Ember.ink)
                 .accessibilityAddTraits(.isHeader)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 20 * scale) {
-                    ForEach(store.inboxCards) { item in
+                    ForEach(cards) { item in
                         NextCardView(item: item, size: .tile, scale: scale,
                                      width: NextCardDesign.tileWidth * scale, transition: transition,
                                      page: store.filter, open: open.callAsFunction)

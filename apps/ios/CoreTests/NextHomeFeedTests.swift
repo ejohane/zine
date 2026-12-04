@@ -77,6 +77,36 @@ final class NextHomeFeedTests: XCTestCase {
         XCTAssertEqual(NextHomeFeed.inbox(items).map(\.id), ["in"])
     }
 
+    func testMissedRailComesFromTheMissedSectionInOrder() throws {
+        let json = #"""
+        {"sections":[
+          {"id":"resume","kind":"resume","title":"Jump back in","cards":[
+            {"id":"r","savedAt":null,"progress":{"position":null,"unit":null,"completedAt":null},
+             "content":{"url":"https://example.com/r","type":"article","title":"R"}}]},
+          {"id":"missed","kind":"missed","title":"Ones you missed","cards":[
+            {"id":"m2","savedAt":"2026-03-01T09:00:00Z","progress":{"position":null,"unit":null,"completedAt":null},
+             "content":{"url":"https://example.com/m2","type":"article","title":"M2"}},
+            {"id":"odd","savedAt":null,"progress":{"position":null,"unit":null,"completedAt":null},
+             "content":{"url":"https://example.com/odd","type":"recipe"}},
+            {"id":"m1","savedAt":"2026-02-01T09:00:00Z","progress":{"position":null,"unit":null,"completedAt":null},
+             "content":{"url":"https://youtube.com/watch?v=m1","type":"video","title":"M1","durationSeconds":300}}]}]}
+        """#
+        let home = try JSONDecoder().decode(NextHome.self, from: Data(json.utf8))
+        XCTAssertEqual(NextHomeFeed.missed(home: home).map(\.id), ["m2", "m1"], "API order, unsupported types dropped")
+        XCTAssertEqual(NextHomeFeed.missedTitle(home: home), "Ones you missed")
+        XCTAssertEqual(NextHomeFeed.items(home: home, saves: [], filter: .all).map(\.id), ["r"],
+                       "The main feed is untouched by the rail")
+
+        let without = NextHome(editionId: nil, generatedAt: nil, sections: [home.sections[0]], counts: nil)
+        XCTAssertEqual(NextHomeFeed.missed(home: without), [])
+        XCTAssertEqual(NextHomeFeed.missed(home: nil), [])
+        var untitled = home
+        untitled.sections[1].title = " "
+        XCTAssertEqual(NextHomeFeed.missedTitle(home: untitled), "Ones you missed")
+        untitled.sections[1].title = "From the past"
+        XCTAssertEqual(NextHomeFeed.missedTitle(home: untitled), "From the past")
+    }
+
     func testClientSendsTokenAndQueryAndMapsServiceErrors() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [NextAPIStub.self]
@@ -128,6 +158,36 @@ final class NextHomeStoreTests: XCTestCase {
         XCTAssertNil(store.home)
         XCTAssertEqual(store.cards.map(\.id), ["p"])
         XCTAssertFalse(store.showsInboxRail)
+        XCTAssertFalse(store.showsMissedRail)
+    }
+
+    /// The missed rail comes from the `/v1/home` response the "All" page already loads; only
+    /// "All" shows it, and only with at least three cards.
+    @MainActor
+    func testOnlyAllShowsTheMissedRail() async {
+        let card = { (id: String) in
+            #"{"id":"\#(id)","savedAt":"2026-03-01T09:00:00Z","progress":{"position":null,"unit":null,"completedAt":null},"content":{"url":"https://example.com/\#(id)","type":"article","title":"\#(id)"}}"#
+        }
+        NextAPIStub.homeBody = #"{"sections":[{"id":"missed","kind":"missed","title":"Ones you missed","cards":["#
+            + ["m1", "m2", "m3"].map(card).joined(separator: ",") + "]}]}"
+        defer { NextAPIStub.homeBody = nil }
+        let all = NextHomeStore(client: Self.stubClient())
+        await all.load()
+        XCTAssertEqual(all.missedCards.map(\.id), ["m1", "m2", "m3"])
+        XCTAssertEqual(all.missedTitle, "Ones you missed")
+        XCTAssertTrue(all.showsMissedRail)
+        XCTAssertEqual(all.cards.map(\.id), ["p"], "The rail adds nothing to the feed")
+
+        let articles = NextHomeStore(client: Self.stubClient(), filter: .articles)
+        await articles.load()
+        XCTAssertEqual(articles.missedCards, [])
+        XCTAssertFalse(articles.showsMissedRail)
+
+        NextAPIStub.homeBody = #"{"sections":[{"id":"missed","kind":"missed","title":"Ones you missed","cards":["#
+            + ["m1", "m2"].map(card).joined(separator: ",") + "]}]}"
+        await all.load()
+        XCTAssertEqual(all.missedCards.count, 2)
+        XCTAssertFalse(all.showsMissedRail, "Fewer than three is no rail")
     }
 
     /// Home keeps one store per filter: a format page asks only for its own saves, never Home or
@@ -162,17 +222,20 @@ final class NextHomeStoreTests: XCTestCase {
 private final class NextAPIStub: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var lastRequest: URLRequest?
     nonisolated(unsafe) static var urls: [String] = []
+    /// What `/v1/home` answers; without it, a 401.
+    nonisolated(unsafe) static var homeBody: String?
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "next.invalid" }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         Self.lastRequest = request
         Self.urls.append(request.url?.absoluteString ?? "")
         let isHome = request.url?.path == "/v1/home"
+        let failsHome = isHome && Self.homeBody == nil
         let body = isHome
-            ? #"{"error":{"code":"invalid_token","message":"Nope"}}"#
+            ? Self.homeBody ?? #"{"error":{"code":"invalid_token","message":"Nope"}}"#
             : #"{"items":[{"id":"p","status":"saved","archived":false,"savedAt":null,"progress":{"position":null,"unit":null,"completedAt":null},"content":{"url":"https://x.com/a/status/1","type":"post"}}],"nextCursor":null}"#
         let response = HTTPURLResponse(
-            url: request.url!, statusCode: isHome ? 401 : 200, httpVersion: nil,
+            url: request.url!, statusCode: failsHome ? 401 : 200, httpVersion: nil,
             headerFields: ["x-request-id": "req-1"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))

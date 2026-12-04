@@ -136,6 +136,22 @@ enum NextHomeFeed {
         items.filter(\.isWaitingInInbox).compactMap { NextCardItem($0.asHomeCard) }
     }
 
+    /// Old saves never started, resurfaced by the API in its `missed` section, as cards for the
+    /// sideways rail, in the API's order. Empty when Home has no such section.
+    static func missed(home: NextHome?) -> [NextCardItem] {
+        (missedSection(home)?.cards ?? []).compactMap(NextCardItem.init)
+    }
+
+    /// The missed rail's heading: the API's title, or "Ones you missed" without one.
+    static func missedTitle(home: NextHome?) -> String {
+        let title = missedSection(home)?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return title.isEmpty ? "Ones you missed" : title
+    }
+
+    private static func missedSection(_ home: NextHome?) -> NextHomeSection? {
+        home?.sections.first { $0.kind == "missed" }
+    }
+
     /// Groups of four, in order. The first item with a picture in each group is its big card; the
     /// rest are its rows. A last, shorter group still gets a big card.
     static func spreads(_ items: [NextCardItem]) -> [NextSpread] {
