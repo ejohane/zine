@@ -233,8 +233,8 @@ struct NextBookmarkArtwork: View {
 
 /// The description: two muted lines. Cut short, a bold MORE ends the second line over a fade;
 /// when they fit but a fuller description exists, MORE sits on its own line under them, never
-/// over the words. Open, the whole text with LESS under it. MORE and LESS are the description's
-/// own size (15pt), bold; their 44-point targets come from padding, not type.
+/// over the words. Open, the whole text with LESS under it. MORE and LESS are the label size
+/// (13pt), bold; their 44-point targets come from padding, not type.
 struct NextBookmarkHeroDescription: View {
     let description: NextBookmarkDescription
     let palette: NextBookmarkPalette
@@ -313,13 +313,14 @@ struct NextBookmarkHeroDescription: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// MORE or LESS at the description's own size, bold; the 44-point target is the frame.
+    /// MORE or LESS a step under the description's size (capitals in bold read large at the same
+    /// size), bold; the 44-point target is the frame.
     private func toggle(_ title: String, accessibility: String, alignment: Alignment) -> some View {
         Button {
             expanded.toggle()
         } label: {
             Text(title)
-                .font(.system(size: Self.size, weight: .bold))
+                .font(.system(size: ZineNextTokens.TypeScale.label.size, weight: .bold))
                 .foregroundStyle(palette.ink)
                 .padding(.leading, 6)
                 .frame(minWidth: 44, minHeight: 44, alignment: alignment)

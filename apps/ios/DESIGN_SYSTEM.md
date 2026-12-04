@@ -181,7 +181,7 @@ headline matches it), the creator under it smaller and lighter (15pt, the body t
 regular, in ink) with their picture in a 26-point circle to its left when there is one (the pair
 centred), one muted meta line ("X left" keeps the accent), one centred row of buttons (the
 wide ink Open pill between round bookmark and finished buttons), any failure or notice, then the
-description: two muted lines (body token, 15pt, line spacing 8) with MORE in the same 15pt,
+description: two muted lines (body token, 15pt, line spacing 8) with MORE in 13pt (label token),
 bold, to open it in place, and LESS to close; their 44-point targets come from padding, not type.
 MORE ends the second line over a fade only when the lines are cut short; when they fit but a
 fuller description exists it sits on its own line under them. The
