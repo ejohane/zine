@@ -34,7 +34,11 @@ legacy web app as part of these experiments.
   page without it) the whole app takes a colour read from the creator's avatar, by re-pointing
   the `--zn-*` tokens on `:root[data-bookmark]`; do not tint from the item's picture when there
   is an avatar. Home stays mounted but hidden behind it so going back keeps the scroll position.
-  Its "More from" list needs the API's `creator` filter on `/v1/items`. Rules:
+  Its "More from" list needs the API's `creator` filter on `/v1/items`. Since 2026-12-04 it
+  follows the rebuilt native page (Erik asked for the iOS visual changes on the web too): a hero
+  (artwork, centred 17px title, creator with picture, one meta line, buttons, two-line
+  description with MORE) beside a hairline list, then a darker band; the main pill reads "Open"
+  beside the platform's mark. Rules:
   `packages/next-design/DESIGN.md`. Check it at the same sizes as Home, for a video, a podcast,
   an article and a post.
 - Look at Home before calling a layout change done, at the sizes Erik uses: his iPad mini in

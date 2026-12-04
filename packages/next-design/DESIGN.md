@@ -226,6 +226,42 @@ button opens the original, and the three dots still open the item's sheet.
   (under 8% coloured pixels; about four in ten of Erik's channels) gives near-black `#141416`.
   An avatar that fails to load also gives near-black. The item's picture is only read when the
   creator has no avatar. The page is dark in day and night.
+- **Laid out after the native page (4 Dec 2026).** Erik asked for the visual changes made on the
+  rebuilt iOS page (`apps/ios/ZineNative/Features/NextBookmark`, commits `435636d3` to
+  `df5ae2a2`) to reach the web. This supersedes the first-screen, "nothing else from the
+  creator", "below" and pill-label bullets underneath; the rest stands.
+  - A **hero** (artwork, centred title with the creator under it, one muted meta line, the row
+    of buttons, then a two-line description) beside a **hairline list**: chapters when the item
+    has them, else "More from [creator]", then the description's links, then the small facts
+    (how it arrived, where it is, the original's address). With neither a list nor links, "At a
+    glance" and the topics move up beside the hero. Then a **full-width darker band**: people
+    and things mentioned as circles with a role under the name (the creator's circle is their
+    picture; Host, Creator or Author by kind; things by their kind), "More from" as sideways
+    cards only when chapters took the list, "At a glance", topics, and your notes last.
+    Narrow pages stack the same parts in that order. Rules live in `pageSections`,
+    `heroDescription` and `mentions` in `bookmark.ts`.
+  - **Type.** The title is 17px bold with the title tracking at every width; a post's headline
+    matches it. The creator is 15px regular with a 26px picture beside the name. The meta line
+    is 13px semibold, what is left of something started in the accent text colour.
+  - **Description.** One source, so nothing is said twice: the creator's prose, else Zine's
+    summary (then there is no "At a glance"). 15px muted whether cut to two lines or open.
+    MORE and LESS are the label size (13px bold); cut short, MORE ends the second line over a
+    fade into the page colour, and when the two lines fit but a fuller description exists it
+    sits under them, never over the words.
+  - **The pill reads "Open"**, led by the platform's mark in the pill's ink: YouTube, Spotify,
+    X and Substack marks, symbols for Apple Podcasts, Overcast and Pocket Casts, a compass for
+    any other site (by platform, else by the link's host; `sourceMark`). Screen readers still
+    hear where it opens ("Open in YouTube", "Open example.com"). The three dots stay in the
+    page's ink, never orange.
+  - **Artwork.** Page colour off: a rounded picture with a hairline edge. On: no edge; it
+    feathers into the page colour over a faint white glow.
+  - **"More from" rows**: the date line over the bold title, a small Save or Finish capsule
+    under it, the picture on the right; rules between rows, never boxes. Chapters are one column
+    with the time right-aligned and the rule under the title only.
+  - Kept from earlier web asks: the bookmark / Open / tick row, no back button, the three dots
+    opening the sheet, the bar after scrolling, page colour off by default. Not ported (native
+    by nature): haptics, the zoom transition, the Duo tab bar, Share as a navigation-bar item,
+    placeholder rows that stand in while the page is pushed.
 - **First screen, two columns.** Left: picture (16:9, or the square cover for a podcast; none for
   a post), title, creator with avatar, kind, length and date, then the buttons and Zine's summary.
   Right: "More from [creator]". Two columns hold down to about 590 wide; a phone stacks them.

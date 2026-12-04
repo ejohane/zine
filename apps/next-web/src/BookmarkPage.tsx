@@ -1,27 +1,49 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, MouseEvent, ReactNode } from 'react';
-import { ArrowUpRight, Bookmark, Check, Ellipsis, Play, Plus } from 'lucide-react';
+import {
+  ArrowUpRight,
+  AudioWaveform,
+  Bookmark,
+  Check,
+  Cloud,
+  Compass,
+  Ellipsis,
+  Plus,
+  Radio,
+} from 'lucide-react';
 import type { API, RemoteItem } from './live-api';
 import {
   NEUTRAL_TINT,
+  OPEN_TITLE,
   aboutText,
   actionLabel,
   chapterStamp,
   chapterUrl,
   dayLabel,
   episodeLinks,
+  heroDescription,
   isBookmarked,
   hostOf,
-  initials,
   kindOf,
   lengthLabel,
   linkParts,
+  mentions,
+  mentionsHeading,
   orderSiblings,
+  pageSections,
+  sourceMark,
   storedPost,
   threadPosts,
   tintFromPixels,
 } from './bookmark';
-import type { PostView, RawThread } from './bookmark';
+import type {
+  HeroDescription,
+  PageSection,
+  PostView,
+  RawThread,
+  SiblingGroup,
+  SourceMark,
+} from './bookmark';
 import './bookmark-page.css';
 
 type Mutation = (
@@ -122,25 +144,114 @@ const marks: Record<string, string> = {
 };
 
 /**
- * The mark of the service the main button opens, in the button's own one colour rather than the
- * service's. Anything without a mark of its own gets a play triangle or an arrow.
+ * The platform's mark before "Open", in the pill's own one colour rather than the service's, so
+ * it reads on every page colour, light and dark: YouTube, Spotify, X and Substack marks, a symbol
+ * for Apple Podcasts, Overcast and Pocket Casts, and a compass for any other site.
  */
-function SourceMark({ platform, playable }: { platform: string; playable: boolean }) {
-  if (platform === 'youtube')
+function SourceMarkIcon({ mark }: { mark: SourceMark }) {
+  if (mark === 'youtube')
     return (
       <svg aria-hidden viewBox="0 0 24 24" className="bm-mark bm-mark--wide">
         <rect x="0.5" y="3.5" width="23" height="17" rx="5" fill="currentColor" />
         <path d="M9.6 8.2v7.6l6.6-3.8z" className="bm-mark__cut" />
       </svg>
     );
-  const mark = marks[platform];
-  if (mark)
+  const path = marks[mark];
+  if (path)
     return (
       <svg aria-hidden viewBox="0 0 24 24" className="bm-mark">
-        <path d={mark} fill="currentColor" />
+        <path d={path} fill="currentColor" />
       </svg>
     );
-  return playable ? <Play aria-hidden fill="currentColor" /> : <ArrowUpRight aria-hidden />;
+  if (mark === 'apple-podcasts') return <Radio aria-hidden className="bm-mark" strokeWidth={2.4} />;
+  if (mark === 'overcast')
+    return <Cloud aria-hidden className="bm-mark" fill="currentColor" strokeWidth={2} />;
+  if (mark === 'pocket-casts')
+    return <AudioWaveform aria-hidden className="bm-mark" strokeWidth={2.4} />;
+  return <Compass aria-hidden className="bm-mark" strokeWidth={2.4} />;
+}
+
+/**
+ * The description under the hero's buttons: two muted lines. Cut short, a bold MORE ends the
+ * second line over a fade into the page colour; when they fit but a fuller description exists,
+ * MORE sits on its own line under them, never over the words. Open, the whole text with LESS
+ * under it. One size either way (the body size); MORE and LESS are the label size.
+ */
+function HeroAbout({ description }: { description: HeroDescription }) {
+  const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  const words = useRef<HTMLParagraphElement>(null);
+  useEffect(() => setOpen(false), [description.short]);
+  useLayoutEffect(() => {
+    const element = words.current;
+    if (!element || open) return;
+    const measure = () => setCut(element.scrollHeight > element.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [open, description.short]);
+  const toggle = (label: string, name: string, inline = false) => (
+    <button
+      type="button"
+      className={
+        inline ? 'bm-hero-about__toggle bm-hero-about__toggle--inline' : 'bm-hero-about__toggle'
+      }
+      aria-label={name}
+      aria-expanded={open}
+      onClick={() => setOpen((value) => !value)}
+    >
+      {label}
+    </button>
+  );
+  if (open)
+    return (
+      <div className="bm-hero-about">
+        <p className="bm-hero-about__words">{description.full ?? description.short}</p>
+        {toggle('LESS', 'Show less')}
+      </div>
+    );
+  return (
+    <div className="bm-hero-about">
+      <div className="bm-hero-about__cut">
+        <p ref={words} className="bm-hero-about__words bm-hero-about__words--short">
+          {description.short}
+        </p>
+        {cut && toggle('MORE', 'Show the full description', true)}
+      </div>
+      {!cut && description.full && toggle('MORE', 'Show the full description')}
+    </div>
+  );
+}
+
+/** A "More from" item's one action: save it from the feed, or mark a save finished. */
+function SiblingAction({
+  sibling,
+  group,
+  locked,
+  run,
+}: {
+  sibling: RemoteItem;
+  group: SiblingGroup['key'];
+  locked: boolean;
+  run: (sibling: RemoteItem, group: 'feed' | 'saved') => void;
+}) {
+  const name = sibling.content.title ?? 'this';
+  if (group === 'finished') return null;
+  const feed = group === 'feed';
+  return (
+    <button
+      type="button"
+      className="bm-pill"
+      aria-label={feed ? `Save ${name}` : `Mark ${name} as finished`}
+      disabled={locked}
+      onClick={() => run(sibling, group)}
+    >
+      {feed ? <Plus aria-hidden /> : <Check aria-hidden />}
+      {feed ? 'Save' : 'Finish'}
+    </button>
+  );
 }
 
 /**
@@ -248,7 +359,6 @@ export function BookmarkPage({
   const [thread, setThread] = useState<{ id: string; value: RawThread }>();
   const [reload, setReload] = useState(0);
   const [allSiblings, setAllSiblings] = useState(false);
-  const [fullAbout, setFullAbout] = useState(false);
   const [allLinks, setAllLinks] = useState(false);
   const [note, setNote] = useState('');
   const [failure, setFailure] = useState('');
@@ -262,7 +372,6 @@ export function BookmarkPage({
 
   useEffect(() => {
     setAllSiblings(false);
-    setFullAbout(false);
     setAllLinks(false);
     setNote('');
     setFailure('');
@@ -401,41 +510,55 @@ export function BookmarkPage({
   };
   const locked = busy || offline;
   const label = actionLabel(platform ?? '', content.url);
+  const mark = sourceMark(platform ?? '', content.url);
+  // "Open" beside the platform's mark; screen readers still hear where it opens.
   const primary = (compact: boolean) => (
     <a
       className={compact ? 'bm-primary bm-primary--compact' : 'bm-primary'}
       href={content.url}
       target="_blank"
       rel="noopener noreferrer"
+      aria-label={label}
     >
-      <SourceMark platform={platform ?? ''} playable={kind === 'video' || kind === 'podcast'} />
-      <span>
-        {label.split(' ')[0]}
-        {!compact && label.includes(' ') && label.slice(label.indexOf(' '))}
-      </span>
+      <SourceMarkIcon mark={mark} />
+      <span>{OPEN_TITLE}</span>
     </a>
   );
-  const moreButton = (
-    <button
-      type="button"
-      className="bm-round"
-      aria-label="More actions"
-      onClick={() => openSheet(item.id)}
-    >
-      <Ellipsis aria-hidden />
-    </button>
-  );
+  const runSibling = (sibling: RemoteItem, group: 'feed' | 'saved') =>
+    void act(
+      group === 'feed'
+        ? () => api.patch(sibling.id, { status: 'saved' })
+        : () => api.progress(sibling.id, { completed: true }),
+      sibling.id,
+      group === 'feed' ? 'Saved to your Zine.' : 'Marked as finished.'
+    ).then((ok) => ok && setReload((value) => value + 1));
+  const openSibling = (sibling: RemoteItem) => ({
+    href: hrefFor(sibling.id),
+    onClick: (event: MouseEvent) => {
+      if (!plainClick(event)) return;
+      event.preventDefault();
+      open(sibling.id);
+    },
+  });
 
   const chapters = (content.chapters ?? []).filter((chapter) => chapter.title);
   // A post's own words are on the left, so they are not repeated as a description.
   const about = kind === 'post' ? '' : aboutText(content.description);
+  const fullDescription =
+    about && (content.description?.trim().length ?? 0) > about.length + 2
+      ? content.description!.trim()
+      : undefined;
   const conversation = kind === 'post' && thread?.id === item.id ? threadPosts(thread.value) : [];
   const posts = conversation.length ? conversation : [storedPost(content, item.id)];
   const ownPost = posts.at(-1)!;
-  const summary = content.summary?.trim();
+  const summary = content.summary?.trim() || undefined;
+  const description = heroDescription(about, fullDescription, summary);
+  // Zine's summary as "At a glance", only when the hero shows the creator's own description.
+  const glance = description && !description.isSummary ? summary : undefined;
   const topics = content.topics ?? [];
-  const people = (content.entities ?? []).filter((entity) => entity.kind === 'person');
-  const mentioned = (content.entities ?? []).filter((entity) => entity.kind !== 'person');
+  const entities = content.entities ?? [];
+  const mentioned = mentions(entities, creator, kind);
+  const people = entities.filter((entity) => entity.kind?.trim().toLowerCase() === 'person').length;
   const links = episodeLinks(content.description);
   const shownLinks = allLinks ? links : links.slice(0, 8);
   const fromSubscription = item.occurrences?.some((entry) => entry.route === 'subscription');
@@ -443,41 +566,37 @@ export function BookmarkPage({
   const groups = allSiblings ? everything : shortList;
   const hasSiblings = count(everything) > 0;
   // Until the list has loaded, keep its place for anything that could have one.
-  const expectSiblings = hasSiblings || (!lists && !!creator && !offline);
-
-  // A post beside a "More from" list already has Zine's summary under its buttons.
-  const summaryShown = kind === 'post' && expectSiblings;
-  const aboutBlock = (heading: ReactNode) =>
-    about || (summary && !summaryShown) || topics.length ? (
-      <section className="bm-section">
-        {heading}
-        {about ? (
-          <>
-            <p className={fullAbout ? 'bm-prose bm-prose--full' : 'bm-prose'}>
-              {fullAbout ? content.description?.trim() : about}
-            </p>
-            {content.description && content.description.trim().length > about.length + 2 && (
-              <button
-                type="button"
-                className="bm-text-button"
-                onClick={() => setFullAbout((value) => !value)}
-              >
-                {fullAbout ? 'Show less' : 'Show the full description'}
-              </button>
-            )}
-          </>
-        ) : (
-          summary && !summaryShown && <p className="bm-prose">{summary}</p>
-        )}
-        {topics.length > 0 && (
-          <ul className="bm-chips" aria-label="Topics">
-            {topics.map((topic) => (
-              <li key={topic}>{topic}</li>
-            ))}
-          </ul>
-        )}
-      </section>
-    ) : null;
+  const expectSiblings = hasSiblings || (!lists && !!creator && !!platform && !offline);
+  const sections = pageSections({
+    chapters: chapters.length > 1,
+    siblings: expectSiblings,
+    links: links.length > 1,
+    glance: !!glance,
+    topics: topics.length > 0,
+    mentions: mentioned.length > 0,
+  });
+  const facts = [
+    fromSubscription && creator && `Arrived from your ${creator} subscription`,
+    item.status === 'saved'
+      ? savedOn && `Saved ${savedOn}`
+      : item.status === 'received'
+        ? 'In your inbox, not saved'
+        : 'Dismissed',
+    item.archived && 'Archived',
+    done && 'Finished',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const moreFrom = `More from ${creator ?? host}`;
+  const siblingMeta = (sibling: RemoteItem) => {
+    const when = dayLabel(sibling.savedAt ?? sibling.content.publishedAt);
+    return [
+      lengthLabel(sibling.content.durationSeconds),
+      when && (sibling.savedAt ? `Saved ${when}` : when),
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  };
 
   async function addNote(event: FormEvent) {
     event.preventDefault();
@@ -486,283 +605,198 @@ export function BookmarkPage({
     if (await act(() => api.note(item!.id, text), item!.id, 'Note saved to Zine.')) setNote('');
   }
 
-  return (
-    <main className="bm" id="main-content" data-kind={kind}>
-      <header className="bm-bar" data-shown={scrolled} inert={!scrolled}>
-        {kind !== 'post' && (
-          <Picture src={picture} className={`bm-bar__picture bm-bar__picture--${kind}`} />
-        )}
-        <div className="bm-bar__text">
-          <strong>{title}</strong>
-          <span>{[creator, left ? `${left} left` : length].filter(Boolean).join(' · ')}</span>
-        </div>
-        {primary(true)}
-        {moreButton}
-      </header>
-
-      <div className="bm-top">
-        <button
-          type="button"
-          className="bm-round bm-more"
-          aria-label="More actions"
-          onClick={() => openSheet(item.id)}
-        >
-          <Ellipsis aria-hidden />
-        </button>
-        <section className="bm-lead">
-          {kind === 'post' ? (
-            <div className="bm-posts">
-              {!ownPost.headline && <h1 className="sr-only">Post by {creator ?? host}</h1>}
-              {posts.map((post) => (
-                <Post key={post.id} post={post} context={post !== ownPost} />
-              ))}
-            </div>
-          ) : (
-            <>
-              {picture && <Picture src={picture} className={`bm-picture bm-picture--${kind}`} />}
-              <h1 className="bm-title">{title}</h1>
-              <div className="bm-creator">
-                {avatar && <Picture src={avatar} className="bm-avatar" />}
-                <span>
-                  {creator && <strong>{creator}</strong>}
-                  <span className="bm-muted">
-                    {left && <span className="bm-left">{left} left</span>}
-                    {left && meta.length ? ' · ' : ''}
-                    {meta.join(' · ')}
-                  </span>
-                </span>
-              </div>
-            </>
-          )}
-          <div className="bm-actions" ref={lead}>
-            <button
-              type="button"
-              className="bm-round bm-round--large"
-              aria-label={bookmarked ? 'Saved. Tap to archive' : 'Save'}
-              aria-pressed={bookmarked}
-              disabled={offline}
-              onClick={() => toggle('bookmarked', !bookmarked)}
-            >
-              <Bookmark aria-hidden fill={bookmarked ? 'currentColor' : 'none'} />
-            </button>
-            {primary(false)}
-            <button
-              type="button"
-              className="bm-round bm-round--large"
-              aria-label={done ? 'Mark as not finished' : 'Mark as finished'}
-              aria-pressed={done}
-              disabled={offline || !(item.status === 'saved' || bookmarked)}
-              onClick={() => toggle('finished', !done)}
-            >
-              <Check aria-hidden />
-            </button>
-          </div>
-          {(failure || error) && (
-            <p className="bm-alert" role="alert">
-              {failure || error}
-            </p>
-          )}
-          {summary && expectSiblings && <p className="bm-summary">{summary}</p>}
-        </section>
-
-        <section className="bm-side" aria-busy={!lists && expectSiblings}>
-          {expectSiblings ? (
-            <>
-              <h2 className="bm-heading">More from {creator}</h2>
-              {groups.map((group) => (
-                <div key={group.key} className="bm-group">
-                  {groupTitles[group.key] && <h3>{groupTitles[group.key]}</h3>}
-                  <ul className="bm-rows">
-                    {group.items.map((sibling) => {
-                      const siblingKind = kindOf(sibling.content.type);
-                      const when = dayLabel(sibling.savedAt ?? sibling.content.publishedAt);
-                      return (
-                        <li key={sibling.id} data-finished={group.key === 'finished'}>
-                          <a
-                            href={hrefFor(sibling.id)}
-                            onClick={(event) => {
-                              if (!plainClick(event)) return;
-                              event.preventDefault();
-                              open(sibling.id);
-                            }}
-                          >
-                            {siblingKind !== 'post' && (
-                              <Picture
-                                src={https(sibling.content.thumbnail)}
-                                className={`bm-row__picture bm-row__picture--${siblingKind}`}
-                              />
-                            )}
-                            <span className="bm-row__text">
-                              <strong>{siblingLabel(sibling, creator)}</strong>
-                              <span>
-                                {[
-                                  lengthLabel(sibling.content.durationSeconds),
-                                  when && (sibling.savedAt ? `Saved ${when}` : when),
-                                ]
-                                  .filter(Boolean)
-                                  .join(' · ')}
-                              </span>
-                            </span>
-                          </a>
-                          {group.key === 'feed' && (
-                            <button
-                              type="button"
-                              className="bm-round bm-round--line"
-                              aria-label={`Save ${sibling.content.title ?? 'this'}`}
-                              disabled={locked}
-                              onClick={() =>
-                                void act(
-                                  () => api.patch(sibling.id, { status: 'saved' }),
-                                  sibling.id,
-                                  'Saved to your Zine.'
-                                ).then((ok) => ok && setReload((value) => value + 1))
-                              }
-                            >
-                              <Plus aria-hidden />
-                            </button>
-                          )}
-                          {group.key === 'saved' && (
-                            <button
-                              type="button"
-                              className="bm-round bm-round--line"
-                              aria-label={`Mark ${sibling.content.title ?? 'this'} as finished`}
-                              disabled={locked}
-                              onClick={() =>
-                                void act(
-                                  () => api.progress(sibling.id, { completed: true }),
-                                  sibling.id,
-                                  'Marked as finished.'
-                                ).then((ok) => ok && setReload((value) => value + 1))
-                              }
-                            >
-                              <Check aria-hidden />
-                            </button>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              ))}
-              {count(everything) > count(shortList) && (
-                <button
-                  type="button"
-                  className="bm-outline"
-                  onClick={() => setAllSiblings((value) => !value)}
-                >
-                  {allSiblings ? 'Show fewer' : `Show all ${count(everything)}`}
-                </button>
-              )}
-            </>
-          ) : (
-            // Nothing else from this creator: the column holds what the item is about instead.
-            <>
-              {summary && about && (
-                <section className="bm-section">
-                  <h2 className="bm-heading">At a glance</h2>
-                  <p className="bm-prose">{summary}</p>
-                </section>
-              )}
-              {aboutBlock(<h2 className="bm-heading">{about ? 'About' : 'At a glance'}</h2>)}
-            </>
-          )}
-        </section>
-      </div>
-
-      <div className="bm-below">
-        <div className="bm-column">
-          {chapters.length > 1 && (
-            <section className="bm-section">
-              <h2 className="bm-heading">Chapters</h2>
-              <ol className="bm-chapters">
-                {chapters.map((chapter) => {
-                  const href = chapterUrl(content.url, platform ?? '', chapter.startSeconds);
-                  const row = (
-                    <>
-                      <span className="bm-chapters__time">
-                        {chapterStamp(chapter.startSeconds)}
-                      </span>
-                      <span>{chapter.title}</span>
-                    </>
-                  );
-                  return (
-                    <li key={chapter.startSeconds + chapter.title}>
-                      {href ? (
-                        <a href={href} target="_blank" rel="noopener noreferrer">
-                          {row}
-                        </a>
-                      ) : (
-                        <span>{row}</span>
-                      )}
-                    </li>
-                  );
-                })}
-              </ol>
-            </section>
-          )}
-
-          {expectSiblings &&
-            aboutBlock(
-              <h2 className="bm-heading">
-                {kind === 'video' || kind === 'podcast'
-                  ? 'About this episode'
-                  : kind === 'post'
-                    ? 'Topics'
-                    : 'About'}
-              </h2>
-            )}
-
-          {(people.length > 0 || mentioned.length > 0) && (
-            <section className="bm-section">
-              <h2 className="bm-heading">People and things mentioned</h2>
-              {people.length > 0 && (
-                <ul className="bm-people">
-                  {people.map((person) => (
-                    <li key={person.name}>
-                      <span className="bm-people__face" aria-hidden>
-                        {initials(person.name)}
-                      </span>
-                      {person.name}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {mentioned.length > 0 && (
-                <ul className="bm-chips">
-                  {mentioned.map((entity) => (
-                    <li key={entity.name}>{entity.name}</li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          )}
-
-          {links.length > 1 && (
-            <section className="bm-section">
-              <h2 className="bm-heading">Links from the description</h2>
-              <ul className="bm-links">
-                {shownLinks.map((link) => (
-                  <li key={link.url}>
-                    <a href={link.url} target="_blank" rel="noopener noreferrer">
-                      <strong>{link.label}</strong>
-                      <span>{link.host}</span>
-                    </a>
+  const section = (part: PageSection): ReactNode => {
+    switch (part) {
+      case 'chapters':
+        return (
+          <section key={part} className="bm-section">
+            <h2 className="bm-heading">Chapters</h2>
+            <ol className="bm-chapters">
+              {chapters.map((chapter) => {
+                const href = chapterUrl(content.url, platform ?? '', chapter.startSeconds);
+                const row = (
+                  <>
+                    <span className="bm-chapters__time">{chapterStamp(chapter.startSeconds)}</span>
+                    <span className="bm-chapters__title">{chapter.title}</span>
+                  </>
+                );
+                return (
+                  <li key={chapter.startSeconds + chapter.title}>
+                    {href ? (
+                      <a href={href} target="_blank" rel="noopener noreferrer">
+                        {row}
+                      </a>
+                    ) : (
+                      <span>{row}</span>
+                    )}
                   </li>
-                ))}
-              </ul>
-              {links.length > 8 && (
-                <button
-                  type="button"
-                  className="bm-outline"
-                  onClick={() => setAllLinks((value) => !value)}
-                >
-                  {allLinks ? 'Show fewer' : `Show all ${links.length} links`}
-                </button>
+                );
+              })}
+            </ol>
+          </section>
+        );
+      case 'siblings':
+        return (
+          <section key={part} className="bm-section bm-siblings" aria-busy={!lists}>
+            <h2 className="bm-heading">{moreFrom}</h2>
+            {groups.map((group) => (
+              <div key={group.key} className="bm-group">
+                {groupTitles[group.key] && <h3>{groupTitles[group.key]}</h3>}
+                <ul className="bm-rows">
+                  {group.items.map((sibling) => {
+                    const siblingKind = kindOf(sibling.content.type);
+                    const when = siblingMeta(sibling);
+                    return (
+                      <li key={sibling.id} data-finished={group.key === 'finished'}>
+                        <div className="bm-row__text">
+                          <a {...openSibling(sibling)}>
+                            {/* The title is read first; the date line is drawn above it. */}
+                            <strong>{siblingLabel(sibling, creator)}</strong>
+                            {when && <span>{when}</span>}
+                          </a>
+                          <SiblingAction
+                            sibling={sibling}
+                            group={group.key}
+                            locked={locked}
+                            run={runSibling}
+                          />
+                        </div>
+                        {siblingKind !== 'post' && (
+                          <a {...openSibling(sibling)} tabIndex={-1} aria-hidden>
+                            <Picture
+                              src={https(sibling.content.thumbnail)}
+                              className={`bm-row__picture bm-row__picture--${siblingKind}`}
+                            />
+                          </a>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+            {count(everything) > count(shortList) && (
+              <button
+                type="button"
+                className="bm-outline"
+                onClick={() => setAllSiblings((value) => !value)}
+              >
+                {allSiblings ? 'Show fewer' : `Show all ${count(everything)}`}
+              </button>
+            )}
+          </section>
+        );
+      case 'links':
+        return (
+          <section key={part} className="bm-section">
+            <h2 className="bm-heading">Links from the description</h2>
+            <ul className="bm-links">
+              {shownLinks.map((link) => (
+                <li key={link.url}>
+                  <a href={link.url} target="_blank" rel="noopener noreferrer">
+                    <strong>{link.label}</strong>
+                    <span>{link.host}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+            {links.length > 8 && (
+              <button
+                type="button"
+                className="bm-outline"
+                onClick={() => setAllLinks((value) => !value)}
+              >
+                {allLinks ? 'Show fewer' : `Show all ${links.length} links`}
+              </button>
+            )}
+          </section>
+        );
+      case 'glance':
+        return (
+          <section key={part} className="bm-section">
+            <h2 className="bm-heading">At a glance</h2>
+            <p className="bm-prose">{glance}</p>
+          </section>
+        );
+      case 'topics':
+        return (
+          <section key={part} className="bm-section">
+            <h2 className="bm-heading">Topics</h2>
+            <ul className="bm-chips" aria-label="Topics">
+              {topics.map((topic) => (
+                <li key={topic}>{topic}</li>
+              ))}
+            </ul>
+          </section>
+        );
+      case 'facts':
+        return (
+          <footer key={part} className="bm-foot">
+            {facts && <span className="bm-muted">{facts}</span>}
+            {host && (
+              <a href={content.url} target="_blank" rel="noopener noreferrer">
+                {host}
+                <ArrowUpRight aria-hidden />
+              </a>
+            )}
+          </footer>
+        );
+      case 'people':
+        return (
+          <section key={part} className="bm-section bm-section--wide">
+            <h2 className="bm-heading">{mentionsHeading(people, mentioned.length - people)}</h2>
+            <ul className="bm-people">
+              {mentioned.map((mention) => (
+                <li key={mention.name}>
+                  {mention.isCreator && avatar ? (
+                    <Picture src={avatar} className="bm-people__face bm-people__face--picture" />
+                  ) : (
+                    <span className="bm-people__face" aria-hidden>
+                      {mention.initials}
+                    </span>
+                  )}
+                  <span className="bm-people__name">{mention.name}</span>
+                  <span className="bm-people__role">{mention.role}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      case 'siblingCards':
+        return (
+          <section key={part} className="bm-section bm-section--wide" aria-busy={!lists}>
+            <h2 className="bm-heading">{moreFrom}</h2>
+            <ul className="bm-cards">
+              {everything.flatMap((group) =>
+                group.items.map((sibling) => {
+                  const siblingKind = kindOf(sibling.content.type);
+                  const when = siblingMeta(sibling);
+                  return (
+                    <li key={sibling.id} data-finished={group.key === 'finished'}>
+                      <a {...openSibling(sibling)}>
+                        <Picture
+                          src={https(sibling.content.thumbnail)}
+                          className={`bm-card__picture bm-card__picture--${siblingKind}`}
+                        />
+                        <strong>{siblingLabel(sibling, creator)}</strong>
+                        {when && <span>{when}</span>}
+                      </a>
+                      <SiblingAction
+                        sibling={sibling}
+                        group={group.key}
+                        locked={locked}
+                        run={runSibling}
+                      />
+                    </li>
+                  );
+                })
               )}
-            </section>
-          )}
-
-          <section className="bm-section">
+            </ul>
+          </section>
+        );
+      case 'notes':
+        return (
+          <section key={part} className="bm-section bm-notes-section">
             <h2 className="bm-heading">Your notes</h2>
             {item.context.length > 0 ? (
               <ul className="bm-notes">
@@ -796,29 +830,108 @@ export function BookmarkPage({
               </button>
             </form>
           </section>
+        );
+    }
+  };
 
-          <footer className="bm-foot">
-            <span className="bm-muted">
-              {[
-                fromSubscription && creator && `Arrived from your ${creator} subscription`,
-                item.status === 'saved'
-                  ? savedOn && `Saved ${savedOn}`
-                  : item.status === 'received'
-                    ? 'In your inbox, not saved'
-                    : 'Dismissed',
-                item.archived && 'Archived',
-                done && 'Finished',
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </span>
-            <a href={content.url} target="_blank" rel="noopener noreferrer">
-              {host}
-              <ArrowUpRight aria-hidden />
-            </a>
-          </footer>
+  return (
+    <main className="bm" id="main-content" data-kind={kind}>
+      <header className="bm-bar" data-shown={scrolled} inert={!scrolled}>
+        {kind !== 'post' && (
+          <Picture src={picture} className={`bm-bar__picture bm-bar__picture--${kind}`} />
+        )}
+        <div className="bm-bar__text">
+          <strong>{title}</strong>
+          <span>{[creator, left ? `${left} left` : length].filter(Boolean).join(' · ')}</span>
         </div>
+        {primary(true)}
+        <button
+          type="button"
+          className="bm-round"
+          aria-label="More actions"
+          onClick={() => openSheet(item.id)}
+        >
+          <Ellipsis aria-hidden />
+        </button>
+      </header>
+
+      <div className="bm-top">
+        <button
+          type="button"
+          className="bm-round bm-more"
+          aria-label="More actions"
+          onClick={() => openSheet(item.id)}
+        >
+          <Ellipsis aria-hidden />
+        </button>
+        <section className="bm-lead">
+          {kind === 'post' ? (
+            <div className="bm-posts">
+              {!ownPost.headline && <h1 className="sr-only">Post by {creator ?? host}</h1>}
+              {posts.map((post) => (
+                <Post key={post.id} post={post} context={post !== ownPost} />
+              ))}
+            </div>
+          ) : (
+            <>
+              {picture && (
+                <div className={`bm-art bm-art--${kind}`}>
+                  <Picture src={picture} className="bm-picture" />
+                </div>
+              )}
+              <div className="bm-heading-block">
+                <h1 className="bm-title">{title}</h1>
+                {creator && (
+                  <p className="bm-creator">
+                    {avatar && <Picture src={avatar} className="bm-avatar" />}
+                    <span>{creator}</span>
+                  </p>
+                )}
+                {(left || meta.length > 0) && (
+                  <p className="bm-meta">
+                    {left && <span className="bm-left">{left} left</span>}
+                    {left && meta.length ? ' · ' : ''}
+                    {meta.join(' · ')}
+                  </p>
+                )}
+              </div>
+            </>
+          )}
+          <div className="bm-actions" ref={lead}>
+            <button
+              type="button"
+              className="bm-round bm-round--large"
+              aria-label={bookmarked ? 'Saved. Tap to archive' : 'Save'}
+              aria-pressed={bookmarked}
+              disabled={offline}
+              onClick={() => toggle('bookmarked', !bookmarked)}
+            >
+              <Bookmark aria-hidden fill={bookmarked ? 'currentColor' : 'none'} />
+            </button>
+            {primary(false)}
+            <button
+              type="button"
+              className="bm-round bm-round--large"
+              aria-label={done ? 'Mark as not finished' : 'Mark as finished'}
+              aria-pressed={done}
+              disabled={offline || !(item.status === 'saved' || bookmarked)}
+              onClick={() => toggle('finished', !done)}
+            >
+              <Check aria-hidden />
+            </button>
+          </div>
+          {(failure || error) && (
+            <p className="bm-alert" role="alert">
+              {failure || error}
+            </p>
+          )}
+          {description && <HeroAbout description={description} />}
+        </section>
+
+        <div className="bm-side">{sections.side.map(section)}</div>
       </div>
+
+      <div className="bm-below">{sections.band.map(section)}</div>
     </main>
   );
 }

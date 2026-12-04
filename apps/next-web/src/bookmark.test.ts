@@ -11,8 +11,13 @@ import {
   isBookmarked,
   kindOf,
   lengthLabel,
+  heroDescription,
   linkParts,
+  mentions,
+  mentionsHeading,
   orderSiblings,
+  pageSections,
+  sourceMark,
   postText,
   readPageColour,
   splitCreator,
@@ -319,5 +324,88 @@ describe('the bookmark toggle', () => {
     expect(bookmarkChange(save, true)).toBeNull();
     expect(bookmarkChange(inbox, false)).toBeNull();
     expect(bookmarkChange(archived, false)).toBeNull();
+  });
+});
+
+describe('the page after the iOS page (2026-12-04)', () => {
+  test("the main button shows the platform's mark, by platform and else by host", () => {
+    expect(sourceMark('youtube', 'https://example.com')).toBe('youtube');
+    expect(sourceMark('web', 'https://youtu.be/a')).toBe('youtube');
+    expect(sourceMark('', 'https://m.youtube.com/watch?v=a')).toBe('youtube');
+    expect(sourceMark('spotify', 'https://open.spotify.com/episode/a')).toBe('spotify');
+    expect(sourceMark('', 'https://twitter.com/a/status/1')).toBe('x');
+    expect(sourceMark('substack', 'https://a.example')).toBe('substack');
+    expect(sourceMark('web', 'https://writer.substack.com/p/a')).toBe('substack');
+    expect(sourceMark('rss', 'https://podcasts.apple.com/us/podcast/a')).toBe('apple-podcasts');
+    expect(sourceMark('rss', 'https://overcast.fm/+abc')).toBe('overcast');
+    expect(sourceMark('rss', 'https://pca.st/abc')).toBe('pocket-casts');
+    expect(sourceMark('web', 'https://www.example.com/a')).toBe('web');
+    expect(sourceMark('web', 'not a url')).toBe('web');
+  });
+  test('the hero describes from one source: the prose, else the summary', () => {
+    expect(heroDescription('Prose', 'Prose and more', 'Summary')).toEqual({
+      short: 'Prose',
+      full: 'Prose and more',
+      isSummary: false,
+    });
+    expect(heroDescription('', undefined, 'Summary')).toEqual({
+      short: 'Summary',
+      isSummary: true,
+    });
+    expect(heroDescription('', undefined, undefined)).toBeUndefined();
+  });
+  const none = {
+    chapters: false,
+    siblings: false,
+    links: false,
+    glance: false,
+    topics: false,
+    mentions: false,
+  };
+  test('chapters take the list beside the hero; more from moves to cards in the band', () => {
+    expect(
+      pageSections({
+        ...none,
+        chapters: true,
+        siblings: true,
+        links: true,
+        glance: true,
+        mentions: true,
+      })
+    ).toEqual({
+      side: ['chapters', 'links', 'facts'],
+      band: ['people', 'siblingCards', 'glance', 'notes'],
+    });
+  });
+  test('without chapters the list is more from the creator', () => {
+    expect(pageSections({ ...none, siblings: true, topics: true })).toEqual({
+      side: ['siblings', 'facts'],
+      band: ['topics', 'notes'],
+    });
+  });
+  test('with neither a list nor links, the glance and topics move up beside the hero', () => {
+    expect(pageSections({ ...none, glance: true, topics: true })).toEqual({
+      side: ['glance', 'topics', 'facts'],
+      band: ['notes'],
+    });
+  });
+  test('people first, each with a role; the creator by what they do', () => {
+    const entities = [
+      { name: 'Acme', kind: 'company' },
+      { name: 'ben thompson', kind: 'person' },
+      { name: 'Ada Lovelace', kind: 'person' },
+      { name: 'Big idea', kind: 'key_concept' },
+    ];
+    expect(mentions(entities, 'Ben Thompson', 'podcast')).toEqual([
+      { name: 'ben thompson', initials: 'BT', role: 'Host', isCreator: true },
+      { name: 'Ada Lovelace', initials: 'AL', role: 'Mentioned', isCreator: false },
+      { name: 'Acme', initials: 'A', role: 'Company', isCreator: false },
+      { name: 'Big idea', initials: 'BI', role: 'Key concept', isCreator: false },
+    ]);
+    expect(mentions([{ name: 'X Y', kind: 'person' }], 'X Y', 'video')[0]!.role).toBe('Creator');
+    expect(mentions([{ name: 'X Y', kind: 'person' }], 'X Y', 'post')[0]!.role).toBe('Author');
+    expect(mentionsHeading(2, 0)).toBe('People');
+    expect(mentionsHeading(0, 2)).toBe('Mentioned');
+    expect(mentionsHeading(1, 1)).toBe('People and things mentioned');
   });
 });

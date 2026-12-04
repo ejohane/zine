@@ -1,14 +1,19 @@
 /*
- * The bookmark page: what a card opens. The first screen is two columns (the item, and more from
- * its creator); below it the page is one column. The whole app takes the page's colour, which
- * comes from the creator's avatar (BookmarkPage.tsx), so the tokens are re-pointed at the root
- * while the page is open. Rules are in packages/next-design/DESIGN.md.
+ * The bookmark page: what a card opens. Laid out after the album and show pages of Apple Music
+ * and Podcasts, as the native page (2026-12-04): a hero (artwork, centred title with the creator
+ * under it, one meta line, one row of buttons, a two-line description) beside a hairline list
+ * (chapters, else more from the creator, then links and small facts), then a full-width darker
+ * band (people, more-from cards, at a glance, topics, your notes). Narrow pages stack the same
+ * parts in that order. With the page colour on, the whole app takes the creator's colour
+ * (BookmarkPage.tsx), so the tokens are re-pointed at the root while the page is open. Rules are
+ * in packages/next-design/DESIGN.md.
  */
 
 :root[data-bookmark] {
   color-scheme: dark;
   --bm-tint: #141416;
   --bm-band: rgb(0 0 0 / 0.24);
+  --bm-glow: rgb(255 255 255 / 0.1);
   --zn-color-canvas: var(--bm-tint);
   --zn-color-ink: #fff;
   --zn-color-muted: rgb(255 255 255 / 0.72);
@@ -35,6 +40,8 @@
   --bm-left: max(24px, env(safe-area-inset-left));
   --bm-right: max(48px, env(safe-area-inset-right));
   min-height: 100dvh;
+  /* The artwork's glow may reach past the page's sides; it never widens the page. */
+  overflow-x: clip;
   /* The page is drawn from the app's own colours. With the page colour on, the root block above
      re-points those at white on the creator's colour; with it off they are the usual theme. */
   --bm-muted: var(--zn-color-muted);
@@ -60,10 +67,11 @@
   color: var(--bm-muted);
 }
 .bm-left {
-  color: var(--zn-color-accent);
+  color: var(--zn-color-accent-text);
   font-weight: 700;
 }
 .bm-alert {
+  width: 100%;
   margin: 0;
   padding: 12px 16px;
   border-radius: var(--zn-radius-media);
@@ -71,79 +79,128 @@
   font: var(--zn-type-body);
 }
 
-/* ----- The first screen: two columns ----- */
+/* ----- The first screen: the hero beside its list ----- */
 .bm-top {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 40px 56px;
-  padding: 22px var(--bm-right) 44px var(--bm-left);
+  padding: 12px var(--bm-right) 44px var(--bm-left);
 }
 .bm-lead {
   flex: 1 1 250px;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 16px;
+  align-items: center;
 }
 .bm-side {
   flex: 1 1 250px;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  /* Level with the top of the picture beside it. */
-  padding-top: 4px;
-}
-.bm-side > * {
-  width: 100%;
-}
-.bm-side > .bm-outline {
-  width: auto;
-  margin-top: 6px;
+  gap: 36px;
 }
 
+/* The artwork: 16:9 across the column for a video or an article, a square for a podcast, smaller
+   than the column so the title stays near the top. Off, a rounded picture with a hairline edge. */
+.bm-art {
+  position: relative;
+  width: 100%;
+  margin: 4px 0 24px;
+}
+.bm-art--podcast {
+  width: min(100%, 380px);
+}
 .bm-picture {
   display: block;
   width: 100%;
-  margin-top: 4px;
+  aspect-ratio: 16 / 9;
   border-radius: var(--zn-radius-media);
   object-fit: cover;
-  aspect-ratio: 16 / 9;
+  outline: 1px solid var(--zn-color-line);
+  outline-offset: -1px;
 }
-.bm-picture--podcast {
-  max-width: 380px;
+.bm-art--podcast .bm-picture {
   aspect-ratio: 1;
 }
 .bm-picture--empty {
   background: var(--bm-fill);
 }
+/* With the page colour on there is no edge at all: the picture feathers out into the page colour
+   on every side, over a faint glow, so it sits in the page rather than on it. The fade is 16% of
+   the picture's shorter side (9% of a 16:9 picture's width). */
+:root[data-bookmark] .bm-art::before {
+  position: absolute;
+  inset: -20%;
+  background: radial-gradient(closest-side, var(--bm-glow), transparent);
+  content: '';
+}
+:root[data-bookmark] .bm-picture {
+  position: relative;
+  border-radius: 0;
+  outline: none;
+  --bm-feather-x: 9%;
+  -webkit-mask-image:
+    linear-gradient(
+      to right,
+      transparent,
+      #000 var(--bm-feather-x),
+      #000 calc(100% - var(--bm-feather-x)),
+      transparent
+    ),
+    linear-gradient(to bottom, transparent, #000 16%, #000 84%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(
+      to right,
+      transparent,
+      #000 var(--bm-feather-x),
+      #000 calc(100% - var(--bm-feather-x)),
+      transparent
+    ),
+    linear-gradient(to bottom, transparent, #000 16%, #000 84%, transparent);
+  mask-composite: intersect;
+}
+:root[data-bookmark] .bm-art--podcast .bm-picture {
+  --bm-feather-x: 16%;
+}
+
+/* Title, creator and facts, centred and modest beside the artwork: the title at the reading
+   size in the title token's bold and tracking at every width, the creator a step smaller and
+   regular with their picture to the left, then one muted line. */
+.bm-heading-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  margin-bottom: 20px;
+  text-align: center;
+}
 .bm-title {
-  margin: 10px 0 0;
-  font: 700 30px/1.05 var(--zn-font);
-  letter-spacing: -0.03em;
+  margin: 0;
+  font: 700 17px/1.25 var(--zn-font);
+  letter-spacing: var(--zn-tracking-title);
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
 .bm-creator {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 44px;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  font: 400 15px/1.3 var(--zn-font);
 }
-.bm-creator > span {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
+.bm-creator .bm-avatar {
+  width: 26px;
+  height: 26px;
 }
-.bm-creator strong {
-  font: 700 17px/1.2 var(--zn-font);
-  letter-spacing: -0.01em;
-}
-.bm-creator .bm-muted {
-  font: 400 13px/1.4 var(--zn-font);
+.bm-meta {
+  margin: 4px 0 0;
+  color: var(--bm-muted);
+  font: 600 13px/1.4 var(--zn-font);
 }
 .bm-avatar {
   width: 40px;
@@ -157,81 +214,73 @@
 .bm span.bm-avatar.bm-avatar {
   display: none;
 }
+
+/* Bookmark, the wide Open pill, finished: one centred row. */
 .bm-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-top: 6px;
-  max-width: 100%;
+  justify-content: center;
+  gap: 16px;
+  width: 100%;
+}
+.bm-actions + * {
+  margin-top: 20px;
+}
+.bm-actions + .bm-alert {
+  margin-top: 16px;
 }
 .bm-primary {
   display: inline-flex;
+  flex: 0 1 auto;
   align-items: center;
+  justify-content: center;
+  gap: 9px;
   height: 52px;
-  padding: 0 16px;
+  max-width: 260px;
+  padding: 0 22px;
   border-radius: var(--zn-radius-pill);
   background: var(--zn-color-ink);
-  /* The button's words take the page's colour, as in the mockups. */
+  /* The pill's word and mark take the page's colour. */
   color: var(--zn-color-canvas) !important;
   font: 700 16px/1 var(--zn-font);
   white-space: nowrap;
-  min-width: 0;
 }
-/* The button is roomy when there is room: these spacers add up to 14px a side, and give all of
-   it up before a single letter of the label is cut. */
-.bm-primary::before,
-.bm-primary::after {
-  flex: 0 1000 auto;
-  width: 14px;
-  content: '';
-}
-.bm-primary svg {
-  margin-right: 10px;
-}
-/* Only a place name too long for the column is cut short, rather than push the round buttons
-   onto another line. */
-.bm-primary span {
-  overflow: hidden;
-  line-height: 1.3;
-  text-overflow: ellipsis;
-}
-/* A service's mark sits in the button's one colour; YouTube's is wider than it is tall. */
+/* The mark sits in the pill's one colour; YouTube's is wider than it is tall. */
 .bm-mark__cut {
   fill: var(--zn-color-ink);
 }
 .bm .bm-mark {
-  width: 20px;
-  height: 20px;
+  width: 19px;
+  height: 19px;
 }
 .bm .bm-mark--wide {
-  width: 28px;
-  height: 28px;
-}
-.bm-primary--compact .bm-mark--wide {
-  width: 24px;
-  height: 24px;
-}
-/* The three dots sit in the page's top corner, clear of the main row of buttons. */
-.bm-top {
-  position: relative;
-}
-.bm-more {
-  position: absolute;
-  top: 22px;
-  right: var(--bm-right);
-  z-index: 1;
-}
-.bm-side > .bm-heading {
-  padding-right: 56px;
-}
-.bm-primary svg {
-  width: 18px;
-  height: 18px;
+  width: 26px;
+  height: 26px;
 }
 .bm-primary--compact {
   height: 44px;
-  padding: 0 10px;
+  gap: 8px;
+  padding: 0 16px;
   font-size: 14px;
+}
+.bm .bm-primary--compact .bm-mark {
+  width: 17px;
+  height: 17px;
+}
+.bm .bm-primary--compact .bm-mark--wide {
+  width: 22px;
+  height: 22px;
+}
+/* The three dots sit in the page's top corner, clear of the main row of buttons, in the page's
+   ink like every other control. */
+.bm-more {
+  position: absolute;
+  top: 12px;
+  right: var(--bm-right);
+  z-index: 1;
+}
+.bm-side > :first-child .bm-heading {
+  padding-right: 56px;
 }
 .bm-round {
   display: inline-flex;
@@ -248,16 +297,13 @@
   width: 52px;
   height: 52px;
 }
-.bm-round--line {
-  border: 1px solid var(--zn-color-outline);
-  background: transparent;
-}
 .bm-round[aria-pressed='true'] {
   background: var(--zn-color-ink);
   color: var(--zn-color-canvas);
 }
 .bm-round:disabled,
-.bm-outline:disabled {
+.bm-outline:disabled,
+.bm-pill:disabled {
   opacity: 0.5;
 }
 .bm-outline {
@@ -271,20 +317,80 @@
   color: var(--zn-color-ink);
   font: 600 14px/1 var(--zn-font);
 }
-.bm-actions .bm-outline {
-  height: 52px;
-  padding: 0 22px;
-  font-size: 15px;
-}
-.bm-text-button {
+/* A small capsule with a mark and a word (Save, Finish); its target is 44 high, the capsule 30. */
+.bm-pill {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   min-height: 44px;
+  padding: 0 14px;
   color: var(--zn-color-ink);
-  font: 700 14px/1 var(--zn-font);
+  font: var(--zn-type-label);
 }
-.bm-summary {
-  margin: 8px 0 0;
+.bm-pill::after {
+  position: absolute;
+  inset: 7px 0;
+  z-index: -1;
+  border-radius: var(--zn-radius-pill);
+  background: var(--bm-fill);
+  content: '';
+}
+.bm .bm-pill svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 3;
+}
+
+/* The description: two muted lines at the body size, whether cut short or shown whole. Cut, MORE
+   ends the second line over a fade into the page colour; it is never drawn over the words. */
+.bm-hero-about {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  width: 100%;
+}
+.bm-hero-about__cut {
+  position: relative;
+  width: 100%;
+}
+.bm-hero-about__words {
+  width: 100%;
+  margin: 0;
   color: var(--bm-muted);
-  font: 400 15px/1.5 var(--zn-font);
+  font: 400 15px/1.6 var(--zn-font);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.bm-hero-about__words--short {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.bm-hero-about__toggle {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0 0 6px;
+  color: var(--zn-color-ink);
+  font: var(--zn-type-label);
+  text-align: right;
+}
+.bm-hero-about__toggle--inline {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: flex-end;
+  /* The 44 target reaches up over the words; only the second line's end is covered. */
+  min-height: 44px;
+  padding-left: 50px;
+  line-height: 24px;
+  background: linear-gradient(to right, transparent, var(--zn-color-canvas) 44px);
+  background-size: 100% 24px;
+  background-position: bottom;
+  background-repeat: no-repeat;
 }
 
 /* ----- A post, in Zine's own style: the author, the words as written, the pictures whole ----- */
@@ -321,8 +427,8 @@
 }
 .bm-post__headline {
   margin: 4px 0 0;
-  font: 700 24px/1.1 var(--zn-font);
-  letter-spacing: -0.03em;
+  font: 700 17px/1.25 var(--zn-font);
+  letter-spacing: var(--zn-tracking-title);
   text-wrap: balance;
 }
 .bm-post__text {
@@ -407,87 +513,15 @@ span.bm-post__picture {
 .bm-post--context .bm-post__picture {
   max-height: 260px;
 }
-.bm-posts + .bm-actions {
-  margin-top: 10px;
+.bm-posts {
+  margin-bottom: 24px;
 }
 
-/* ----- More from this creator ----- */
+/* ----- Sections: beside the hero, and on the band below ----- */
 .bm-heading {
-  margin: 0 0 8px;
+  margin: 0;
   font: var(--zn-type-title);
   letter-spacing: var(--zn-tracking-title);
-}
-.bm-group h3 {
-  margin: 0;
-  padding: 18px 0 8px;
-  border-top: 1px solid var(--bm-rule);
-  color: var(--bm-muted);
-  font: var(--zn-type-label);
-}
-.bm-rows {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.bm-rows li {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  border-top: 1px solid var(--bm-rule);
-}
-.bm-rows a {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 14px;
-  min-width: 0;
-  padding: 11px 0;
-}
-.bm-rows li[data-finished='true'] a {
-  opacity: 0.6;
-}
-.bm-row__picture {
-  width: 104px;
-  height: 58px;
-  flex: none;
-  border-radius: 8px;
-  object-fit: cover;
-}
-.bm-row__picture--podcast {
-  width: 58px;
-}
-.bm-row__text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-.bm-row__text strong {
-  display: -webkit-box;
-  overflow: hidden;
-  font: 600 15px/1.2 var(--zn-font);
-  letter-spacing: -0.01em;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-.bm-row__text span {
-  color: var(--bm-muted);
-  font: var(--zn-type-meta);
-}
-
-/* ----- Below the first screen: one column ----- */
-.bm-below {
-  padding: 56px var(--bm-right) 72px var(--bm-left);
-  background: var(--bm-band, color-mix(in srgb, var(--zn-color-ink) 5%, transparent));
-}
-.bm-column {
-  display: flex;
-  flex-direction: column;
-  gap: 56px;
-  width: 100%;
-  max-width: 920px;
-  margin: 0 auto;
 }
 .bm-section {
   display: flex;
@@ -499,27 +533,21 @@ span.bm-post__picture {
 .bm-section > * {
   max-width: 100%;
 }
-.bm-section .bm-heading {
-  margin: 0;
+.bm-side .bm-section {
+  gap: 4px;
 }
-.bm-side .bm-section + .bm-section {
-  margin-top: 28px;
+.bm-side .bm-section > .bm-outline {
+  margin-top: 12px;
 }
 .bm-prose {
-  max-width: 66ch;
+  max-width: 620px;
   margin: 0;
   font: var(--zn-type-reading);
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
-.bm-prose:not(.bm-prose--full) {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 8;
-}
-.bm-prose--full {
-  font: 400 15px/1.55 var(--zn-font);
+.bm-side .bm-prose {
+  margin-top: 8px;
 }
 .bm-chips {
   display: flex;
@@ -535,65 +563,116 @@ span.bm-post__picture {
   background: var(--bm-fill);
   font: 600 13px/1.3 var(--zn-font);
 }
+
+/* More from the creator: rows on hairlines, never boxes. The date line and bold title, then the
+   row's one action, on the left; the picture on the right. */
+.bm-siblings {
+  width: 100%;
+}
+.bm-group {
+  width: 100%;
+}
+.bm-group h3 {
+  margin: 0;
+  padding: 20px 0 2px;
+  color: var(--bm-muted);
+  font: var(--zn-type-label);
+}
+.bm-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bm-rows li {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--bm-rule);
+}
+.bm-rows li[data-finished='true'] {
+  opacity: 0.6;
+}
+.bm-row__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.bm-row__text > a {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 44px;
+}
+.bm-row__text > a span {
+  order: -1;
+  overflow: hidden;
+  color: var(--bm-muted);
+  font: 400 13px/1.3 var(--zn-font);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bm-row__text > a strong {
+  display: -webkit-box;
+  overflow: hidden;
+  font: 700 16px/1.25 var(--zn-font);
+  letter-spacing: -0.01em;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.bm-row__text .bm-pill {
+  margin: -7px 0;
+}
+.bm-row__picture {
+  display: block;
+  width: calc(80px * 16 / 9);
+  height: 80px;
+  flex: none;
+  border-radius: 8px;
+  outline: 1px solid var(--bm-rule);
+  outline-offset: -1px;
+  object-fit: cover;
+}
+.bm-row__picture--podcast {
+  width: 80px;
+}
+
 .bm-chapters {
   width: 100%;
   margin: 0;
   padding: 0;
   list-style: none;
-  columns: 2 300px;
-  column-gap: 40px;
-}
-.bm-chapters li {
-  break-inside: avoid;
-  border-top: 1px solid var(--bm-rule);
 }
 .bm-chapters li > * {
   display: flex;
   align-items: baseline;
-  gap: 16px;
-  padding: 12px 0;
-  font: 500 15px/1.3 var(--zn-font);
-  letter-spacing: -0.01em;
+  gap: 12px;
+  min-height: 44px;
+  padding: 13px 0 0;
 }
 .bm-chapters__time {
-  width: 56px;
+  width: 60px;
   flex: none;
   color: var(--bm-muted);
-  font: 600 13px/1.3 var(--zn-font);
+  font: 400 14px/1.3 var(--zn-font);
   font-variant-numeric: tabular-nums;
+  text-align: right;
 }
-.bm-people {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-  gap: 20px;
-  width: 100%;
-  margin: 6px 0 0;
-  padding: 0;
-  list-style: none;
+/* The rule runs under the title only, so the times stand clear. */
+.bm-chapters__title {
+  flex: 1;
+  min-width: 0;
+  padding-bottom: 13px;
+  border-bottom: 1px solid var(--bm-rule);
+  font: 400 16px/1.3 var(--zn-font);
 }
-.bm-people li {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  font: 700 15px/1.2 var(--zn-font);
-  text-align: center;
-}
-.bm-people__face {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 88px;
-  height: 88px;
-  border-radius: 50%;
-  background: var(--bm-fill);
-  font: 700 28px/1 var(--zn-font);
-  letter-spacing: -0.03em;
-}
+
 .bm-links {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
-  column-gap: 40px;
   width: 100%;
   margin: 0;
   padding: 0;
@@ -604,7 +683,8 @@ span.bm-post__picture {
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 0;
+  min-height: 44px;
+  padding: 13px 0;
   border-bottom: 1px solid var(--bm-rule);
 }
 .bm-links strong {
@@ -615,6 +695,166 @@ span.bm-post__picture {
   flex: none;
   color: var(--bm-muted);
   font: 400 13px/1.3 var(--zn-font);
+}
+
+/* How it arrived and where it is, and the source, small and muted under the list. */
+.bm-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  color: var(--bm-muted);
+  font: 400 13px/1.4 var(--zn-font);
+}
+.bm-foot a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  font: 600 13px/1 var(--zn-font);
+}
+.bm .bm-foot svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* ----- Below: a full-width darker band. Rows that scroll sideways run to the page's edges;
+   everything else keeps the page's margins. ----- */
+.bm-below {
+  display: flex;
+  flex-direction: column;
+  gap: 44px;
+  padding: 48px 0 72px;
+  background: var(--bm-band, color-mix(in srgb, var(--zn-color-ink) 5%, transparent));
+}
+.bm-below > .bm-section {
+  padding: 0 var(--bm-right) 0 var(--bm-left);
+}
+.bm-below > .bm-section--wide {
+  gap: 16px;
+  padding: 0;
+}
+.bm-section--wide > .bm-heading {
+  padding: 0 var(--bm-right) 0 var(--bm-left);
+}
+.bm-people,
+.bm-cards {
+  display: flex;
+  gap: 24px;
+  width: 100%;
+  margin: 0;
+  padding: 0 var(--bm-right) 4px var(--bm-left);
+  overflow-x: auto;
+  list-style: none;
+  scroll-padding: 0 var(--bm-right) 0 var(--bm-left);
+  scrollbar-width: none;
+}
+.bm-people::-webkit-scrollbar,
+.bm-cards::-webkit-scrollbar {
+  display: none;
+}
+
+/* People as circles, the item's creator with their picture, each with a role under the name. */
+.bm-people {
+  --bm-face: 128px;
+}
+.bm-people li {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  width: calc(var(--bm-face) + 12px);
+  text-align: center;
+}
+.bm-people__face {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--bm-face);
+  height: var(--bm-face);
+  margin-bottom: 10px;
+  border-radius: 50%;
+  background: linear-gradient(
+    color-mix(in srgb, var(--zn-color-ink) 20%, transparent),
+    color-mix(in srgb, var(--zn-color-ink) 9%, transparent)
+  );
+  font: 700 calc(var(--bm-face) * 0.36) / 1 var(--zn-font);
+  letter-spacing: -0.01em;
+}
+:root[data-bookmark] .bm-people__face {
+  background: linear-gradient(rgb(255 255 255 / 0.3), rgb(255 255 255 / 0.14));
+}
+.bm-people__face--picture {
+  border: 1px solid var(--zn-color-line);
+  object-fit: cover;
+}
+.bm span.bm-people__face--picture {
+  background: var(--bm-fill);
+}
+.bm-people__name {
+  display: -webkit-box;
+  overflow: hidden;
+  font: 500 15px/1.25 var(--zn-font);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.bm-people__role {
+  margin-top: 2px;
+  color: var(--bm-muted);
+  font: 400 13px/1.3 var(--zn-font);
+}
+
+/* More from the creator as cards, when chapters took the list beside the hero. */
+.bm-cards {
+  gap: 16px;
+}
+.bm-cards li {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: 240px;
+}
+.bm-cards li[data-finished='true'] {
+  opacity: 0.6;
+}
+.bm-cards a {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+}
+.bm-card__picture {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  outline: 1px solid var(--bm-rule);
+  outline-offset: -1px;
+  background: var(--bm-fill);
+  object-fit: cover;
+}
+.bm-card__picture--podcast {
+  aspect-ratio: 1;
+}
+.bm-cards strong {
+  display: -webkit-box;
+  overflow: hidden;
+  font: 600 15px/1.25 var(--zn-font);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.bm-cards a span {
+  color: var(--bm-muted);
+  font: 400 13px/1.3 var(--zn-font);
+}
+.bm-cards .bm-pill {
+  margin: -7px 0;
+}
+
+.bm-notes-section {
+  max-width: calc(620px + var(--bm-left) + var(--bm-right));
 }
 .bm-notes {
   display: grid;
@@ -654,27 +894,6 @@ span.bm-post__picture {
 }
 .bm-note textarea::placeholder {
   color: var(--bm-muted);
-}
-.bm-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-top: 20px;
-  border-top: 1px solid var(--bm-rule);
-  font: 400 13px/1.4 var(--zn-font);
-}
-.bm-foot a {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  font: 600 14px/1 var(--zn-font);
-}
-.bm-foot svg {
-  width: 16px;
-  height: 16px;
 }
 
 /* ----- After scrolling: the top collapses to a bar ----- */
@@ -749,27 +968,22 @@ span.bm-post__picture {
     --bm-right: max(24px, env(safe-area-inset-right));
   }
   .bm-top {
-    gap: 32px 40px;
+    gap: 40px;
   }
-  .bm-title {
-    font-size: 26px;
-  }
-  .bm-post__headline {
-    font-size: 22px;
-  }
+  /* Narrow lists keep room for the titles: pictures a step smaller. */
   .bm-row__picture {
-    width: 80px;
-    height: 45px;
+    width: calc(64px * 16 / 9);
+    height: 64px;
   }
   .bm-row__picture--podcast {
-    width: 45px;
+    width: 64px;
   }
 }
-/* Two narrow columns (an upright small tablet): the row of buttons is a size smaller so the
-   label still fits whole. */
+/* Two narrow columns (an upright small tablet): the row of buttons is a size smaller so it fits
+   the column whole. */
 @media (min-width: 588px) and (max-width: 760px) {
   .bm-actions {
-    gap: 8px;
+    gap: 12px;
   }
   .bm-actions .bm-round--large {
     width: 44px;
@@ -777,15 +991,8 @@ span.bm-post__picture {
   }
   .bm-primary {
     height: 44px;
-    padding: 0 12px;
-    font-size: 14px;
-  }
-  .bm .bm-primary .bm-mark--wide {
-    width: 24px;
-    height: 24px;
-  }
-  .bm-primary svg {
-    margin-right: 8px;
+    padding: 0 18px;
+    font-size: 15px;
   }
 }
 @media (max-width: 587px) {
@@ -793,21 +1000,28 @@ span.bm-post__picture {
     --bm-left: max(16px, env(safe-area-inset-left));
     --bm-right: max(16px, env(safe-area-inset-right));
   }
-  .bm-side {
-    padding-top: 0;
-  }
   /* One column: the three dots move up beside the menu button rather than sit on the picture. */
   .bm-more {
     top: -44px;
   }
   .bm-actions {
-    gap: 8px;
+    gap: 12px;
   }
-  .bm-primary {
-    padding: 0 12px;
+  .bm-art--podcast {
+    width: min(100%, 300px);
   }
-  .bm-side > .bm-heading {
+  .bm-side > :first-child .bm-heading {
     padding-right: 0;
+  }
+  .bm-below {
+    padding-top: 36px;
+  }
+  .bm-people {
+    --bm-face: 96px;
+    gap: 16px;
+  }
+  .bm-cards li {
+    width: 200px;
   }
   .bm-bar__picture {
     display: none;

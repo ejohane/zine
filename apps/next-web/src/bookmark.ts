@@ -119,14 +119,143 @@ const services: Record<string, string> = {
 };
 
 /**
- * What the main button says: "Open in YouTube" for a service with a name, as in the native app
- * (Erik asked for this over "Watch on…", 2026-12-02), "Open example.com" for any other site.
+ * Where the main button opens, for screen readers: "Open in YouTube" for a service with a name,
+ * "Open example.com" for any other site. The button itself reads only "Open" beside the
+ * platform's mark (`sourceMark`), as the native page does since 2026-12-04.
  */
 export function actionLabel(platform: string, url: string) {
   const service = services[platform];
   if (service) return `Open in ${service}`;
   const host = hostOf(url);
   return host ? `Open ${host}` : 'Open';
+}
+
+/** The main button's one word; its mark says where it opens. */
+export const OPEN_TITLE = 'Open';
+
+export type SourceMark =
+  | 'youtube'
+  | 'spotify'
+  | 'x'
+  | 'substack'
+  | 'apple-podcasts'
+  | 'overcast'
+  | 'pocket-casts'
+  | 'web';
+
+/**
+ * The platform's mark beside the main button's "Open": YouTube, Spotify, X and Substack have
+ * their own marks; Apple Podcasts, Overcast and Pocket Casts get a symbol; any other site a
+ * compass. Known by the item's platform, else by its link's host (as the native page).
+ */
+export function sourceMark(platform: string, url: string): SourceMark {
+  if (platform === 'youtube' || platform === 'spotify' || platform === 'x') return platform;
+  if (platform === 'substack') return 'substack';
+  const host = hostOf(url).toLowerCase();
+  const on = (domain: string) => host === domain || host.endsWith('.' + domain);
+  if (on('youtube.com') || host === 'youtu.be') return 'youtube';
+  if (on('spotify.com')) return 'spotify';
+  if (['x.com', 'twitter.com', 'mobile.twitter.com'].includes(host)) return 'x';
+  if (on('substack.com')) return 'substack';
+  if (host === 'podcasts.apple.com') return 'apple-podcasts';
+  if (host === 'overcast.fm') return 'overcast';
+  if (host === 'pca.st' || host === 'pocketcasts.com') return 'pocket-casts';
+  return 'web';
+}
+
+/** The hero's description: `short` cut to two lines, `full` (when longer) shown on MORE. */
+export type HeroDescription = { short: string; full?: string; isSummary: boolean };
+
+/**
+ * The description under the hero's buttons, from one source so the page never says the same
+ * thing twice: the creator's description prose when there is some, else Zine's summary.
+ */
+export function heroDescription(about: string, fullDescription?: string, summary?: string) {
+  if (about) return { short: about, full: fullDescription, isSummary: false } as HeroDescription;
+  if (summary) return { short: summary, isSummary: true } as HeroDescription;
+  return undefined;
+}
+
+export type PageSection =
+  | 'chapters'
+  | 'siblings'
+  | 'links'
+  | 'glance'
+  | 'topics'
+  | 'facts'
+  | 'people'
+  | 'siblingCards'
+  | 'notes';
+
+/**
+ * Which parts sit beside the hero (below it on a narrow page) and which on the full-width band
+ * below, in order. Beside: chapters when the item has them, else more from the creator, then the
+ * description's links, then the small facts; with neither a list nor links, the glance and
+ * topics move up beside the hero. Band: people, "More from" as cards when chapters took the
+ * list, the glance, topics, and your notes last.
+ */
+export function pageSections(page: {
+  chapters: boolean;
+  siblings: boolean;
+  links: boolean;
+  glance: boolean;
+  topics: boolean;
+  mentions: boolean;
+}) {
+  const side: PageSection[] = [];
+  if (page.chapters) side.push('chapters');
+  else if (page.siblings) side.push('siblings');
+  if (page.links) side.push('links');
+  if (!side.length) {
+    if (page.glance) side.push('glance');
+    if (page.topics) side.push('topics');
+  }
+  side.push('facts');
+  const band: PageSection[] = [];
+  if (page.mentions) band.push('people');
+  if (page.chapters && page.siblings) band.push('siblingCards');
+  if (page.glance && !side.includes('glance')) band.push('glance');
+  if (page.topics && !side.includes('topics')) band.push('topics');
+  band.push('notes');
+  return { side, band };
+}
+
+export type Mention = { name: string; initials: string; role: string; isCreator: boolean };
+
+const sameName = (a: string, b: string) =>
+  a.localeCompare(b, undefined, { sensitivity: 'base' }) === 0;
+
+/**
+ * The people and things mentioned, people first, each with the line under its circle: the
+ * item's own creator by what they do on it (Host, Creator, Author), anyone else as mentioned, a
+ * thing by its kind ("Company"). The creator is marked so their circle can show their picture.
+ */
+export function mentions(
+  entities: { name: string; kind?: string }[],
+  creator: string | undefined,
+  kind: BookmarkKind
+): Mention[] {
+  const isPerson = (entity: { kind?: string }) => entity.kind?.trim().toLowerCase() === 'person';
+  const ordered = [...entities.filter(isPerson), ...entities.filter((entity) => !isPerson(entity))];
+  return ordered.map((entity) => {
+    const isCreator = isPerson(entity) && !!creator && sameName(creator, entity.name);
+    const entityKind = entity.kind?.trim().toLowerCase();
+    const words = entityKind?.replaceAll('_', ' ');
+    const role = isPerson(entity)
+      ? isCreator
+        ? { podcast: 'Host', video: 'Creator', article: 'Author', post: 'Author' }[kind]
+        : 'Mentioned'
+      : words
+        ? words[0]!.toUpperCase() + words.slice(1)
+        : 'Mentioned';
+    return { name: entity.name, initials: initials(entity.name), role, isCreator };
+  });
+}
+
+export function mentionsHeading(people: number, things: number) {
+  if (people && !things) return 'People';
+  if (things && !people) return 'Mentioned';
+  return 'People and things mentioned';
 }
 
 export function initials(name: string) {
