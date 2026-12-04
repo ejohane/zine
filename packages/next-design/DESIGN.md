@@ -195,6 +195,15 @@ much empty space, one big thing, a short list beside it. It replaces the bento a
 - **Tabs.** All, Articles, Videos, Podcasts, Posts and Inbox, the chosen one ink on canvas
   flipped. No page heading. (They carried counts until Erik asked for names only on 28 Nov
   2026; they are 16px apart since 4 Dec 2026, as on iOS.)
+- **The tabs float (4 Dec 2026).** After an Apple Health screenshot Erik asked for the tabs
+  "spaced out more", with transparency and "spaced out more from the top", and no solid bar.
+  Each tab is its own frosted pill (blur and saturation over the bubble colour at 78%, a faint
+  outline, a soft shadow); the row stays at the top of the page column, beside the sidebar,
+  while the page scrolls under it, and a soft frosted fade at the very top keeps text under the
+  pills quiet. The pills sit 28px from the top and 20px apart on wide screens (16px elsewhere;
+  on upright screens 16px below the menu button, which still scrolls away). The chosen tab stays
+  solid ink so it reads over any picture. Without `backdrop-filter`, or with reduced
+  transparency, the tabs are solid bubble and the fade solid canvas. Library's tabs match.
 - **Navigation is a quiet icon rail** on the left that expands to a labelled sidebar and
   remembers the choice. It sits on the page with no dividing line or panel: muted items, the
   current one marked by an orange icon (and by weight when expanded), Save as a small orange

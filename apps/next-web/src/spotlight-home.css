@@ -55,16 +55,62 @@
 }
 
 /* ----- Filters ----- */
-/* The row runs to both page edges and scrolls sideways when the tabs do not fit; the auto margins
-   on its ends centre it when they do, without hiding the first tab when they do not. */
+/* Separate floating pills with no strip behind them, after Apple Health (Erik, 2026-12-04): the
+   row stays at the top of the page column while the page scrolls under it, each tab is its own
+   frosted glass, and a soft frosted fade at the very top keeps text under the pills quiet.
+   The row runs to both page edges and scrolls sideways when the tabs do not fit; the auto margins
+   on its ends centre it when they do, without hiding the first tab when they do not. Its own box
+   is transparent and lets clicks through between the pills; the padding above and below keeps
+   the pills' shadows and focus rings from being clipped by the sideways scroller. */
+.destination-shell .page {
+  /* Where the row's box sticks; the pills sit 8px lower. On upright screens the unpinned menu
+     button scrolls away above it. */
+  --sp-tabs-stick: calc(4px + env(safe-area-inset-top));
+}
+@media (min-width: 720px) and (orientation: landscape) {
+  .destination-shell .page {
+    /* The same as the page's top padding, so the row does not move when it starts to stick:
+       the pills sit 28px from the top, a little over half their height. */
+    --sp-tabs-stick: calc(20px + env(safe-area-inset-top));
+  }
+}
 .sp-tabs {
+  position: sticky;
+  top: var(--sp-tabs-stick);
+  z-index: 5;
   display: flex;
-  /* Spread out a little, as on iOS (Erik, 2026-12-03). */
+  /* Spread out, as on iOS (Erik, 2026-12-03; 20px on wide screens since 2026-12-04). */
   gap: 16px;
-  margin: 0 calc(-1 * var(--page-right)) 40px calc(-1 * var(--page-left));
-  padding-inline: var(--page-left) var(--page-right);
+  margin: 0 calc(-1 * var(--page-right)) 24px calc(-1 * var(--page-left));
+  padding: 8px var(--page-right) 16px var(--page-left);
   overflow-x: auto;
   scrollbar-width: none;
+  pointer-events: none;
+}
+.sp-tabs > * {
+  pointer-events: auto;
+}
+/* The frosted fade at the top of the page column (beside the sidebar, never over it). It takes
+   no room in the page and only shows once something scrolls under it. */
+.destination-shell .page:has(> .sp-tabs)::before {
+  content: '';
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: block;
+  height: calc(var(--sp-tabs-stick) + 44px);
+  margin: calc(-1 * var(--sp-tabs-stick)) calc(-1 * var(--page-right))
+    calc(-1 * (var(--sp-tabs-stick) + 44px) + var(--sp-tabs-stick)) calc(-1 * var(--page-left));
+  background: color-mix(in srgb, var(--zn-color-canvas) 72%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent);
+  mask-image: linear-gradient(to bottom, #000 45%, transparent);
+  pointer-events: none;
+}
+/* Keyboard focus never lands under the floating row. */
+:root:has(.destination-shell .page:not([hidden]) > .sp-tabs) {
+  scroll-padding-top: 104px;
 }
 .sp-tabs > :first-child {
   margin-left: auto;
@@ -81,11 +127,36 @@
   flex: none;
   gap: 10px;
   height: 48px;
-  padding: 0 18px 0 14px;
+  padding: 0 20px 0 16px;
+  border: 1px solid color-mix(in srgb, var(--zn-color-outline) 55%, transparent);
   border-radius: var(--zn-radius-bubble);
-  background: var(--zn-color-bubble);
+  background: color-mix(in srgb, var(--zn-color-bubble) 78%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+  box-shadow: 0 4px 14px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.4));
   color: var(--zn-color-ink);
   text-align: start;
+}
+/* No frosted glass: solid tabs and a solid fade. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .sp-tabs button {
+    background: var(--zn-color-bubble);
+  }
+  .destination-shell .page:has(> .sp-tabs)::before {
+    background: var(--zn-color-canvas);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .sp-tabs button {
+    background: var(--zn-color-bubble);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .destination-shell .page:has(> .sp-tabs)::before {
+    background: var(--zn-color-canvas);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 .sp-tabs button svg {
   width: 20px;
@@ -106,7 +177,9 @@
   font: 600 14px/1 var(--zn-font);
 }
 /* Ink on canvas, flipped: the raised colour is the same as the tab's own at night. */
+/* Solid, so the chosen tab stays unmistakable over any picture. */
 .sp-tabs button[aria-pressed='true'] {
+  border-color: var(--zn-color-ink);
   background: var(--zn-color-ink);
   color: var(--zn-color-canvas);
 }
@@ -509,7 +582,12 @@
     --page-right: max(24px, env(safe-area-inset-right));
   }
   .sp-tabs {
-    margin-bottom: 28px;
+    margin-bottom: 12px;
+  }
+}
+@media (min-width: 1100px) and (orientation: landscape) {
+  .sp-tabs {
+    gap: 20px;
   }
 }
 @media (max-width: 520px) {

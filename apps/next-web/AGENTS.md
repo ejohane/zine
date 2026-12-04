@@ -19,6 +19,13 @@ legacy web app as part of these experiments.
   Rail tiles keep fixed room for a three-line title, the creator, one line of description and
   the footer, so every tile is one height with nothing cut off (`cards.css`). Filter tabs are
   16px apart.
+- The filter tabs float (2026-12-04, Erik after an Apple Health screenshot: "spaced out more",
+  "they do have transparency, and they're also spaced out more from the top"): separate frosted
+  pills that stay at the top of the page column while Home scrolls under them, with no strip
+  behind them, only a soft frosted fade at the very top; 28px from the top and 20px apart on
+  wide screens, 16px apart elsewhere; the chosen tab stays solid ink. Solid tabs when the browser
+  has no `backdrop-filter` or the reader asks for reduced transparency. Library uses the same
+  tabs and floats them too. The upright menu button stays unpinned above them and scrolls away.
 - The format filters are tabs with names only (`LibraryTabs.tsx`); Erik asked on 2026-11-28 for
   no counts there or beside the Inbox rail. Home also draws its cards at a 0.88 type scale
   (`TYPE_SCALE` in `SpotlightHome.tsx`) and pins the list rows' footer to the bottom of the row, 20px below the text. Navigation is an icon rail by default that expands to a labelled sidebar (no
