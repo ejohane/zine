@@ -72,9 +72,12 @@ export type HomeCard = {
 };
 export type HomeSection = {
   id: string;
-  kind: 'resume' | 'recent' | 'collection' | 'missed';
+  /** Clients show kinds they do not know yet as edited sections. */
+  kind: 'resume' | 'recent' | 'collection' | 'missed' | (string & {});
   title: string;
   cards: HomeCard[];
+  /** On a collection: how many more of its cards wait to fill a finished card's slot. Not shown. */
+  backlog?: number;
 };
 export type Home = {
   editionId: string | null;

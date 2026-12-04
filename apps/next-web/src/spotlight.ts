@@ -51,9 +51,18 @@ const missedSection = (home: Home | undefined) =>
  */
 export const missedCards = (home: Home | undefined) => cards(missedSection(home)?.cards ?? []);
 
+/** The missed rail's heading when the API sends no title. */
+export const MISSED_TITLE = 'The ones that got away';
+
 /** The missed rail's heading: the API's title, or "The ones that got away" without one. */
 export const missedTitle = (home: Home | undefined) =>
-  missedSection(home)?.title.trim() || 'The ones that got away';
+  missedSection(home)?.title.trim() || MISSED_TITLE;
+
+/** The first item with a picture is the big card; the rest are its rows. */
+const spreadOf = (group: readonly CardItem[]): Spread => {
+  const hero = group.find((item) => item.picture) ?? group[0]!;
+  return { hero, rows: group.filter((item) => item !== hero) };
+};
 
 /**
  * Groups of four, in order. The first item with a picture in each group is its big card; the
@@ -61,10 +70,207 @@ export const missedTitle = (home: Home | undefined) =>
  */
 export function toSpreads(items: readonly CardItem[]): Spread[] {
   const spreads: Spread[] = [];
-  for (let start = 0; start < items.length; start += 4) {
-    const group = items.slice(start, start + 4);
-    const hero = group.find((item) => item.picture) ?? group[0]!;
-    spreads.push({ hero, rows: group.filter((item) => item !== hero) });
-  }
+  for (let start = 0; start < items.length; start += 4)
+    spreads.push(spreadOf(items.slice(start, start + 4)));
   return spreads;
+}
+
+/**
+ * A section's cards as blocks of a big card and up to four rows: up to five cards make one block;
+ * more are split into as few blocks as that allows, as evenly as possible, the first blocks taking
+ * the extra card.
+ */
+export function sectionBlocks(items: readonly CardItem[]): Spread[] {
+  if (!items.length) return [];
+  const count = Math.ceil(items.length / 5);
+  const blocks: Spread[] = [];
+  let start = 0;
+  for (let block = 0; block < count; block += 1) {
+    const size = Math.floor(items.length / count) + (block < items.length % count ? 1 : 0);
+    blocks.push(spreadOf(items.slice(start, start + size)));
+    start += size;
+  }
+  return blocks;
+}
+
+/**
+ * A block as placed on the page. `index` counts blocks from the top of the page, so the big card
+ * swaps sides from one block to the next across sections. Its key comes from the data only.
+ */
+export interface HomeBlock {
+  key: string;
+  spread: Spread;
+  index: number;
+}
+
+/** One element of the Home page, top to bottom. */
+export type HomeElement =
+  /** A heading over a sideways rail of tiles: the inbox, Recently opened, The ones that got away. */
+  | {
+      type: 'rail';
+      key: string;
+      rail: 'inbox' | 'resume' | 'missed';
+      title: string;
+      cards: CardItem[];
+    }
+  /** A heading over one or more blocks: Just saved, an edition's collection. */
+  | { type: 'section'; key: string; title: string; blocks: HomeBlock[] }
+  /** A block of the open saves; `heading` titles the first block of the tail. */
+  | { type: 'block'; key: string; block: HomeBlock; heading?: string };
+
+/** The heading over the open saves that follow an edition's sections. */
+export const TAIL_TITLE = 'Everything else';
+/** The resume rail's heading when the API sends no title. */
+export const RECENTLY_OPENED_TITLE = 'Recently opened';
+/** A rail of waiting or missed things shows once it has this many cards. */
+const RAIL_MINIMUM = 3;
+
+/** Every card an element shows. */
+export const elementCards = (element: HomeElement): CardItem[] =>
+  element.type === 'rail'
+    ? element.cards
+    : (element.type === 'section' ? element.blocks : [element.block]).flatMap((block) => [
+        block.spread.hero,
+        ...block.spread.rows,
+      ]);
+
+/**
+ * The whole Home page, top to bottom, as `apps/ios` composes it (`NextHomeFeed.page`); keep the
+ * two in step. Pure: the same input gives the same elements, order and keys.
+ *
+ * Under "Home", when Home has an edition (at least one `collection` section), the page is (Erik,
+ * 3 Dec 2026: sideways lists for the inbox, recently opened and the ones that got away, edited
+ * sections in the Spotlight layout between them, biased towards recency): the inbox rail; the
+ * first half of the Spotlight sections (every section but `resume` and `missed`, in the API's
+ * order); the `resume` rail ("Recently opened"); the rest of the Spotlight sections; the `missed`
+ * rail; then "Everything else": the open saves not shown above, in blocks of four. Absent rails
+ * are left out. Without an edition, and under the format filters, it is the open saves in blocks
+ * of four as before, with the inbox rail after the first block and the missed rail after the
+ * third (or the last, when there are fewer).
+ *
+ * `waiting` is the inbox rail's cards (`inboxCards`). Unlike iOS the inbox claims its cards
+ * first: something bookmarked from the rail this visit keeps its place there, even once Home
+ * lists it among the saves. `adjust` is applied to every card placed in a block before its big
+ * card is chosen (Home uses it for the real shape of post pictures).
+ */
+export function homePage(
+  home: Home | undefined,
+  library: RemoteItem[],
+  waiting: CardItem[],
+  section: Section,
+  adjust: (item: CardItem) => CardItem = (item) => item
+): HomeElement[] {
+  if (section !== 'Home' || !home?.sections.some((s) => s.kind === 'collection'))
+    return feedPage(home, library, waiting, section, adjust);
+  const used = new Set<string>();
+  const keys = new Set<string>();
+  const elements: HomeElement[] = [];
+  if (waiting.length >= RAIL_MINIMUM) {
+    elements.push({ type: 'rail', key: 'inbox', rail: 'inbox', title: 'Inbox', cards: waiting });
+    for (const item of waiting) used.add(item.id);
+  }
+  let blockIndex = 0;
+  const recentlyOpened: HomeElement[] = [];
+  const gotAway: HomeElement[] = [];
+  const spotlight: HomeElement[] = [];
+  // Cards are claimed in the API's order, so a card the server (wrongly) sent twice stays in the
+  // section the API put first; the page then shows each card once.
+  for (const source of home.sections) {
+    const seen = new Set<string>();
+    const sectionCards = cards(source.cards).filter((item) => {
+      if (used.has(item.id) || seen.has(item.id)) return false;
+      seen.add(item.id);
+      return true;
+    });
+    const first = sectionCards[0];
+    // A collection needs two cards, as the API has it; one can fall to a single card here when
+    // the other was just finished and Home has not been read again yet. Its last card then stays
+    // free for the tail.
+    if (!first || (source.kind === 'collection' && sectionCards.length < 2)) continue;
+    if (source.kind === 'missed' && sectionCards.length < RAIL_MINIMUM) continue;
+    for (const item of sectionCards) used.add(item.id);
+    const title = source.title.trim();
+    let key = `${source.kind}-${source.id}-${first.id}`;
+    while (keys.has(key)) key += '+';
+    keys.add(key);
+    if (source.kind === 'resume')
+      recentlyOpened.push({
+        type: 'rail',
+        key,
+        rail: 'resume',
+        title: title || RECENTLY_OPENED_TITLE,
+        cards: sectionCards,
+      });
+    else if (source.kind === 'missed')
+      gotAway.push({
+        type: 'rail',
+        key,
+        rail: 'missed',
+        title: title || MISSED_TITLE,
+        cards: sectionCards,
+      });
+    else
+      // `recent`, `collection`, and any kind this app does not know yet. Blocks are numbered in
+      // page order (rails have none), so sides alternate down the page.
+      spotlight.push({
+        type: 'section',
+        key,
+        title,
+        blocks: sectionBlocks(sectionCards.map(adjust)).map((spread) => ({
+          key: `${key}-${spread.hero.id}`,
+          spread,
+          index: blockIndex++,
+        })),
+      });
+  }
+  const firstRun = Math.ceil(spotlight.length / 2);
+  elements.push(
+    ...spotlight.slice(0, firstRun),
+    ...recentlyOpened,
+    ...spotlight.slice(firstRun),
+    ...gotAway
+  );
+  const rest = cards(library.filter(isOpen)).filter((item) => !used.has(item.id));
+  toSpreads(rest.map(adjust)).forEach((spread, offset) => {
+    const key = `tail-${spread.hero.id}`;
+    elements.push({
+      type: 'block',
+      key,
+      block: { key, spread, index: blockIndex + offset },
+      ...(offset === 0 ? { heading: TAIL_TITLE } : {}),
+    });
+  });
+  return elements;
+}
+
+/**
+ * The page before editions: the feed in blocks of four, the inbox rail after the first block and
+ * the missed rail after the third (or the last, when there are fewer).
+ */
+function feedPage(
+  home: Home | undefined,
+  library: RemoteItem[],
+  waiting: CardItem[],
+  section: Section,
+  adjust: (item: CardItem) => CardItem
+): HomeElement[] {
+  const spreads = toSpreads(spotlightItems(home, library, section).map(adjust));
+  const missed = section === 'Home' ? missedCards(home) : [];
+  const missedAfter = Math.min(2, spreads.length - 1);
+  const elements: HomeElement[] = [];
+  spreads.forEach((spread, index) => {
+    const key = `feed-${spread.hero.id}`;
+    elements.push({ type: 'block', key, block: { key, spread, index } });
+    if (index === 0 && section === 'Home' && waiting.length >= RAIL_MINIMUM)
+      elements.push({ type: 'rail', key: 'inbox', rail: 'inbox', title: 'Inbox', cards: waiting });
+    if (index === missedAfter && missed.length >= RAIL_MINIMUM)
+      elements.push({
+        type: 'rail',
+        key: 'missed',
+        rail: 'missed',
+        title: missedTitle(home),
+        cards: missed,
+      });
+  });
+  return elements;
 }

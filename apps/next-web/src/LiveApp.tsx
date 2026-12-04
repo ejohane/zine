@@ -266,9 +266,28 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
   const generation = useRef(0);
   const alive = useRef(true);
   const owner = identity.owner;
+  const homeRef = useRef(home);
+  homeRef.current = home;
   function cacheFailure() {
     if (alive.current)
       setCacheError('Offline storage is unavailable. Changes saved to your account are safe.');
+  }
+  /**
+   * When something Home showed is finished, archived or gone, its card leaves at once; Home is
+   * then read again quietly so the server's next card for that collection takes the slot, as on
+   * iOS. A failed read keeps the page as it is.
+   */
+  async function rereadHomeAfterLeaving(id: string) {
+    if (!navigator.onLine) return;
+    if (!homeRef.current?.sections.some((s) => s.cards.some((card) => card.id === id))) return;
+    try {
+      const value = await api.home();
+      if (!alive.current) return;
+      setHome(value);
+      await writeHome(owner, value).catch(cacheFailure);
+    } catch {
+      // The local change already took the card off the page.
+    }
   }
   const cacheItem = async (item: RemoteItem) => {
     if (!alive.current) return;
@@ -283,6 +302,7 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
     if (pageRef.current === id) setPageItem(undefined);
     setItems((previous) => previous.filter((item) => item.id !== id));
     setInbox((previous) => previous.filter((item) => item.id !== id));
+    void rereadHomeAfterLeaving(id);
     setHome(
       (previous) =>
         previous && {
@@ -669,6 +689,7 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
     setInbox((previous) => previous.map((i) => (i.id === value.id ? value : i)));
     // Home only shows open saves; keep its cards in step with the change just made.
     const open = value.status === 'saved' && !value.archived && !value.progress.completedAt;
+    if (!open) void rereadHomeAfterLeaving(value.id);
     setHome(
       (previous) =>
         previous && {

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { ItemCard } from '@zine/next-ui';
@@ -6,7 +6,8 @@ import type { CardItem } from '@zine/next-ui';
 import '@fontsource-variable/inter';
 import '@zine/next-design/tokens.css';
 import '@zine/next-ui/cards.css';
-import { inboxCards, missedCards, missedTitle, spotlightItems, toSpreads } from './spotlight';
+import { elementCards, homePage, inboxCards } from './spotlight';
+import type { HomeBlock, HomeElement } from './spotlight';
 import type { Home, RemoteItem } from './live-api';
 import type { Section } from './model';
 
@@ -223,11 +224,14 @@ function Rail(props: {
 }
 
 /**
- * Home: your saves, a few at a time. Each block is one big card beside three rows, sides swapping
- * from block to block, with the inbox as a sideways rail after the first and old saves you missed
- * as another after the third (or the last, when there are fewer). A card opens its bookmark page;
- * its three dots open the item's sheet. The missed rail holds saves, so its tiles keep the three
- * dots like Home's other saved cards rather than the inbox rail's bookmark.
+ * Home: your saves, a few at a time, as `homePage` (spotlight.ts) composes them. Each block is one
+ * big card beside its rows, sides swapping from block to block down the page. With an edition the
+ * inbox, Recently opened and the ones that got away are sideways rails between the edited
+ * sections, and the rest of the saves follow under "Everything else"; without one, the inbox rail
+ * follows the first block and old saves you missed the third (or the last, when there are fewer).
+ * A card opens its bookmark page; its three dots open the item's sheet. The Recently opened and
+ * missed rails hold saves, so their tiles keep the three dots like Home's other saved cards
+ * rather than the inbox rail's bookmark.
  */
 export function SpotlightHome({
   home,
@@ -251,85 +255,120 @@ export function SpotlightHome({
   setBookmarked: (id: string, on: boolean) => Promise<void>;
   openInbox: () => void;
 }) {
-  const saves = useMemo(() => spotlightItems(home, items, section), [home, items, section]);
   const [kept, setKept] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const queue = useRef<Promise<void>>(Promise.resolve());
-  const waiting = useMemo(() => inboxCards(inbox, kept).slice(0, 16), [inbox, kept]);
-  const missed = useMemo(() => missedCards(home), [home]);
-  const shapes = usePostPictureShapes(saves);
-  const spreads = toSpreads(saves.map((item) => withShape(item, shapes)));
-  // After the third block, or the last when there are fewer, so it never comes before the inbox.
-  const missedAfter = Math.min(2, spreads.length - 1);
-  return (
-    <div className="sp-home" aria-label="Home">
-      {spreads.map((spread, index) => (
-        <Fragment key={spread.hero.id}>
-          <section className={index % 2 ? 'sp-spread sp-spread--flip' : 'sp-spread'}>
+  const waiting = useMemo(
+    () => (section === 'Home' ? inboxCards(inbox, kept).slice(0, 16) : []),
+    [inbox, kept, section]
+  );
+  // Post pictures are measured for every card that lands in a block; the page is then composed
+  // again with their real shapes, which can change which card is a block's big card.
+  const plain = useMemo(
+    () => homePage(home, items, waiting, section),
+    [home, items, waiting, section]
+  );
+  const shapes = usePostPictureShapes(
+    useMemo(() => plain.filter((element) => element.type !== 'rail').flatMap(elementCards), [plain])
+  );
+  const page = useMemo(
+    () => homePage(home, items, waiting, section, (item) => withShape(item, shapes)),
+    [home, items, waiting, section, shapes]
+  );
+  const block = (placed: HomeBlock) => (
+    <section
+      key={placed.key}
+      className={placed.index % 2 ? 'sp-spread sp-spread--flip' : 'sp-spread'}
+    >
+      <Scaled
+        item={placed.spread.hero}
+        size="large"
+        max={1.7}
+        open={open}
+        openPage={openPage}
+        hrefFor={hrefFor}
+      />
+      {placed.spread.rows.length ? (
+        <div className="sp-rows">
+          {placed.spread.rows.map((item) => (
             <Scaled
-              item={spread.hero}
-              size="large"
-              max={1.7}
+              key={item.id}
+              item={item}
+              size="compact"
+              max={1.25}
               open={open}
               openPage={openPage}
               hrefFor={hrefFor}
             />
-            {spread.rows.length ? (
-              <div className="sp-rows">
-                {spread.rows.map((item) => (
-                  <Scaled
-                    key={item.id}
-                    item={item}
-                    size="compact"
-                    max={1.25}
-                    open={open}
-                    openPage={openPage}
-                    hrefFor={hrefFor}
-                  />
-                ))}
-              </div>
-            ) : null}
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+  const rail = (element: Extract<HomeElement, { type: 'rail' }>) => {
+    if (element.rail !== 'inbox')
+      return (
+        <Rail
+          key={element.key}
+          title={element.title}
+          headingId={'home-' + element.rail}
+          label={
+            element.rail === 'missed' ? 'Old saves you have not started' : 'Things you have opened'
+          }
+          items={element.cards}
+          onAction={open}
+          openPage={openPage}
+          hrefFor={hrefFor}
+        />
+      );
+    return (
+      <Rail
+        key={element.key}
+        title={element.title}
+        headingId="home-inbox"
+        label="New in your inbox"
+        items={element.cards}
+        action={(id) => (kept.get(id) ? 'bookmarked' : 'bookmark')}
+        onAction={(id) => {
+          // Filled or emptied at once; put back if the change does not go through.
+          const on = !kept.get(id);
+          const before = kept.get(id);
+          setKept((previous) => new Map(previous).set(id, on));
+          queue.current = queue.current.then(() =>
+            setBookmarked(id, on).catch(() =>
+              setKept((previous) => {
+                const next = new Map(previous);
+                if (before === undefined) next.delete(id);
+                else next.set(id, before);
+                return next;
+              })
+            )
+          );
+        }}
+        openPage={openPage}
+        hrefFor={hrefFor}
+        openTitle={openInbox}
+      />
+    );
+  };
+  return (
+    <div className="sp-home" aria-label="Home">
+      {page.map((element, index) => {
+        if (element.type === 'rail') return rail(element);
+        const blocks = element.type === 'section' ? element.blocks : [element.block];
+        const title = element.type === 'section' ? element.title : element.heading;
+        if (element.type === 'block' && !title) return block(element.block);
+        const headingId = `home-section-${index}`;
+        return (
+          <section
+            key={element.key}
+            className="sp-section"
+            aria-labelledby={title ? headingId : undefined}
+          >
+            {title ? <h2 id={headingId}>{title}</h2> : null}
+            {blocks.map(block)}
           </section>
-          {index === 0 && section === 'Home' && waiting.length >= 3 ? (
-            <Rail
-              title="Inbox"
-              headingId="home-inbox"
-              label="New in your inbox"
-              items={waiting}
-              action={(id) => (kept.get(id) ? 'bookmarked' : 'bookmark')}
-              onAction={(id) => {
-                // Filled or emptied at once; put back if the change does not go through.
-                const on = !kept.get(id);
-                const before = kept.get(id);
-                setKept((previous) => new Map(previous).set(id, on));
-                queue.current = queue.current.then(() =>
-                  setBookmarked(id, on).catch(() =>
-                    setKept((previous) => {
-                      const next = new Map(previous);
-                      if (before === undefined) next.delete(id);
-                      else next.set(id, before);
-                      return next;
-                    })
-                  )
-                );
-              }}
-              openPage={openPage}
-              hrefFor={hrefFor}
-              openTitle={openInbox}
-            />
-          ) : null}
-          {index === missedAfter && section === 'Home' && missed.length >= 3 ? (
-            <Rail
-              title={missedTitle(home)}
-              headingId="home-missed"
-              label="Old saves you have not started"
-              items={missed}
-              onAction={open}
-              openPage={openPage}
-              hrefFor={hrefFor}
-            />
-          ) : null}
-        </Fragment>
-      ))}
+        );
+      })}
     </div>
   );
 }
