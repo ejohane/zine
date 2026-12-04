@@ -1,7 +1,7 @@
 import SwiftUI
 
 // The hero: the left column on a wide page, the top of a narrow one. Artwork, a centred title with
-// the creator under it, one muted line of facts, one row of buttons, then a two-line description
+// the creator (and their picture) under it, one muted line of facts, one row of buttons, then a two-line description
 // that opens in place. A post shows its own stack, left-aligned, instead of artwork and title.
 
 struct NextBookmarkHero: View {
@@ -78,7 +78,7 @@ struct NextBookmarkHero: View {
     // MARK: Title, creator and facts
 
     private var titleBlock: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 4) {
             Text(page.title)
                 .font(.system(size: metrics.titleSize, weight: metrics.titleWeight))
                 .tracking(metrics.titleTracking)
@@ -87,19 +87,30 @@ struct NextBookmarkHero: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             if let creator = page.creator {
-                Text(creator)
-                    .font(.system(size: metrics.titleSize, weight: .regular))
-                    .tracking(metrics.titleTracking)
-                    .foregroundStyle(palette.ink)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+                creatorLine(creator)
             }
             metaLine
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(palette.muted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 6)
+                .padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// The creator's name, smaller and lighter than the title, with their picture to its left
+    /// when there is one; the pair is centred under the title.
+    private func creatorLine(_ creator: String) -> some View {
+        HStack(spacing: 8) {
+            if let avatar = NextBookmarkView.https(item.content.creatorImageUrl) {
+                NextBookmarkAvatar(url: avatar, size: NextBookmarkTitleScale.creatorAvatarSize, palette: palette)
+            }
+            Text(creator)
+                .font(.system(size: NextBookmarkTitleScale.creatorSize, weight: .regular))
+                .foregroundStyle(palette.ink)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity)
     }
@@ -220,8 +231,10 @@ struct NextBookmarkArtwork: View {
     }
 }
 
-/// The description: two muted lines with a bold MORE at the end of the second when there is more
-/// to read; open, the whole text with LESS under it. The same size and spacing either way.
+/// The description: two muted lines. Cut short, a bold MORE ends the second line over a fade;
+/// when they fit but a fuller description exists, MORE sits on its own line under them, never
+/// over the words. Open, the whole text with LESS under it. MORE and LESS are the description's
+/// own size (15pt), bold; their 44-point targets come from padding, not type.
 struct NextBookmarkHeroDescription: View {
     let description: NextBookmarkDescription
     let palette: NextBookmarkPalette
@@ -233,48 +246,60 @@ struct NextBookmarkHeroDescription: View {
     private static let size = ZineNextTokens.TypeScale.body.size
     private static let spacing: CGFloat = 8
 
-    /// Cut short on screen, or the description says more than its opening prose.
-    private var canOpen: Bool { description.full != nil || fullHeight > shownHeight + 1 }
+    /// The two lines cut the text short on screen.
+    private var isCut: Bool { fullHeight > shownHeight + 1 }
 
     var body: some View {
         Group {
             if expanded {
-                VStack(alignment: .trailing, spacing: 2) {
+                VStack(alignment: .trailing, spacing: 0) {
                     words(description.expandedText)
                         .textSelection(.enabled)
-                    toggle(NextBookmarkPage.lessLabel, accessibility: "Show less")
+                    toggle(NextBookmarkPage.lessLabel, accessibility: "Show less", alignment: .trailing)
                 }
             } else {
-                words(description.short, lines: 2)
-                    .textSelection(.enabled)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shownHeight = $0 }
-                    .background(alignment: .topLeading) {
-                        words(description.short)
-                            .hidden()
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
-                            .accessibilityHidden(true)
-                    }
-                    .overlay(alignment: .bottomTrailing) {
-                        if canOpen {
-                            toggle(NextBookmarkPage.moreLabel, accessibility: "Show the full description")
-                                .background(alignment: .bottomTrailing) {
-                                    // Fades the cut line into the page colour ahead of MORE.
-                                    HStack(spacing: 0) {
-                                        LinearGradient(
-                                            colors: [palette.canvas.opacity(0), palette.canvas],
-                                            startPoint: .leading, endPoint: .trailing)
-                                            .frame(width: 44)
-                                        palette.canvas
-                                    }
-                                    .frame(height: Self.size * 1.3)
-                                    .padding(.leading, -44)
-                                    .accessibilityHidden(true)
-                                }
+                VStack(alignment: .trailing, spacing: 0) {
+                    words(description.short, lines: 2)
+                        .textSelection(.enabled)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shownHeight = $0 }
+                        .background(alignment: .topLeading) {
+                            words(description.short)
+                                .hidden()
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
+                                .accessibilityHidden(true)
                         }
+                        .overlay(alignment: .bottomTrailing) {
+                            if isCut { inlineMore }
+                        }
+                    // The short text fits but a fuller description exists: MORE goes under the
+                    // words rather than over them.
+                    if !isCut, description.full != nil {
+                        toggle(
+                            NextBookmarkPage.moreLabel, accessibility: "Show the full description",
+                            alignment: .trailing)
                     }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// MORE at the end of the cut second line, over a fade into the page colour.
+    private var inlineMore: some View {
+        toggle(NextBookmarkPage.moreLabel, accessibility: "Show the full description", alignment: .bottomTrailing)
+            .background(alignment: .bottomTrailing) {
+                // Fades the cut line into the page colour ahead of MORE.
+                HStack(spacing: 0) {
+                    LinearGradient(
+                        colors: [palette.canvas.opacity(0), palette.canvas],
+                        startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 44)
+                    palette.canvas
+                }
+                .frame(height: Self.size * 1.3)
+                .padding(.leading, -44)
+                .accessibilityHidden(true)
+            }
     }
 
     private func words(_ text: String, lines: Int? = nil) -> some View {
@@ -288,7 +313,8 @@ struct NextBookmarkHeroDescription: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func toggle(_ title: String, accessibility: String) -> some View {
+    /// MORE or LESS at the description's own size, bold; the 44-point target is the frame.
+    private func toggle(_ title: String, accessibility: String, alignment: Alignment) -> some View {
         Button {
             expanded.toggle()
         } label: {
@@ -296,7 +322,7 @@ struct NextBookmarkHeroDescription: View {
                 .font(.system(size: Self.size, weight: .bold))
                 .foregroundStyle(palette.ink)
                 .padding(.leading, 6)
-                .frame(minWidth: 44, minHeight: 44, alignment: .bottomTrailing)
+                .frame(minWidth: 44, minHeight: 44, alignment: alignment)
                 .contentShape(.rect)
         }
         .buttonStyle(.nextBookmark)

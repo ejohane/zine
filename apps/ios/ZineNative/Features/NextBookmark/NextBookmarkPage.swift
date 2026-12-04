@@ -115,13 +115,22 @@ struct NextBookmarkPage: Sendable {
         return sections
     }
 
-    /// The people and things mentioned, people first, each with the line under its avatar.
+    /// The people and things mentioned, people first, each with the line under its avatar. The
+    /// item's own creator is marked, so their circle can show the creator's picture; entities
+    /// carry no picture of their own, so everyone else keeps initials.
     var mentions: [NextBookmarkMention] {
         (people + mentioned).map { entity in
             NextBookmarkMention(
                 name: entity.name, initials: NextBookmarkText.initials(entity.name),
-                role: Self.role(entity, creator: creator, kind: kind))
+                role: Self.role(entity, creator: creator, kind: kind),
+                isCreator: Self.isCreator(entity, creator: creator))
         }
+    }
+
+    /// A person named as the item's creator, ignoring case and accents.
+    static func isCreator(_ entity: NextEntity, creator: String?) -> Bool {
+        guard trimmed(entity.kind)?.lowercased() == "person", let creator else { return false }
+        return creator.compare(entity.name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
     }
 
     var mentionsHeading: String {
@@ -137,10 +146,7 @@ struct NextBookmarkPage: Sendable {
     static func role(_ entity: NextEntity, creator: String?, kind: NextBookmarkKind) -> String {
         let entityKind = trimmed(entity.kind)?.lowercased()
         if entityKind == "person" {
-            let isCreator = creator.map {
-                $0.compare(entity.name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
-            } ?? false
-            guard isCreator else { return "Mentioned" }
+            guard isCreator(entity, creator: creator) else { return "Mentioned" }
             switch kind {
             case .podcast: return "Host"
             case .video: return "Creator"
@@ -279,19 +285,21 @@ struct NextBookmarkMention: Equatable, Sendable {
     var name: String
     var initials: String
     var role: String
+    /// The item's own creator, whose circle shows the creator's picture when there is one.
+    var isCreator = false
 }
 
-/// The page's title sizes. `bookmark-page.css` draws the title at 26px up to 760 wide and 30px
-/// beyond. Native starts from the type ramp's `title` (`ZineNextTokens.TypeScale.title`, 21pt)
-/// up to 760 points and takes the web's step up (30 / 26) beyond it, rounded: 24 from 21.
+/// The hero's type, modest beside the artwork as on an album or show page. One size at every
+/// width, phone or the opened Duo's columns: the title at the ramp's `reading` size (17pt) in the
+/// title token's bold, with the title token's -0.03em tracking; the creator under it at the
+/// ramp's `body` size (15pt), regular, with their picture to its left.
 enum NextBookmarkTitleScale {
-    static let wideFrom: CGFloat = 760
-    static let webStep: CGFloat = 30.0 / 26.0
-
-    /// The item's title: `base` (the title token's size) up to 760 points, a step up beyond.
-    static func titleSize(base: CGFloat, width: CGFloat) -> CGFloat {
-        width <= wideFrom ? base : (base * webStep).rounded()
-    }
+    /// The item's title, and a post's headline in its place (`ZineNextTokens.TypeScale.reading`).
+    static let titleSize: CGFloat = 17
+    /// The creator's name under the title (`ZineNextTokens.TypeScale.body`).
+    static let creatorSize: CGFloat = 15
+    /// The creator's picture to the left of their name.
+    static let creatorAvatarSize: CGFloat = 26
 
     /// Tracking at `size` that keeps the token's em value (`baseTracking` points at `base`).
     static func tracking(base: CGFloat, baseTracking: CGFloat, size: CGFloat) -> CGFloat {

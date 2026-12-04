@@ -57,12 +57,15 @@ struct NextBookmarkView: View {
         }
         .background(palette.canvas.ignoresSafeArea())
         .foregroundStyle(palette.ink)
-        .tint(palette.ink)
         .environment(\.colorScheme, palette.isTinted ? .dark : systemScheme)
         .toolbarColorScheme(palette.isTinted ? .dark : nil, for: .navigationBar)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
+        // After `.toolbar`, so the bar items get it too: toolbar content takes its environment
+        // from where `.toolbar` is applied, and a tint set inside it would leave Share and More
+        // in the tab's orange `.tint(ZineTheme.brandAccent)`.
+        .tint(palette.ink)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("next-bookmark-page")
         .task { await store.load() }
@@ -132,7 +135,8 @@ struct NextBookmarkView: View {
     // MARK: Toolbar
 
     /// Share and a "more" menu as ordinary trailing bar items, so the system places them (on an
-    /// opened Duo it moves them to the right edge). The system back button stays.
+    /// opened Duo it moves them to the right edge). The system back button stays. Both are in the
+    /// page's ink (`.tint` after `.toolbar` in `body`), as the back button, never the app's orange.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         if let item = store.item, let url = URL(string: item.content.url) {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -241,20 +245,19 @@ struct NextBookmarkMetrics {
     var leading: CGFloat { isPhone ? 16 : 24 }
     var trailing: CGFloat { width <= 760 ? (isPhone ? 16 : 24) : 48 }
     var columnGap: CGFloat { width <= 760 ? 40 : 56 }
-    /// The type ramp's title; see `NextBookmarkTitleScale` for how it grows on wide pages.
+    /// The title token's weight and em tracking, at `NextBookmarkTitleScale.titleSize` (the
+    /// ramp's reading size, 17pt) at every width.
     static let titleStyle = ZineNextTokens.TypeScale.title
     var titleWeight: Font.Weight { Self.titleStyle.weight }
-    var titleSize: CGFloat { NextBookmarkTitleScale.titleSize(base: Self.titleStyle.size, width: width) }
-    var titleTracking: CGFloat { tracking(at: titleSize) }
-    /// A post's headline is its page heading in place of a title (web: 22/24, under the title's
-    /// 26/30). It stays at the title token at every width, so it is never larger than a title.
-    var headlineSize: CGFloat { Self.titleStyle.size }
-    var headlineTracking: CGFloat { tracking(at: headlineSize) }
-
-    private func tracking(at size: CGFloat) -> CGFloat {
+    var titleSize: CGFloat { NextBookmarkTitleScale.titleSize }
+    var titleTracking: CGFloat {
         NextBookmarkTitleScale.tracking(
-            base: Self.titleStyle.size, baseTracking: Self.titleStyle.tracking, size: size)
+            base: Self.titleStyle.size, baseTracking: Self.titleStyle.tracking, size: titleSize)
     }
+    /// A post's headline is its page heading in place of a title: the title's size and tracking,
+    /// so nothing on the page but the section headings is larger than a title.
+    var headlineSize: CGFloat { titleSize }
+    var headlineTracking: CGFloat { titleTracking }
     /// The width of one column, for picture sizes.
     var columnWidth: CGFloat {
         let inner = max(0, width - leading - trailing)

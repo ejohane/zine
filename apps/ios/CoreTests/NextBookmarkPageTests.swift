@@ -145,7 +145,7 @@ final class NextBookmarkPageTests: XCTestCase {
         let podcast = item(#"{"id":"e","status":"saved","archived":false,"progress":{},"content":{"url":"https://example.com/e","type":"podcast_episode","creator":"David Senra","entities":[{"name":"Rust","kind":"programming_language"},{"name":"david senra","kind":"person"},{"name":"Carl Pei","kind":"person"},{"name":"Plain"}]}}"#)
         let page = page(podcast)
         XCTAssertEqual(page.mentions, [
-            NextBookmarkMention(name: "david senra", initials: "DS", role: "Host"),
+            NextBookmarkMention(name: "david senra", initials: "DS", role: "Host", isCreator: true),
             NextBookmarkMention(name: "Carl Pei", initials: "CP", role: "Mentioned"),
             NextBookmarkMention(name: "Rust", initials: "R", role: "Programming language"),
             NextBookmarkMention(name: "Plain", initials: "P", role: "Mentioned"),
@@ -155,6 +155,10 @@ final class NextBookmarkPageTests: XCTestCase {
         XCTAssertEqual(NextBookmarkPage.role(ada, creator: "Ada", kind: .video), "Creator")
         XCTAssertEqual(NextBookmarkPage.role(ada, creator: "Ada", kind: .article), "Author")
         XCTAssertEqual(NextBookmarkPage.role(ada, creator: nil, kind: .podcast), "Mentioned")
+        // Only a person named as the creator is the creator; a thing of the same name is not.
+        XCTAssertTrue(NextBookmarkPage.isCreator(ada, creator: "ADA"))
+        XCTAssertFalse(NextBookmarkPage.isCreator(ada, creator: nil))
+        XCTAssertFalse(NextBookmarkPage.isCreator(NextEntity(name: "Ada", kind: "company"), creator: "Ada"))
     }
 
     func testMentionsHeadingNamesWhatIsThere() {
@@ -281,16 +285,14 @@ final class NextBookmarkPageTests: XCTestCase {
 
     // MARK: Title size
 
-    func testTitleIsTheTitleTokenUpTo760AndTheWebsStepBeyond() {
-        // The title token is 21pt with -0.63pt tracking (-0.03em).
-        for width: CGFloat in [320, 390, 587, 588, 760] {
-            XCTAssertEqual(NextBookmarkTitleScale.titleSize(base: 21, width: width), 21, "\(width)")
-        }
-        for width: CGFloat in [761, 1024, 1366] {
-            XCTAssertEqual(NextBookmarkTitleScale.titleSize(base: 21, width: width), 24, "\(width)")
-        }
-        XCTAssertEqual(NextBookmarkTitleScale.titleSize(base: 26, width: 900), 30, "The web's own 26 to 30")
-        XCTAssertEqual(NextBookmarkTitleScale.tracking(base: 21, baseTracking: -0.63, size: 21), -0.63, accuracy: 0.0001)
-        XCTAssertEqual(NextBookmarkTitleScale.tracking(base: 21, baseTracking: -0.63, size: 24), -0.72, accuracy: 0.0001)
+    func testHeroTypeIsOneModestSizeWithTheCreatorSmaller() {
+        // The ramp's reading size for the title, its body size for the creator, at every width.
+        XCTAssertEqual(NextBookmarkTitleScale.titleSize, 17)
+        XCTAssertEqual(NextBookmarkTitleScale.creatorSize, 15)
+        XCTAssertLessThan(NextBookmarkTitleScale.creatorSize, NextBookmarkTitleScale.titleSize)
+        XCTAssertEqual(NextBookmarkTitleScale.creatorAvatarSize, 26)
+        // The title token is 21pt with -0.63pt tracking (-0.03em); at 17pt that is -0.51pt.
+        XCTAssertEqual(NextBookmarkTitleScale.tracking(base: 21, baseTracking: -0.63, size: 17), -0.51, accuracy: 0.0001)
+        XCTAssertEqual(NextBookmarkTitleScale.tracking(base: 0, baseTracking: -0.63, size: 17), 0)
     }
 }

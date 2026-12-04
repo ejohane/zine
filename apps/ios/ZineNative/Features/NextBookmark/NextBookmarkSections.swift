@@ -327,15 +327,20 @@ struct NextBookmarkBand: View {
             carousel(spacing: metrics.isPhone ? 16 : 24) {
                 ForEach(Array(page.mentions.enumerated()), id: \.offset) { _, mention in
                     VStack(spacing: 10) {
-                        Text(mention.initials)
-                            .font(.system(size: side * 0.36, weight: .bold))
-                            .tracking(-side * 0.01)
-                            .foregroundStyle(palette.ink)
-                            .minimumScaleFactor(0.5)
-                            .lineLimit(1)
-                            .frame(width: side, height: side)
-                            .background(palette.avatarFill, in: .circle)
-                            .accessibilityHidden(true)
+                        // Only the item's creator has a picture in the data; the rest keep initials.
+                        if mention.isCreator, let picture = NextBookmarkView.https(item.content.creatorImageUrl) {
+                            NextBookmarkAvatar(url: picture, size: side, palette: palette)
+                        } else {
+                            Text(mention.initials)
+                                .font(.system(size: side * 0.36, weight: .bold))
+                                .tracking(-side * 0.01)
+                                .foregroundStyle(palette.ink)
+                                .minimumScaleFactor(0.5)
+                                .lineLimit(1)
+                                .frame(width: side, height: side)
+                                .background(palette.avatarFill, in: .circle)
+                                .accessibilityHidden(true)
+                        }
                         VStack(spacing: 2) {
                             Text(mention.name)
                                 .font(.system(size: 15, weight: .medium))
