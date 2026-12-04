@@ -49,6 +49,7 @@ struct ScreenshotNextHomeShell: View {
 
     private func open(_ item: NextCardItem, from source: NextCardSourceID) {
         let route = NextBookmarkRoute(id: item.id, sourceID: source)
+        NextPerf.bookmarkOpened(item.id, preloaded: false)
         if pushesOnHomeStack {
             homePath.append(route)
         } else {
@@ -66,6 +67,7 @@ struct ScreenshotNextHomeShell: View {
                 try? await Task.sleep(for: .seconds(4))
                 guard !Task.isCancelled else { return }
                 NSLog("NextHomeDebugDriver: back")
+                NextPerf.backTapped()
                 if pushesOnHomeStack { homePath.removeLast() } else { path.removeLast() }
                 Task {
                     try? await Task.sleep(for: .seconds(3))
@@ -91,7 +93,25 @@ final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
 
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
+    /// Whether the app's image pipeline should load through this stub: in the fixtures, whose
+    /// pictures (`-next-perf-fixture`) live on the fixture host.
+    static let servesImages = ProcessInfo.processInfo.arguments.contains("-screenshot-next-home-fixture")
+        || ProcessInfo.processInfo.arguments.contains("-screenshot-app-shell-fixture")
+
     override func startLoading() {
+        if let answer = NextPerfFixture.answer(request) {
+            // `-next-perf-fixture`: the production-sized account, with the chosen latencies.
+            let response = HTTPURLResponse(
+                url: request.url!, statusCode: answer.status, httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Type": answer.contentType, "Content-Length": String(answer.body.count)])!
+            let delay = (answer.isImage ? NextPerfFixture.imageLatency : NextPerfFixture.apiLatency) / 1000
+            DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [self] in
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: answer.body)
+                client?.urlProtocolDidFinishLoading(self)
+            }
+            return
+        }
         let url = request.url!
         let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let value = { (name: String) in query.first { $0.name == name }?.value }
@@ -113,8 +133,8 @@ final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
             body = Self.page(Self.saves.filter { (types == nil || types!.contains($0.type)) && creator($0) })
         }
         let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
-        // A little latency, as a real answer has.
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { [self] in
+        // A little latency, as a real answer has (`-next-fixture-latency-ms`, 300 by default).
+        DispatchQueue.global().asyncAfter(deadline: .now() + NextPerfFixture.apiLatency / 1000) { [self] in
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: Data(body.utf8))
             client?.urlProtocolDidFinishLoading(self)
@@ -302,6 +322,108 @@ enum NextHomeDebugDriver {
         // The fifth card down the page: without an edition the hero of the second block, on
         // screen after the scroll above.
         open(4)
+    }
+
+    // MARK: Performance drive
+
+    /// `-next-perf-drive`: the scripted journey the performance measurements time (see
+    /// `apps/ios/README.md`, "Performance measurements"). Waits for Home, scrolls the "All" page
+    /// down and back, taps every pill, swipes the pager, opens three cards with Back between them,
+    /// opens the first again, then flips the finished and bookmark toggles on a fourth and goes
+    /// back. Each step's hitches are logged as a window. Ends with `NEXTPERF driver.done`.
+    static let drivesPerf = ProcessInfo.processInfo.arguments.contains("-next-perf-drive")
+    /// Posted to the bookmark page on screen: `object` is "finished" or "bookmarked".
+    static let toggleNotification = Notification.Name("NextHomeDebugDriver.toggle")
+    @MainActor private static var perfStarted = false
+
+    @MainActor
+    static func perfDrive(select: (NextContentFilter) -> Void, open: (Int) -> Void, loaded: () -> Bool) async {
+        guard drivesPerf, !perfStarted else { return }
+        perfStarted = true
+        func pause(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
+        while !loaded() { await pause(0.1) }
+        await pause(3)
+        NextPerfFrames.window("launch")
+        await pause(1)
+        NextPerfFrames.window("idle")
+
+        // Down the "All" page at about 1900 points a second, then back up.
+        await scrollPage(by: 5000)
+        NextPerfFrames.window("home.scroll.down")
+        await pause(1)
+        await scrollPage(by: -5000)
+        NextPerfFrames.window("home.scroll.up")
+        await pause(1)
+
+        // Swipes first, so pages past the neighbour have not loaded yet: three pages right, back.
+        for pages in [1.0, 1, 1, -1, -1, -1] {
+            await swipe(pages: CGFloat(pages))
+            await pause(1.5)
+        }
+        NextPerfFrames.window("pager.swipes")
+
+        for filter in [NextContentFilter.articles, .videos, .podcasts, .posts, .all] {
+            select(filter)
+            await pause(1.5)
+        }
+        NextPerfFrames.window("pager.taps")
+        select(.all)
+        await pause(1.5)
+        NextPerfFrames.window("idle")
+
+        // An inbox card and two saves (past the 24-card inbox rail), Back between them, the first
+        // save again; then the toggles on a fourth.
+        for (index, card) in [4, 30, 40, 30].enumerated() {
+            open(card)
+            await pause(4)
+            NextPerfFrames.window("bookmark.open.\(index)")
+            AppShellFixtureDriver.popTopmost()
+            await pause(2.5)
+            NextPerfFrames.window("bookmark.back.\(index)")
+        }
+        open(35)
+        await pause(4)
+        for toggle in ["finished", "finished", "bookmarked", "bookmarked"] {
+            NotificationCenter.default.post(name: toggleNotification, object: toggle)
+            await pause(3)
+        }
+        NextPerfFrames.window("bookmark.toggles")
+        AppShellFixtureDriver.popTopmost()
+        await pause(2.5)
+        NextPerf.enterScreen("done")
+        NextPerf.event("driver.done", ms: 0)
+    }
+
+    /// A swipe of the pager: dragged a frame at a time past the midpoint, then let go and carried
+    /// to the page by an animated scroll, as a flick ends.
+    @MainActor
+    private static func swipe(pages: CGFloat) async {
+        guard let scrollView = pagerScrollView() else { return }
+        let width = scrollView.bounds.width - scrollView.adjustedContentInset.left
+            - scrollView.adjustedContentInset.right
+        let start = scrollView.contentOffset.x
+        for step in 1...12 {
+            let x = start + pages * width * 0.6 * CGFloat(step) / 12
+            scrollView.setContentOffset(CGPoint(x: x, y: scrollView.contentOffset.y), animated: false)
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+        scrollView.setContentOffset(CGPoint(x: start + pages * width, y: scrollView.contentOffset.y), animated: true)
+    }
+
+    /// Scrolls the page on screen by `distance` points, 30 points a step every 16 ms.
+    @MainActor
+    private static func scrollPage(by distance: CGFloat) async {
+        guard let page = shownPageScrollView() else {
+            NSLog("NextHomeDebugDriver: no page scroll view found")
+            return
+        }
+        let steps = Int(abs(distance) / 30)
+        for _ in 0..<steps {
+            let maxY = max(0, page.contentSize.height - page.bounds.height + page.adjustedContentInset.bottom)
+            let y = min(maxY, max(-page.adjustedContentInset.top, page.contentOffset.y + (distance > 0 ? 30 : -30)))
+            page.setContentOffset(CGPoint(x: page.contentOffset.x, y: y), animated: false)
+            try? await Task.sleep(for: .milliseconds(16))
+        }
     }
 
     /// The pager's offset and the vertical offset of the page on screen.

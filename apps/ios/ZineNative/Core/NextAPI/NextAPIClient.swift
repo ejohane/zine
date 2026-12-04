@@ -116,6 +116,15 @@ struct NextAPIClient: Sendable {
             }
         }
         var request = URLRequest(url: components.url!)
+        // Timing for `-next-perf-log` (see `NextPerf`): one line per request, with duplicates.
+        let perfKey = "\(method) \(path)" + (components.percentEncodedQuery.map { "?" + $0 } ?? "")
+        let perfStart = NextPerf.now()
+        let duplicate = NextPerf.requestStarted(perfKey)
+        var perfStatus = "transport-error", perfBytes = 0, perfToken = 0.0
+        defer {
+            NextPerf.requestFinished(perfKey, ms: NextPerf.now() - perfStart, detail:
+                "\(perfKey) status=\(perfStatus) bytes=\(perfBytes) token=\(String(format: "%.0f", perfToken)) dup=\(duplicate)")
+        }
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let body {
@@ -131,6 +140,7 @@ struct NextAPIClient: Sendable {
             Self.log("token failed for \(path): \(String(reflecting: error))")
             throw NextAPIError.token(Self.describe(error))
         }
+        perfToken = NextPerf.now() - perfStart
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let data: Data, response: URLResponse
         do {
@@ -141,6 +151,8 @@ struct NextAPIClient: Sendable {
             throw NextAPIError.transport(path: path, code: code, description: Self.describe(error))
         }
         guard let http = response as? HTTPURLResponse else { throw NextAPIError.invalidResponse }
+        perfStatus = String(http.statusCode)
+        perfBytes = data.count
         guard (200..<300).contains(http.statusCode) else {
             if http.statusCode == 401 { Self.log("401 for \(path); token claims: \(Self.claimSummary(token))") }
             let body = (try? JSONDecoder().decode(NextErrorEnvelope.self, from: data))?.error

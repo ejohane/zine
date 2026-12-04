@@ -66,40 +66,65 @@ struct NextHomeView: View {
                     motion: motion, transition: transition,
                     open: NextHomeOpen(bookmark: openBookmark, url: openURL),
                     dragBegan: { haptic.prepare() },
-                    settled: { load(pager.selected, neighbours: true) })
+                    settled: {
+                        NextPerf.endAfterFrame("home.filter.settled")
+                        load(pager.selected, neighbours: true)
+                    })
             }
         }
         .background(Ember.canvas)
         .onAppear {
-            pager.onChange = { [haptic] _ in haptic.play() }
+            pager.onChange = { [haptic, stores] filter in
+                haptic.play()
+                // `-next-perf-log`: selection change (tap or swipe) to that page's cards drawn,
+                // and to the pager coming to rest.
+                NextPerf.begin("home.filter", detail: "filter=\(filter)", parts: ["shown.\(filter)"])
+                NextPerf.begin("home.filter.settled", detail: "filter=\(filter)")
+                if stores[filter]?.phase == .loaded { NextPerf.complete("home.filter", part: "shown.\(filter)") }
+            }
             haptic.prepare()
+            NextPerf.enterScreen("home")
+            NextPerf.endAfterFrame("back.home")
         }
         .task {
+            NextPerf.beginFromLaunchOnce(
+                "launch.home.loaded", parts: ["store.all", "store.articles"], waitsForImages: true)
             load(pager.selected, neighbours: true)
 #if DEBUG
-            await NextHomeDebugDriver.run(select: show) { index in
-                // The page's cards top to bottom, each with the placement it is drawn in.
-                let filter = pager.selected
-                var placed: [(NextCardItem, NextCardPlacement)] = []
-                func add(_ block: NextHomeBlock) {
-                    placed.append((block.spread.hero, .hero))
-                    placed += block.spread.rows.map { ($0, NextCardPlacement.row) }
+            // Not tied to this task: Home disappears under every page the drive opens.
+            Task { @MainActor in
+                await NextHomeDebugDriver.perfDrive(select: show, open: openCard) {
+                    stores[.all]?.phase == .loaded
                 }
-                for element in stores[filter]?.elements ?? [] {
-                    switch element {
-                    case let .rail(_, _, cards): placed += cards.map { ($0, NextCardPlacement.inbox) }
-                    case let .section(_, _, blocks): blocks.forEach(add)
-                    case let .block(block, _): add(block)
-                    }
-                }
-                guard placed.indices.contains(index) else { return }
-                let (item, placement) = placed[index]
-                NextHomeOpen(bookmark: openBookmark, url: openURL)(
-                    item, NextCardSourceID(placement: placement, itemID: item.id, page: filter))
             }
+            await NextHomeDebugDriver.run(select: show, open: openCard)
 #endif
         }
     }
+
+#if DEBUG
+    /// Opens the card at `index` of the selected page, as a tap on it would (for the debug drivers).
+    private func openCard(_ index: Int) {
+        // The page's cards top to bottom, each with the placement it is drawn in.
+        let filter = pager.selected
+        var placed: [(NextCardItem, NextCardPlacement)] = []
+        func add(_ block: NextHomeBlock) {
+            placed.append((block.spread.hero, .hero))
+            placed += block.spread.rows.map { ($0, NextCardPlacement.row) }
+        }
+        for element in stores[filter]?.elements ?? [] {
+            switch element {
+            case let .rail(_, _, cards): placed += cards.map { ($0, NextCardPlacement.inbox) }
+            case let .section(_, _, blocks): blocks.forEach(add)
+            case let .block(block, _): add(block)
+            }
+        }
+        guard placed.indices.contains(index) else { return }
+        let (item, placement) = placed[index]
+        NextHomeOpen(bookmark: openBookmark, url: openURL)(
+            item, NextCardSourceID(placement: placement, itemID: item.id, page: filter))
+    }
+#endif
 
     /// A fold running top to bottom, in this view's coordinates.
     private static func verticalFold(_ proxy: GeometryProxy) -> ClosedRange<CGFloat>? {
@@ -428,6 +453,14 @@ private struct NextHomePage: View, Equatable {
                 }
             }
             more
+        }
+        .onAppear {
+            // `-next-perf-log`: this page's first cards are drawn.
+            let filter = store.filter
+            NextPerf.afterNextFrame {
+                if filter == .all { NextPerf.sinceLaunchOnce("launch.home.first-content") }
+                NextPerf.complete("home.filter", part: "shown.\(filter)")
+            }
         }
     }
 

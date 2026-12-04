@@ -722,6 +722,7 @@ struct AuthenticatedAppView: View {
     /// A card on new Home: the page goes on Home's own path, on a phone and an opened Duo alike
     /// (see `push`), zooming out of the card.
     private func openNextBookmark(_ item: NextCardItem, from source: NextCardSourceID) {
+        NextPerf.bookmarkOpened(item.id, preloaded: false)
         nextHomePath.append(NextBookmarkRoute(id: item.id, sourceID: source))
     }
 

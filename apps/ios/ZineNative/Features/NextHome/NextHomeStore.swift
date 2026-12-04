@@ -51,7 +51,13 @@ final class NextHomeStore {
     /// The page top to bottom, from what has loaded and nothing else: under "All" with an edition,
     /// Home's sections then the rest of the saves; otherwise the saves in blocks with the rails.
     var elements: [NextHomeElement] {
-        NextHomeFeed.page(home: home, saves: saves, inbox: inboxCards, filter: filter)
+        let start = NextPerf.isLogging ? NextPerf.now() : 0
+        let elements = NextHomeFeed.page(home: home, saves: saves, inbox: inboxCards, filter: filter)
+        // `-next-perf-log`: how long each (re)computation of the page takes, and how often it runs.
+        if NextPerf.isLogging {
+            NextPerf.event("home.elements", ms: NextPerf.now() - start, detail: "filter=\(filter) saves=\(saves.count)")
+        }
+        return elements
     }
     var inboxCards: [NextCardItem] { Array(NextHomeFeed.inbox(inbox).prefix(16)) }
     /// The inbox rail shows under "All" once at least three things are waiting.
@@ -94,6 +100,8 @@ final class NextHomeStore {
         case let .failure(error):
             phase = saves.isEmpty ? .failed(Self.message(error)) : .loaded
         }
+        // `-next-perf-log`: Home's launch interval waits for "All" and its neighbour.
+        NextPerf.complete("launch.home.loaded", part: "store.\(filter)")
     }
 
     /// The next page of saves, when there is one.

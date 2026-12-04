@@ -68,10 +68,31 @@ struct NextBookmarkView: View {
         .tint(palette.ink)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("next-bookmark-page")
-        .task { await store.load() }
+        .task {
+            await store.load()
+            NextPerf.complete("bookmark.open.full", part: "load")
+            // Nothing to colour the page from: the colour is as done as it gets.
+            if tintSource == nil { NextPerf.complete("bookmark.open.full", part: "tint") }
+        }
+        .onAppear {
+            NextPerf.enterScreen("bookmark")
+            NextPerf.endAfterFrame("bookmark.open.shell")
+        }
+        .onDisappear { NextPerf.endAfterFrame("back.transition") }
         .task(id: tintSource) { await loadTint(tintSource) }
         .task(id: threadKey) { await loadThread(threadKey) }
         .onChange(of: store.itemID) { expanded = NextBookmarkExpanded() }
+#if DEBUG
+        // `-next-perf-drive`: the toggles, as their buttons flip them.
+        .onReceive(NotificationCenter.default.publisher(for: NextHomeDebugDriver.toggleNotification)) { note in
+            ActionRowHaptics.play(style: .medium)
+            if note.object as? String == "finished" {
+                store.setFinished(!store.isFinished)
+            } else {
+                store.setBookmarked(!store.isBookmarked)
+            }
+        }
+#endif
     }
 
     @ViewBuilder private func page(width: CGFloat, palette: NextBookmarkPalette) -> some View {
@@ -84,6 +105,7 @@ struct NextBookmarkView: View {
         default:
             if let item = store.item {
                 content(item, metrics: metrics, palette: palette)
+                    .onAppear { NextPerf.endAfterFrame("bookmark.open.first") }
             } else {
                 message("Opening this save…", palette: palette, metrics: metrics)
             }
@@ -91,12 +113,17 @@ struct NextBookmarkView: View {
     }
 
     private func content(_ item: NextItem, metrics: NextBookmarkMetrics, palette: NextBookmarkPalette) -> some View {
+        let start = NextPerf.isLogging ? NextPerf.now() : 0
         let siblings = NextBookmarkSiblings.orderSiblings(
             saved: store.savedSiblings, feed: store.feedSiblings, finished: store.finishedSiblings,
             currentId: item.id)
         let count = siblings.reduce(0) { $0 + $1.items.count }
         let layout = NextBookmarkPage(
             item: item, isFinished: store.isFinished, siblingsLoaded: store.siblingsLoaded, siblingCount: count)
+        // `-next-perf-log`: each evaluation of the page's content, and what its layout costs.
+        if NextPerf.isLogging {
+            NextPerf.event("bookmark.layout", ms: NextPerf.now() - start, detail: "siblings=\(count)")
+        }
         let posts = posts(for: item, kind: layout.kind)
         let hero = NextBookmarkHero(
             item: item, page: layout, posts: posts, store: store, palette: palette, metrics: metrics,
@@ -207,11 +234,21 @@ struct NextBookmarkView: View {
         }
         if let known = NextBookmarkTintReader.cached(url) {
             tint = known
+            NextPerf.event("bookmark.tint.applied", ms: NextPerf.elapsed(since: "bookmark.open.full") ?? -1,
+                           detail: "cache=hit animated=0")
+            NextPerf.complete("bookmark.open.full", part: "tint")
             return
         }
         tint = nil
-        guard let value = await NextBookmarkTintReader.tint(for: url), !Task.isCancelled else { return }
+        guard let value = await NextBookmarkTintReader.tint(for: url), !Task.isCancelled else {
+            NextPerf.complete("bookmark.open.full", part: "tint")
+            return
+        }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.4)) { tint = value }
+        // Since the card was tapped; the colour then fades in over 0.4 s.
+        NextPerf.event("bookmark.tint.applied", ms: NextPerf.elapsed(since: "bookmark.open.full") ?? -1,
+                       detail: "cache=miss animated=\(reduceMotion ? 0 : 1)")
+        NextPerf.complete("bookmark.open.full", part: "tint")
     }
 
     private func loadThread(_ id: String?) async {

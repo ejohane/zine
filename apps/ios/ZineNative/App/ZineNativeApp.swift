@@ -44,6 +44,9 @@ struct ZineNativeApp: App {
 #endif
 
     init() {
+        // `-next-perf-log` only: frame-timed intervals and the hitch counter.
+        NextPerfFrames.start()
+        NextPerf.sinceLaunchOnce("launch.app-init")
         ZineTheme.configureUIKitAppearance()
 #if DEBUG
         if ScreenshotAppShellView.isActive {

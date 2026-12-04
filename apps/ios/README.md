@@ -139,6 +139,68 @@ See [workflow coverage and commands](../../docs/native-agent-workflows.md) for t
 
 Local manual verification uses real Clerk login and sanitized local D1/R2. See [the authenticated local workflow](../../docs/local-development.md). `dev:worktree` passes its selected local API URL as a build setting, overriding production defaults.
 
+## Performance measurements
+
+New Home and the new bookmark page are timed by `NextPerf`
+(`ZineNative/Core/NextAPI/NextPerf.swift`). It always emits signposts (subsystem
+`app.zine.native`, category `perf`, visible in Instruments' Points of Interest /
+os_signpost lanes). Launched with `-next-perf-log` it also prints one line per
+interval or event, `NEXTPERF <name> <ms> <detail> t=<ms since process start> thread=<main|bg>`,
+to stdout and the unified log, and counts main-thread hitches
+(`NextPerfFrames`, a display link). Without the flag nothing is printed.
+
+| Name                                       | From → to                                                                                           |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `launch.app-init`                          | process start → `ZineNativeApp.init`                                                                |
+| `launch.home.first-content`                | process start → first frame with Home's "All" cards                                                 |
+| `launch.home.loaded`                       | process start → "All" and its neighbour loaded, no picture loading                                  |
+| `home.filter` / `home.filter.settled`      | selection change (pill tap or swipe past the midpoint) → that page's cards drawn / pager at rest    |
+| `bookmark.open.shell` / `.first` / `.full` | card tapped → page on screen / item's content drawn / item re-read, siblings, colour, pictures done |
+| `back.home` / `back.transition`            | Back → Home appears / the page has gone                                                             |
+| `bookmark.toggle.ui` / `.server`           | bookmark or finished tapped → toggle drawn / change confirmed by the re-read                        |
+| `bookmark.tint.applied`, `tint.read`       | card tapped → page colour set; the colour's read (`load`, `draw`, `hue` parts, thread)              |
+| `api`                                      | one `/v1` request: path, status, bytes, `token` wait, `dup=inflight/recent/no`                      |
+| `visit.requests`                           | `/v1` requests (and duplicates) made while a screen was shown                                       |
+| `image`, `image.process`, `image.decode`   | one picture: `cache=memory/disk/network`, total ms, target vs output pixels; the resize; the decode |
+| `home.elements`, `bookmark.layout`         | each computation of Home's page elements / the bookmark page's layout                               |
+| `hitch`, `hitches`                         | a frame gap over 50 ms; per driver step, count and worst gap of gaps over 1.5 frames                |
+
+The perf fixture (`-next-perf-fixture`, Debug only, `NextPerfFixture.swift`) serves a
+production-sized account from the in-process fixture server: 160 open saves, 24 in the
+inbox, an edition with six sections, real-sized JPEGs, paging, items with chapters, links,
+people and notes. `-next-fixture-latency-ms <ms>` delays every API answer (300 by default)
+and `-next-fixture-image-latency-ms <ms>` every picture (0 by default).
+`-next-perf-drive` runs a scripted journey (scroll Home, swipe and tap the filters, open
+three cards with Back between them and one again, flip the toggles) and ends with
+`NEXTPERF driver.done`. The drive moves scroll views programmatically, so it measures
+rendering and loading, not touch handling.
+
+Measure an optimised build. The fixtures are compiled only into Debug, so build Debug with
+optimisation on (and fixture-only API hosts, so nothing can reach production), install it and run
+the drive, from the repository root:
+
+```sh
+export DEVELOPER_DIR=/path/to/Xcode.app/Contents/Developer ZINE_PERF_SIMULATOR=<simulator UDID>
+xcodebuild -project apps/ios/ZineNative.xcodeproj -scheme ZineNative -configuration Debug \
+  -destination "platform=iOS Simulator,id=$ZINE_PERF_SIMULATOR" -derivedDataPath /tmp/zine-perf-dd \
+  SWIFT_OPTIMIZATION_LEVEL=-O SWIFT_COMPILATION_MODE=wholemodule GCC_OPTIMIZATION_LEVEL=s \
+  ENABLE_DEBUG_DYLIB=NO ZINE_API_BASE_URL=https://perf-legacy.invalid \
+  ZINE_NEXT_API_BASE_URL=https://perf-next.invalid build
+xcrun simctl install "$ZINE_PERF_SIMULATOR" "/tmp/zine-perf-dd/Build/Products/Debug-iphonesimulator/Zine Native.app"
+mkdir -p /tmp/zine-perf
+for lat in 0 150 600; do for i in 1 2 3 4 5; do
+  python3 apps/ios/scripts/next-perf-run.py /tmp/zine-perf/cold-$lat-$i.log $lat $lat --cold
+  python3 apps/ios/scripts/next-perf-run.py /tmp/zine-perf/warm-$lat-$i.log $lat $lat --no-drive
+done; done
+python3 apps/ios/scripts/next-perf-summary.py /tmp/zine-perf
+```
+
+`cold` runs start without the image disk cache and run the drive; `warm` runs are the
+relaunch that follows, with whatever the previous run left on disk. The summary prints the
+median and worst of every interval per latency, requests per screen visit, and picture
+cache hits by phase. For a single look, launch with `--console-pty` and the same arguments,
+or stream the unified log: `xcrun simctl spawn <udid> log stream --predicate 'subsystem == "app.zine.native" AND category == "perf"'`.
+
 ## Immersive reader
 
 The reader shows its top controls on entry and whenever it is at the beginning.

@@ -204,7 +204,10 @@ enum AppShellFixtureDriver {
 
     /// Fixture cards A, B and C: open saves `NextHomeFixtureServer` serves.
     static func card(_ name: String) -> NextCardItem {
-        let id = ["A": "article-0", "B": "video-1", "C": "podcast_episode-2"][name] ?? name
+        let ids = NextPerfFixture.isActive
+            ? ["A": "perf-video-1", "B": "perf-podcast_episode-2", "C": "perf-article-0"]
+            : ["A": "article-0", "B": "video-1", "C": "podcast_episode-2"]
+        let id = ids[name] ?? name
         let kind: NextCardKind = id.hasPrefix("video") ? .video : id.hasPrefix("podcast") ? .podcast : .article
         return NextCardItem(id: id, kind: kind, url: URL(string: "https://example.com/\(id)")!,
                             title: id, creator: .init(name: "Fixture"))
@@ -223,6 +226,7 @@ enum AppShellFixtureDriver {
         guard let navigation = navigationControllers().last(where: { $0.viewControllers.count > 1 }) else {
             return false
         }
+        NextPerf.backTapped()
         navigation.popViewController(animated: true)
         return true
     }

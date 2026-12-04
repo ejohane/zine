@@ -146,7 +146,11 @@ final class NextBookmarkStore {
         guard let item, phase != .gone else { return nil }
         let id = item.id
         failure = nil
+        // `-next-perf-log`: tap to toggle drawn, and tap to the server's confirmation.
+        NextPerf.begin("bookmark.toggle.ui", detail: "toggle=\(key) on=\(on)")
+        NextPerf.begin("bookmark.toggle.server", detail: "toggle=\(key) on=\(on)")
         setShown(key, on)
+        NextPerf.endAfterFrame("bookmark.toggle.ui")
         waiting[key, default: 0] += 1
         let previous = queue
         let task = Task {
@@ -188,6 +192,7 @@ final class NextBookmarkStore {
             if landed == nil || Self.isGone(error) { problem = Self.message(error) }
             if Self.isGone(error) { markGone() }
         }
+        NextPerf.end("bookmark.toggle.server", detail: problem == nil ? "ok" : "failed")
         // A failure resets the count, so changes queued before it may land below zero; clamp.
         waiting[key] = max(0, (waiting[key] ?? 0) - 1)
         if (waiting[key] ?? 0) > 0, problem == nil { return }

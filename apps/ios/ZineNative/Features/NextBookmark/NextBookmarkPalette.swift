@@ -57,12 +57,21 @@ enum NextBookmarkTintReader {
     static func cached(_ url: URL) -> NextPageTint.Color? { cache[url] }
 
     static func tint(for url: URL) async -> NextPageTint.Color? {
-        if let known = cache[url] { return known }
-        guard let image = try? await AppImagePipeline.shared.image(for: url),
-              let bytes = rgba(of: image)
-        else { return nil }
+        if let known = cache[url] {
+            NextPerf.event("tint.read", ms: 0, detail: "cache=hit")
+            return known
+        }
+        let start = NextPerf.now()
+        guard let image = try? await AppImagePipeline.shared.image(for: url) else { return nil }
+        let loaded = NextPerf.now()
+        guard let bytes = rgba(of: image) else { return nil }
+        let drawn = NextPerf.now()
         let tint = NextPageTint.tint(fromRGBA: bytes)
         cache[url] = tint
+        // `thread` on the line says where the pixels were drawn and read.
+        NextPerf.event("tint.read", ms: NextPerf.now() - start, detail: String(
+            format: "cache=miss load=%.1f draw=%.1f hue=%.1f px=%dx%d", loaded - start, drawn - loaded,
+            NextPerf.now() - drawn, image.cgImage?.width ?? 0, image.cgImage?.height ?? 0))
         return tint
     }
 
