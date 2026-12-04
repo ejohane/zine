@@ -2,8 +2,8 @@
  * The bookmark page: what a card opens. Laid out after the album and show pages of Apple Music
  * and Podcasts, as the native page (2026-12-04): a hero (artwork, centred title with the creator
  * under it, one meta line, one row of buttons, a two-line description) beside a hairline list
- * (chapters, else more from the creator, then links and small facts), then a full-width darker
- * band (people, more-from cards, at a glance, topics, your notes). Narrow pages stack the same
+ * (chapters, else more from the creator), then a full-width darker band (people, more-from
+ * cards, links from the description, at a glance, topics, your notes). Narrow pages stack the same
  * parts in that order. With the page colour on, the whole app takes the creator's colour
  * (BookmarkPage.tsx), so the tokens are re-pointed at the root while the page is open. Rules are
  * in packages/next-design/DESIGN.md.
@@ -697,24 +697,9 @@ span.bm-post__picture {
   font: 400 13px/1.3 var(--zn-font);
 }
 
-/* How it arrived and where it is, and the source, small and muted under the list. */
-.bm-foot {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  color: var(--bm-muted);
-  font: 400 13px/1.4 var(--zn-font);
-}
-.bm-foot a {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 44px;
-  font: 600 13px/1 var(--zn-font);
-}
-.bm .bm-foot svg {
-  width: 13px;
-  height: 13px;
+/* On the band the links keep a reading width, so each name stays near its site. */
+.bm-below .bm-links {
+  max-width: 620px;
 }
 
 /* ----- Below: a full-width darker band. Rows that scroll sideways run to the page's edges;
@@ -1012,6 +997,10 @@ span.bm-post__picture {
   }
   .bm-side > :first-child .bm-heading {
     padding-right: 0;
+  }
+  /* Nothing beside the hero: on a phone the empty column would only add a gap. */
+  .bm-side:empty {
+    display: none;
   }
   .bm-below {
     padding-top: 36px;

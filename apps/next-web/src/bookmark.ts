@@ -182,17 +182,18 @@ export type PageSection =
   | 'links'
   | 'glance'
   | 'topics'
-  | 'facts'
   | 'people'
   | 'siblingCards'
   | 'notes';
 
 /**
  * Which parts sit beside the hero (below it on a narrow page) and which on the full-width band
- * below, in order. Beside: chapters when the item has them, else more from the creator, then the
- * description's links, then the small facts; with neither a list nor links, the glance and
- * topics move up beside the hero. Band: people, "More from" as cards when chapters took the
- * list, the glance, topics, and your notes last.
+ * below, in order. Beside: chapters when the item has them, else more from the creator; with
+ * neither list, the glance and topics move up beside the hero, and with none of those the side
+ * is empty. Band: people, "More from" as cards when chapters took the list, the description's
+ * links (never beside the hero: Erik asked for them underneath, 2026-12-04), the glance, topics,
+ * and your notes last. There are no small facts (how it arrived, when it was saved): Erik had
+ * them taken off the page the same day.
  */
 export function pageSections(page: {
   chapters: boolean;
@@ -205,15 +206,14 @@ export function pageSections(page: {
   const side: PageSection[] = [];
   if (page.chapters) side.push('chapters');
   else if (page.siblings) side.push('siblings');
-  if (page.links) side.push('links');
   if (!side.length) {
     if (page.glance) side.push('glance');
     if (page.topics) side.push('topics');
   }
-  side.push('facts');
   const band: PageSection[] = [];
   if (page.mentions) band.push('people');
   if (page.chapters && page.siblings) band.push('siblingCards');
+  if (page.links) band.push('links');
   if (page.glance && !side.includes('glance')) band.push('glance');
   if (page.topics && !side.includes('topics')) band.push('topics');
   band.push('notes');

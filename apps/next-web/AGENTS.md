@@ -38,7 +38,9 @@ legacy web app as part of these experiments.
   follows the rebuilt native page (Erik asked for the iOS visual changes on the web too): a hero
   (artwork, centred 17px title, creator with picture, one meta line, buttons, two-line
   description with MORE) beside a hairline list, then a darker band; the main pill reads "Open"
-  beside the platform's mark. Rules:
+  beside the platform's mark. Later that day Erik moved the description's links down to the band
+  and had the small facts (how it arrived, when it was saved, finished, the original's address)
+  taken off the page; do not bring either back up. Rules:
   `packages/next-design/DESIGN.md`. Check it at the same sizes as Home, for a video, a podcast,
   an article and a post.
 - Look at Home before calling a layout change done, at the sizes Erik uses: his iPad mini in

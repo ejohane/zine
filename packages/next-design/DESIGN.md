@@ -232,14 +232,23 @@ button opens the original, and the three dots still open the item's sheet.
   creator", "below" and pill-label bullets underneath; the rest stands.
   - A **hero** (artwork, centred title with the creator under it, one muted meta line, the row
     of buttons, then a two-line description) beside a **hairline list**: chapters when the item
-    has them, else "More from [creator]", then the description's links, then the small facts
-    (how it arrived, where it is, the original's address). With neither a list nor links, "At a
-    glance" and the topics move up beside the hero. Then a **full-width darker band**: people
-    and things mentioned as circles with a role under the name (the creator's circle is their
-    picture; Host, Creator or Author by kind; things by their kind), "More from" as sideways
-    cards only when chapters took the list, "At a glance", topics, and your notes last.
+    has them, else "More from [creator]". With neither list, "At a glance" and the topics move
+    up beside the hero; with none of those the side stays empty (a phone drops it). Then a
+    **full-width darker band**: people and things mentioned as circles with a role under the
+    name (the creator's circle is their picture; Host, Creator or Author by kind; things by
+    their kind), "More from" as sideways cards only when chapters took the list, the
+    description's links (at the reading width), "At a glance", topics, and your notes last.
     Narrow pages stack the same parts in that order. Rules live in `pageSections`,
     `heroDescription` and `mentions` in `bookmark.ts`.
+  - **Links below, no facts (4 Dec 2026).** Erik: "move the links from description section
+    out of like that top part of the bookmarks page, put it underneath. Remove the whole like
+    verbiage of arrived from your blank saved blank open link. Like remove that from the
+    bookmarks page entirely." The links left the list beside the hero for the band, after
+    people and the "More from" cards; they no longer count towards what fills the side. The
+    small facts under the list ("Arrived from your [creator] subscription", "Saved [date]", "In
+    your inbox, not saved", "Dismissed", "Archived", "Finished", and the original's address as a
+    link) are gone from the page, not moved; the Open pill is the way to the original, and the
+    bookmark and tick show saved and finished. The native page made the same change.
   - **Type.** The title is 17px bold with the title tracking at every width; a post's headline
     matches it. The creator is 15px regular with a 26px picture beside the name. The meta line
     is 13px semibold, what is left of something started in the accent text colour.

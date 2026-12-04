@@ -373,20 +373,26 @@ describe('the page after the iOS page (2026-12-04)', () => {
         mentions: true,
       })
     ).toEqual({
-      side: ['chapters', 'links', 'facts'],
-      band: ['people', 'siblingCards', 'glance', 'notes'],
+      side: ['chapters'],
+      band: ['people', 'siblingCards', 'links', 'glance', 'notes'],
     });
   });
-  test('without chapters the list is more from the creator', () => {
-    expect(pageSections({ ...none, siblings: true, topics: true })).toEqual({
-      side: ['siblings', 'facts'],
-      band: ['topics', 'notes'],
+  test('without chapters the list is more from the creator; links stay below', () => {
+    expect(pageSections({ ...none, siblings: true, links: true, topics: true })).toEqual({
+      side: ['siblings'],
+      band: ['links', 'topics', 'notes'],
     });
   });
-  test('with neither a list nor links, the glance and topics move up beside the hero', () => {
-    expect(pageSections({ ...none, glance: true, topics: true })).toEqual({
-      side: ['glance', 'topics', 'facts'],
-      band: ['notes'],
+  test('with neither list, the glance and topics move up beside the hero; links do not', () => {
+    expect(pageSections({ ...none, links: true, glance: true, topics: true })).toEqual({
+      side: ['glance', 'topics'],
+      band: ['links', 'notes'],
+    });
+  });
+  test('with nothing to sit beside the hero the side is empty', () => {
+    expect(pageSections({ ...none, links: true, mentions: true })).toEqual({
+      side: [],
+      band: ['people', 'links', 'notes'],
     });
   });
   test('people first, each with a role; the creator by what they do', () => {

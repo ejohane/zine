@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, MouseEvent, ReactNode } from 'react';
 import {
-  ArrowUpRight,
   AudioWaveform,
   Bookmark,
   Check,
@@ -561,8 +560,6 @@ export function BookmarkPage({
   const people = entities.filter((entity) => entity.kind?.trim().toLowerCase() === 'person').length;
   const links = episodeLinks(content.description);
   const shownLinks = allLinks ? links : links.slice(0, 8);
-  const fromSubscription = item.occurrences?.some((entry) => entry.route === 'subscription');
-  const savedOn = dayLabel(item.savedAt);
   const groups = allSiblings ? everything : shortList;
   const hasSiblings = count(everything) > 0;
   // Until the list has loaded, keep its place for anything that could have one.
@@ -575,18 +572,6 @@ export function BookmarkPage({
     topics: topics.length > 0,
     mentions: mentioned.length > 0,
   });
-  const facts = [
-    fromSubscription && creator && `Arrived from your ${creator} subscription`,
-    item.status === 'saved'
-      ? savedOn && `Saved ${savedOn}`
-      : item.status === 'received'
-        ? 'In your inbox, not saved'
-        : 'Dismissed',
-    item.archived && 'Archived',
-    done && 'Finished',
-  ]
-    .filter(Boolean)
-    .join(' · ');
   const moreFrom = `More from ${creator ?? host}`;
   const siblingMeta = (sibling: RemoteItem) => {
     const when = dayLabel(sibling.savedAt ?? sibling.content.publishedAt);
@@ -728,18 +713,6 @@ export function BookmarkPage({
               ))}
             </ul>
           </section>
-        );
-      case 'facts':
-        return (
-          <footer key={part} className="bm-foot">
-            {facts && <span className="bm-muted">{facts}</span>}
-            {host && (
-              <a href={content.url} target="_blank" rel="noopener noreferrer">
-                {host}
-                <ArrowUpRight aria-hidden />
-              </a>
-            )}
-          </footer>
         );
       case 'people':
         return (
