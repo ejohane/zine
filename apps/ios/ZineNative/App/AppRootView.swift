@@ -425,9 +425,7 @@ struct AuthenticatedAppView: View {
                 // New Home has its own Settings button at the end of its filter row.
                 if selectedTab == .home && navigationPath.isEmpty && !usesNextHome {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            navigationPath.append(SettingsEntryRoute.root)
-                        } label: {
+                        Button(action: openSettings) {
                             Image(systemName: "gearshape")
                                 .font(.system(size: 20, weight: .medium))
                                 .foregroundStyle(ZineTheme.primaryText)
@@ -440,6 +438,183 @@ struct AuthenticatedAppView: View {
                 }
             }
             .environment(\.zineTabNavigationActions, tabNavigationActions)
+            // New Home's own stack in the Home tab hides destinations declared out here from
+            // pushes on this stack (Settings from its gear, a widget's bookmark), so both declare them.
+            .transform { shellDestinations($0) }
+        }
+        .environment(\.nativeCommandSession, commandSession)
+        .sheet(isPresented: $isShowingAddBookmark) {
+            AddBookmarkSheet(
+                client: BookmarkShareClient.live(
+                    baseURL: nextClient.baseURL,
+                    session: nextClient.session,
+                    tokenProvider: { try await nextClient.tokenProvider() }
+                ),
+                onSaved: markBookmarkContentChanged
+            )
+        }
+        .task(id: pendingBookmarkLink?.id) {
+            guard let request = pendingBookmarkLink else { return }
+            do {
+                // Resolve through the signed-in API; links never bypass ownership checks.
+                let bookmark = try await client.getBookmark(id: request.bookmarkID)
+                try Task.checkCancellation()
+                guard pendingBookmarkLink?.id == request.id else { return }
+                navigationPath = NavigationPath()
+                selectedTab = .library
+                navigationPath.append(bookmark)
+                pendingBookmarkLink = nil
+            } catch {
+                guard !Task.isCancelled, pendingBookmarkLink?.id == request.id else { return }
+                pendingBookmarkLink = nil
+                bookmarkLinkError = "This bookmark couldn’t be opened. Check your connection and that it belongs to the signed-in Zine account."
+            }
+        }
+        .task {
+            commandSession.navigate = navigateCommand
+            commandSession.reloadHome = { await homeStore.reload() }
+            commandSession.queryLibrary = { query in
+                let target: AppTab = query.search.isEmpty ? .library : .search
+                let route = query.search.isEmpty ? "library" : "search"
+                navigationPath = NavigationPath()
+                selectedTab = target
+                for _ in 0..<100 {
+                    if commandSession.route == route, let apply = commandSession.applyLibraryQuery {
+                        await apply(query)
+                        // The view task may supersede the explicit reload after bindings change.
+                        for _ in 0..<2500 {
+                            if let library = commandSession.library,
+                               library.activeQuery == query, !library.isReloading { return }
+                            try await Task.sleep(for: .milliseconds(20))
+                        }
+                        throw CommandError("library_query_timed_out")
+                    }
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                throw CommandError("library_navigation_timed_out")
+            }
+            #if DEBUG
+            await AppShellFixtureDriver.run(
+                openSettings: openSettings, openSettingsPage: tabNavigationActions.settings,
+                back: { if !navigationPath.isEmpty { navigationPath.removeLast() } },
+                pathCount: { navigationPath.count })
+            #endif
+            #if DEBUG && targetEnvironment(simulator)
+            if let bridge = SimulatorCommandBridge(session: commandSession) { await bridge.run() }
+            #endif
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .zineBookmarkSaved)) { _ in
+            markBookmarkContentChanged()
+        }
+        .task(id: homeStore.widgetItems) {
+            guard let items = homeStore.widgetItems else { return }
+            let scope = JumpBackInWidgetScope(userID: userID, apiBaseURL: configuration.apiBaseURL)
+            await JumpBackInWidgetPublisher.shared.publish(items, scope: scope)
+        }
+        .task(id: pendingWidgetURL) {
+            guard let url = pendingWidgetURL else { return }
+            defer { if pendingWidgetURL == url { pendingWidgetURL = nil } }
+            if url.absoluteString == "zine://widget/home" {
+                navigationPath = NavigationPath()
+                nextHomePath = NavigationPath()
+                selectedTab = .home
+                return
+            }
+            guard let link = JumpBackInWidgetLink(url: url) else { return }
+            guard link.scope == JumpBackInWidgetScope(userID: userID, apiBaseURL: configuration.apiBaseURL) else {
+                widgetOpenError = "Open this bookmark with the Zine account that added the widget."
+                return
+            }
+            do {
+                let bookmark = try await client.getBookmark(id: link.bookmarkID)
+                try Task.checkCancellation()
+                navigationPath = NavigationPath()
+                selectedTab = .home
+                navigationPath.append(WidgetBookmarkRoute(bookmark: bookmark))
+            } catch is CancellationError {
+                // A newer widget tap or sign-out superseded this request.
+            } catch {
+                widgetOpenError = "This bookmark couldn’t be opened. Check your connection and try again in Zine."
+            }
+        }
+        .task(id: homeRevision) {
+            await homeStore.reload()
+        }
+        .task(id: offlineSyncRevision) {
+            await offlineLibrarySynchronizer.synchronize()
+        }
+        .onChange(of: externalOpenEvent, initial: true) { _, event in
+            guard let event else { return }
+            switch event.change {
+            case .promote:
+                homeStore.promoteOpened(event.bookmark, at: event.openedAt)
+            case .rollback:
+                homeStore.rollbackOpened(id: event.bookmark.id, openedAt: event.openedAt)
+            }
+        }
+        .onChange(of: usesNextHome) { _, usesNextHome in
+            // Home's own stack belongs to new Home; the older Home never shows it.
+            nextHomePath = NavigationPath()
+            // Turned on in Settings: SwiftUI drops the shell's pushed pages when Home's own stack
+            // appears under them and shows new Home. Keep the path the same, or the next push
+            // (the gear) would stack a second Settings on a page no longer shown.
+            if usesNextHome { navigationPath = NavigationPath() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                homeRevision += 1
+                libraryRevision += 1
+                offlineSyncRevision += 1
+            }
+        }
+        .alert((bookmarkLinkError != nil || widgetOpenError != nil) ? "Couldn’t open bookmark" : "Couldn’t update Jump Back In", isPresented: Binding(
+            get: { bookmarkLinkError != nil || widgetOpenError != nil || externalOpenError != nil },
+            set: { if !$0 { bookmarkLinkError = nil; widgetOpenError = nil; externalOpenError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(bookmarkLinkError ?? widgetOpenError ?? externalOpenError ?? "Please try again.")
+        }
+    }
+
+    private var tabSelection: Binding<AppTab> {
+        Binding(
+            get: { selectedTab },
+            set: { newTab in
+                if newTab == selectedTab {
+                    handleTabReselection(newTab)
+                } else {
+                    selectedTab = newTab
+                    if newTab == .search { searchTabReselection += 1 }
+                }
+            }
+        )
+    }
+
+    /// Home on the new API, in its own stack inside the tab (as Library keeps its detail stack).
+    /// A card zooms into the bookmark page as a full-screen push over the tab bar; on an opened
+    /// Duo it is pushed on this stack instead, so the tab bar stays and the system draws the back
+    /// button and the page's items. Both bars are hidden over Home's cards: Settings is the round
+    /// button at the end of its filter row, pushed on the shell's stack as before.
+    private var nextHome: some View {
+        NavigationStack(path: $nextHomePath) {
+            NextHomeView(
+                client: nextClient,
+                transition: navigationTransition,
+                openBookmark: usesNextBookmark ? openNextBookmark : nil,
+                openSettings: openSettings
+            )
+            .toolbarVisibility(.hidden, for: .navigationBar)
+            .transform { shellDestinations($0) }
+        }
+    }
+
+    /// Everything pushed on the shell's stack. Declared on the tab view and again inside new Home's
+    /// own stack: a stack nested in the Home tab hides the tab view's declarations, so a value
+    /// appended to `navigationPath` while new Home shows had no destination (a blank page with a
+    /// warning sign instead of Settings).
+    private func shellDestinations<Content: View>(_ content: Content) -> some View {
+        content
             .navigationDestination(for: SettingsEntryRoute.self) { _ in
                 AppSettingsView(
                     client: client,
@@ -504,164 +679,11 @@ struct AuthenticatedAppView: View {
                 settingsDestination(for: route)
                     .zinePushedDestinationChrome()
             }
-        }
-        .environment(\.nativeCommandSession, commandSession)
-        .sheet(isPresented: $isShowingAddBookmark) {
-            AddBookmarkSheet(
-                client: BookmarkShareClient.live(
-                    baseURL: nextClient.baseURL,
-                    session: nextClient.session,
-                    tokenProvider: { try await nextClient.tokenProvider() }
-                ),
-                onSaved: markBookmarkContentChanged
-            )
-        }
-        .task(id: pendingBookmarkLink?.id) {
-            guard let request = pendingBookmarkLink else { return }
-            do {
-                // Resolve through the signed-in API; links never bypass ownership checks.
-                let bookmark = try await client.getBookmark(id: request.bookmarkID)
-                try Task.checkCancellation()
-                guard pendingBookmarkLink?.id == request.id else { return }
-                navigationPath = NavigationPath()
-                selectedTab = .library
-                navigationPath.append(bookmark)
-                pendingBookmarkLink = nil
-            } catch {
-                guard !Task.isCancelled, pendingBookmarkLink?.id == request.id else { return }
-                pendingBookmarkLink = nil
-                bookmarkLinkError = "This bookmark couldn’t be opened. Check your connection and that it belongs to the signed-in Zine account."
-            }
-        }
-        .task {
-            commandSession.navigate = navigateCommand
-            commandSession.reloadHome = { await homeStore.reload() }
-            commandSession.queryLibrary = { query in
-                let target: AppTab = query.search.isEmpty ? .library : .search
-                let route = query.search.isEmpty ? "library" : "search"
-                navigationPath = NavigationPath()
-                selectedTab = target
-                for _ in 0..<100 {
-                    if commandSession.route == route, let apply = commandSession.applyLibraryQuery {
-                        await apply(query)
-                        // The view task may supersede the explicit reload after bindings change.
-                        for _ in 0..<2500 {
-                            if let library = commandSession.library,
-                               library.activeQuery == query, !library.isReloading { return }
-                            try await Task.sleep(for: .milliseconds(20))
-                        }
-                        throw CommandError("library_query_timed_out")
-                    }
-                    try await Task.sleep(for: .milliseconds(20))
-                }
-                throw CommandError("library_navigation_timed_out")
-            }
-            #if DEBUG && targetEnvironment(simulator)
-            if let bridge = SimulatorCommandBridge(session: commandSession) { await bridge.run() }
-            #endif
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .zineBookmarkSaved)) { _ in
-            markBookmarkContentChanged()
-        }
-        .task(id: homeStore.widgetItems) {
-            guard let items = homeStore.widgetItems else { return }
-            let scope = JumpBackInWidgetScope(userID: userID, apiBaseURL: configuration.apiBaseURL)
-            await JumpBackInWidgetPublisher.shared.publish(items, scope: scope)
-        }
-        .task(id: pendingWidgetURL) {
-            guard let url = pendingWidgetURL else { return }
-            defer { if pendingWidgetURL == url { pendingWidgetURL = nil } }
-            if url.absoluteString == "zine://widget/home" {
-                navigationPath = NavigationPath()
-                nextHomePath = NavigationPath()
-                selectedTab = .home
-                return
-            }
-            guard let link = JumpBackInWidgetLink(url: url) else { return }
-            guard link.scope == JumpBackInWidgetScope(userID: userID, apiBaseURL: configuration.apiBaseURL) else {
-                widgetOpenError = "Open this bookmark with the Zine account that added the widget."
-                return
-            }
-            do {
-                let bookmark = try await client.getBookmark(id: link.bookmarkID)
-                try Task.checkCancellation()
-                navigationPath = NavigationPath()
-                selectedTab = .home
-                navigationPath.append(WidgetBookmarkRoute(bookmark: bookmark))
-            } catch is CancellationError {
-                // A newer widget tap or sign-out superseded this request.
-            } catch {
-                widgetOpenError = "This bookmark couldn’t be opened. Check your connection and try again in Zine."
-            }
-        }
-        .task(id: homeRevision) {
-            await homeStore.reload()
-        }
-        .task(id: offlineSyncRevision) {
-            await offlineLibrarySynchronizer.synchronize()
-        }
-        .onChange(of: externalOpenEvent, initial: true) { _, event in
-            guard let event else { return }
-            switch event.change {
-            case .promote:
-                homeStore.promoteOpened(event.bookmark, at: event.openedAt)
-            case .rollback:
-                homeStore.rollbackOpened(id: event.bookmark.id, openedAt: event.openedAt)
-            }
-        }
-        .onChange(of: usesNextHome) {
-            // Home's own stack belongs to new Home; the older Home never shows it.
-            nextHomePath = NavigationPath()
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
-                homeRevision += 1
-                libraryRevision += 1
-                offlineSyncRevision += 1
-            }
-        }
-        .alert((bookmarkLinkError != nil || widgetOpenError != nil) ? "Couldn’t open bookmark" : "Couldn’t update Jump Back In", isPresented: Binding(
-            get: { bookmarkLinkError != nil || widgetOpenError != nil || externalOpenError != nil },
-            set: { if !$0 { bookmarkLinkError = nil; widgetOpenError = nil; externalOpenError = nil } }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(bookmarkLinkError ?? widgetOpenError ?? externalOpenError ?? "Please try again.")
-        }
     }
 
-    private var tabSelection: Binding<AppTab> {
-        Binding(
-            get: { selectedTab },
-            set: { newTab in
-                if newTab == selectedTab {
-                    handleTabReselection(newTab)
-                } else {
-                    selectedTab = newTab
-                    if newTab == .search { searchTabReselection += 1 }
-                }
-            }
-        )
-    }
-
-    /// Home on the new API, in its own stack inside the tab (as Library keeps its detail stack).
-    /// A card zooms into the bookmark page as a full-screen push over the tab bar; on an opened
-    /// Duo it is pushed on this stack instead, so the tab bar stays and the system draws the back
-    /// button and the page's items. Both bars are hidden over Home's cards: Settings is the round
-    /// button at the end of its filter row, pushed on the shell's stack as before.
-    private var nextHome: some View {
-        NavigationStack(path: $nextHomePath) {
-            NextHomeView(
-                client: nextClient,
-                transition: navigationTransition,
-                openBookmark: usesNextBookmark ? openNextBookmark : nil,
-                openSettings: { navigationPath.append(SettingsEntryRoute.root) }
-            )
-            .toolbarVisibility(.hidden, for: .navigationBar)
-            .navigationDestination(for: NextBookmarkRoute.self) { route in
-                nextBookmarkDestination(for: route)
-            }
-        }
+    /// The Settings gear, on old Home's bar or at the end of new Home's filter row.
+    private func openSettings() {
+        navigationPath.append(SettingsEntryRoute.root)
     }
 
     private func nextBookmarkDestination(for route: NextBookmarkRoute) -> some View {
@@ -977,6 +999,10 @@ struct AuthenticatedAppView: View {
 
         homeRevision += 1
     }
+}
+
+private extension View {
+    func transform<Result: View>(_ body: (Self) -> Result) -> Result { body(self) }
 }
 
 /// The new bookmark page zooms out of the Home card that opened it; without a card it is a plain push.

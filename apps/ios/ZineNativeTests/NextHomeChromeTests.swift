@@ -42,6 +42,31 @@ final class NextHomeChromeTests: XCTestCase {
         cleanupB()
     }
 
+    /// The real shell with new Home on, Settings opened by the gear's own action: Settings is
+    /// pushed with its bar, title and Back. New Home's own stack inside the Home tab used to hide
+    /// the shell's destinations, so the push showed a blank page with a warning sign.
+    func testSettingsFromNewHomeHasItsBarTitleAndBack() async throws {
+        let defaults = UserDefaults.standard
+        let previous = defaults.object(forKey: NextHomePreference.key)
+        defaults.set(true, forKey: NextHomePreference.key)
+        defer { defaults.set(previous, forKey: NextHomePreference.key) }
+        ScreenshotAppShellView.prepare()
+        let (host, cleanup) = try await host(ScreenshotAppShellView())
+        defer { cleanup() }
+        let navigation = try XCTUnwrap(navigationControllers(in: host).first)
+        XCTAssertTrue(navigation.isNavigationBarHidden, "New Home shows no bar of its own")
+
+        let openSettings = try XCTUnwrap(AppShellFixtureDriver.openSettings)
+        openSettings()
+        try await Task.sleep(for: .milliseconds(1500))
+
+        let shown = try XCTUnwrap(navigationControllers(in: host).first { $0.viewControllers.count == 2 })
+        XCTAssertFalse(shown.isNavigationBarHidden, "Settings has a navigation bar")
+        XCTAssertFalse(shown.navigationBar.isHidden)
+        XCTAssertNotNil(shown.navigationBar.backItem, "Settings has a Back button")
+        XCTAssertEqual(shown.navigationBar.topItem?.title, "Settings")
+    }
+
     private func host<V: View>(_ view: V) async throws -> (UIViewController, () -> Void) {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let previousKeyWindow = scene.keyWindow

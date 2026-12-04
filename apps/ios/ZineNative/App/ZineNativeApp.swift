@@ -45,6 +45,13 @@ struct ZineNativeApp: App {
 
     init() {
         ZineTheme.configureUIKitAppearance()
+#if DEBUG
+        if ScreenshotAppShellView.isActive {
+            // Its own Clerk, on an unreachable host; the app's real one is never configured.
+            ScreenshotAppShellView.prepare()
+            return
+        }
+#endif
         if configuration.isClerkConfigured {
             Clerk.configure(publishableKey: configuration.clerkPublishableKey)
         }
@@ -114,6 +121,8 @@ struct ZineNativeApp: App {
             ScreenshotDailyThreadView()
         } else if ProcessInfo.processInfo.arguments.contains("-screenshot-inbox-mutations-fixture") {
             ScreenshotInboxMutationShell()
+        } else if ScreenshotAppShellView.isActive {
+            ScreenshotAppShellView()
         } else if ProcessInfo.processInfo.arguments.contains("-screenshot-next-home-fixture") {
             ScreenshotNextHomeShell()
         } else if ProcessInfo.processInfo.arguments.contains("-screenshot-home-fixtures") {
