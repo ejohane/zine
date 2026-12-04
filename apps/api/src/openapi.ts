@@ -216,13 +216,18 @@ const schemaSources: Record<string, z.ZodType> = {
         kind: z.enum(['resume', 'recent', 'collection', 'missed']),
         title: z.string(),
         cards: z.array(
-          item.pick({ id: true, savedAt: true, progress: true }).extend({
-            content: item.shape.content.omit({ id: true }).extend({
-              preview: z.string().optional(),
-              readMinutes: z.number().int().positive().optional(),
-              threadPosts: z.number().int().min(2).optional(),
-            }),
-          })
+          item
+            .pick({ id: true, status: true, archived: true, savedAt: true, progress: true })
+            .extend({
+              content: item.shape.content.omit({ id: true }).extend({
+                publishedAt: z.string().optional(),
+                preview: z.string().optional(),
+                readMinutes: z.number().int().positive().optional(),
+                threadPosts: z.number().int().min(2).optional(),
+              }),
+              // As on the item, but holding only `thread`, when the item keeps a conversation.
+              enrichment: item.shape.enrichment.pick({ fields: true }),
+            })
         ),
         /** Collections only: further eligible ids waiting behind the shown cards. */
         backlog: z.number().int().min(0).optional(),

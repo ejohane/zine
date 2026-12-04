@@ -3,6 +3,16 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Home cards carry the bookmark hero fields (2026-12-04, not yet released)
+
+- Each `GET /v1/home` card adds `status`, `archived`, `content.description`,
+  `content.publishedAt` and `enrichment.fields` (only `thread`, when the item keeps one), named as
+  on the item so the iOS item model can decode a card. Values come from rows Home already reads;
+  no statement was added (the statement-count assertion in `test/home.test.ts` is unchanged).
+- Cost: description is sent whole, as on the item. On the local copy Home grew 24.8 → 54.1 KB
+  without an edition and 50.5 → 109.6 KB with a 45-card edition (gzip 16.0 → 34.4 KB).
+- Not verified: the iOS client using these fields; production payload sizes.
+
 ## Item lists load in bulk (2026-12-04, not yet released)
 
 - Why: the native Home and bookmark page must feel instant. Lists hydrated each item with

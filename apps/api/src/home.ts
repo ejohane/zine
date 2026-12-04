@@ -52,7 +52,9 @@ export const homePublishSchema = z
 
 export type HomeDraft = z.infer<typeof homeDraftSchema>;
 export type HomeCard = ReturnType<typeof homeCard>;
-type CardSource = Pick<Item, 'id' | 'savedAt' | 'progress' | 'content'>;
+type CardSource = Pick<Item, 'id' | 'status' | 'archived' | 'savedAt' | 'progress' | 'content'> & {
+  enrichment: Pick<Item['enrichment'], 'fields'>;
+};
 type Edition = { id: string; generatedAt: string; draft: HomeDraft };
 
 type Post = { id?: string; text?: string; author_id?: string };
@@ -113,8 +115,13 @@ function threadParts(thread: Thread | undefined) {
   return { text: run.map((post) => post.text).join('\n\n'), count: run.length };
 }
 
+/**
+ * A Home card: what a feed card shows, plus what the bookmark page's hero opens with, named as on
+ * the item (`status`, `archived`, `content.description`, `content.publishedAt`). Its
+ * `enrichment.fields` holds only `thread`, when the item keeps a conversation, as on the item.
+ */
 export function homeCard(item: CardSource) {
-  const { id, savedAt, progress, content } = item;
+  const { id, status, archived, savedAt, progress, content } = item;
   const {
     url,
     platform,
@@ -125,6 +132,7 @@ export function homeCard(item: CardSource) {
     creatorImageUrl,
     durationSeconds,
     summary,
+    publishedAt,
   } = content;
   const article = content.article as { text?: string; coverage?: string } | undefined;
   const thread = threadParts(content.thread as Thread | undefined);
@@ -132,8 +140,11 @@ export function homeCard(item: CardSource) {
   const source = article?.text || thread.text || summary || description;
   const preview = typeof source === 'string' ? openingText(source) : undefined;
   const readMinutes = readingMinutes(type, article);
+  const threadField = item.enrichment.fields.thread;
   return {
     id,
+    status,
+    archived,
     savedAt,
     progress,
     content: {
@@ -146,10 +157,13 @@ export function homeCard(item: CardSource) {
       creatorImageUrl,
       durationSeconds,
       summary,
+      description: content.description,
+      publishedAt,
       ...(preview ? { preview } : {}),
       ...(readMinutes ? { readMinutes } : {}),
       ...(thread.count && thread.count > 1 ? { threadPosts: thread.count } : {}),
     },
+    enrichment: { fields: threadField ? { thread: threadField } : {} },
   };
 }
 
@@ -312,6 +326,8 @@ export function eligibleForHome(item: Item) {
 
 type HomeRow = {
   id: string;
+  status: Item['status'];
+  archived: number;
   saved_at: string | null;
   content_id: string;
   content_type: string | null;
@@ -336,7 +352,7 @@ async function homeRows(env: Env, owner: string, ids: readonly string[]) {
   const rows = await all<HomeRow>(
     env.DB,
     `
-    SELECT p.id,p.saved_at,p.content_id,p.content_type,c.canonical_url,c.platform,c.kind,
+    SELECT p.id,p.status,p.archived,p.saved_at,p.content_id,p.content_type,c.canonical_url,c.platform,c.kind,
       pr.position,pr.unit,pr.completed_at,pr.updated_at AS progress_updated_at
     FROM json_each(?) j CROSS JOIN personal_items p JOIN content_items c ON c.id=p.content_id
     LEFT JOIN progress pr ON pr.item_id=p.id
@@ -385,9 +401,11 @@ async function homeCards(env: Env, owner: string, rows: readonly HomeRow[]) {
   );
   return new Map(
     rows.map((row, index) => {
-      const { fields } = shown[index];
+      const { fields, selected } = shown[index];
       const card = homeCard({
         id: row.id,
+        status: row.status,
+        archived: !!row.archived,
         savedAt: row.saved_at,
         progress: {
           position: row.position,
@@ -402,6 +420,7 @@ async function homeCards(env: Env, owner: string, rows: readonly HomeRow[]) {
           type: row.content_type ?? row.kind,
           ...fields,
         },
+        enrichment: { fields: selected },
       });
       return [row.id, card] as const;
     })

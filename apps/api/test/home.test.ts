@@ -618,4 +618,71 @@ describe('personal Home editorial', () => {
     expect(ids(collections(home)[0].cards)).toEqual(saves.slice(5, 9));
     expect(collections(home)[0].backlog).toBe(10);
   });
+
+  it('gives each card the hero fields of its item, under the item’s names, with no extra reads', async () => {
+    const owner = 'hero-owner';
+    const token = await runtime.token(owner);
+    const [article, post] = await saveAged(token, 'hero', [1, 2]);
+    const at = new Date().toISOString();
+    const add = async (itemId: string, field: string, value: unknown) =>
+      runtime.db
+        .prepare(
+          `INSERT INTO contributions(id,content_id,owner_id,field,value_json,provenance_json,contributor,category,priority,created_at,updated_at)
+          SELECT ?,content_id,NULL,?,?,'{"method":"home-test"}','home-test','source',0,?,? FROM personal_items WHERE id=?`
+        )
+        .bind(
+          `enr_${crypto.randomUUID().replaceAll('-', '')}`,
+          field,
+          JSON.stringify(value),
+          at,
+          at,
+          itemId
+        )
+        .run();
+    await add(article, 'description', 'What the article is about.');
+    await add(article, 'publishedAt', '2026-10-01T09:00:00.000Z');
+    await add(article, 'chapters', [{ startSeconds: 0, title: 'Intro' }]);
+    await runtime.db
+      .prepare("UPDATE personal_items SET content_type='post' WHERE id=?")
+      .bind(post)
+      .run();
+    await add(post, 'thread', {
+      selectedId: '1',
+      posts: [
+        { id: '1', author_id: 'a', text: 'Opening post' },
+        { id: '2', author_id: 'a', text: 'Second post' },
+      ],
+    });
+
+    const home = (await call(token, '/home')).body;
+    expect(responseContract('GET', '/v1/home', 200)?.safeParse(home).success).toBe(true);
+    const cards = home.sections.flatMap((section) => section.cards);
+    const card = (itemId: string) => cards.find((candidate) => candidate.id === itemId)!;
+    for (const itemId of [article, post]) {
+      const item = await getItem(env, owner, itemId);
+      expect(card(itemId)).toMatchObject({
+        status: item.status,
+        archived: item.archived,
+        savedAt: item.savedAt,
+      });
+      expect(card(itemId).content.description).toEqual(item.content.description);
+      expect(card(itemId).content.publishedAt).toEqual(item.content.publishedAt);
+      expect(card(itemId).enrichment).toEqual({
+        fields: item.enrichment.fields.thread ? { thread: item.enrichment.fields.thread } : {},
+      });
+    }
+    expect(card(article)).toMatchObject({
+      status: 'saved',
+      archived: false,
+      content: {
+        description: 'What the article is about.',
+        publishedAt: '2026-10-01T09:00:00.000Z',
+      },
+      enrichment: { fields: {} },
+    });
+    expect(card(article).content).not.toHaveProperty('chapters');
+    expect(Object.keys(card(post).enrichment.fields)).toEqual(['thread']);
+    expect(card(post).content).toMatchObject({ threadPosts: 2 });
+    expect(card(post).content).not.toHaveProperty('thread');
+  });
 });

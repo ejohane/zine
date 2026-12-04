@@ -206,6 +206,16 @@ and item id and the lowest ten are shown, so every read in one UTC day agrees,
 the selection changes the next day, and removing one save does not reshuffle
 the others. Clients should ignore section kinds and fields they do not
 recognize.
+
+Each card carries `id`, `status`, `archived`, `savedAt`, `progress`, `content`
+and `enrichment`, named as on the item so one client model can read both.
+`content` holds the card fields (`url`, `platform`, `type`, `title`,
+`thumbnail`, `creator`, `creatorImageUrl`, `durationSeconds`, `summary`,
+`description`, `publishedAt`, and the card-only `preview`, `readMinutes` and
+`threadPosts`); absent values are omitted. `enrichment.fields` holds only
+`thread`, when the item keeps a conversation (`GET /v1/items/{id}/thread`).
+Chapters, links, entities, notes and tags come from `GET /v1/items/{id}`.
+
 It also returns `counts` for clients that label their filters with numbers:
 `saved` and `inbox` totals and `savedByType`, all over unarchived items.
 

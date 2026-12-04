@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { homeCard, openingText } from '../src/home';
 
 type Item = Parameters<typeof homeCard>[0];
-const item = (content: Record<string, unknown>) =>
+const item = (content: Record<string, unknown>, fields: Record<string, unknown> = {}) =>
   ({
     id: 'itm_1',
+    status: 'saved',
+    archived: false,
     savedAt: '2026-11-15T00:00:00Z',
+    enrichment: { fields, components: [] },
     progress: { position: null, unit: null, completedAt: null, updatedAt: null },
     content: {
       id: 'cnt_1',
@@ -72,5 +75,39 @@ describe('homeCard', () => {
     expect(card.content.preview).toBe('Saved post\n\nFollow-up');
     expect(card.content.threadPosts).toBe(2);
     expect(card.content).not.toHaveProperty('thread');
+  });
+
+  it('carries what the bookmark hero opens with, named as on the item', () => {
+    const thread = { contributionId: 'enr_t', category: 'source', provenance: {} };
+    const card = homeCard(
+      item(
+        {
+          type: 'post',
+          platform: 'x',
+          title: 'T',
+          description: 'A description.',
+          publishedAt: '2026-11-01T10:00:00Z',
+          chapters: [{ startSeconds: 0, title: 'Intro' }],
+          links: [{ url: 'https://example.com' }],
+        },
+        { thread, title: { contributionId: 'enr_title', category: 'source', provenance: {} } }
+      )
+    );
+    expect(card).toMatchObject({
+      id: 'itm_1',
+      status: 'saved',
+      archived: false,
+      content: { description: 'A description.', publishedAt: '2026-11-01T10:00:00Z' },
+      enrichment: { fields: { thread } },
+    });
+    expect(Object.keys(card.enrichment.fields)).toEqual(['thread']);
+    expect(card.content).not.toHaveProperty('chapters');
+    expect(card.content).not.toHaveProperty('links');
+    const plain = homeCard(item({ title: 'No thread' }));
+    expect(plain.enrichment).toEqual({ fields: {} });
+    // Absent values are omitted from the JSON, as on the item.
+    const wire = JSON.parse(JSON.stringify(plain)).content;
+    expect(wire).not.toHaveProperty('description');
+    expect(wire).not.toHaveProperty('publishedAt');
   });
 });
