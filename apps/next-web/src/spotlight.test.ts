@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { CardItem } from '@zine/next-ui';
-import { inboxCards, spotlightItems, toSpreads } from './spotlight';
+import { inboxCards, missedCards, missedTitle, spotlightItems, toSpreads } from './spotlight';
 import type { Home, HomeCard, RemoteItem } from './live-api';
 
 const content = (thumbnail?: string) => ({
@@ -77,6 +77,39 @@ describe('what Home shows', () => {
     expect(ids(inboxCards(inbox, new Set(['b'])))).toEqual(['a', 'b']);
     const archived = [saved('a', { status: 'received' }), saved('b', { archived: true })];
     expect(ids(inboxCards(archived, new Map([['b', false]])))).toEqual(['a', 'b']);
+  });
+});
+
+describe('the missed rail', () => {
+  const old = (id: string): HomeCard => ({
+    id,
+    savedAt: '2026-05-01T10:00:00Z',
+    progress: { position: null, unit: null, completedAt: null },
+    content: content(),
+  });
+  const withMissed = (title: string, cards: HomeCard[]): Home => ({
+    ...home([started('a')]),
+    sections: [...home([started('a')]).sections, { id: 'missed', kind: 'missed', title, cards }],
+  });
+
+  test("takes the API's missed section in its order, with its title", () => {
+    const value = withMissed('Ones you missed', [old('m3'), old('m1'), old('m2')]);
+    expect(ids(missedCards(value))).toEqual(['m3', 'm1', 'm2']);
+    expect(missedTitle(value)).toBe('Ones you missed');
+  });
+
+  test('is empty without the section, and the heading falls back when the title is blank', () => {
+    expect(missedCards(home([started('a')]))).toEqual([]);
+    expect(missedCards(undefined)).toEqual([]);
+    expect(missedTitle(undefined)).toBe('Ones you missed');
+    expect(missedTitle(withMissed('  ', [old('m1')]))).toBe('Ones you missed');
+    expect(missedTitle(withMissed('Forgotten gems', [old('m1')]))).toBe('Forgotten gems');
+  });
+
+  test('does not change what the main feed shows', () => {
+    const value = withMissed('Ones you missed', [old('m1'), old('m2'), old('m3')]);
+    const library = [saved('c'), saved('m1')];
+    expect(ids(spotlightItems(value, library, 'Home'))).toEqual(['a', 'c', 'm1']);
   });
 });
 

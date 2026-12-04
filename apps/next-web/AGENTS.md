@@ -6,7 +6,9 @@ the legacy `apps/web` visual baseline. Do not alter the production iOS app or
 legacy web app as part of these experiments.
 
 - Home (2026-11-27) is "Spotlight": one big Zine Next card beside three rows, block after block,
-  with the inbox as a sideways rail after the first block (`SpotlightHome.tsx`, `spotlight.ts`).
+  with the inbox as a sideways rail after the first block and the API's "Ones you missed" saves
+  (its `missed` section, shown with three or more) as another after the third, or the last when
+  there are fewer (`SpotlightHome.tsx`, `spotlight.ts`; the iOS Home does the same).
   Cards come from `@zine/next-ui` and are magnified whole; the one exception (2026-12-02) is the
   big card, whose type matches the rows': compact type sizes and the rows' magnification. Erik chose it from the
   options in `design-lab/`; the rules are in `packages/next-design/DESIGN.md`.

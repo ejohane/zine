@@ -6,7 +6,7 @@ import type { CardItem } from '@zine/next-ui';
 import '@fontsource-variable/inter';
 import '@zine/next-design/tokens.css';
 import '@zine/next-ui/cards.css';
-import { inboxCards, spotlightItems, toSpreads } from './spotlight';
+import { inboxCards, missedCards, missedTitle, spotlightItems, toSpreads } from './spotlight';
 import type { Home, RemoteItem } from './live-api';
 import type { Section } from './model';
 
@@ -152,14 +152,23 @@ function Scaled(props: {
   );
 }
 
-function InboxRail(props: {
+/**
+ * A sideways rail of tiles running off the right edge of the page: what waits in the inbox, or
+ * old saves you missed. Without `action` a tile's footer button is the three dots.
+ */
+function Rail(props: {
+  title: string;
+  /** The heading's id, which names the rail. */
+  headingId: string;
+  /** What the scrolling track is called to assistive technology. */
+  label: string;
   items: CardItem[];
-  /** Bookmarks tapped in the rail this visit: true for filled. */
-  saved: ReadonlyMap<string, boolean>;
-  toggle: (id: string) => void;
+  action?: (id: string) => 'bookmark' | 'bookmarked';
+  onAction: (id: string) => void;
   openPage: (id: string) => void;
   hrefFor: (id: string) => string;
-  openInbox: () => void;
+  /** Makes the heading a button, as the inbox's opens the Inbox. */
+  openTitle?: () => void;
 }) {
   const track = useRef<HTMLDivElement>(null);
   const scroll = (direction: number) =>
@@ -168,11 +177,17 @@ function InboxRail(props: {
       behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
     });
   return (
-    <section className="sp-rail" aria-labelledby="home-inbox">
+    <section className="sp-rail" aria-labelledby={props.headingId}>
       <header>
-        <button type="button" className="sp-rail__title" onClick={props.openInbox}>
-          <h2 id="home-inbox">Inbox</h2>
-        </button>
+        {props.openTitle ? (
+          <button type="button" className="sp-rail__title" onClick={props.openTitle}>
+            <h2 id={props.headingId}>{props.title}</h2>
+          </button>
+        ) : (
+          <div className="sp-rail__title">
+            <h2 id={props.headingId}>{props.title}</h2>
+          </div>
+        )}
         <button
           type="button"
           className="sp-rail__arrow"
@@ -190,14 +205,14 @@ function InboxRail(props: {
           <ChevronRight aria-hidden="true" />
         </button>
       </header>
-      <div className="sp-rail__track" ref={track} tabIndex={0} aria-label="New in your inbox">
+      <div className="sp-rail__track" ref={track} tabIndex={0} aria-label={props.label}>
         {props.items.map((item) => (
           <ItemCard
             key={item.id}
             item={item}
             size="tile"
-            action={props.saved.get(item.id) ? 'bookmarked' : 'bookmark'}
-            onAction={(card) => props.toggle(card.id)}
+            action={props.action?.(item.id)}
+            onAction={(card) => props.onAction(card.id)}
             href={props.hrefFor(item.id)}
             onOpen={(card) => props.openPage(card.id)}
           />
@@ -209,8 +224,10 @@ function InboxRail(props: {
 
 /**
  * Home: your saves, a few at a time. Each block is one big card beside three rows, sides swapping
- * from block to block, with the inbox as a sideways rail after the first. A card opens its
- * bookmark page; its three dots open the item's sheet.
+ * from block to block, with the inbox as a sideways rail after the first and old saves you missed
+ * as another after the third (or the last, when there are fewer). A card opens its bookmark page;
+ * its three dots open the item's sheet. The missed rail holds saves, so its tiles keep the three
+ * dots like Home's other saved cards rather than the inbox rail's bookmark.
  */
 export function SpotlightHome({
   home,
@@ -238,8 +255,11 @@ export function SpotlightHome({
   const [kept, setKept] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const queue = useRef<Promise<void>>(Promise.resolve());
   const waiting = useMemo(() => inboxCards(inbox, kept).slice(0, 16), [inbox, kept]);
+  const missed = useMemo(() => missedCards(home), [home]);
   const shapes = usePostPictureShapes(saves);
   const spreads = toSpreads(saves.map((item) => withShape(item, shapes)));
+  // After the third block, or the last when there are fewer, so it never comes before the inbox.
+  const missedAfter = Math.min(2, spreads.length - 1);
   return (
     <div className="sp-home" aria-label="Home">
       {spreads.map((spread, index) => (
@@ -270,10 +290,13 @@ export function SpotlightHome({
             ) : null}
           </section>
           {index === 0 && section === 'Home' && waiting.length >= 3 ? (
-            <InboxRail
+            <Rail
+              title="Inbox"
+              headingId="home-inbox"
+              label="New in your inbox"
               items={waiting}
-              saved={kept}
-              toggle={(id) => {
+              action={(id) => (kept.get(id) ? 'bookmarked' : 'bookmark')}
+              onAction={(id) => {
                 // Filled or emptied at once; put back if the change does not go through.
                 const on = !kept.get(id);
                 const before = kept.get(id);
@@ -291,7 +314,18 @@ export function SpotlightHome({
               }}
               openPage={openPage}
               hrefFor={hrefFor}
-              openInbox={openInbox}
+              openTitle={openInbox}
+            />
+          ) : null}
+          {index === missedAfter && section === 'Home' && missed.length >= 3 ? (
+            <Rail
+              title={missedTitle(home)}
+              headingId="home-missed"
+              label="Old saves you have not started"
+              items={missed}
+              onAction={open}
+              openPage={openPage}
+              hrefFor={hrefFor}
             />
           ) : null}
         </Fragment>

@@ -42,6 +42,19 @@ export const inboxCards = (items: RemoteItem[], kept?: { has(id: string): boolea
     items.filter((item) => kept?.has(item.id) || (item.status === 'received' && !item.archived))
   );
 
+const missedSection = (home: Home | undefined) =>
+  home?.sections.find((section) => section.kind === 'missed');
+
+/**
+ * Old saves never started, which the API resurfaces in its `missed` section, as cards for a
+ * sideways rail, in the API's order. Empty when Home has no such section.
+ */
+export const missedCards = (home: Home | undefined) => cards(missedSection(home)?.cards ?? []);
+
+/** The missed rail's heading: the API's title, or "Ones you missed" without one. */
+export const missedTitle = (home: Home | undefined) =>
+  missedSection(home)?.title.trim() || 'Ones you missed';
+
 /**
  * Groups of four, in order. The first item with a picture in each group is its big card; the
  * rest are its rows. A last, shorter group still gets a big card.

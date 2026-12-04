@@ -72,7 +72,7 @@ export type HomeCard = {
 };
 export type HomeSection = {
   id: string;
-  kind: 'resume' | 'recent' | 'collection';
+  kind: 'resume' | 'recent' | 'collection' | 'missed';
   title: string;
   cards: HomeCard[];
 };

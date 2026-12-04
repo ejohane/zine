@@ -194,7 +194,7 @@
   margin-top: 20px;
 }
 
-/* The inbox, sideways: runs off the right edge of the page. */
+/* The inbox, or old saves you missed, sideways: runs off the right edge of the page. */
 .sp-rail {
   display: flex;
   flex-direction: column;
