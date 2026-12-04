@@ -85,15 +85,9 @@ enum NextBookmarkText {
     /// "23 Nov", or "23 Nov 2025" outside the current year, as en-GB writes it.
     static func dayLabel(_ iso: String?, now: Date = Date(), timeZone: TimeZone = .current) -> String? {
         guard let iso, let date = parseDate(iso, timeZone: timeZone) else { return nil }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
+        let calendar = NextBookmarkFormatters.calendar(timeZone)
         let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_GB")
-        formatter.calendar = calendar
-        formatter.timeZone = timeZone
-        formatter.setLocalizedDateFormatFromTemplate(sameYear ? "dMMM" : "dMMMy")
-        return formatter.string(from: date)
+        return NextBookmarkFormatters.day(timeZone, withYear: !sameYear).string(from: date)
     }
 
     private static let services = ["youtube": "YouTube", "spotify": "Spotify", "x": "X", "substack": "Substack"]
@@ -249,24 +243,78 @@ enum NextBookmarkText {
 
     /// Reads a date as `new Date(iso)` does: a date alone is UTC midnight, a time without a zone is local.
     static func parseDate(_ iso: String, timeZone: TimeZone = .current) -> Date? {
-        let zoned = ISO8601DateFormatter()
-        zoned.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = zoned.date(from: iso) { return date }
-        zoned.formatOptions = [.withInternetDateTime]
-        if let date = zoned.date(from: iso) { return date }
-        let plain = DateFormatter()
-        plain.locale = Locale(identifier: "en_US_POSIX")
-        plain.calendar = Calendar(identifier: .gregorian)
-        for (format, zone) in [
-            ("yyyy-MM-dd", TimeZone(identifier: "UTC")!),
-            ("yyyy-MM-dd'T'HH:mm:ss.SSS", timeZone),
-            ("yyyy-MM-dd'T'HH:mm:ss", timeZone),
-            ("yyyy-MM-dd'T'HH:mm", timeZone),
-        ] {
-            plain.dateFormat = format
-            plain.timeZone = zone
-            if let date = plain.date(from: iso) { return date }
+        typealias Shared = NextBookmarkFormatters
+        if let date = Shared.zonedFractional.date(from: iso) ?? Shared.zoned.date(from: iso) { return date }
+        // The API writes zoned times; these are rare fallbacks.
+        for format in Shared.plainFormats {
+            let zone = format == "yyyy-MM-dd" ? Shared.utc : timeZone
+            if let date = Shared.plain(format, zone).date(from: iso) { return date }
         }
         return nil
+    }
+}
+
+/// The page's date formatters, made once and shared. A configured `DateFormatter` or
+/// `ISO8601DateFormatter` is thread-safe to use; these are never changed once cached. (Each
+/// "More from" row used to make two or three formatters per draw.)
+enum NextBookmarkFormatters {
+    static let utc = TimeZone(identifier: "UTC")!
+    static let zonedFractional: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+    static let zoned: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter
+    }()
+    static let plainFormats = ["yyyy-MM-dd", "yyyy-MM-dd'T'HH:mm:ss.SSS", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm"]
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var formatters: [String: DateFormatter] = [:]
+    nonisolated(unsafe) private static var calendars: [String: Calendar] = [:]
+
+    static func calendar(_ timeZone: TimeZone) -> Calendar {
+        lock.withLock {
+            if let known = calendars[timeZone.identifier] { return known }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = timeZone
+            calendars[timeZone.identifier] = calendar
+            return calendar
+        }
+    }
+
+    /// "23 Nov" or "23 Nov 2025", as en-GB writes it, in `timeZone`.
+    static func day(_ timeZone: TimeZone, withYear: Bool) -> DateFormatter {
+        let calendar = calendar(timeZone)
+        return cached("day \(withYear) \(timeZone.identifier)") {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_GB")
+            formatter.calendar = calendar
+            formatter.timeZone = timeZone
+            formatter.setLocalizedDateFormatFromTemplate(withYear ? "dMMMy" : "dMMM")
+            return formatter
+        }
+    }
+
+    static func plain(_ format: String, _ timeZone: TimeZone) -> DateFormatter {
+        cached("plain \(format) \(timeZone.identifier)") {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.calendar = Calendar(identifier: .gregorian)
+            formatter.dateFormat = format
+            formatter.timeZone = timeZone
+            return formatter
+        }
+    }
+
+    private static func cached(_ key: String, make: () -> DateFormatter) -> DateFormatter {
+        lock.withLock {
+            if let known = formatters[key] { return known }
+            let made = make()
+            formatters[key] = made
+            return made
+        }
     }
 }

@@ -18,10 +18,26 @@ struct NextBookmarkView: View {
     @State private var tint: NextPageTint.Color?
     @State private var thread: (id: String, posts: [NextPost])?
     @State private var expanded = NextBookmarkExpanded()
+    /// When the page first appeared, so a colour that arrives while it is still zooming in is
+    /// eased in quickly rather than over a slow fade.
+    @State private var appearedAt: Date?
 
-    init(itemID: String, item: NextItem? = nil, client: NextAPIClient) {
+    /// `item` shows at once; `isPreview` marks it as only what a Home card knew (see
+    /// `NextItem(preview:)`). `cache` keeps items and lists between visits, so a page opened again
+    /// shows at once; the page colour, when known for the creator's picture, shows at the first
+    /// frame without fading in.
+    init(itemID: String, item: NextItem? = nil, isPreview: Bool = false, client: NextAPIClient, cache: NextItemCache? = nil) {
         self.client = client
-        _store = State(initialValue: NextBookmarkStore(itemID: itemID, item: item, client: client))
+        let store = NextBookmarkStore(itemID: itemID, item: item, isPreview: isPreview, client: client, cache: cache)
+        _store = State(initialValue: store)
+        _tint = State(initialValue: Self.tintSource(of: store.item).flatMap(NextBookmarkTintReader.cached))
+        _thread = State(initialValue: NextBookmarkThreadCache.posts(for: itemID).map { (itemID, $0) })
+    }
+
+    /// The creator's avatar, or the item's picture only when there is no avatar.
+    static func tintSource(of item: NextItem?) -> URL? {
+        guard let content = item?.content else { return nil }
+        return https(content.creatorImageUrl) ?? https(content.thumbnail)
     }
 
     /// The page colour counts only while the page itself is on; a page opened some other way
@@ -34,10 +50,8 @@ struct NextBookmarkView: View {
         NextBookmarkPalette(mode: .resolve(colourOn: colourOn, tint: tint))
     }
 
-    /// The creator's avatar, or the item's picture only when there is no avatar.
     private var tintSource: URL? {
-        guard colourOn, let content = store.item?.content else { return nil }
-        return Self.https(content.creatorImageUrl) ?? Self.https(content.thumbnail)
+        colourOn ? Self.tintSource(of: store.item) : nil
     }
 
     private var threadKey: String? {
@@ -70,11 +84,13 @@ struct NextBookmarkView: View {
         .accessibilityIdentifier("next-bookmark-page")
         .task {
             await store.load()
+            store.prefetchSiblings()
             NextPerf.complete("bookmark.open.full", part: "load")
             // Nothing to colour the page from: the colour is as done as it gets.
             if tintSource == nil { NextPerf.complete("bookmark.open.full", part: "tint") }
         }
         .onAppear {
+            if appearedAt == nil { appearedAt = Date() }
             NextPerf.enterScreen("bookmark")
             NextPerf.endAfterFrame("bookmark.open.shell")
         }
@@ -103,8 +119,8 @@ struct NextBookmarkView: View {
         case let .failed(text) where store.item == nil:
             message(text, palette: palette, metrics: metrics, retry: true)
         default:
-            if let item = store.item {
-                content(item, metrics: metrics, palette: palette)
+            if let item = store.item, let layout = store.layout {
+                content(item, layout: layout, metrics: metrics, palette: palette)
                     .onAppear { NextPerf.endAfterFrame("bookmark.open.first") }
             } else {
                 message("Opening this save…", palette: palette, metrics: metrics)
@@ -112,25 +128,30 @@ struct NextBookmarkView: View {
         }
     }
 
-    private func content(_ item: NextItem, metrics: NextBookmarkMetrics, palette: NextBookmarkPalette) -> some View {
-        let start = NextPerf.isLogging ? NextPerf.now() : 0
-        let siblings = NextBookmarkSiblings.orderSiblings(
-            saved: store.savedSiblings, feed: store.feedSiblings, finished: store.finishedSiblings,
-            currentId: item.id)
-        let count = siblings.reduce(0) { $0 + $1.items.count }
-        let layout = NextBookmarkPage(
-            item: item, isFinished: store.isFinished, siblingsLoaded: store.siblingsLoaded, siblingCount: count)
-        // `-next-perf-log`: each evaluation of the page's content, and what its layout costs.
-        if NextPerf.isLogging {
-            NextPerf.event("bookmark.layout", ms: NextPerf.now() - start, detail: "siblings=\(count)")
-        }
-        let posts = posts(for: item, kind: layout.kind)
+    /// The hero draws from the first frame (from the card's preview when that is all there is).
+    /// Until the whole item has arrived, the list beside it holds placeholder rows of about its
+    /// size and the band waits, so chapters, "More from", links and notes arrive in one step,
+    /// below the hero, instead of pushing each other about.
+    private func content(
+        _ item: NextItem, layout: NextBookmarkLayout, metrics: NextBookmarkMetrics, palette: NextBookmarkPalette
+    ) -> some View {
+        let page = layout.page
+        let posts = posts(for: item, kind: page.kind)
         let hero = NextBookmarkHero(
-            item: item, page: layout, posts: posts, store: store, palette: palette, metrics: metrics,
+            item: item, page: page, posts: posts, store: store, palette: palette, metrics: metrics,
             expanded: $expanded)
-        let side = NextBookmarkSide(
-            item: item, page: layout, everything: siblings, store: store, client: client,
-            palette: palette, metrics: metrics, expanded: $expanded)
+        let detailed = store.hasDetail
+        let side = Group {
+            if detailed {
+                NextBookmarkSide(
+                    item: item, layout: layout, store: store, client: client,
+                    palette: palette, metrics: metrics, expanded: $expanded)
+                    .transition(.opacity)
+            } else {
+                NextBookmarkPlaceholderRows(palette: palette, metrics: metrics)
+                    .transition(.opacity)
+            }
+        }
         return VStack(alignment: .leading, spacing: 0) {
             Group {
                 if metrics.twoColumns {
@@ -150,13 +171,17 @@ struct NextBookmarkView: View {
             .padding(.top, 12)
             .padding(.bottom, 44)
 
-            NextBookmarkBand(
-                item: item, page: layout, everything: siblings, store: store, client: client,
-                palette: palette, metrics: metrics)
-                .padding(.top, metrics.twoColumns ? 48 : 36)
-                .padding(.bottom, 72)
-                .background(palette.band)
+            if detailed {
+                NextBookmarkBand(
+                    item: item, layout: layout, store: store, client: client,
+                    palette: palette, metrics: metrics)
+                    .padding(.top, metrics.twoColumns ? 48 : 36)
+                    .padding(.bottom, 72)
+                    .background(palette.band)
+                    .transition(.opacity)
+            }
         }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: detailed)
     }
 
     // MARK: Toolbar
@@ -233,9 +258,11 @@ struct NextBookmarkView: View {
             return
         }
         if let known = NextBookmarkTintReader.cached(url) {
+            // Usually set already when the page was made, so its first frame had it.
+            let atFirstFrame = tint == known
             tint = known
             NextPerf.event("bookmark.tint.applied", ms: NextPerf.elapsed(since: "bookmark.open.full") ?? -1,
-                           detail: "cache=hit animated=0")
+                           detail: "cache=hit animated=0 first-frame=\(atFirstFrame ? 1 : 0)")
             NextPerf.complete("bookmark.open.full", part: "tint")
             return
         }
@@ -244,10 +271,11 @@ struct NextBookmarkView: View {
             NextPerf.complete("bookmark.open.full", part: "tint")
             return
         }
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.4)) { tint = value }
-        // Since the card was tapped; the colour then fades in over 0.4 s.
+        let early = appearedAt.map { Date().timeIntervalSince($0) < 0.35 } ?? true
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: early ? 0.15 : 0.4)) { tint = value }
+        // Since the card was tapped; the colour then fades in (0.15 s during the push, else 0.4 s).
         NextPerf.event("bookmark.tint.applied", ms: NextPerf.elapsed(since: "bookmark.open.full") ?? -1,
-                       detail: "cache=miss animated=\(reduceMotion ? 0 : 1)")
+                       detail: "cache=miss animated=\(reduceMotion ? 0 : 1) early=\(early ? 1 : 0)")
         NextPerf.complete("bookmark.open.full", part: "tint")
     }
 
@@ -257,12 +285,36 @@ struct NextBookmarkView: View {
         guard let raw = try? await client.material(itemID: id, field: "thread", as: NextRawThread.self),
               !Task.isCancelled
         else { return }
-        thread = (id, NextBookmarkThread.threadPosts(raw))
+        let posts = NextBookmarkThread.threadPosts(raw)
+        NextBookmarkThreadCache.keep(posts, for: id)
+        guard thread?.id != id || thread?.posts != posts else { return }
+        thread = (id, posts)
     }
 
     static func https(_ value: String?) -> URL? {
         guard let value, value.hasPrefix("https://") else { return nil }
         return URL(string: value)
+    }
+}
+
+/// Conversations already read this session, by item id, so a post opened again shows its thread
+/// at its first frame instead of growing above the post when the read lands.
+@MainActor
+enum NextBookmarkThreadCache {
+    private static var posts: [String: [NextPost]] = [:]
+    private static var order: [String] = []
+
+    static func posts(for id: String) -> [NextPost]? { posts[id] }
+
+    static func keep(_ thread: [NextPost], for id: String) {
+        guard !thread.isEmpty else { return }
+        if posts.updateValue(thread, forKey: id) == nil { order.append(id) }
+        while order.count > 40 { posts[order.removeFirst()] = nil }
+    }
+
+    static func removeAll() {
+        posts = [:]
+        order = []
     }
 }
 

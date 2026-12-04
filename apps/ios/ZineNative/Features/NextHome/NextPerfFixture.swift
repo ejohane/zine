@@ -127,15 +127,17 @@ enum NextPerfFixture {
         if let thumbnail = entry.thumbnail { content["thumbnail"] = thumbnail }
         if let seconds = entry.seconds { content["durationSeconds"] = seconds }
         if let minutes = entry.readMinutes { content["readMinutes"] = minutes }
-        if detail {
-            let links = (1...10).map { "https://example.com/links/\(entry.id)/\($0)" }
-            content["description"] = """
-            \(entry.title). A longer description from the creator, the kind that runs on for a few \
-            paragraphs and mentions everything that was discussed along the way.
+        // As the API: lists, Home cards and the item all carry the description (Home cards since
+        // "Home cards carry what the bookmark page opens with"); only the item has the rest below.
+        let links = (1...10).map { "https://example.com/links/\(entry.id)/\($0)" }
+        content["description"] = """
+        \(entry.title). A longer description from the creator, the kind that runs on for a few \
+        paragraphs and mentions everything that was discussed along the way.
 
-            Links mentioned:
-            \(links.map { "- Source \($0.suffix(2)): \($0)" }.joined(separator: "\n"))
-            """
+        Links mentioned:
+        \(links.map { "- Source \($0.suffix(2)): \($0)" }.joined(separator: "\n"))
+        """
+        if detail {
             if entry.type == "video" || entry.type == "podcast_episode" {
                 content["chapters"] = (0..<8).map { ["startSeconds": $0 * 300, "title": "Chapter \($0 + 1): \(words[$0])"] }
             }
@@ -151,6 +153,8 @@ enum NextPerfFixture {
             "id": entry.id, "status": entry.status, "archived": entry.archived, "savedAt": entry.savedAt,
             "progress": ["position": NSNull(), "unit": NSNull(), "completedAt": entry.completedAt.map { $0 as Any } ?? NSNull()],
             "content": content,
+            // Home cards and items alike; the fixture keeps no conversations.
+            "enrichment": ["fields": [:] as [String: Any]],
         ]
         if detail {
             item["context"] = [

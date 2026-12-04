@@ -270,6 +270,7 @@ struct AuthenticatedAppView: View {
         }
         .environment(\.nativeCommandSession, commandSession)
         .environment(\.nextAPIClient, nextClient)
+        .environment(\.nextItemCache, nextItemCache)
         .environment(\.articleReaderImmersion, ArticleReaderImmersionAction { id, immersive in
             if immersive { immersiveReaders.insert(id) } else { immersiveReaders.remove(id) }
         })
@@ -653,6 +654,12 @@ struct AuthenticatedAppView: View {
                         await libraryCache.removeAll()
                         NextHomeCache.signOut()
                         NextTokenCache.reset()
+                        let userID = userID
+                        await MainActor.run {
+                            NextItemCache.signOut(userID: userID)
+                            NextBookmarkThreadCache.removeAll()
+                        }
+                        NextBookmarkTintReader.removeAll()
                     }
                 )
                 .zinePushedDestinationChrome()
@@ -732,7 +739,8 @@ struct AuthenticatedAppView: View {
     }
 
     private func nextBookmarkDestination(for route: NextBookmarkRoute) -> some View {
-        NextBookmarkView(itemID: route.id, item: route.item, client: nextClient)
+        NextBookmarkView(
+            itemID: route.id, item: route.item, isPreview: route.isPreview, client: nextClient, cache: nextItemCache)
             .modifier(NextBookmarkZoom(sourceID: route.sourceID, namespace: navigationTransition))
             .zinePushedDestinationChrome()
             // Full screen over the tab bar on a phone; beside it on an opened Duo.
@@ -750,9 +758,12 @@ struct AuthenticatedAppView: View {
     /// A card on new Home: the page goes on Home's own path, on a phone and an opened Duo alike
     /// (see `push`), zooming out of the card.
     private func openNextBookmark(_ item: NextCardItem, from source: NextCardSourceID) {
-        NextPerf.bookmarkOpened(item.id, preloaded: false)
-        nextHomePath.append(NextBookmarkRoute(id: item.id, sourceID: source))
+        NextPerf.bookmarkOpened(item.id, preloaded: item.seed != nil)
+        nextHomePath.append(NextBookmarkRoute(card: item, sourceID: source))
     }
+
+    /// Item details and "More from" lists kept between bookmark page visits, per user.
+    private var nextItemCache: NextItemCache { NextItemCache.forUser(userID) }
 
     private var selectedRootTitle: String {
         switch selectedTab {

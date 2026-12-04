@@ -260,6 +260,64 @@ struct NextBookmarkPage: Sendable {
     }
 }
 
+/// One "More from" row as drawn: its words worked out once per list, not on every draw.
+struct NextSiblingRow: Identifiable, Equatable, Sendable {
+    var item: NextItem
+    var key: NextSiblingGroup.Key
+    var kind: NextBookmarkKind
+    var label: String
+    /// "57 min · Saved 23 Nov"; empty when there is nothing to say.
+    var meta: String
+    var id: String { item.id }
+}
+
+struct NextSiblingRowGroup: Identifiable, Equatable, Sendable {
+    var key: NextSiblingGroup.Key
+    var rows: [NextSiblingRow]
+    var id: NextSiblingGroup.Key { key }
+}
+
+/// Everything the page draws from its item and lists, worked out together once per change of
+/// either (the store keeps it), instead of on every draw of the page and of each row.
+struct NextBookmarkLayout: Sendable {
+    var page: NextBookmarkPage
+    /// "More from" whole, and cut to `NextBookmarkPage.shortList`.
+    var everything: [NextSiblingRowGroup]
+    var short: [NextSiblingRowGroup]
+    var everythingCount: Int
+    var shortCount: Int
+
+    init(
+        item: NextItem, isFinished: Bool, siblingsLoaded: Bool, saved: [NextItem], feed: [NextItem],
+        finished: [NextItem], now: Date = Date()
+    ) {
+        let all = NextBookmarkSiblings.orderSiblings(saved: saved, feed: feed, finished: finished, currentId: item.id)
+        let cut = NextBookmarkSiblings.orderSiblings(
+            saved: saved, feed: feed, finished: finished, currentId: item.id, limits: NextBookmarkPage.shortList)
+        let count = all.reduce(0) { $0 + $1.items.count }
+        page = NextBookmarkPage(item: item, isFinished: isFinished, siblingsLoaded: siblingsLoaded, siblingCount: count, now: now)
+        let creator = page.creator
+        var rows: [String: NextSiblingRow] = [:]
+        func groups(_ list: [NextSiblingGroup]) -> [NextSiblingRowGroup] {
+            list.map { group in
+                NextSiblingRowGroup(key: group.key, rows: group.items.map { sibling in
+                    if let known = rows[sibling.id], known.key == group.key { return known }
+                    let row = NextSiblingRow(
+                        item: sibling, key: group.key, kind: NextBookmarkText.kindOf(sibling.content.type),
+                        label: NextBookmarkPage.siblingLabel(sibling, creator: creator),
+                        meta: NextBookmarkPage.siblingMeta(sibling, now: now))
+                    rows[sibling.id] = row
+                    return row
+                })
+            }
+        }
+        everything = groups(all)
+        short = groups(cut)
+        everythingCount = count
+        shortCount = cut.reduce(0) { $0 + $1.items.count }
+    }
+}
+
 /// The hero's description: `short` cut to two lines, `full` (when longer) shown on MORE.
 struct NextBookmarkDescription: Equatable, Sendable {
     var short: String

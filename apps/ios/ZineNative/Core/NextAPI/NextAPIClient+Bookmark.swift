@@ -1,13 +1,33 @@
 import Foundation
 
 /// "More from this creator" as three raw pages, newest first, before the creator-name check.
-struct NextSiblingPages: Hashable, Sendable {
+struct NextSiblingPages: Codable, Hashable, Sendable {
     /// Saves not finished and not archived (up to 30).
     var saved: [NextItem]
     /// What waits in the inbox (up to 12).
     var feed: [NextItem]
     /// Finished saves (up to 12).
     var finished: [NextItem]
+
+    /// The lists as the server would answer them once `item` is as given: the item leaves every
+    /// list and joins the front of the ones its state now belongs to (the filters `siblings`
+    /// asks for: unfinished unarchived saves; inbox items; finished items). Items not in the
+    /// lists already are only moved, never added, since the lists are one creator's.
+    func applying(_ item: NextItem) -> NextSiblingPages {
+        let all = saved + feed + finished
+        guard all.contains(where: { $0.id == item.id }) else { return self }
+        let finishedNow = item.progress.completedAt != nil
+        func place(_ list: [NextItem], belongs: Bool) -> [NextItem] {
+            let rest = list.filter { $0.id != item.id }
+            return belongs ? [item] + rest : rest
+        }
+        return NextSiblingPages(
+            saved: place(saved, belongs: item.status == "saved" && !item.archived && !finishedNow),
+            feed: place(feed, belongs: item.status == "received"),
+            finished: place(finished, belongs: finishedNow))
+    }
+
+    var isEmpty: Bool { saved.isEmpty && feed.isEmpty && finished.isEmpty }
 }
 
 // The bookmark page's calls, mirroring `apps/next-web/src/live-api.ts`. `GET /v1/items` reads only

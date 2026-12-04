@@ -157,8 +157,8 @@ to stdout and the unified log, and counts main-thread hitches
 | `home.filter` / `home.filter.settled`      | selection change (pill tap or swipe past the midpoint) → that page's cards drawn / pager at rest    |
 | `bookmark.open.shell` / `.first` / `.full` | card tapped → page on screen / item's content drawn / item re-read, siblings, colour, pictures done |
 | `back.home` / `back.transition`            | Back → Home appears / the page has gone                                                             |
-| `bookmark.toggle.ui` / `.server`           | bookmark or finished tapped → toggle drawn / change confirmed by the re-read                        |
-| `bookmark.tint.applied`, `tint.read`       | card tapped → page colour set; the colour's read (`load`, `draw`, `hue` parts, thread)              |
+| `bookmark.toggle.ui` / `.server`           | bookmark or finished tapped → toggle drawn / the server accepted the change (its 2xx)               |
+| `bookmark.tint.applied`, `tint.read`       | card tapped → page colour set (`first-frame=1`: known when the page was made); the colour's read    |
 | `api`                                      | one `/v1` request: path, status, bytes, `token` wait, `dup=inflight/recent/no`                      |
 | `visit.requests`                           | `/v1` requests (and duplicates) made while a screen was shown                                       |
 | `image`, `image.process`, `image.decode`   | one picture: `cache=memory/disk/network`, total ms, target vs output pixels; the resize; the decode |
@@ -195,11 +195,22 @@ done; done
 python3 apps/ios/scripts/next-perf-summary.py /tmp/zine-perf
 ```
 
-`cold` runs start without the image disk cache and run the drive; `warm` runs are the
-relaunch that follows, with whatever the previous run left on disk. The summary prints the
+`cold` runs start without the image disk cache (and without the bookmark page's kept items and
+page colours) and run the drive; `warm` runs are the
+relaunch that follows, with whatever the previous run left on disk. A drive run without
+`--cold` (name its log `warmdrive-<latency>-<n>.log`) opens every bookmark page from what an
+earlier run kept. The summary prints the
 median and worst of every interval per latency, requests per screen visit, and picture
 cache hits by phase. For a single look, launch with `--console-pty` and the same arguments,
 or stream the unified log: `xcrun simctl spawn <udid> log stream --predicate 'subsystem == "app.zine.native" AND category == "perf"'`.
+
+The bookmark page opens on what is already known: a Home card hands over its data
+(`NextCardItem.seed` → `NextItem(preview:)`), and `NextItemCache` (per signed-in user, memory
+plus a file under Caches, cleared on sign-out) keeps item details and "More from" lists, so a
+page opened again shows at once and is read again quietly. A change made on the page goes into
+the cache at once and no older read can undo it. Page colours are kept by picture address
+(`NextBookmarkTintReader`). For Home: `NextItemCache.forUser(userID).prefetch(ids:using:)` warms
+details of cards likely to be opened, and `NextBookmarkTintReader.prewarm(_:)` their colours.
 
 ## Immersive reader
 

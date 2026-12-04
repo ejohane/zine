@@ -20,6 +20,9 @@ final class NextBookmarkStore {
     /// The item's id; follows the server when the item has been merged into another.
     private(set) var itemID: String
     private(set) var item: NextItem?
+    /// Whether `item` is the whole item (read from the server, or kept from an earlier read)
+    /// rather than the preview a Home card hands over, which lacks chapters, people and notes.
+    private(set) var hasDetail: Bool
     /// Saves by the same creator on the same service, not finished and not archived.
     private(set) var savedSiblings: [NextItem] = []
     /// What waits in the inbox from the same creator.
@@ -40,11 +43,14 @@ final class NextBookmarkStore {
     private(set) var isWorking = false
 
     private let client: NextAPIClient
+    /// Where items and lists are kept between visits; nil keeps nothing.
+    private let cache: NextItemCache?
     /// Where landed changes are announced (`NextItemChange`).
     private let changes: NotificationCenter
     /// Bumped by each load so only the newest one sets the phase.
     private var generation = 0
     /// Every read of the item takes a ticket; an answer older than one already shown is dropped.
+    /// A change that lands takes one too, so no read sent before it can undo it.
     private var fetchTicket = 0
     private var appliedTicket = 0
     private var siblingGeneration = 0
@@ -52,13 +58,40 @@ final class NextBookmarkStore {
     private var siblingKey: String?
     private var waiting: [Toggle: Int] = [:]
     private var queue: Task<Void, Never>?
+    /// The item as the server last had it, by a read or a change that landed while this page was
+    /// open. A toggle works out its change from it instead of reading the item first.
+    @ObservationIgnored private var serverItem: NextItem?
+    /// The item's read on its way, which a toggle tapped meanwhile waits for instead of sending
+    /// another.
+    @ObservationIgnored private var itemRead: Task<Result<NextItem, Error>, Never>?
+    /// Bumped by every change of what the layout is made from.
+    private var layoutVersion = 0
+    @ObservationIgnored private var layoutMemo: (version: Int, layout: NextBookmarkLayout)?
 
-    init(itemID: String, item: NextItem? = nil, client: NextAPIClient, changes: NotificationCenter = .default) {
+    /// `item`, when given, shows at once; `isPreview` says it is only what a Home card knew. An
+    /// item `cache` knows from an earlier visit is shown in preference to a preview, and the
+    /// creator's lists it knows show at once too. Everything is read again by `load`.
+    init(
+        itemID: String, item: NextItem? = nil, isPreview: Bool = false, client: NextAPIClient,
+        cache: NextItemCache? = nil, changes: NotificationCenter = .default
+    ) {
         self.itemID = itemID
-        self.item = item
         self.client = client
+        self.cache = cache
         self.changes = changes
-        if item != nil { phase = .loaded }
+        if let known = cache?.entry(itemID), known.isComplete || item == nil || isPreview {
+            self.item = known.item
+            hasDetail = known.isComplete
+        } else {
+            self.item = item
+            hasDetail = item != nil && !isPreview
+        }
+        if self.item != nil { phase = .loaded }
+        if let item = self.item, let creator = item.creatorName, let platform = item.content.platform,
+           !platform.isEmpty, let pages = cache?.siblings(creator: creator, platform: platform) {
+            setSiblings(Self.matching(pages, creator: creator))
+            siblingKey = currentSiblingKey
+        }
     }
 
     var isBookmarked: Bool { shownBookmarked ?? item.map(NextBookmarkChange.isBookmarked) ?? false }
@@ -66,16 +99,37 @@ final class NextBookmarkStore {
     /// Only a save (or something being bookmarked) can be marked finished.
     var canFinish: Bool { item != nil && phase != .gone && (item?.status == "saved" || isBookmarked) }
     var hasPendingChanges: Bool { waiting.values.contains { $0 > 0 } }
+    /// The cache this page reads from, for the pages it opens.
+    var itemCache: NextItemCache? { cache }
+
+    /// What the page draws from the item and the lists, worked out once per change of either.
+    var layout: NextBookmarkLayout? {
+        let version = layoutVersion
+        guard let item else { return nil }
+        if let layoutMemo, layoutMemo.version == version { return layoutMemo.layout }
+        let start = NextPerf.isLogging ? NextPerf.now() : 0
+        let made = NextBookmarkLayout(
+            item: item, isFinished: isFinished, siblingsLoaded: siblingsLoaded, saved: savedSiblings,
+            feed: feedSiblings, finished: finishedSiblings)
+        // `-next-perf-log`: each time the layout is worked out, and what it costs.
+        if NextPerf.isLogging {
+            NextPerf.event("bookmark.layout", ms: NextPerf.now() - start, detail: "siblings=\(made.everythingCount)")
+        }
+        layoutMemo = (version, made)
+        return made
+    }
 
     // MARK: Loading
 
-    /// Shows what is already known at once, then reads the item and its creator's other items.
+    /// Shows what is already known at once, then reads the item and, at the same time when its
+    /// creator is known already, its creator's other items.
     func load() async {
         generation += 1
         let ticket = generation
         if item == nil { phase = .loading }
-        // A preloaded item already names its creator, so its list need not wait for the refresh.
-        let early: Task<Void, Never>? = item == nil ? nil : Task { await self.loadSiblings() }
+        // A shown item (preview, kept or preloaded) already names its creator, so the lists need
+        // not wait for the item.
+        let early: Task<Void, Never>? = currentSiblingKey == nil ? nil : Task { await self.loadSiblings() }
         let result = await fetchItem(itemID)
         await early?.value
         guard ticket == generation else { return }
@@ -98,7 +152,7 @@ final class NextBookmarkStore {
     }
 
     /// Reads the creator's other items again. Skipped without a creator or platform; a failure
-    /// leaves the lists empty, as the page stands without them.
+    /// leaves the lists empty (or as an earlier visit left them), as the page stands without them.
     func loadSiblings() async {
         siblingGeneration += 1
         let ticket = siblingGeneration
@@ -108,17 +162,31 @@ final class NextBookmarkStore {
             setSiblings(nil)
             return
         }
+        let stamp = cache?.beginRead()
         do {
-            let pages = try await client.siblings(creator: creator, platform: platform)
+            var pages = try await client.siblings(creator: creator, platform: platform)
             guard ticket == siblingGeneration else { return }
-            // An API without the creator filter would return everything; keep only matches.
-            let matching = { (items: [NextItem]) in items.filter { $0.creatorName == creator } }
-            setSiblings(NextSiblingPages(
-                saved: matching(pages.saved), feed: matching(pages.feed), finished: matching(pages.finished)))
+            if let cache, let stamp {
+                pages = cache.acceptSiblings(pages, creator: creator, platform: platform, readAt: stamp)
+            }
+            setSiblings(Self.matching(pages, creator: creator))
         } catch {
             guard ticket == siblingGeneration else { return }
-            setSiblings(NextSiblingPages(saved: [], feed: [], finished: []))
+            if !siblingsLoaded { setSiblings(NextSiblingPages(saved: [], feed: [], finished: [])) }
         }
+    }
+
+    /// Warms the details of the first rows of "More from", so opening one is instant. Rows that
+    /// came with their list are known already, so this usually sends nothing.
+    func prefetchSiblings() {
+        guard let cache, let layout else { return }
+        cache.prefetch(ids: layout.short.flatMap(\.rows).map(\.id), using: client)
+    }
+
+    /// An API without the creator filter would return everything; keep only matches.
+    private static func matching(_ pages: NextSiblingPages, creator: String) -> NextSiblingPages {
+        let matching = { (items: [NextItem]) in items.filter { $0.creatorName == creator } }
+        return NextSiblingPages(saved: matching(pages.saved), feed: matching(pages.feed), finished: matching(pages.finished))
     }
 
     // MARK: Toggles
@@ -151,6 +219,9 @@ final class NextBookmarkStore {
         NextPerf.begin("bookmark.toggle.server", detail: "toggle=\(key) on=\(on)")
         setShown(key, on)
         NextPerf.endAfterFrame("bookmark.toggle.ui")
+        // Kept at once, so a page opened again meanwhile shows the change, and no read already on
+        // its way can put the old state back.
+        cache?.changeStarted(shownItem(item), isComplete: hasDetail)
         waiting[key, default: 0] += 1
         let previous = queue
         let task = Task {
@@ -161,15 +232,17 @@ final class NextBookmarkStore {
         return task
     }
 
-    /// Reads the item first, so a toggle tapped twice quickly acts on what the first change left,
-    /// sends the change only when it differs, then reads the item again. Once the change has
-    /// landed it is never reported as failed: if the second read fails, the page shows the change
-    /// it knows the server made instead of going back to what was there before.
+    /// Works out the change from the item as the server last had it (reading it first only when
+    /// the page has no such copy, or waiting for the read already on its way), so a toggle tapped
+    /// twice quickly acts on what the first change left, and sends it only when it differs. Once
+    /// the last queued change has landed the item is read again, quietly. A change that landed is
+    /// never reported as failed: if that read fails, the page keeps the change it knows the
+    /// server made instead of going back to what was there before.
     private func perform(_ key: Toggle, _ on: Bool, _ id: String) async {
         var problem: String?
         var landed: NextItem?
         do {
-            var current = try await client.item(id: id)
+            var current = try await baseForChange(id)
             switch key {
             case .bookmarked:
                 if let patch = NextBookmarkChange.change(current, on: on) {
@@ -183,28 +256,55 @@ final class NextBookmarkStore {
                 }
             }
             landed = current
-            // Home drops the card at once if the item is no longer an open save.
-            NextItemChange(current).post(to: changes)
-            _ = try await fetchItem(current.id, orShow: current).get()
+            fetchTicket += 1
+            show(current, ticket: fetchTicket)
         } catch {
-            // After the change landed, only a gone item is worth reporting; `fetchItem` has
-            // already shown the changed item in place of the failed read.
-            if landed == nil || Self.isGone(error) { problem = Self.message(error) }
             if Self.isGone(error) { markGone() }
+            problem = Self.message(error)
         }
         NextPerf.end("bookmark.toggle.server", detail: problem == nil ? "ok" : "failed")
         // A failure resets the count, so changes queued before it may land below zero; clamp.
         waiting[key] = max(0, (waiting[key] ?? 0) - 1)
-        if (waiting[key] ?? 0) > 0, problem == nil { return }
         if problem != nil { waiting[key] = 0 }
-        setShown(key, nil)
+        if (waiting[key] ?? 0) == 0 { setShown(key, nil) }
         if let problem { failure = problem }
+        // The cache now holds what the server has, or (after a failure) what the page shows again.
+        cache?.changeFinished(id, item: landed ?? item.map(shownItem), isComplete: hasDetail)
+        if let landed {
+            // Home drops the card at once if the item is no longer an open save.
+            NextItemChange(landed).post(to: changes)
+            if !hasPendingChanges { _ = await fetchItem(landed.id, orShow: landed) }
+        }
+    }
+
+    /// What a change starts from: the page's own copy from the server, else the read already on
+    /// its way, else a new read.
+    private func baseForChange(_ id: String) async throws -> NextItem {
+        if let serverItem { return serverItem }
+        if let itemRead, case let .success(value) = await itemRead.value { return serverItem ?? value }
+        let value = try await client.item(id: id)
+        if serverItem == nil { serverItem = value }
+        return serverItem ?? value
+    }
+
+    /// The item as the page shows it, toggles on their way included.
+    private func shownItem(_ item: NextItem) -> NextItem {
+        var shown = item
+        if let on = shownBookmarked, let patch = NextBookmarkChange.change(shown, on: on) {
+            NextBookmarkChange.apply(patch, to: &shown)
+        }
+        if let on = shownFinished, (shown.progress.completedAt != nil) != on {
+            shown.progress.completedAt = on ? Self.timestamp() : nil
+        }
+        return shown
     }
 
     private func setShown(_ key: Toggle, _ value: Bool?) {
         switch key {
         case .bookmarked: shownBookmarked = value
-        case .finished: shownFinished = value
+        case .finished:
+            shownFinished = value
+            layoutVersion += 1
         }
     }
 
@@ -218,6 +318,7 @@ final class NextBookmarkStore {
             return false
         }
         NextItemChange(id: id, isOpenSave: true, isWaitingInInbox: false).post(to: changes)
+        cache?.invalidate(id)
         await loadSiblings()
         return true
     }
@@ -230,6 +331,7 @@ final class NextBookmarkStore {
             return false
         }
         NextItemChange(id: id, isOpenSave: false, isWaitingInInbox: false).post(to: changes)
+        cache?.invalidate(id)
         await loadSiblings()
         return true
     }
@@ -285,36 +387,47 @@ final class NextBookmarkStore {
         return [item.id, creator, platform].joined(separator: "\u{1F}")
     }
 
-    /// Reads the item and shows it unless a newer read has already been shown. When the read fails
-    /// (other than gone), `fallback`, if given, is shown in its place: what the item is known to be
-    /// after a change that landed.
+    /// Reads the item and shows it unless a newer read (or a change that landed) has already been
+    /// shown. When the read fails (other than gone), `fallback`, if given, is shown in its place:
+    /// what the item is known to be after a change that landed.
     @discardableResult
     private func fetchItem(_ id: String, orShow fallback: NextItem? = nil) async -> Result<NextItem, Error> {
         fetchTicket += 1
         let ticket = fetchTicket
-        do {
-            let value = try await client.item(id: id)
-            show(value, ticket: ticket)
-            return .success(value)
-        } catch {
-            if let fallback, !Self.isGone(error) { show(fallback, ticket: ticket) }
-            return .failure(error)
+        let stamp = cache?.beginRead()
+        let client = client
+        let read = Task { () -> Result<NextItem, Error> in
+            do { return .success(try await client.item(id: id)) } catch { return .failure(error) }
         }
+        itemRead = read
+        let result = await read.value
+        if itemRead == read { itemRead = nil }
+        switch result {
+        case let .success(value):
+            // A change made since the read started keeps its state over the answer.
+            let shown = cache.map { $0.accept(value, readAt: stamp ?? 0, asked: id) } ?? value
+            show(shown, server: value, ticket: ticket)
+        case let .failure(error):
+            if let fallback, !Self.isGone(error) { show(fallback, ticket: ticket) }
+        }
+        return result
     }
 
-    private func show(_ value: NextItem, ticket: Int) {
+    /// `server` is what the server answered, when `value` is shown in its place.
+    private func show(_ value: NextItem, server: NextItem? = nil, ticket: Int) {
         guard ticket > appliedTicket, phase != .gone else { return }
         appliedTicket = ticket
         item = value
+        serverItem = server ?? value
+        hasDetail = true
+        layoutVersion += 1
         // An id merged into another item answers with that item: follow it.
         if value.id != itemID { itemID = value.id }
     }
 
     /// Now, as the API writes times (`2026-12-03T10:00:00.000Z`).
     private static func timestamp() -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.string(from: Date())
+        NextBookmarkFormatters.zonedFractional.string(from: Date())
     }
 
     private func setSiblings(_ pages: NextSiblingPages?) {
@@ -322,13 +435,16 @@ final class NextBookmarkStore {
         feedSiblings = pages?.feed ?? []
         finishedSiblings = pages?.finished ?? []
         siblingsLoaded = pages != nil
+        layoutVersion += 1
     }
 
     private func markGone() {
         generation += 1
         siblingGeneration += 1
         phase = .gone
+        cache?.remove(itemID)
         item = nil
+        serverItem = nil
         setSiblings(nil)
         shownBookmarked = nil
         shownFinished = nil

@@ -12,14 +12,41 @@ extension EnvironmentValues {
         get { self[NextAPIClientKey.self] }
         set { self[NextAPIClientKey.self] = newValue }
     }
+
+    /// The signed-in user's bookmark page cache (`NextItemCache`), set with `nextAPIClient`.
+    var nextItemCache: NextItemCache? {
+        get { self[NextItemCacheKey.self] }
+        set { self[NextItemCacheKey.self] = newValue }
+    }
+}
+
+private struct NextItemCacheKey: EnvironmentKey {
+    static let defaultValue: NextItemCache? = nil
 }
 
 /// A push of the new bookmark page by `/v1` item id, with the item when it is already known and
-/// the Home card it zooms from.
+/// the Home card it zooms from. `isPreview` marks `item` as only what the card knew
+/// (`NextItem(preview:)`), enough for the page's first frame.
 struct NextBookmarkRoute: Hashable {
     var id: String
     var item: NextItem?
+    var isPreview = false
     var sourceID: NextCardSourceID?
+
+    init(id: String, item: NextItem? = nil, isPreview: Bool = false, sourceID: NextCardSourceID? = nil) {
+        self.id = id
+        self.item = item
+        self.isPreview = isPreview
+        self.sourceID = sourceID
+    }
+
+    /// Opening a Home card: the page draws what the card knows at once, and the page colour is
+    /// read from the card's avatar (or picture) as the push starts.
+    @MainActor
+    init(card: NextCardItem, sourceID: NextCardSourceID?) {
+        self.init(id: card.id, item: card.seed.map { NextItem(preview: $0.card) }, isPreview: true, sourceID: sourceID)
+        NextBookmarkTintReader.prewarm(card.creator.avatarURL ?? card.pictureURL)
+    }
 }
 
 /// Where a previous screen would open its bookmark detail. With the "New bookmark page" switch on
@@ -31,6 +58,7 @@ struct NextBookmarkGate<Legacy: View>: View {
 
     @AppStorage(NextBookmarkPreference.key) private var enabled = false
     @Environment(\.nextAPIClient) private var client
+    @Environment(\.nextItemCache) private var cache
     @State private var outcome: NextBookmarkGateDecision.Outcome?
 
     init(url: URL?, @ViewBuilder legacy: () -> Legacy) {
@@ -52,7 +80,7 @@ struct NextBookmarkGate<Legacy: View>: View {
         switch outcome {
         case let .page(item)?:
             if let client {
-                NextBookmarkView(itemID: item.id, item: item, client: client)
+                NextBookmarkView(itemID: item.id, item: item, client: client, cache: cache)
             } else {
                 legacy
             }

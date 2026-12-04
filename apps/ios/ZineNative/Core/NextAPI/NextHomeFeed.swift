@@ -28,8 +28,24 @@ struct NextCardItem: Hashable, Identifiable, Sendable {
     var savedAt: Date?
     /// 0...1 for something started, nil otherwise.
     var progress: Double?
+    /// The card as the API sent it, so the bookmark page opens on what the card already knows.
+    var seed: NextCardSeed? = nil
 
     var hasPicture: Bool { pictureURL != nil }
+}
+
+/// The API's card behind a `NextCardItem`, handed to the bookmark page when the card is tapped
+/// (`NextItem(preview:)`). Compared by the card's state rather than every word, so carrying it
+/// costs Home's diffing next to nothing; the page reads the item again anyway.
+struct NextCardSeed: Hashable, Sendable {
+    var card: NextHomeCard
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.card.id == rhs.card.id && lhs.card.status == rhs.card.status && lhs.card.archived == rhs.card.archived
+            && lhs.card.progress == rhs.card.progress
+    }
+
+    func hash(into hasher: inout Hasher) { hasher.combine(card.id) }
 }
 
 extension NextCardItem {
@@ -64,7 +80,8 @@ extension NextCardItem {
                 ? content.readMinutes.map(Double.init)
                 : seconds.map { $0 / 60 },
             savedAt: card.savedAt.flatMap(Self.date),
-            progress: Self.fraction(card.progress, seconds: seconds)
+            progress: Self.fraction(card.progress, seconds: seconds),
+            seed: NextCardSeed(card: card)
         )
     }
 

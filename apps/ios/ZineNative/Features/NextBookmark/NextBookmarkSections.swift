@@ -10,8 +10,7 @@ import UIKit
 
 struct NextBookmarkSide: View {
     let item: NextItem
-    let page: NextBookmarkPage
-    let everything: [NextSiblingGroup]
+    let layout: NextBookmarkLayout
     let store: NextBookmarkStore
     let client: NextAPIClient
     let palette: NextBookmarkPalette
@@ -19,6 +18,8 @@ struct NextBookmarkSide: View {
     @Binding var expanded: NextBookmarkExpanded
 
     @Environment(\.openURL) private var openURL
+
+    private var page: NextBookmarkPage { layout.page }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 36) {
@@ -79,17 +80,15 @@ struct NextBookmarkSide: View {
     // MARK: More from the creator
 
     private var siblings: some View {
-        let short = NextBookmarkSiblings.orderSiblings(
-            saved: store.savedSiblings, feed: store.feedSiblings, finished: store.finishedSiblings,
-            currentId: item.id, limits: NextBookmarkPage.shortList)
-        let count = { (groups: [NextSiblingGroup]) in groups.reduce(0) { $0 + $1.items.count } }
-        let groups = expanded.siblings ? everything : short
+        let groups = expanded.siblings ? layout.everything : layout.short
         return VStack(alignment: .leading, spacing: 0) {
             NextBookmarkHeading(text: "More from \(page.creator ?? page.host)")
                 .padding(.bottom, 4)
             if !store.siblingsLoaded {
-                ProgressView()
-                    .frame(maxWidth: .infinity, minHeight: 88)
+                // Rows of about the real ones' size, so the list arriving does not move what is
+                // below it by much.
+                NextBookmarkPlaceholderRows(palette: palette, metrics: metrics, count: 3, heading: false)
+                    .transition(.opacity)
             }
             ForEach(groups) { group in
                 if let title = NextBookmarkPage.groupTitle(group.key) {
@@ -101,13 +100,13 @@ struct NextBookmarkSide: View {
                         .padding(.bottom, 2)
                         .accessibilityAddTraits(.isHeader)
                 }
-                ForEach(group.items) { sibling in
-                    row(sibling, key: group.key)
+                ForEach(group.rows) { sibling in
+                    row(sibling)
                 }
             }
-            if count(everything) > count(short) {
+            if layout.everythingCount > layout.shortCount {
                 NextBookmarkOutlineButton(
-                    title: NextBookmarkPage.showAllSiblings(count(everything), showingAll: expanded.siblings),
+                    title: NextBookmarkPage.showAllSiblings(layout.everythingCount, showingAll: expanded.siblings),
                     palette: palette
                 ) {
                     expanded.siblings.toggle()
@@ -115,25 +114,25 @@ struct NextBookmarkSide: View {
                 .padding(.top, 16)
             }
         }
+        .animation(.easeOut(duration: 0.2), value: store.siblingsLoaded)
     }
 
     /// Date line, bold title and the row's one action on the left; the picture on the right.
-    private func row(_ sibling: NextItem, key: NextSiblingGroup.Key) -> some View {
-        let kind = NextBookmarkText.kindOf(sibling.content.type)
-        let meta = NextBookmarkPage.siblingMeta(sibling)
+    private func row(_ row: NextSiblingRow) -> some View {
+        let sibling = row.item
         return HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 8) {
                 NavigationLink {
-                    NextBookmarkView(itemID: sibling.id, item: sibling, client: client)
+                    NextBookmarkView(itemID: sibling.id, item: sibling, client: client, cache: store.itemCache)
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        if !meta.isEmpty {
-                            Text(meta)
+                        if !row.meta.isEmpty {
+                            Text(row.meta)
                                 .font(.system(size: 13))
                                 .foregroundStyle(palette.muted)
                                 .lineLimit(1)
                         }
-                        Text(NextBookmarkPage.siblingLabel(sibling, creator: page.creator))
+                        Text(row.label)
                             .font(.system(size: 16, weight: .bold))
                             .tracking(-0.16)
                             .foregroundStyle(palette.ink)
@@ -145,14 +144,14 @@ struct NextBookmarkSide: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.nextBookmark)
-                NextBookmarkSiblingAction(sibling: sibling, key: key, store: store, palette: palette)
+                NextBookmarkSiblingAction(sibling: sibling, key: row.key, store: store, palette: palette)
             }
-            if kind != .post {
+            if row.kind != .post {
                 NavigationLink {
-                    NextBookmarkView(itemID: sibling.id, item: sibling, client: client)
+                    NextBookmarkView(itemID: sibling.id, item: sibling, client: client, cache: store.itemCache)
                 } label: {
                     NextBookmarkThumbnail(
-                        url: NextBookmarkView.https(sibling.content.thumbnail), size: thumbnailSize(kind),
+                        url: NextBookmarkView.https(sibling.content.thumbnail), size: thumbnailSize(row.kind),
                         palette: palette)
                 }
                 .buttonStyle(.nextBookmark)
@@ -161,7 +160,7 @@ struct NextBookmarkSide: View {
         }
         .padding(.vertical, 16)
         .overlay(alignment: .bottom) { NextBookmarkRule(palette: palette) }
-        .opacity(key == .finished ? 0.6 : 1)
+        .opacity(row.key == .finished ? 0.6 : 1)
     }
 
     private func thumbnailSize(_ kind: NextBookmarkKind) -> CGSize {
@@ -275,12 +274,13 @@ struct NextBookmarkSiblingAction: View {
 /// keeps the page's margins.
 struct NextBookmarkBand: View {
     let item: NextItem
-    let page: NextBookmarkPage
-    let everything: [NextSiblingGroup]
+    let layout: NextBookmarkLayout
     let store: NextBookmarkStore
     let client: NextAPIClient
     let palette: NextBookmarkPalette
     let metrics: NextBookmarkMetrics
+
+    private var page: NextBookmarkPage { layout.page }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 44) {
@@ -364,42 +364,44 @@ struct NextBookmarkBand: View {
     // MARK: More from, as cards
 
     private var cards: some View {
-        let siblings = everything.flatMap { group in group.items.map { (item: $0, key: group.key) } }
+        let rows = layout.everything.flatMap(\.rows)
         let width: CGFloat = metrics.isPhone ? 200 : 240
         return VStack(alignment: .leading, spacing: 16) {
             margined(NextBookmarkHeading(text: "More from \(page.creator ?? page.host)"))
-            if !store.siblingsLoaded {
-                ProgressView().frame(maxWidth: .infinity, minHeight: 88)
-            }
             carousel(spacing: 16) {
-                ForEach(siblings, id: \.item.id) { entry in
-                    card(entry.item, key: entry.key, width: width)
+                if !store.siblingsLoaded {
+                    // Cards of the real ones' size while the list is on its way.
+                    ForEach(0..<3, id: \.self) { _ in
+                        NextBookmarkPlaceholderCard(width: width, palette: palette)
+                    }
+                }
+                ForEach(rows) { row in
+                    card(row, width: width)
                 }
             }
         }
     }
 
-    private func card(_ sibling: NextItem, key: NextSiblingGroup.Key, width: CGFloat) -> some View {
-        let kind = NextBookmarkText.kindOf(sibling.content.type)
-        let meta = NextBookmarkPage.siblingMeta(sibling)
+    private func card(_ row: NextSiblingRow, width: CGFloat) -> some View {
+        let sibling = row.item
         return VStack(alignment: .leading, spacing: 8) {
             NavigationLink {
-                NextBookmarkView(itemID: sibling.id, item: sibling, client: client)
+                NextBookmarkView(itemID: sibling.id, item: sibling, client: client, cache: store.itemCache)
             } label: {
                 VStack(alignment: .leading, spacing: 8) {
                     NextBookmarkThumbnail(
                         url: NextBookmarkView.https(sibling.content.thumbnail),
-                        size: CGSize(width: width, height: kind == .podcast ? width : width * 9 / 16),
+                        size: CGSize(width: width, height: row.kind == .podcast ? width : width * 9 / 16),
                         palette: palette)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(NextBookmarkPage.siblingLabel(sibling, creator: page.creator))
+                        Text(row.label)
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(palette.ink)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
-                        if !meta.isEmpty {
-                            Text(meta)
+                        if !row.meta.isEmpty {
+                            Text(row.meta)
                                 .font(.system(size: 13))
                                 .foregroundStyle(palette.muted)
                                 .lineLimit(1)
@@ -409,10 +411,64 @@ struct NextBookmarkBand: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.nextBookmark)
-            NextBookmarkSiblingAction(sibling: sibling, key: key, store: store, palette: palette)
+            NextBookmarkSiblingAction(sibling: sibling, key: row.key, store: store, palette: palette)
         }
         .frame(width: width, alignment: .leading)
-        .opacity(key == .finished ? 0.6 : 1)
+        .opacity(row.key == .finished ? 0.6 : 1)
+    }
+}
+
+/// Grey rows of about a "More from" row's size: what the list beside the hero holds while the
+/// item or the list is on its way, so their arrival moves little.
+struct NextBookmarkPlaceholderRows: View {
+    let palette: NextBookmarkPalette
+    let metrics: NextBookmarkMetrics
+    var count = 3
+    /// A heading-sized bar first, as the section that will replace it starts with one.
+    var heading = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if heading {
+                RoundedRectangle(cornerRadius: 4).fill(palette.bubble)
+                    .frame(width: 160, height: 18)
+                    .padding(.vertical, 7)
+                    .padding(.bottom, 4)
+            }
+            ForEach(0..<count, id: \.self) { _ in
+                HStack(alignment: .top, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        RoundedRectangle(cornerRadius: 3).fill(palette.bubble).frame(width: 110, height: 12)
+                        RoundedRectangle(cornerRadius: 4).fill(palette.bubble).frame(height: 16)
+                        RoundedRectangle(cornerRadius: 4).fill(palette.bubble).frame(width: 140, height: 16)
+                        Capsule().fill(palette.bubble).frame(width: 82, height: 30).padding(.vertical, 7)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    RoundedRectangle(cornerRadius: 8).fill(palette.bubble)
+                        .frame(width: (metrics.isPhone ? 64 : 80) * 16 / 9, height: metrics.isPhone ? 64 : 80)
+                }
+                .padding(.vertical, 16)
+                .overlay(alignment: .bottom) { NextBookmarkRule(palette: palette) }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A grey card of a "More from" card's size.
+struct NextBookmarkPlaceholderCard: View {
+    let width: CGFloat
+    let palette: NextBookmarkPalette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            RoundedRectangle(cornerRadius: 8).fill(palette.bubble).frame(width: width, height: width * 9 / 16)
+            RoundedRectangle(cornerRadius: 4).fill(palette.bubble).frame(width: width * 0.8, height: 15)
+            RoundedRectangle(cornerRadius: 3).fill(palette.bubble).frame(width: width * 0.5, height: 12)
+        }
+        .frame(width: width, alignment: .leading)
+        .accessibilityHidden(true)
     }
 }
 

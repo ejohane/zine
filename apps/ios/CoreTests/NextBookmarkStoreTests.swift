@@ -47,10 +47,14 @@ private final class FakeLibrary: @unchecked Sendable {
         return json
     }
 
+    /// Per request ("GET /v1/items/x", or "GET /v1/items" for the lists), in place of `delay`.
+    var delays: [String: TimeInterval] = [:]
+
     func answer(_ request: NextBookmarkServer.Request) -> NextBookmarkServer.Response {
         if let failure = lock.withLock({ failures["\(request.method) \(request.path)"] }) { return failure }
+        // The state when the request arrives, as a server answers what it had then.
         var response = route(request)
-        response.delay = delay
+        response.delay = lock.withLock { delays["\(request.method) \(request.path)"] } ?? delay
         return response
     }
 
@@ -273,9 +277,10 @@ final class NextBookmarkStoreTests: XCTestCase {
         XCTAssertFalse(store.hasPendingChanges)
         XCTAssertTrue(store.isBookmarked)
         XCTAssertEqual(store.item?.archived, false)
+        // The second change starts from what the first left; one read once both have landed.
         XCTAssertEqual(requests, [
-            "GET /v1/items/itm_1", #"PATCH /v1/items/itm_1 {"archived":true}"#, "GET /v1/items/itm_1",
-            "GET /v1/items/itm_1", #"PATCH /v1/items/itm_1 {"archived":false}"#, "GET /v1/items/itm_1",
+            "GET /v1/items/itm_1", #"PATCH /v1/items/itm_1 {"archived":true}"#,
+            #"PATCH /v1/items/itm_1 {"archived":false}"#, "GET /v1/items/itm_1",
         ])
     }
 
@@ -441,6 +446,172 @@ final class NextBookmarkStoreTests: XCTestCase {
         XCTAssertEqual(store.notice, "Note saved to Zine.")
         XCTAssertEqual(store.item?.context.map(\.text), ["Good bit"])
         XCTAssertEqual(requests, [#"POST /v1/items/itm_1/context {"origin":"explicit","text":"Good bit"}"#, "GET /v1/items/itm_1"])
+    }
+
+    // MARK: Opening from a card, the cache, and toggles without a first read
+
+    /// A Home card's preview: what the card knew draws at once, the item and the lists are read
+    /// at the same time, and the whole item replaces the preview.
+    func testAPreviewShowsAtOnceAndReadsItemAndListsTogether() async throws {
+        library["itm_1"] = .init(title: "Full")
+        library["s1"] = .init()
+        library.lists = ["30": ["s1"], "12": []]
+        library.delays = ["GET /v1/items/itm_1": 0.2]
+        let card = try JSONDecoder().decode(NextHomeCard.self, from: Data(NextItemCacheTests.homeCard.utf8))
+        let store = NextBookmarkStore(
+            itemID: "itm_1", item: NextItem(preview: card), isPreview: true, client: NextBookmarkServer.client())
+        XCTAssertEqual(store.phase, .loaded)
+        XCTAssertFalse(store.hasDetail)
+        XCTAssertEqual(store.item?.content.title, "From the card")
+        XCTAssertEqual(store.layout?.page.title, "From the card", "The hero has its words before any read")
+        let loading = Task { await store.load() }
+        while NextBookmarkServer.log.filter({ $0.path == "/v1/items" }).count < 3 {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertFalse(store.hasDetail, "The lists were asked for while the item was still on its way")
+        await loading.value
+        XCTAssertTrue(store.hasDetail)
+        XCTAssertEqual(store.item?.content.title, "Full")
+        XCTAssertEqual(store.savedSiblings.map(\.id), ["s1"])
+        XCTAssertEqual(NextBookmarkServer.log.filter { $0.path == "/v1/items" }.count, 3, "Same creator: not read twice")
+    }
+
+    /// The page ends the same whichever of the item and the lists answers first.
+    func testTheEndStateDoesNotDependOnWhichReadAnswersFirst() async throws {
+        var ends: [[String]] = []
+        for (itemDelay, listDelay) in [(0.15, 0.0), (0.0, 0.15)] {
+            library = FakeLibrary()
+            resetLog()
+            library["itm_1"] = .init(title: "Full")
+            library["s1"] = .init()
+            library["f1"] = .init(status: "received")
+            library.lists = ["30": ["s1", "itm_1"], "12": ["f1"]]
+            library.delays = ["GET /v1/items/itm_1": itemDelay, "GET /v1/items": listDelay]
+            let preview = try decoded("itm_1")
+            let store = store(preloaded: preview)
+            await store.load()
+            ends.append([store.item?.content.title ?? "", "\(store.hasDetail)", "\(store.siblingsLoaded)"]
+                + (store.layout?.everything.flatMap(\.rows).map { "\($0.key):\($0.id)" } ?? []))
+        }
+        XCTAssertEqual(ends[0], ends[1])
+        XCTAssertEqual(ends[0], ["Full", "true", "true", "saved:s1", "feed:f1"])
+    }
+
+    /// Opened again, the page shows the item and its lists from the cache at once, then reads
+    /// both again quietly.
+    func testReopeningShowsTheCachedPageAtOnceThenRevalidates() async throws {
+        let cache = NextItemCache(userID: "u", directory: nil)
+        library["itm_1"] = .init(title: "First")
+        library["s1"] = .init()
+        library.lists = ["30": ["s1"], "12": []]
+        let first = NextBookmarkStore(itemID: "itm_1", client: NextBookmarkServer.client(), cache: cache)
+        await first.load()
+        resetLog()
+        library["itm_1"] = .init(title: "Second")
+        let again = NextBookmarkStore(itemID: "itm_1", client: NextBookmarkServer.client(), cache: cache)
+        XCTAssertEqual(again.phase, .loaded, "No wait")
+        XCTAssertTrue(again.hasDetail)
+        XCTAssertEqual(again.item?.content.title, "First")
+        XCTAssertTrue(again.siblingsLoaded)
+        XCTAssertEqual(again.savedSiblings.map(\.id), ["s1"])
+        XCTAssertTrue(NextBookmarkServer.log.isEmpty)
+        await again.load()
+        XCTAssertEqual(again.item?.content.title, "Second")
+        XCTAssertEqual(NextBookmarkServer.log.filter { $0.path == "/v1/items/itm_1" }.count, 1)
+        XCTAssertEqual(NextBookmarkServer.log.filter { $0.path == "/v1/items" }.count, 3)
+        XCTAssertEqual(cache.item("itm_1")?.content.title, "Second")
+    }
+
+    /// A toggle on a page that has read the item sends only the change, then one read.
+    func testAToggleAfterTheReadSendsOnlyTheChange() async throws {
+        library["itm_1"] = .init()
+        let store = store()
+        await store.load()
+        resetLog()
+        await store.setBookmarked(false)?.value
+        XCTAssertEqual(requests, [#"PATCH /v1/items/itm_1 {"archived":true}"#, "GET /v1/items/itm_1"])
+        resetLog()
+        await store.setFinished(true)?.value
+        XCTAssertEqual(requests, [#"PATCH /v1/items/itm_1/progress {"completed":true}"#, "GET /v1/items/itm_1"])
+    }
+
+    /// A toggle tapped while the page's own read is on its way waits for that read instead of
+    /// sending another, and still sends nothing when there is nothing to change.
+    func testAToggleDuringTheFirstReadUsesThatRead() async throws {
+        library["itm_1"] = .init(status: "received")
+        library.delays = ["GET /v1/items/itm_1": 0.15]
+        let store = store(preloaded: try decoded("itm_1"))
+        let loading = Task { await store.load() }
+        while NextBookmarkServer.log.isEmpty { try await Task.sleep(nanoseconds: 5_000_000) }
+        library.delays = [:]
+        let toggled = store.setBookmarked(true)
+        XCTAssertTrue(store.isBookmarked)
+        await toggled?.value
+        await loading.value
+        XCTAssertEqual(
+            requests.filter { !$0.hasPrefix("GET /v1/items ") && $0 != "GET /v1/items" },
+            ["GET /v1/items/itm_1", #"PATCH /v1/items/itm_1 {"status":"saved"}"#, "GET /v1/items/itm_1"],
+            "The lists aside, one read before the change and one after")
+        XCTAssertTrue(store.isBookmarked)
+        XCTAssertEqual(store.item?.status, "saved")
+    }
+
+    /// A read that was on its way when the user changed the item answers with the old state; it
+    /// must neither undo the toggle on the page nor in the cache, and a page opened again while
+    /// the change is still being sent shows the change.
+    func testAUserChangeBeatsAStaleResponse() async throws {
+        let cache = NextItemCache(userID: "u", directory: nil)
+        library["itm_1"] = .init()
+        let store = NextBookmarkStore(
+            itemID: "itm_1", item: try decoded("itm_1"), client: NextBookmarkServer.client(), cache: cache)
+        // The read leaves with the item bookmarked and answers late.
+        library.delays = ["GET /v1/items/itm_1": 0.2, "PATCH /v1/items/itm_1": 0.3]
+        let loading = Task { await store.load() }
+        while NextBookmarkServer.log.isEmpty { try await Task.sleep(nanoseconds: 5_000_000) }
+        let off = store.setBookmarked(false)
+        XCTAssertFalse(store.isBookmarked)
+        XCTAssertEqual(cache.item("itm_1")?.archived, true, "Kept at once")
+        await loading.value
+        XCTAssertFalse(store.isBookmarked, "The stale read did not undo the tap")
+        XCTAssertEqual(store.item?.archived, true, "The read is shown with the change over it")
+        XCTAssertEqual(cache.item("itm_1")?.archived, true)
+        let reopened = NextBookmarkStore(itemID: "itm_1", client: NextBookmarkServer.client(), cache: cache)
+        XCTAssertFalse(reopened.isBookmarked, "Opened again while the change is still on its way")
+        library.delays = [:]
+        await off?.value
+        XCTAssertEqual(library["itm_1"]?.archived, true)
+        XCTAssertFalse(store.isBookmarked)
+        XCTAssertEqual(cache.item("itm_1")?.archived, true)
+        await reopened.load()
+        XCTAssertFalse(reopened.isBookmarked)
+    }
+
+    func testAFailedChangePutsTheCacheBack() async throws {
+        let cache = NextItemCache(userID: "u", directory: nil)
+        library["itm_1"] = .init()
+        let store = NextBookmarkStore(itemID: "itm_1", client: NextBookmarkServer.client(), cache: cache)
+        await store.load()
+        library.failures = ["PATCH /v1/items/itm_1": .error(500, message: "No")]
+        await store.setBookmarked(false)?.value
+        XCTAssertTrue(store.isBookmarked)
+        XCTAssertEqual(cache.item("itm_1")?.archived, false)
+    }
+
+    func testFinishedListsMoveInTheCacheAtOnce() async throws {
+        let cache = NextItemCache(userID: "u", directory: nil)
+        library["itm_1"] = .init()
+        library["itm_2"] = .init()
+        library.lists = ["30": ["itm_1", "itm_2"], "12": []]
+        let store = NextBookmarkStore(itemID: "itm_1", client: NextBookmarkServer.client(), cache: cache)
+        await store.load()
+        let task = store.setFinished(true)
+        let lists = try XCTUnwrap(cache.siblings(creator: "Maker", platform: "youtube"))
+        XCTAssertEqual(lists.saved.map(\.id), ["itm_2"])
+        XCTAssertEqual(lists.finished.map(\.id), ["itm_1"])
+        await task?.value
+        // Another page of the same creator opens with it finished.
+        let other = NextBookmarkStore(itemID: "itm_2", client: NextBookmarkServer.client(), cache: cache)
+        XCTAssertEqual(other.finishedSiblings.map(\.id), ["itm_1"])
     }
 
     func testMessagesMatchTheWeb() {

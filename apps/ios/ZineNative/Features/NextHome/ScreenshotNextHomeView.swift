@@ -48,8 +48,8 @@ struct ScreenshotNextHomeShell: View {
     }
 
     private func open(_ item: NextCardItem, from source: NextCardSourceID) {
-        let route = NextBookmarkRoute(id: item.id, sourceID: source)
-        NextPerf.bookmarkOpened(item.id, preloaded: false)
+        NextPerf.bookmarkOpened(item.id, preloaded: item.seed != nil)
+        let route = NextBookmarkRoute(card: item, sourceID: source)
         if pushesOnHomeStack {
             homePath.append(route)
         } else {
@@ -58,7 +58,8 @@ struct ScreenshotNextHomeShell: View {
     }
 
     private func page(_ route: NextBookmarkRoute) -> some View {
-        NextBookmarkView(itemID: route.id, item: route.item, client: NextHomeFixtureServer.client)
+        NextBookmarkView(
+            itemID: route.id, item: route.item, isPreview: route.isPreview, client: NextHomeFixtureServer.client)
             .navigationTransition(.zoom(sourceID: route.sourceID, in: transition))
             .zinePushedDestinationChrome()
             .task {

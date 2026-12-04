@@ -1,3 +1,5 @@
+import Nuke
+import os
 import SwiftUI
 import UIKit
 
@@ -49,25 +51,83 @@ struct NextBookmarkPalette: Equatable {
 
 /// Reads the page colour from a picture, as the web's `readTint`: the picture squeezed into a
 /// 32×32 canvas, its straight-alpha RGBA bytes, then `NextPageTint.tint(fromRGBA:)`.
-@MainActor
+///
+/// All of it runs off the main thread, from a small (64 px) decode of the picture. Colours are
+/// kept by picture address in memory and in a small file under Caches, so a page opened again,
+/// even after a relaunch, has its colour at its first frame. `prewarm` starts a read early: the
+/// card's tap does (from the card's avatar), and Home may for cards on screen.
 enum NextBookmarkTintReader {
-    /// Colours already read, by picture address. Failures are not kept, so they are tried again.
-    private static var cache: [URL: NextPageTint.Color] = [:]
+    private struct State {
+        /// Colours already read, by picture address; nil until the file has been read. Failures
+        /// are not kept, so they are tried again.
+        var colours: [String: NextPageTint.Color]?
+        var reads: [URL: Task<NextPageTint.Color?, Never>] = [:]
+        var saving = false
+    }
 
-    static func cached(_ url: URL) -> NextPageTint.Color? { cache[url] }
+    private static let state = OSAllocatedUnfairLock(initialState: State())
+    /// At most this many colours are kept.
+    private static let limit = 600
+
+    private static var fileURL: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appending(path: "ZineNative/page-colours.json")
+    }
+
+    /// The colour already known for a picture. The first call reads the file (a few KB).
+    static func cached(_ url: URL) -> NextPageTint.Color? {
+        state.withLock { state in
+            loadIfNeeded(&state)
+            return state.colours?[url.absoluteString]
+        }
+    }
+
+    /// Starts reading a picture's colour, unless it is known or on its way.
+    static func prewarm(_ url: URL?) {
+        guard let url, cached(url) == nil else { return }
+        Task.detached(priority: .userInitiated) { _ = await tint(for: url) }
+    }
 
     static func tint(for url: URL) async -> NextPageTint.Color? {
-        if let known = cache[url] {
+        if let known = cached(url) {
             NextPerf.event("tint.read", ms: 0, detail: "cache=hit")
             return known
         }
+        let read = state.withLock { state in
+            if let running = state.reads[url] { return running }
+            let started = Task.detached(priority: .userInitiated) { await read(url) }
+            state.reads[url] = started
+            return started
+        }
+        let value = await read.value
+        let save = state.withLock { state -> Bool in
+            state.reads[url] = nil
+            guard let value, state.colours?[url.absoluteString] != value else { return false }
+            if (state.colours?.count ?? 0) >= limit { state.colours?.removeAll() }
+            state.colours?[url.absoluteString] = value
+            guard !state.saving else { return false }
+            state.saving = true
+            return true
+        }
+        if save { scheduleSave() }
+        return value
+    }
+
+    /// Forgets every colour (sign-out).
+    static func removeAll() {
+        state.withLock { $0.colours = [:] }
+        if let fileURL { try? FileManager.default.removeItem(at: fileURL) }
+    }
+
+    private static func read(_ url: URL) async -> NextPageTint.Color? {
         let start = NextPerf.now()
-        guard let image = try? await AppImagePipeline.shared.image(for: url) else { return nil }
+        var request = ImageRequest(url: url, priority: .high)
+        request.thumbnail = ImageRequest.ThumbnailOptions(maxPixelSize: 64)
+        guard let image = try? await AppImagePipeline.shared.image(for: request) else { return nil }
         let loaded = NextPerf.now()
         guard let bytes = rgba(of: image) else { return nil }
         let drawn = NextPerf.now()
         let tint = NextPageTint.tint(fromRGBA: bytes)
-        cache[url] = tint
         // `thread` on the line says where the pixels were drawn and read.
         NextPerf.event("tint.read", ms: NextPerf.now() - start, detail: String(
             format: "cache=miss load=%.1f draw=%.1f hue=%.1f px=%dx%d", loaded - start, drawn - loaded,
@@ -75,8 +135,37 @@ enum NextBookmarkTintReader {
         return tint
     }
 
+    private static func loadIfNeeded(_ state: inout State) {
+        guard state.colours == nil else { return }
+        var colours: [String: NextPageTint.Color] = [:]
+        if let fileURL, let data = try? Data(contentsOf: fileURL),
+           let stored = try? JSONDecoder().decode([String: [UInt8]].self, from: data) {
+            for (key, rgb) in stored where rgb.count == 3 {
+                colours[key] = NextPageTint.Color(red: rgb[0], green: rgb[1], blue: rgb[2])
+            }
+        }
+        state.colours = colours
+    }
+
+    /// Writes the colours a moment after a new one, off the main thread.
+    private static func scheduleSave() {
+        Task.detached(priority: .utility) {
+            try? await Task.sleep(for: .seconds(1))
+            let colours = state.withLock { state -> [String: NextPageTint.Color] in
+                state.saving = false
+                return state.colours ?? [:]
+            }
+            guard let fileURL else { return }
+            let stored = colours.mapValues { [$0.red, $0.green, $0.blue] }
+            guard let data = try? JSONEncoder().encode(stored) else { return }
+            try? FileManager.default.createDirectory(
+                at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: fileURL, options: .atomic)
+        }
+    }
+
     /// The picture drawn into a 32×32 sRGB bitmap, stretched as a canvas `drawImage` does.
-    nonisolated static func rgba(of image: UIImage) -> [UInt8]? {
+    static func rgba(of image: UIImage) -> [UInt8]? {
         guard let cgImage = image.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         let side = NextBookmarkPixels.side
         var pixels = [UInt8](repeating: 0, count: side * side * 4)

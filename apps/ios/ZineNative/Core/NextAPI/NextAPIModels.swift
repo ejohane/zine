@@ -4,7 +4,7 @@ import Foundation
 // `/api/v1` models: screens rebuilt on the new backend use only these. Decoding is lenient about
 // fields the screens do not need, so additions on the server do not break older builds.
 
-struct NextProgress: Decodable, Hashable, Sendable {
+struct NextProgress: Codable, Hashable, Sendable {
     var position: Double?
     var unit: String?
     var completedAt: String?
@@ -34,20 +34,28 @@ struct NextCreator: Decodable, Hashable, Sendable {
     }
 }
 
+extension NextCreator: Encodable {
+    /// Always the object form, which the decoder above reads back.
+    func encode(to encoder: Encoder) throws {
+        struct Named: Encodable { var name: String; var url: String? }
+        try Named(name: name, url: url).encode(to: encoder)
+    }
+}
+
 /// Where an item came from: the show, channel, newsletter or account.
-struct NextSource: Decodable, Hashable, Sendable {
+struct NextSource: Codable, Hashable, Sendable {
     var name: String?
     var url: String?
     var kind: String?
 }
 
-struct NextChapter: Decodable, Hashable, Sendable {
+struct NextChapter: Codable, Hashable, Sendable {
     var startSeconds: Double
     var title: String
 }
 
 /// A person, company or thing the content mentions.
-struct NextEntity: Decodable, Hashable, Sendable {
+struct NextEntity: Codable, Hashable, Sendable {
     var name: String
     var kind: String?
 }
@@ -110,12 +118,64 @@ extension NextContent {
     }
 }
 
+extension NextContent: Encodable {
+    /// The API's names, so an item written by `NextItemCache` reads back with the decoder above.
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(url, forKey: .url)
+        try c.encodeIfPresent(platform, forKey: .platform)
+        try c.encode(type, forKey: .type)
+        try c.encodeIfPresent(title, forKey: .title)
+        try c.encodeIfPresent(creator, forKey: .creator)
+        try c.encodeIfPresent(creatorImageUrl, forKey: .creatorImageUrl)
+        try c.encodeIfPresent(thumbnail, forKey: .thumbnail)
+        try c.encodeIfPresent(description, forKey: .description)
+        try c.encodeIfPresent(summary, forKey: .summary)
+        try c.encodeIfPresent(durationSeconds, forKey: .durationSeconds)
+        try c.encodeIfPresent(preview, forKey: .preview)
+        try c.encodeIfPresent(readMinutes, forKey: .readMinutes)
+        try c.encodeIfPresent(threadPosts, forKey: .threadPosts)
+        try c.encodeIfPresent(id, forKey: .id)
+        try c.encodeIfPresent(source, forKey: .source)
+        try c.encodeIfPresent(chapters, forKey: .chapters)
+        try c.encodeIfPresent(entities, forKey: .entities)
+        try c.encodeIfPresent(topics, forKey: .topics)
+        try c.encodeIfPresent(publishedAt, forKey: .publishedAt)
+    }
+}
+
 /// One card of `GET /v1/home`.
 struct NextHomeCard: Decodable, Hashable, Identifiable, Sendable {
     var id: String
     var savedAt: String?
     var progress: NextProgress
     var content: NextContent
+    // What the bookmark page opens with, named as on the item (API commit "Home cards carry what
+    // the bookmark page opens with"). Optional: a server from before that change leaves them out,
+    // and the page then falls back on what an open save would be until the item has been read.
+    var status: String? = nil
+    var archived: Bool? = nil
+    /// Holds only `thread`, when the item keeps a conversation.
+    var enrichment: NextEnrichment? = nil
+}
+
+extension NextHomeCard {
+    private enum CodingKeys: String, CodingKey {
+        case id, savedAt, progress, content, status, archived, enrichment
+    }
+
+    /// The card's own fields strictly, as before; the ones added for the bookmark page leniently,
+    /// so a surprise in them never costs Home a card.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        savedAt = try c.decodeIfPresent(String.self, forKey: .savedAt)
+        progress = try c.decode(NextProgress.self, forKey: .progress)
+        content = try c.decode(NextContent.self, forKey: .content)
+        status = try? c.decodeIfPresent(String.self, forKey: .status)
+        archived = try? c.decodeIfPresent(Bool.self, forKey: .archived)
+        enrichment = try? c.decodeIfPresent(NextEnrichment.self, forKey: .enrichment)
+    }
 }
 
 struct NextHomeSection: Decodable, Hashable, Identifiable, Sendable {
@@ -155,7 +215,9 @@ struct NextItem: Decodable, Hashable, Identifiable, Sendable {
     var enrichment: NextEnrichment = .init()
 
     var asHomeCard: NextHomeCard {
-        NextHomeCard(id: id, savedAt: savedAt, progress: progress, content: content)
+        NextHomeCard(
+            id: id, savedAt: savedAt, progress: progress, content: content, status: status, archived: archived,
+            enrichment: enrichment)
     }
 
     var isOpenSave: Bool { status == "saved" && !archived && progress.completedAt == nil }
@@ -190,8 +252,38 @@ extension NextItem {
     }
 }
 
+extension NextItem {
+    /// What a Home card (or a list item shown as one) already says about the item, for the
+    /// bookmark page to draw at once before the item has been read: everything but notes,
+    /// arrivals, chapters, people and topics, which only the full item carries. A card without
+    /// `status` (a server from before Home cards carried it) is taken for an open save, as every
+    /// edition card is.
+    init(preview card: NextHomeCard) {
+        self.init(
+            id: card.id, status: card.status ?? "saved", archived: card.archived ?? false, savedAt: card.savedAt,
+            progress: card.progress, content: card.content, enrichment: card.enrichment ?? .init())
+    }
+}
+
+extension NextItem: Encodable {
+    /// The API's shape (as far as this model keeps it), so `NextItemCache` can write items to disk
+    /// and read them back with the decoder above.
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(status, forKey: .status)
+        try c.encode(archived, forKey: .archived)
+        try c.encodeIfPresent(savedAt, forKey: .savedAt)
+        try c.encode(progress, forKey: .progress)
+        try c.encode(content, forKey: .content)
+        try c.encode(context, forKey: .context)
+        try c.encode(occurrences, forKey: .occurrences)
+        try c.encode(enrichment, forKey: .enrichment)
+    }
+}
+
 /// A note or other context on an item; `origin` is `explicit`, `experience` or `inferred`.
-struct NextContextEntry: Decodable, Hashable, Identifiable, Sendable {
+struct NextContextEntry: Codable, Hashable, Identifiable, Sendable {
     var id: String
     var text: String
     var origin: String
@@ -200,7 +292,7 @@ struct NextContextEntry: Decodable, Hashable, Identifiable, Sendable {
 }
 
 /// One arrival of an item. `route` says how it came (a save, a subscription, an import).
-struct NextOccurrence: Decodable, Hashable, Sendable {
+struct NextOccurrence: Codable, Hashable, Sendable {
     var id: String?
     var route: String
     var subscriptionId: String?
@@ -231,6 +323,17 @@ struct NextEnrichment: Decodable, Hashable, Sendable {
         let fields = try? c.decodeIfPresent([String: NextIgnored].self, forKey: .fields)
         self.fields = Set(fields?.keys.map { $0 } ?? [])
         components = (try? c.decodeIfPresent(NextLossyArray<Component>.self, forKey: .components))?.values ?? []
+    }
+}
+
+extension NextEnrichment.Component: Encodable {}
+
+extension NextEnrichment: Encodable {
+    /// Field names as `{ name: true }`, which the decoder above reads back.
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(Dictionary(uniqueKeysWithValues: fields.map { ($0, true) }), forKey: .fields)
+        try c.encode(components, forKey: .components)
     }
 }
 
