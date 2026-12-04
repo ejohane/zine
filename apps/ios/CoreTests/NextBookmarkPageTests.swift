@@ -57,14 +57,28 @@ final class NextBookmarkPageTests: XCTestCase {
         XCTAssertEqual(page(untitled).sourceMark, .symbol("safari.fill"))
     }
 
-    // MARK: Footer
+    // MARK: No facts
 
-    func testFooterSaysHowItArrivedAndWhereItIs() {
-        let arrived = video(occurrences: #"[{"route":"subscription"}]"#)
-        XCTAssertEqual(page(arrived).footer, "Arrived from your Fireship subscription · Saved 23 Nov")
-        XCTAssertEqual(page(video(archived: true), finished: true).footer, "Saved 23 Nov · Archived · Finished")
-        XCTAssertEqual(page(video(status: "received")).footer, "In your inbox, not saved")
-        XCTAssertEqual(page(video(status: "dismissed")).footer, "Dismissed")
+    /// Every string the page holds, however deep.
+    private func strings(_ value: Any) -> [String] {
+        if let text = value as? String { return [text] }
+        return Mirror(reflecting: value).children.flatMap { strings($0.value) }
+    }
+
+    /// How it arrived, when it was saved, where it is and the original's address are not on the
+    /// page (Erik, 4 Dec 2026); the toolbar's "Open original" and the Open button stay.
+    func testThePageSaysNothingOfHowItArrivedOrWhenItWasSaved() {
+        let arrived = video(archived: true, occurrences: #"[{"route":"subscription"}]"#)
+        for item in [arrived, video(status: "received"), video(status: "dismissed")] {
+            for finished in [false, true] {
+                let words = strings(page(item, finished: finished, count: 2)).joined(separator: "\n")
+                for fact in ["Arrived from", "subscription", "Saved", "In your inbox", "Dismissed", "Archived",
+                             "Finished", "Opened"] {
+                    XCTAssertFalse(words.contains(fact), "\(fact) in \(words)")
+                }
+            }
+        }
+        XCTAssertEqual(page(arrived).meta, ["Video", "1 hr", "Published 1 Jun 2025"])
     }
 
     // MARK: Sections
@@ -119,26 +133,49 @@ final class NextBookmarkPageTests: XCTestCase {
         XCTAssertEqual(page(video(), count: 0).sideList, .none)
     }
 
-    func testSideHoldsListLinksAndFactsAndTheBandEndsWithNotes() {
+    private let linked = #","description":"A tour.\nReplit https://replit.com\nZed https://zed.dev""#
+    private let chapterList = #","chapters":[{"startSeconds":0,"title":"Intro"},{"startSeconds":60,"title":"End"}]"#
+
+    func testSideHoldsOnlyTheListAndTheBandHasTheLinksAfterPeopleAndEndsWithNotes() {
         let full = video(extra: #","summary":"Short.","description":"A tour.\nReplit https://replit.com\nZed https://zed.dev","topics":["Rust"],"entities":[{"name":"Ada","kind":"person"}]"#)
         let page = page(full, count: 2)
-        XCTAssertEqual(page.sideSections, [.siblings, .links, .facts])
-        XCTAssertEqual(page.bandSections, [.people, .glance, .topics, .notes])
+        XCTAssertEqual(page.sideSections, [.siblings])
+        XCTAssertEqual(page.bandSections, [.people, .links, .glance, .topics, .notes])
     }
 
     func testMoreFromBecomesCardsInTheBandWhenChaptersTakeTheSide() {
-        let chaptered = video(extra: #","chapters":[{"startSeconds":0,"title":"Intro"},{"startSeconds":60,"title":"End"}]"#)
-        XCTAssertEqual(page(chaptered, count: 2).sideSections, [.chapters, .facts])
+        let chaptered = video(extra: chapterList)
+        XCTAssertEqual(page(chaptered, count: 2).sideSections, [.chapters])
         XCTAssertEqual(page(chaptered, count: 2).bandSections, [.siblingCards, .notes])
         XCTAssertEqual(page(chaptered, count: 0).bandSections, [.notes])
+        XCTAssertEqual(page(video(extra: chapterList + linked), count: 2).bandSections, [.siblingCards, .links, .notes])
     }
 
-    func testWithNoListNorLinksTheGlanceAndTopicsMoveBesideTheHero() {
+    func testWithNoListTheGlanceAndTopicsMoveBesideTheHeroAndTheLinksStayBelow() {
         let lone = video(extra: #","summary":"Short.","description":"A tour.","topics":["Rust"]"#)
         let page = page(lone, count: 0)
-        XCTAssertEqual(page.sideSections, [.glance, .topics, .facts])
+        XCTAssertEqual(page.sideSections, [.glance, .topics])
         XCTAssertEqual(page.bandSections, [.notes])
-        XCTAssertEqual(self.page(video(), count: 0).sideSections, [.facts])
+        XCTAssertEqual(self.page(video(), count: 0).sideSections, [])
+        let linkedOnly = self.page(video(extra: linked), count: 0)
+        XCTAssertEqual(linkedOnly.sideSections, [])
+        XCTAssertEqual(linkedOnly.bandSections, [.links, .notes])
+    }
+
+    /// Links from the description are in the band, never in the list beside the hero, whatever
+    /// that list holds or is waiting for.
+    func testLinksAreAlwaysInTheBandAndNeverBesideTheHero() {
+        let summary = #","summary":"Short.","topics":["Rust"],"entities":[{"name":"Ada","kind":"person"}]"#
+        for extra in [linked, linked + chapterList, linked + summary, linked + chapterList + summary] {
+            for (loaded, count) in [(false, 0), (true, 0), (true, 3)] {
+                let page = page(video(extra: extra), loaded: loaded, count: count)
+                XCTAssertEqual(page.links.count, 2)
+                XCTAssertFalse(page.sideSections.contains(.links), extra)
+                XCTAssertEqual(page.bandSections.filter { $0 == .links }.count, 1, extra)
+                XCTAssertEqual(page.bandSections.last, .notes)
+            }
+        }
+        XCTAssertFalse(page(video(), count: 3).bandSections.contains(.links))
     }
 
     // MARK: People

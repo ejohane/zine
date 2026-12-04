@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 
 // The parts of the bookmark page after the hero. Each draws what `NextBookmarkPage` decided, in
-// the page's palette: the list beside the hero (chapters or more from the creator, then links and
-// the small facts), and the full-width band below (people, cards, glance, topics, your notes).
+// the page's palette: the list beside the hero (chapters or more from the creator), and the
+// full-width band below (people, cards, links, glance, topics, your notes).
 // Lists are rows on hairlines, never boxes.
 
 // MARK: - Beside the hero
@@ -27,11 +27,9 @@ struct NextBookmarkSide: View {
                 switch section {
                 case .chapters: chapters
                 case .siblings: siblings
-                case .links: links
                 case .glance: NextBookmarkGlance(page: page, palette: palette)
                 case .topics: NextBookmarkTopics(page: page, palette: palette)
-                case .facts: facts
-                case .people, .siblingCards, .notes: EmptyView()
+                case .links, .people, .siblingCards, .notes: EmptyView()
                 }
             }
         }
@@ -167,10 +165,48 @@ struct NextBookmarkSide: View {
         let height: CGFloat = metrics.isPhone ? 64 : 80
         return CGSize(width: kind == .podcast ? height : height * 16 / 9, height: height)
     }
+}
 
-    // MARK: Links
+/// A sibling's one action: save it from the feed, or mark a save finished. A finished one has none.
+struct NextBookmarkSiblingAction: View {
+    let sibling: NextItem
+    let key: NextSiblingGroup.Key
+    let store: NextBookmarkStore
+    let palette: NextBookmarkPalette
 
-    private var links: some View {
+    var body: some View {
+        let name = sibling.content.title ?? "this"
+        switch key {
+        case .feed:
+            NextBookmarkPillButton(symbol: "plus", title: "Save", palette: palette) {
+                Task { await store.saveSibling(id: sibling.id) }
+            }
+            .disabled(store.isWorking)
+            .accessibilityLabel("Save \(name)")
+        case .saved:
+            NextBookmarkPillButton(symbol: "checkmark", title: "Finish", palette: palette) {
+                Task { await store.finishSibling(id: sibling.id) }
+            }
+            .disabled(store.isWorking)
+            .accessibilityLabel("Mark \(name) as finished")
+        case .finished:
+            EmptyView()
+        }
+    }
+}
+
+// MARK: - The band below
+
+/// The links from the description, on the band: rows on hairlines, the first
+/// `NextBookmarkPage.linkLimit` with "Show all N links" for the rest.
+struct NextBookmarkLinks: View {
+    let page: NextBookmarkPage
+    let palette: NextBookmarkPalette
+    @Binding var expanded: NextBookmarkExpanded
+
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
         let shown = expanded.links ? page.links : Array(page.links.prefix(NextBookmarkPage.linkLimit))
         return VStack(alignment: .leading, spacing: 4) {
             NextBookmarkHeading(text: "Links from the description")
@@ -210,65 +246,7 @@ struct NextBookmarkSide: View {
             }
         }
     }
-
-    // MARK: Facts
-
-    /// How it arrived and where it is, and the source, small and muted under the list.
-    private var facts: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if !page.footer.isEmpty {
-                Text(page.footer)
-                    .font(.system(size: 13))
-                    .foregroundStyle(palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let url = URL(string: item.content.url), !page.host.isEmpty {
-                Button { openURL(url) } label: {
-                    HStack(spacing: 5) {
-                        Text(page.host).font(.system(size: 13, weight: .semibold))
-                        Image(systemName: "arrow.up.right").font(.system(size: 11, weight: .semibold))
-                    }
-                    .foregroundStyle(palette.muted)
-                    .frame(minHeight: 44)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.nextBookmark)
-                .accessibilityLabel("Open \(page.host)")
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
 }
-
-/// A sibling's one action: save it from the feed, or mark a save finished. A finished one has none.
-struct NextBookmarkSiblingAction: View {
-    let sibling: NextItem
-    let key: NextSiblingGroup.Key
-    let store: NextBookmarkStore
-    let palette: NextBookmarkPalette
-
-    var body: some View {
-        let name = sibling.content.title ?? "this"
-        switch key {
-        case .feed:
-            NextBookmarkPillButton(symbol: "plus", title: "Save", palette: palette) {
-                Task { await store.saveSibling(id: sibling.id) }
-            }
-            .disabled(store.isWorking)
-            .accessibilityLabel("Save \(name)")
-        case .saved:
-            NextBookmarkPillButton(symbol: "checkmark", title: "Finish", palette: palette) {
-                Task { await store.finishSibling(id: sibling.id) }
-            }
-            .disabled(store.isWorking)
-            .accessibilityLabel("Mark \(name) as finished")
-        case .finished:
-            EmptyView()
-        }
-    }
-}
-
-// MARK: - The band below
 
 /// Full-width sections on the darker band. Carousels run to the page's edges; everything else
 /// keeps the page's margins.
@@ -279,6 +257,7 @@ struct NextBookmarkBand: View {
     let client: NextAPIClient
     let palette: NextBookmarkPalette
     let metrics: NextBookmarkMetrics
+    @Binding var expanded: NextBookmarkExpanded
 
     private var page: NextBookmarkPage { layout.page }
 
@@ -288,6 +267,10 @@ struct NextBookmarkBand: View {
                 switch section {
                 case .people: people
                 case .siblingCards: cards
+                case .links:
+                    margined(
+                        NextBookmarkLinks(page: page, palette: palette, expanded: $expanded)
+                            .frame(maxWidth: 620, alignment: .leading))
                 case .glance: margined(NextBookmarkGlance(page: page, palette: palette))
                 case .topics: margined(NextBookmarkTopics(page: page, palette: palette))
                 case .notes:
@@ -295,7 +278,7 @@ struct NextBookmarkBand: View {
                         NextBookmarkNotes(item: item, store: store, palette: palette)
                             .id(item.id)
                             .frame(maxWidth: 620, alignment: .leading))
-                case .chapters, .siblings, .links, .facts: EmptyView()
+                case .chapters, .siblings: EmptyView()
                 }
             }
         }

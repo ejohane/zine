@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The bookmark page on the new API, laid out like an album or show page: a hero (artwork, centred
 /// title and creator, one row of buttons, a two-line description) beside a list (chapters, or more
-/// from the creator, then links and small facts), then a darker full-width band (people, cards,
+/// from the creator), then a darker full-width band (people, cards, the description's links,
 /// glance, topics, your notes). Two columns when there is room; a phone stacks them in that order.
 /// The words and order come from `NextBookmarkPage`.
 struct NextBookmarkView: View {
@@ -137,9 +137,9 @@ struct NextBookmarkView: View {
 
     /// The hero draws from the first frame (from the card's preview when that is all there is).
     /// Until the whole item has arrived, and for the push frame even when it is known, the list
-    /// beside it holds placeholder rows of about its size and the band waits, so chapters,
-    /// "More from", links and notes arrive in one step, below the hero, instead of pushing each
-    /// other about.
+    /// beside it holds placeholder rows of about its size and the band waits, so chapters or
+    /// "More from", then the band (links and notes among it), arrive in one step, below the hero,
+    /// instead of pushing each other about.
     private func content(
         _ item: NextItem, layout: NextBookmarkLayout, metrics: NextBookmarkMetrics, palette: NextBookmarkPalette
     ) -> some View {
@@ -185,7 +185,7 @@ struct NextBookmarkView: View {
             if detailed {
                 NextBookmarkBand(
                     item: item, layout: layout, store: store, client: client,
-                    palette: palette, metrics: metrics)
+                    palette: palette, metrics: metrics, expanded: $expanded)
                     .padding(.top, metrics.twoColumns ? 48 : 36)
                     .padding(.bottom, 72)
                     .background(palette.band)

@@ -17,7 +17,8 @@ import UIKit
 ///   then flip New Home), `toggle-back` (that, then Back),
 ///   `toggle-reopen` (that, then the gear again).
 /// - `-shell-stage widget`: a Jump Back In widget tap instead (its bookmark on the shell's stack).
-/// - `-shell-stage bookmark`: open card A (or `-shell-card <item id>`) and stay; `bookmark-abc`: open card A, Back, card B, Back, card C, Back, each Back popped
+/// - `-shell-stage bookmark`: open card A (or `-shell-card <item id>`) and stay (`-shell-scroll
+///   <points>|bottom` then scrolls the page down); `bookmark-abc`: open card A, Back, card B, Back, card C, Back, each Back popped
 ///   on the real navigation controller as the system back button does; `settings-twice`: the gear,
 ///   Back, the gear, Back, the same way. Each step logs both paths and every controller's depth.
 /// - `-shell-vertical-fold`: push the bookmark page as an opened Duo does, on Home's own stack.
@@ -136,6 +137,14 @@ enum AppShellFixtureDriver {
             openBookmark(opened, NextCardSourceID(placement: .row, itemID: opened.id))
             await pause(2)
             logBars("opened \(opened.id)")
+            if let offset = value("-shell-scroll"), let scroll = tallestScrollView() {
+                // `-shell-scroll <points>|bottom`: down the page, for what is below the fold.
+                let top = -scroll.adjustedContentInset.top
+                let bottom = max(top, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+                let y = offset == "bottom" ? bottom : min(bottom, top + (Double(offset) ?? 0))
+                scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: y), animated: false)
+                NSLog("AppShellFixtureDriver: scrolled to \(y) of \(bottom)")
+            }
             return
         }
         if stage == "bookmark-abc" || stage == "settings-twice" {

@@ -39,7 +39,6 @@ struct NextBookmarkPage: Sendable {
     var links: [NextEpisodeLink]
     /// Whether "More from {creator}" has, or may still get, rows.
     var expectSiblings: Bool
-    var footer: String
 
     init(item: NextItem, isFinished: Bool, siblingsLoaded: Bool, siblingCount: Int, now: Date = Date()) {
         let content = item.content
@@ -67,7 +66,6 @@ struct NextBookmarkPage: Sendable {
         links = found.count > 1 ? found : []
         let canLookUp = creator != nil && !(content.platform ?? "").isEmpty
         expectSiblings = siblingCount > 0 || (!siblingsLoaded && canLookUp)
-        footer = Self.footer(item, isFinished: isFinished, now: now)
     }
 
     // MARK: Layout
@@ -90,31 +88,25 @@ struct NextBookmarkPage: Sendable {
         return expectSiblings ? .siblings : .none
     }
 
-    /// What sits beside the hero, in order: the list, the description's links, then the small
-    /// facts. With neither a list nor links, the glance and topics move up beside the hero.
+    /// What sits beside the hero: only the list. Without one, the glance and topics move up
+    /// beside the hero; the description's links never do (Erik, 4 Dec 2026: they sit below).
     var sideSections: [NextBookmarkSection] {
-        var sections: [NextBookmarkSection] = []
         switch sideList {
-        case .chapters: sections.append(.chapters)
-        case .siblings: sections.append(.siblings)
-        case .none: break
+        case .chapters: return [.chapters]
+        case .siblings: return [.siblings]
+        case .none: return [glance != nil ? .glance : nil, topics.isEmpty ? nil : .topics].compactMap { $0 }
         }
-        if !links.isEmpty { sections.append(.links) }
-        if sections.isEmpty {
-            if glance != nil { sections.append(.glance) }
-            if !topics.isEmpty { sections.append(.topics) }
-        }
-        sections.append(.facts)
-        return sections
     }
 
-    /// The full-width band below, in order. "More from" shows there as cards only when chapters
-    /// took the list beside the hero. Your notes always end it.
+    /// The full-width band below, in order: people, "More from" as cards (only when chapters
+    /// took the list beside the hero), the description's links, then the glance and topics when
+    /// they are not beside the hero. Your notes always end it.
     var bandSections: [NextBookmarkSection] {
         let side = sideSections
         var sections: [NextBookmarkSection] = []
         if !people.isEmpty || !mentioned.isEmpty { sections.append(.people) }
         if sideList == .chapters, expectSiblings { sections.append(.siblingCards) }
+        if !links.isEmpty { sections.append(.links) }
         if glance != nil, !side.contains(.glance) { sections.append(.glance) }
         if !topics.isEmpty, !side.contains(.topics) { sections.append(.topics) }
         sections.append(.notes)
@@ -191,23 +183,6 @@ struct NextBookmarkPage: Sendable {
               item.progress.unit == "seconds", let duration = item.content.durationSeconds, duration > 0
         else { return nil }
         return NextBookmarkText.lengthLabel(max(60, duration - position))
-    }
-
-    /// "Arrived from your X subscription · Saved 23 Nov · Archived · Finished".
-    static func footer(_ item: NextItem, isFinished: Bool, now: Date = Date()) -> String {
-        let fromSubscription = item.occurrences.contains { $0.route == "subscription" }
-        let savedOn = NextBookmarkText.dayLabel(item.savedAt, now: now)
-        let state: String? = switch item.status {
-        case "saved": savedOn.map { "Saved \($0)" }
-        case "received": "In your inbox, not saved"
-        default: "Dismissed"
-        }
-        return [
-            fromSubscription ? item.creatorName.map { "Arrived from your \($0) subscription" } : nil,
-            state,
-            item.archived ? "Archived" : nil,
-            isFinished ? "Finished" : nil,
-        ].compactMap { $0 }.joined(separator: " · ")
     }
 
     static func bookmarkLabel(_ bookmarked: Bool) -> String {
@@ -341,7 +316,7 @@ enum NextBookmarkSideList: Equatable, Sendable {
 
 /// The sections of the page after the hero, beside it or in the band below.
 enum NextBookmarkSection: Equatable, Sendable {
-    case chapters, siblings, links, glance, topics, facts, people, siblingCards, notes
+    case chapters, siblings, links, glance, topics, people, siblingCards, notes
 }
 
 /// One avatar in the people row.
