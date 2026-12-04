@@ -15,7 +15,7 @@ import {
   stmt,
 } from './lib';
 import type { AppEnv } from './types';
-import { getItem } from './items';
+import { getItems } from './items';
 import { clientImages } from './image-proxy';
 
 export const contextSchema = z
@@ -549,12 +549,13 @@ personalRoutes.get('/collections/:collectionId/items', async (c) => {
   const last = page.at(-1);
   return c.json(
     await clientImages(c, {
-      items: await Promise.all(
-        page.map(async (row) => ({
-          position: row.position,
-          item: await getItem(c.env, owner, row.item_id),
-        }))
-      ),
+      items: (
+        await getItems(
+          c.env,
+          owner,
+          page.map((row) => row.item_id)
+        )
+      ).map((item, index) => ({ position: page[index].position, item })),
       nextCursor:
         rows.length > limit && last
           ? btoa(JSON.stringify({ collectionId, position: last.position, id: last.item_id }))

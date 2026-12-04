@@ -1,7 +1,7 @@
 import { z } from 'zod4';
 import { all, ApiError, canonicalJson, digest } from './lib';
 import { identify } from './identity';
-import { getItem } from './items';
+import { getItem, getItems, loadItems } from './items';
 import type { Env, SqlValue } from './types';
 import {
   semanticCandidates,
@@ -175,7 +175,11 @@ export async function listItems(
     limit + 1
   );
   const page = rows.slice(0, limit);
-  const items = await Promise.all(page.map((row) => getItem(env, owner, row.id)));
+  const items = await getItems(
+    env,
+    owner,
+    page.map((row) => row.id)
+  );
   const last = page.at(-1);
   return {
     items,
@@ -214,9 +218,13 @@ export async function searchItems(env: Env, owner: string, input: z.infer<typeof
     input.limit + 1
   );
   const page = rows.slice(0, input.limit);
+  const loaded = await getItems(
+    env,
+    owner,
+    page.map((row) => row.id)
+  );
   const items = await Promise.all(
-    page.map(async (row) => {
-      const item = await getItem(env, owner, row.id);
+    loaded.map(async (item) => {
       const matches = await all<{
         field: string;
         excerpt: string;
@@ -329,13 +337,19 @@ async function rankedSearch(env: Env, owner: string, input: z.infer<typeof searc
         JSON.stringify(page.map((hit) => hit.id))
       )
     : [];
+  const loaded = await loadItems(
+    env,
+    owner,
+    stillAllowed.map((row) => row.id)
+  );
   const items = [];
   for (const hit of page) {
     if (!stillAllowed.some((row) => row.id === hit.id)) continue;
     const evidence = await semanticEvidence(env, owner, hit);
     if (!evidence) continue;
     try {
-      items.push({ ...(await getItem(env, owner, hit.id)), score: hit.score, matches: [evidence] });
+      const item = loaded.get(hit.id) ?? (await getItem(env, owner, hit.id));
+      items.push({ ...item, score: hit.score, matches: [evidence] });
     } catch (error) {
       if (!(error instanceof ApiError && error.status === 404)) throw error;
     }

@@ -17,8 +17,13 @@ import {
   tagsSchema,
 } from './lib';
 import { personalContentIdentity } from './identity';
-import { shownCreatorImage } from './creators';
-import type { Env, Principal } from './types';
+import {
+  creatorRecords,
+  shownCreatorImage,
+  shownCreatorImageFrom,
+  shownCreatorImageLookup,
+} from './creators';
+import type { Env, PersonalRow, Principal } from './types';
 
 export const saveSchema = z
   .object({
@@ -272,19 +277,27 @@ export async function visibleContributions(env: Env, owner: string, contentId: s
   );
 }
 
+/** Large fields: shown only when included, and never part of a list or card. */
+export const LARGE_FIELDS = ['transcript', 'article', 'thread', 'raw', 'members', 'structuredData'];
+
 /**
  * The content fields an owner is shown, from visible contributions in `visibleContributions`
- * order: the first contribution per field wins. Large fields load only when included.
+ * order: the first contribution per field wins. Large fields load only when included. Pass
+ * `creator` when the shown creator image was already resolved (see `shownFieldsFor`);
+ * otherwise it is looked up here.
  */
 export async function shownFields(
   env: Env,
   content: { platform: string; canonical_url: string },
   contributions: ContributionRow[],
-  include: readonly string[]
+  include: readonly string[],
+  creator?: { image: Awaited<ReturnType<typeof shownCreatorImage>> }
 ) {
-  const creatorImage = await shownCreatorImage(env, content, contributions);
+  const creatorImage = creator
+    ? creator.image
+    : await shownCreatorImage(env, content, contributions);
   const fields: Record<string, unknown> = {};
-  const large = new Set(['transcript', 'article', 'thread', 'raw', 'members', 'structuredData']);
+  const large = new Set(LARGE_FIELDS);
   const selected: Record<
     string,
     { contributionId: string | null; category: string; provenance: unknown }
@@ -310,68 +323,261 @@ export async function shownFields(
   return { fields, selected };
 }
 
+/**
+ * `shownFields` for many items, with one creator-record read (see `creatorRecords`) for all of
+ * them instead of up to two reads per item. Each result equals `shownFields` for that item.
+ */
+export async function shownFieldsFor(
+  env: Env,
+  entries: readonly {
+    content: { platform: string; canonical_url: string };
+    contributions: ContributionRow[];
+  }[],
+  include: readonly string[]
+) {
+  const lookups = entries.map(({ content, contributions }) =>
+    shownCreatorImageLookup(content, contributions)
+  );
+  const needed = lookups.filter((lookup) => lookup !== undefined);
+  const records = needed.length ? creatorRecords(env, needed) : undefined;
+  // Items that need no creator record (articles, threads) read their R2 fields meanwhile.
+  return Promise.all(
+    entries.map(async ({ content, contributions }, index) => {
+      const lookup = lookups[index];
+      const record = lookup && records ? (await records)(lookup) : undefined;
+      return shownFields(env, content, contributions, include, {
+        image: shownCreatorImageFrom(contributions, record),
+      });
+    })
+  );
+}
+
 export async function getItem(env: Env, owner: string, itemId: string, include: string[] = []) {
   return canonicalItemOperation(env, owner, itemId, (canonical) =>
     getCanonicalItem(env, owner, canonical, include)
   );
 }
 async function getCanonicalItem(env: Env, owner: string, itemId: string, include: string[]) {
-  const personal = await ownedItem(env, owner, itemId);
-  const content = await stmt(
-    env.DB,
-    'SELECT * FROM content_items WHERE id=?',
-    personal.content_id
-  ).first<{ id: string; canonical_url: string; platform: string; kind: string }>();
-  if (!content) throw new ApiError(500, 'integrity_error', 'Item content is unavailable');
-  const results = await Promise.all([
-    visibleContributions(env, owner, content.id),
-    all<{
-      id: string;
-      text: string;
-      origin: string;
-      contributor: string;
-      created_at: string;
-      updated_at: string;
-    }>(
+  const item = (await loadItems(env, owner, [itemId], include, { resolved: true })).get(itemId);
+  if (item) return item;
+  // Not loaded: report why, as the single read always has (404, else missing content).
+  await ownedItem(env, owner, itemId);
+  throw new ApiError(500, 'integrity_error', 'Item content is unavailable');
+}
+
+type ItemRow = PersonalRow & {
+  content_row_id: string | null;
+  canonical_url: string;
+  platform: string;
+  kind: string;
+};
+type ContextRow = {
+  id: string;
+  text: string;
+  origin: string;
+  contributor: string;
+  created_at: string;
+  updated_at: string;
+};
+type ProgressRow = {
+  position: number | null;
+  unit: string | null;
+  completed_at: string | null;
+  updated_at: string;
+};
+type ComponentRow = { component: string; status: string; reason_code: string | null };
+type OccurrenceRow = {
+  id: string;
+  route: string;
+  contributor: string;
+  subscription_id: string | null;
+  input_url: string | null;
+  created_at: string;
+};
+type Keyed = { item_id: string };
+function grouped<T extends Keyed>(rows: T[]) {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const list = groups.get(row.item_id) ?? [];
+    list.push(row);
+    groups.set(row.item_id, list);
+  }
+  return groups;
+}
+
+export type Item = ReturnType<typeof itemJson>;
+
+/**
+ * Items as `GET /v1/items/{id}` shows them, for many ids at once: one statement per table, all
+ * run together, then one creator-record read (at most two statements) for the YouTube items
+ * that need it. Every statement is scoped to `owner` through `personal_items.owner_id`. Ids
+ * travel as one JSON array (`json_each`), so the bound-parameter count stays fixed however long
+ * the page is.
+ *
+ * Returns only ids that are the owner's, not deleted, with content and, unless `resolved` says
+ * they are already canonical, not an alias. Callers use `getItem` for any other id, which
+ * resolves the alias or reports exactly the error a single read reports.
+ */
+export async function loadItems(
+  env: Env,
+  owner: string,
+  ids: readonly string[],
+  include: readonly string[] = [],
+  options: { resolved?: boolean } = {}
+) {
+  const items = new Map<string, Item>();
+  if (!ids.length) return items;
+  const unique = JSON.stringify([...new Set(ids)]);
+  const owned = 'json_each(?) j CROSS JOIN personal_items p';
+  const scope = 'p.id=j.value AND p.owner_id=?';
+  // Large values the response does not include are never read from D1.
+  const skipped = JSON.stringify(LARGE_FIELDS.filter((field) => !include.includes(field)));
+  const [
+    rows,
+    aliases,
+    contributions,
+    context,
+    tags,
+    collections,
+    progress,
+    components,
+    occurrences,
+  ] = await Promise.all([
+    all<ItemRow>(
       env.DB,
-      'SELECT id,text,origin,contributor,created_at,updated_at FROM context_entries WHERE item_id=? ORDER BY created_at,id',
-      itemId
-    ),
-    all<{ tag: string }>(env.DB, 'SELECT tag FROM item_tags WHERE item_id=? ORDER BY tag', itemId),
-    all<{ collection_id: string }>(
-      env.DB,
-      'SELECT collection_id FROM collection_members WHERE item_id=? ORDER BY collection_id',
-      itemId
-    ),
-    stmt(env.DB, 'SELECT * FROM progress WHERE item_id=?', itemId).first<{
-      position: number | null;
-      unit: string | null;
-      completed_at: string | null;
-      updated_at: string;
-    }>(),
-    all<{ component: string; status: string; reason_code: string | null }>(
-      env.DB,
-      'SELECT component,status,reason_code FROM enrichment_components WHERE content_id=? AND owner_id=? ORDER BY component',
-      content.id,
+      `SELECT p.*,c.id AS content_row_id,c.canonical_url,c.platform,c.kind
+      FROM ${owned} LEFT JOIN content_items c ON c.id=p.content_id WHERE ${scope}`,
+      unique,
       owner
     ),
-    all<{
-      id: string;
-      route: string;
-      contributor: string;
-      subscription_id: string | null;
-      input_url: string | null;
-      created_at: string;
-    }>(
+    options.resolved
+      ? []
+      : all<{ alias_item_id: string }>(
+          env.DB,
+          `SELECT a.alias_item_id FROM json_each(?) j CROSS JOIN item_aliases a
+          WHERE a.alias_item_id=j.value AND a.owner_id=?`,
+          unique,
+          owner
+        ),
+    all<ContributionRow & Keyed>(
       env.DB,
-      'SELECT id,route,contributor,subscription_id,created_at,input_url FROM save_occurrences WHERE item_id=? ORDER BY created_at,id',
-      itemId
+      `SELECT p.id AS item_id,d.id,d.content_id,d.field,d.artifact_key,d.owner_id,d.provenance_json,
+        d.category,d.contributor,d.priority,d.created_at,d.updated_at,
+        CASE WHEN d.field IN (SELECT value FROM json_each(?)) THEN NULL ELSE d.value_json END AS value_json
+      FROM ${owned}
+      JOIN contributions d ON d.content_id=p.content_id AND (d.owner_id IS NULL OR d.owner_id=p.owner_id)
+      WHERE ${scope}
+      ORDER BY p.id,CASE WHEN d.category='correction' AND d.owner_id=p.owner_id THEN 1 ELSE 0 END DESC,
+        d.priority DESC,d.created_at ASC,d.id ASC`,
+      skipped,
+      unique,
+      owner
+    ),
+    all<ContextRow & Keyed>(
+      env.DB,
+      `SELECT x.item_id,x.id,x.text,x.origin,x.contributor,x.created_at,x.updated_at
+      FROM ${owned} JOIN context_entries x ON x.item_id=p.id WHERE ${scope}
+      ORDER BY x.item_id,x.created_at,x.id`,
+      unique,
+      owner
+    ),
+    all<{ tag: string } & Keyed>(
+      env.DB,
+      `SELECT t.item_id,t.tag FROM ${owned} JOIN item_tags t ON t.item_id=p.id WHERE ${scope}
+      ORDER BY t.item_id,t.tag`,
+      unique,
+      owner
+    ),
+    all<{ collection_id: string } & Keyed>(
+      env.DB,
+      `SELECT m.item_id,m.collection_id FROM ${owned} JOIN collection_members m ON m.item_id=p.id
+      WHERE ${scope} ORDER BY m.item_id,m.collection_id`,
+      unique,
+      owner
+    ),
+    all<ProgressRow & Keyed>(
+      env.DB,
+      `SELECT pr.item_id,pr.position,pr.unit,pr.completed_at,pr.updated_at
+      FROM ${owned} JOIN progress pr ON pr.item_id=p.id WHERE ${scope}`,
+      unique,
+      owner
+    ),
+    all<ComponentRow & Keyed>(
+      env.DB,
+      `SELECT p.id AS item_id,e.component,e.status,e.reason_code FROM ${owned}
+      JOIN enrichment_components e ON e.content_id=p.content_id AND e.owner_id=p.owner_id
+      WHERE ${scope} ORDER BY p.id,e.component`,
+      unique,
+      owner
+    ),
+    all<OccurrenceRow & Keyed>(
+      env.DB,
+      `SELECT o.item_id,o.id,o.route,o.contributor,o.subscription_id,o.created_at,o.input_url
+      FROM ${owned} JOIN save_occurrences o ON o.item_id=p.id WHERE ${scope}
+      ORDER BY o.item_id,o.created_at,o.id`,
+      unique,
+      owner
     ),
   ]);
-  const [contributions, context, tags, collections, progress, components, occurrences] = results;
-  const { fields, selected } = await shownFields(env, content, contributions, include);
+  const aliased = new Set(aliases.map((alias) => alias.alias_item_id));
+  const loaded = rows.filter(
+    (row) => row.status !== 'deleted' && row.content_row_id !== null && !aliased.has(row.id)
+  );
+  const byItem = {
+    contributions: grouped(contributions),
+    context: grouped(context),
+    tags: grouped(tags),
+    collections: grouped(collections),
+    progress: new Map(progress.map((row) => [row.item_id, row])),
+    components: grouped(components),
+    occurrences: grouped(occurrences),
+  };
+  const shown = await shownFieldsFor(
+    env,
+    loaded.map((row) => ({ content: row, contributions: byItem.contributions.get(row.id) ?? [] })),
+    include
+  );
+  loaded.forEach((row, index) =>
+    items.set(
+      row.id,
+      itemJson(row, shown[index], {
+        context: byItem.context.get(row.id) ?? [],
+        tags: byItem.tags.get(row.id) ?? [],
+        collections: byItem.collections.get(row.id) ?? [],
+        progress: byItem.progress.get(row.id) ?? null,
+        components: byItem.components.get(row.id) ?? [],
+        occurrences: byItem.occurrences.get(row.id) ?? [],
+      })
+    )
+  );
+  return items;
+}
+
+/**
+ * Items for ids in the given order, each as `getItem` returns it: loaded together, with
+ * `getItem` itself for any id the bulk read did not settle (an alias, or an item that changed
+ * or vanished since its id was read), so alias resolution and errors stay as they were.
+ */
+export async function getItems(env: Env, owner: string, ids: readonly string[]) {
+  const loaded = await loadItems(env, owner, ids);
+  return Promise.all(ids.map((itemId) => loaded.get(itemId) ?? getItem(env, owner, itemId)));
+}
+
+function itemJson(
+  personal: ItemRow,
+  { fields, selected }: Awaited<ReturnType<typeof shownFields>>,
+  related: {
+    context: ContextRow[];
+    tags: { tag: string }[];
+    collections: { collection_id: string }[];
+    progress: ProgressRow | null;
+    components: ComponentRow[];
+    occurrences: OccurrenceRow[];
+  }
+) {
+  const { context, tags, collections, progress, components, occurrences } = related;
   return {
-    id: itemId,
+    id: personal.id,
     status: personal.status,
     archived: !!personal.archived,
     createdAt: personal.created_at,
@@ -380,10 +586,10 @@ async function getCanonicalItem(env: Env, owner: string, itemId: string, include
     updatedAt: personal.updated_at,
     revision: personal.revision,
     content: {
-      id: content.id,
-      url: content.canonical_url,
-      platform: content.platform,
-      type: personal.content_type ?? content.kind,
+      id: personal.content_row_id!,
+      url: personal.canonical_url,
+      platform: personal.platform,
+      type: personal.content_type ?? personal.kind,
       ...fields,
     } as Record<string, unknown> & { id: string; url: string; platform: string; type: string },
     context: context.map((entry) => ({

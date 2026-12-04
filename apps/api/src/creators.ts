@@ -172,6 +172,89 @@ export async function freshApiCreatorImage(env: Env, channelId: string) {
   );
 }
 
+export type CreatorRecord = {
+  key: string;
+  url: string;
+  image_url: string;
+  image_method: string;
+  image_observed_at: string | null;
+};
+/** Where an item's creator record is found: its source channel, else its video's channel. */
+export type CreatorLookup = { channelId: string } | { videoId: string };
+const RECORD_COLUMNS = 'c.key,c.url,c.image_url,c.image_method,c.image_observed_at';
+
+/** The lookup `creatorRecordFor` performs for an item, or undefined when there is none. */
+export function creatorLookupFor(
+  content: { platform: string; canonical_url: string },
+  source: unknown
+): CreatorLookup | undefined {
+  if (content.platform !== 'youtube') return undefined;
+  const channelId = sourceChannelId(source);
+  if (channelId) return { channelId };
+  const videoId = youtubeVideoId(content.canonical_url);
+  return videoId ? { videoId } : undefined;
+}
+
+/**
+ * Creator records for many lookups in at most two statements, run together. The returned
+ * function answers each lookup exactly as `creatorRecordFor` would.
+ */
+export async function creatorRecords(env: Env, lookups: readonly CreatorLookup[]) {
+  const channelIds = new Set<string>();
+  const videoIds = new Set<string>();
+  for (const lookup of lookups)
+    if ('channelId' in lookup) channelIds.add(lookup.channelId);
+    else videoIds.add(lookup.videoId);
+  const [byChannel, byVideo] = await Promise.all([
+    channelIds.size
+      ? all<CreatorRecord>(
+          env.DB,
+          `SELECT ${RECORD_COLUMNS} FROM json_each(?) j CROSS JOIN creators c
+          WHERE c.key=j.value AND c.image_url IS NOT NULL`,
+          JSON.stringify([...channelIds].map(youtubeCreatorKey))
+        )
+      : [],
+    videoIds.size
+      ? all<CreatorRecord & { video_id: string }>(
+          env.DB,
+          `SELECT v.video_id,${RECORD_COLUMNS} FROM json_each(?) j CROSS JOIN youtube_videos v
+          JOIN creators c ON c.key='youtube:channel:'||v.channel_id
+          WHERE v.video_id=j.value AND v.channel_id IS NOT NULL AND v.channel_id!='' AND c.image_url IS NOT NULL`,
+          JSON.stringify([...videoIds])
+        )
+      : [],
+  ]);
+  const channels = new Map(byChannel.map((record) => [record.key, record]));
+  const videos = new Map(
+    byVideo.map(({ video_id, ...record }) => [video_id, record as CreatorRecord])
+  );
+  return (lookup: CreatorLookup | undefined) =>
+    !lookup
+      ? undefined
+      : 'channelId' in lookup
+        ? channels.get(youtubeCreatorKey(lookup.channelId))
+        : videos.get(lookup.videoId);
+}
+
+async function creatorRecordByLookup(env: Env, lookup: CreatorLookup | undefined) {
+  if (!lookup) return undefined;
+  let channelId = 'channelId' in lookup ? lookup.channelId : undefined;
+  if ('videoId' in lookup)
+    channelId =
+      (await stmt(
+        env.DB,
+        'SELECT channel_id FROM youtube_videos WHERE video_id=?',
+        lookup.videoId
+      ).first<string>('channel_id')) ?? undefined;
+  if (!channelId) return undefined;
+  const record = await stmt(
+    env.DB,
+    'SELECT key,url,image_url,image_method,image_observed_at FROM creators WHERE key=? AND image_url IS NOT NULL',
+    youtubeCreatorKey(channelId)
+  ).first<CreatorRecord>();
+  return record ?? undefined;
+}
+
 /**
  * The creator record for an item: its provider `source` channel, else the channel recorded
  * for its video. Returns only records that hold an image.
@@ -181,31 +264,7 @@ export async function creatorRecordFor(
   content: { platform: string; canonical_url: string },
   source: unknown
 ) {
-  if (content.platform !== 'youtube') return undefined;
-  let channelId = sourceChannelId(source);
-  if (!channelId) {
-    const videoId = youtubeVideoId(content.canonical_url);
-    if (videoId)
-      channelId =
-        (await stmt(
-          env.DB,
-          'SELECT channel_id FROM youtube_videos WHERE video_id=?',
-          videoId
-        ).first<string>('channel_id')) ?? undefined;
-  }
-  if (!channelId) return undefined;
-  const record = await stmt(
-    env.DB,
-    'SELECT key,url,image_url,image_method,image_observed_at FROM creators WHERE key=? AND image_url IS NOT NULL',
-    youtubeCreatorKey(channelId)
-  ).first<{
-    key: string;
-    url: string;
-    image_url: string;
-    image_method: string;
-    image_observed_at: string | null;
-  }>();
-  return record ?? undefined;
+  return creatorRecordByLookup(env, creatorLookupFor(content, source));
 }
 
 interface Selectable {
@@ -215,22 +274,32 @@ interface Selectable {
   category: string;
   provenance_json: string;
 }
-/**
- * The creator image an item shows. An owner's own correction always wins; otherwise a
- * shared creator record wins over values stored on the item, which are older per-item
- * observations of the same avatar. Used by item JSON and the image proxy alike.
- */
-export async function shownCreatorImage(
-  env: Env,
-  content: { platform: string; canonical_url: string },
-  contributions: Selectable[]
-): Promise<
+type ShownCreatorImage =
   | {
       value: string;
       selection: { contributionId: string | null; category: string; provenance: unknown };
     }
-  | undefined
-> {
+  | undefined;
+
+/**
+ * The creator record lookup `shownCreatorImage` needs for these contributions, or undefined
+ * when an owner correction decides the image or the item has no creator record to find.
+ */
+export function shownCreatorImageLookup(
+  content: { platform: string; canonical_url: string },
+  contributions: Selectable[]
+) {
+  const stored = contributions.find((c) => c.field === 'creatorImageUrl');
+  if (stored?.category === 'correction') return undefined;
+  const source = contributions.find((c) => c.field === 'source');
+  return creatorLookupFor(content, source?.value_json ? JSON.parse(source.value_json) : undefined);
+}
+
+/** `shownCreatorImage` given the creator record its lookup found, if any. */
+export function shownCreatorImageFrom(
+  contributions: Selectable[],
+  record: CreatorRecord | undefined
+): ShownCreatorImage {
   const stored = contributions.find((c) => c.field === 'creatorImageUrl');
   const storedValue = stored?.value_json ? (JSON.parse(stored.value_json) as unknown) : undefined;
   const fromItem =
@@ -244,14 +313,7 @@ export async function shownCreatorImage(
           },
         }
       : undefined;
-  if (stored?.category === 'correction') return fromItem;
-  const source = contributions.find((c) => c.field === 'source');
-  const record = await creatorRecordFor(
-    env,
-    content,
-    source?.value_json ? JSON.parse(source.value_json) : undefined
-  );
-  if (!record) return fromItem;
+  if (stored?.category === 'correction' || !record) return fromItem;
   return {
     value: record.image_url,
     selection: {
@@ -267,6 +329,22 @@ export async function shownCreatorImage(
       },
     },
   };
+}
+
+/**
+ * The creator image an item shows. An owner's own correction always wins; otherwise a
+ * shared creator record wins over values stored on the item, which are older per-item
+ * observations of the same avatar. Used by item JSON and the image proxy alike.
+ */
+export async function shownCreatorImage(
+  env: Env,
+  content: { platform: string; canonical_url: string },
+  contributions: Selectable[]
+): Promise<ShownCreatorImage> {
+  return shownCreatorImageFrom(
+    contributions,
+    await creatorRecordByLookup(env, shownCreatorImageLookup(content, contributions))
+  );
 }
 
 /**

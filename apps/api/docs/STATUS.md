@@ -3,6 +3,27 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Item lists load in bulk (2026-12-04, not yet released)
+
+- Why: the native Home and bookmark page must feel instant. Lists hydrated each item with
+  `getItem` (about 10-12 statements per item): a 30-item page made about 320 D1 calls.
+- `loadItems` in `src/items.ts` loads any set of items with one owner-scoped statement per table
+  (ids as one `json_each` JSON parameter, so no bound-parameter growth), all run together, then one
+  creator-record read (`creatorRecords` in `src/creators.ts`, at most two statements). `getItems`
+  keeps order and falls back to `getItem` for an alias or an item that changed meanwhile, so alias
+  resolution and errors are unchanged. `getItem` itself uses `loadItems` with one id. Used by
+  `GET /v1/items`, keyword and ranked search, collection items, and Home cards (creator records).
+  Large fields a response does not include are no longer read from D1.
+- Local copy (backup 2026-12-03), D1 round trips per request: open saves 30 items 319 → 15,
+  inbox 327 → 14, creator sibling lists 94-141 → 13-15, item detail 14-15 → 13-14, Home 20 → 11.
+  Local p50 of a 30-item page about 70 → 12 ms.
+- Proof of identical output: `test/item-bulk.test.ts` compares with the previous one-at-a-time
+  reader (kept in the test) on merged items, competing and per-owner contributions, R2 fields,
+  creator records, notes, tags, collections, progress and threads, and checks owner isolation.
+  On the local copy, 282 responses (every page of saved, inbox, dismissed, archived and finished
+  lists, 100 item reads with and without `include`, Home) were byte-identical before and after.
+- Not verified: production latency (D1 there is a network hop per serial stage).
+
 ## Share sheet preview and tag list (2026-12-03, not yet released)
 
 - Branch `share-v1-api`. Nothing was deployed from this session. No migration.

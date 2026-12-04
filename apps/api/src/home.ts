@@ -1,6 +1,6 @@
 import { z } from 'zod4';
 import { ApiError, all, id, now, operationGeneration, stmt } from './lib';
-import { shownFields, type ContributionRow, type getItem } from './items';
+import { shownFieldsFor, type ContributionRow, type Item } from './items';
 import { filterSchema, filterSql } from './query';
 import type { Env } from './types';
 
@@ -52,7 +52,6 @@ export const homePublishSchema = z
 
 export type HomeDraft = z.infer<typeof homeDraftSchema>;
 export type HomeCard = ReturnType<typeof homeCard>;
-type Item = Awaited<ReturnType<typeof getItem>>;
 type CardSource = Pick<Item, 'id' | 'savedAt' | 'progress' | 'content'>;
 type Edition = { id: string; generatedAt: string; draft: HomeDraft };
 
@@ -354,8 +353,8 @@ const UNUSED_LARGE_FIELDS = ['transcript', 'raw', 'members', 'structuredData'];
 
 /**
  * Cards for eligible rows, built as `getItem` builds the item: the same visible contributions in
- * the same precedence, loaded for all rows in one statement. Per card, only the shown creator
- * image (at most two lookups) and article/thread artifacts stored in R2 are read separately.
+ * the same precedence, loaded for all rows in one statement, and creator records for all cards in
+ * one read. Per card, only article/thread artifacts stored in R2 are read separately.
  */
 async function homeCards(env: Env, owner: string, rows: readonly HomeRow[]) {
   if (!rows.length) return new Map<string, HomeCard>();
@@ -379,14 +378,14 @@ async function homeCards(env: Env, owner: string, rows: readonly HomeRow[]) {
     list.push(contribution);
     byContent.set(contribution.content_id, list);
   }
-  const entries = await Promise.all(
-    rows.map(async (row) => {
-      const { fields } = await shownFields(
-        env,
-        row,
-        byContent.get(row.content_id) ?? [],
-        CARD_FIELDS
-      );
+  const shown = await shownFieldsFor(
+    env,
+    rows.map((row) => ({ content: row, contributions: byContent.get(row.content_id) ?? [] })),
+    CARD_FIELDS
+  );
+  return new Map(
+    rows.map((row, index) => {
+      const { fields } = shown[index];
       const card = homeCard({
         id: row.id,
         savedAt: row.saved_at,
@@ -407,7 +406,6 @@ async function homeCards(env: Env, owner: string, rows: readonly HomeRow[]) {
       return [row.id, card] as const;
     })
   );
-  return new Map(entries);
 }
 
 async function liveIds(env: Env, owner: string, resume: boolean) {
@@ -479,7 +477,7 @@ async function libraryCounts(env: Env, owner: string) {
 /**
  * One Home read: five independent statements, one eligibility statement over every candidate id
  * (live, edition and archive rail), then cards for the shown ids only (one contributions
- * statement plus per-card creator-image lookups). Backlog ids are checked but never loaded.
+ * statement and one creator-record read). Backlog ids are checked but never loaded.
  */
 export async function getHome(env: Env, owner: string, preview?: HomeDraft, at: Date = new Date()) {
   const cutoff = new Date(at.getTime() - MISSED_AFTER_DAYS * 86_400_000).toISOString();
