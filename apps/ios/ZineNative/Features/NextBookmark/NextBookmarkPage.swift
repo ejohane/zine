@@ -11,6 +11,8 @@ struct NextBookmarkPage: Sendable {
     static let shortList = (cap: 5, total: 8)
     /// How many description links show before "Show all N links".
     static let linkLimit = 8
+    /// The main button's one word; its mark says where it opens.
+    static let openTitle = "Open"
 
     var kind: NextBookmarkKind
     var host: String
@@ -21,7 +23,10 @@ struct NextBookmarkPage: Sendable {
     var left: String?
     /// Kind, length (unless something is left) and published date.
     var meta: [String]
+    /// What VoiceOver reads for the main button: "Open in YouTube", "Open example.com".
     var actionLabel: String
+    /// The platform's mark the main button shows before its one word, "Open".
+    var sourceMark: NextBookmarkSourceMark
     var summary: String?
     /// The prose part of the description; empty for posts and items without one.
     var about: String
@@ -48,6 +53,7 @@ struct NextBookmarkPage: Sendable {
         meta = [Self.kindWord(kind), left == nil ? length : nil, published.map { "Published \($0)" }]
             .compactMap { $0 }
         actionLabel = NextBookmarkText.actionLabel(platform: content.platform ?? "", url: content.url)
+        sourceMark = NextBookmarkText.sourceMark(platform: content.platform ?? "", url: content.url)
         summary = Self.trimmed(content.summary)
         about = kind == .post ? "" : NextBookmarkText.aboutText(content.description)
         let description = NextBookmarkText.trim(content.description ?? "")

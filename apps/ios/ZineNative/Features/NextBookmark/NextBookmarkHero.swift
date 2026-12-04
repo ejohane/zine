@@ -141,13 +141,11 @@ struct NextBookmarkHero: View {
             Button {
                 if let url = URL(string: item.content.url) { openURL(url) }
             } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: sourceSymbol)
-                        .font(.system(size: 17, weight: .semibold))
-                    Text(page.actionLabel)
+                HStack(spacing: 9) {
+                    sourceMark
+                    Text(NextBookmarkPage.openTitle)
                         .font(.system(size: 16, weight: .bold))
                         .lineLimit(1)
-                        .truncationMode(.tail)
                 }
                 .padding(.horizontal, 22)
                 .frame(maxWidth: 260, minHeight: 52)
@@ -170,11 +168,15 @@ struct NextBookmarkHero: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// The main button's mark: YouTube's play box, a play triangle for anything else that plays,
-    /// an arrow for anything read.
-    private var sourceSymbol: String {
-        if item.content.platform == "youtube" { return "play.rectangle.fill" }
-        return page.kind == .video || page.kind == .podcast ? "play.fill" : "arrow.up.right"
+    /// The platform's mark before "Open", drawn in the pill's ink (as the Library page draws the
+    /// same marks on its monochrome controls), so it reads on every page colour, light and dark.
+    private var sourceMark: some View {
+        let logo: ProviderLogo = switch page.sourceMark {
+        case let .asset(name): .asset(name)
+        case let .symbol(name): .system(name)
+        }
+        return ProviderLogoView(logo: logo)
+            .frame(width: 19, height: 19)
     }
 }
 

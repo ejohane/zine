@@ -8,6 +8,13 @@ enum NextBookmarkKind: String, Hashable, Sendable {
     case article, video, podcast, post
 }
 
+/// The mark beside the bookmark page's "Open": one of the app's service marks (an asset name) or
+/// an SF Symbol.
+enum NextBookmarkSourceMark: Hashable, Sendable {
+    case asset(String)
+    case symbol(String)
+}
+
 /// A link a description names, such as "Replit https://replit.com".
 struct NextEpisodeLink: Hashable, Sendable {
     var label: String
@@ -98,6 +105,30 @@ enum NextBookmarkText {
         if let service = services[platform] { return "Open in \(service)" }
         let host = hostOf(url)
         return host.isEmpty ? "Open" : "Open \(host)"
+    }
+
+    /// The platform's mark beside the main button's "Open": the app's own service marks for
+    /// YouTube, Spotify, X and Substack (as on the Library bookmark page), the podcast apps'
+    /// symbols the Library page uses, and a compass for any other site. Known by the item's
+    /// platform, else by its link's host.
+    static func sourceMark(platform: String, url: String) -> NextBookmarkSourceMark {
+        let host = hostOf(url)
+        func on(_ domain: String) -> Bool { host == domain || host.hasSuffix(".\(domain)") }
+        switch platform {
+        case "youtube": return .asset("YouTubeLogo")
+        case "spotify": return .asset("SpotifyLogo")
+        case "x": return .asset("XLogo")
+        case "substack": return .asset("SubstackLogo")
+        default: break
+        }
+        if on("youtube.com") || host == "youtu.be" { return .asset("YouTubeLogo") }
+        if on("spotify.com") { return .asset("SpotifyLogo") }
+        if host == "x.com" || host == "twitter.com" || host == "mobile.twitter.com" { return .asset("XLogo") }
+        if on("substack.com") { return .asset("SubstackLogo") }
+        if host == "podcasts.apple.com" { return .symbol("dot.radiowaves.left.and.right") }
+        if host == "overcast.fm" { return .symbol("cloud.fill") }
+        if host == "pca.st" || host == "pocketcasts.com" { return .symbol("waveform.circle.fill") }
+        return .symbol("safari.fill")
     }
 
     /// "KW" for "Ken Wheeler": the first and last words' first letters.

@@ -35,6 +35,7 @@ final class NextBookmarkPageTests: XCTestCase {
         XCTAssertNil(page.left)
         XCTAssertEqual(page.meta, ["Video", "1 hr", "Published 1 Jun 2025"])
         XCTAssertEqual(page.actionLabel, "Open in YouTube")
+        XCTAssertEqual(page.sourceMark, .asset("YouTubeLogo"))
         XCTAssertEqual(page.host, "youtube.com")
     }
 
@@ -53,6 +54,7 @@ final class NextBookmarkPageTests: XCTestCase {
         XCTAssertEqual(page(untitled).title, "example.com")
         XCTAssertEqual(page(untitled).meta, ["Article"])
         XCTAssertEqual(page(untitled).actionLabel, "Open example.com")
+        XCTAssertEqual(page(untitled).sourceMark, .symbol("safari.fill"))
     }
 
     // MARK: Footer

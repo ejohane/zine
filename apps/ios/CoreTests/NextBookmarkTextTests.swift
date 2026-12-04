@@ -40,6 +40,21 @@ final class NextBookmarkTextTests: XCTestCase {
         XCTAssertEqual(Text.actionLabel(platform: "web", url: "not a url"), "Open")
     }
 
+    func testTheMainButtonShowsThePlatformsMark() {
+        XCTAssertEqual(Text.sourceMark(platform: "youtube", url: "https://www.youtube.com/watch?v=a"), .asset("YouTubeLogo"))
+        XCTAssertEqual(Text.sourceMark(platform: "spotify", url: "https://open.spotify.com/episode/a"), .asset("SpotifyLogo"))
+        XCTAssertEqual(Text.sourceMark(platform: "x", url: "https://x.com/i/status/1"), .asset("XLogo"))
+        XCTAssertEqual(Text.sourceMark(platform: "substack", url: "https://a.example.com/p/b"), .asset("SubstackLogo"))
+        XCTAssertEqual(Text.sourceMark(platform: "web", url: "https://writer.substack.com/p/b"), .asset("SubstackLogo"),
+                       "By host when the platform says only web")
+        XCTAssertEqual(Text.sourceMark(platform: "", url: "https://youtu.be/a"), .asset("YouTubeLogo"))
+        XCTAssertEqual(Text.sourceMark(platform: "web", url: "https://podcasts.apple.com/us/podcast/a"),
+                       .symbol("dot.radiowaves.left.and.right"))
+        XCTAssertEqual(Text.sourceMark(platform: "web", url: "https://www.example.com/a"), .symbol("safari.fill"))
+        XCTAssertEqual(Text.sourceMark(platform: "rss", url: "not a url"), .symbol("safari.fill"))
+        XCTAssertEqual(Text.sourceMark(platform: "web", url: "https://notyoutube.com/a"), .symbol("safari.fill"))
+    }
+
     func testOnlyYouTubeChaptersLinkToTheirMoment() {
         XCTAssertEqual(
             Text.chapterURL("https://www.youtube.com/watch?v=abc", platform: "youtube", seconds: 93.4),
