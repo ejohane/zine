@@ -412,7 +412,9 @@ class ReleaseTests(unittest.TestCase):
             if name == 'ZineWidgetExtension':
                 info['NSExtension'] = dict(NSExtensionPointIdentifier='com.apple.widgetkit-extension')
             else:
-                info['ZINEAPIBaseURL'] = 'https://api.myzine.app'
+                info['ZINENextAPIBaseURL'] = 'https://api-next.myzine.app'
+                if name == 'ZineNative':
+                    info['ZINEAPIBaseURL'] = 'https://api.myzine.app'
             (product / 'Info.plist').write_bytes(plistlib.dumps(info))
         self.m['profiles'] = self.profiles
         bad_widget = False
@@ -437,6 +439,20 @@ class ReleaseTests(unittest.TestCase):
         with patch.object(r, 'run', side_effect=run), patch.object(r, 'profile_check') as profiles, patch.object(r, 'CERT', r.hashlib.sha1(b'fixture certificate').hexdigest().upper()):
             r.verify_app(app, self.m)
             self.assertEqual({call.args[1] for call in profiles.call_args_list}, set(r.BUNDLES.values()))
+            for name in ('ZineNative', 'ZineShareExtension'):
+                path = products[name] / 'Info.plist'
+                good = plistlib.loads(path.read_bytes())
+                for overrides in (
+                    {'ZINENextAPIBaseURL': 'https://api.example.test'},
+                    {'ZINENextAPILocalToken': 'fixture-token'},
+                    {'NSAppTransportSecurity': {'NSAllowsArbitraryLoads': True}},
+                    {'NSAppTransportSecurity': {'NSExceptionDomains': {'localhost': {}}}},
+                ):
+                    with self.subTest(name=name, field=next(iter(overrides))):
+                        path.write_bytes(plistlib.dumps({**good, **overrides}))
+                        with self.assertRaisesRegex(r.ReleaseError, 'Production API/ATS mismatch'):
+                            r.verify_app(app, self.m)
+                path.write_bytes(plistlib.dumps(good))
             bad_widget = True
             with self.assertRaisesRegex(r.ReleaseError, 'Signed capability mismatch'):
                 r.verify_app(app, self.m)

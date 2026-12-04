@@ -92,7 +92,8 @@ project hash is checked after archiving as well as tracked source changes.
 Selected profile UUIDs are recorded in the release manifest and used to verify
 every archived and exported product. Both extensions must be present. The widget
 reads the shared App Group snapshot and has no API configuration or keychain grant;
-production API checks apply to the app and share extension. Entitlement checks
+the app must point at both production APIs, and the share extension at the Next
+production API. Neither may contain a local Next API token or ATS exceptions. Entitlement checks
 match the current source exactly, including the app's three associated domains.
 
 Before a release, review changes since the last release, native dependency pins,

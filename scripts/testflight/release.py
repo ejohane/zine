@@ -342,8 +342,12 @@ def verify_app(app, manifest):
         require(info['CFBundleIdentifier'] == bundle and info['CFBundleVersion'] == manifest['build']
                 and info['CFBundleShortVersionString'] == manifest['version'], 'Signed build identity mismatch')
         if name != 'ZineWidgetExtension':
-            require(info.get('ZINEAPIBaseURL') == 'https://api.myzine.app'
-                    and not info.get('NSAppTransportSecurity', {}).get('NSExceptionDomains'), 'Production API/ATS mismatch')
+            ats = info.get('NSAppTransportSecurity', {})
+            require(info.get('ZINENextAPIBaseURL') == 'https://api-next.myzine.app'
+                    and info.get('ZINENextAPILocalToken') in (None, '')
+                    and (name != 'ZineNative' or info.get('ZINEAPIBaseURL') == 'https://api.myzine.app')
+                    and not ats.get('NSExceptionDomains') and not ats.get('NSAllowsArbitraryLoads'),
+                    'Production API/ATS mismatch')
         else:
             require(info.get('NSExtension', {}).get('NSExtensionPointIdentifier') ==
                     'com.apple.widgetkit-extension', 'Widget extension point mismatch')
