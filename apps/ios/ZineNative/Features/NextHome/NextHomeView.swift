@@ -128,16 +128,17 @@ struct NextHomeOpen: Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool { (lhs.bookmark == nil) == (rhs.bookmark == nil) }
 }
 
-/// The selection haptic, from UIKit's generator (the path the app's other haptics take), kept
-/// prepared so the tick lands as the selection changes.
+/// The filter-change haptic, from UIKit's generator (the path the app's other haptics take), kept
+/// prepared so it lands as the selection changes. A light impact rather than the selection tick:
+/// the tick is the faintest haptic there is and was not felt on the phone.
 @MainActor
 final class NextHomeSelectionHaptic {
-    private let generator = UISelectionFeedbackGenerator()
+    private let generator = UIImpactFeedbackGenerator(style: .light)
 
     func prepare() { generator.prepare() }
 
     func play() {
-        generator.selectionChanged()
+        generator.impactOccurred(intensity: 1)
         generator.prepare()
     }
 }
