@@ -244,6 +244,8 @@ enum NextHomeFeed {
             // last card then stays free for the tail.
             guard !cards.isEmpty, section.kind != "collection" || cards.count >= 2 else { continue }
             if section.kind == "missed", cards.count < railMinimum { continue }
+            // A Spotlight section's cards past its block are claimed too: they wait as its
+            // backlog, not in the tail, so finishing a shown card moves the next one up in place.
             used.formUnion(cards.map(\.id))
             let title = section.title.trimmingCharacters(in: .whitespacesAndNewlines)
             // The section's own id, not its first card's: finishing that card must not make the
@@ -312,18 +314,16 @@ enum NextHomeFeed {
         return elements
     }
 
-    /// A section's cards as blocks of a big card and up to four rows: up to five cards make one
-    /// block; more are split into as few blocks as that allows, as evenly as possible, the first
-    /// blocks taking the extra card.
+    /// The most cards a Spotlight section shows: its big card and a list of three (Erik, 4 Dec
+    /// 2026: "a spotlight card with list of 3 next to it, not 4"), on every layout.
+    static let sectionCardLimit = 4
+
+    /// A section's one block: a big card and up to three rows, from its first
+    /// `sectionCardLimit` cards. The section's later cards are its backlog: they are not drawn
+    /// here nor in the tail, and move up when a shown card is finished, archived or removed.
     static func sectionBlocks(_ cards: [NextCardItem]) -> [NextSpread] {
         guard !cards.isEmpty else { return [] }
-        let count = (cards.count + 4) / 5
-        var start = 0
-        return (0..<count).map { block in
-            let size = cards.count / count + (block < cards.count % count ? 1 : 0)
-            defer { start += size }
-            return spread(Array(cards[start..<start + size]))
-        }
+        return [spread(Array(cards.prefix(sectionCardLimit)))]
     }
 
     private static func spread(_ group: [NextCardItem]) -> NextSpread {

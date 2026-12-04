@@ -84,6 +84,25 @@ final class NextHomeStoreChangeTests: XCTestCase {
         XCTAssertFalse(store.elements.contains { $0.id.hasPrefix("missed") })
     }
 
+    /// A section shows a big card and three rows; finishing one brings its backlog's next card in
+    /// at once, before Home is read again.
+    func testFinishingAShownCardBringsTheBacklogsNextOneIn() async {
+        let center = NotificationCenter()
+        ChangeStub.saves = ["n0", "n1", "n2", "n3", "n4", "p0", "p1", "s0"]
+        ChangeStub.inbox = []
+        ChangeStub.homes = [(Self.home([Self.section("recent", "recent", ["n0", "n1", "n2", "n3", "n4"]),
+                                        Self.section("pair", "collection", ["p0", "p1"])]), 0)]
+        let store = NextHomeStore(client: ChangeStub.client, filter: .all, changes: center)
+        await store.load()
+        ChangeStub.homes = [(Self.home([]), 10)]
+        XCTAssertEqual(store.elements.first?.cards.map(\.id), ["n0", "n1", "n2", "n3"])
+        XCTAssertFalse(store.elements.flatMap(\.cards).contains { $0.id == "n4" }, "n4 waits, not in the tail")
+
+        finished("n1").post(to: center)
+
+        XCTAssertEqual(store.elements.first?.cards.map(\.id), ["n0", "n2", "n3", "n4"])
+    }
+
     func testFormatPagesDropTheCardWithoutReadingHome() async {
         let center = NotificationCenter()
         let articles = await store(filter: .articles, center: center)

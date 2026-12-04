@@ -62,9 +62,9 @@ final class NextHomePageTests: XCTestCase {
         XCTAssertEqual(outline(page), [
             "rail Inbox [\"i0\", \"i1\", \"i2\"]",
             "section Lead [3]",
-            "section Just saved [5]",
+            "section Just saved [4]",
             "rail Jump back in [\"r0\"]",
-            "section Second [4, 3]",
+            "section Second [4]",
             "rail Ones you missed [\"m0\", \"m1\", \"m2\"]",
             "block Everything else s0",
             "block - s4",
@@ -101,18 +101,35 @@ final class NextHomePageTests: XCTestCase {
                                        "rail The ones that got away [\"m0\", \"m1\", \"m2\"]"])
     }
 
-    func testBlocksSplitIntoAtMostFiveCardsAsEvenlyAsPossible() {
+    /// A Spotlight section is one big card and a list of at most three, however many cards it has.
+    func testASectionIsOneBigCardAndAtMostThreeRows() {
         let sizes = { (count: Int) in NextHomeFeed.sectionBlocks(self.cards(self.ids(count, "x"))).map { $0.rows.count + 1 } }
+        XCTAssertEqual(sizes(0), [])
         XCTAssertEqual(sizes(1), [1])
         XCTAssertEqual(sizes(2), [2])
         XCTAssertEqual(sizes(3), [3])
-        XCTAssertEqual(sizes(5), [5])
-        XCTAssertEqual(sizes(6), [3, 3])
-        XCTAssertEqual(sizes(7), [4, 3])
-        XCTAssertEqual(sizes(8), [4, 4])
+        XCTAssertEqual(sizes(4), [4])
+        XCTAssertEqual(sizes(5), [4])
+        XCTAssertEqual(sizes(8), [4])
+        let first = NextHomeFeed.sectionBlocks(cards(ids(6, "x"), picture: { $0 == "x5" }))
+        XCTAssertEqual(first[0].hero.id, "x0", "The big card comes from the shown four, not the backlog")
+        XCTAssertEqual(first[0].rows.map(\.id), ["x1", "x2", "x3"])
         let blocks = NextHomeFeed.sectionBlocks(cards(["a", "b", "c"], picture: { $0 == "b" }))
         XCTAssertEqual(blocks[0].hero.id, "b", "The first card with a picture is the big card")
         XCTAssertEqual(blocks[0].rows.map(\.id), ["a", "c"])
+    }
+
+    /// Cards past a section's four wait as its backlog: they are not in the tail, and finishing a
+    /// shown card brings the next one into the list in the same section.
+    func testASectionsLaterCardsWaitAsItsBacklog() {
+        let saves = (ids(7, "d") + ["s0"]).map { item($0) }
+        let full = home([section("hed-d0", "collection", "Second", ids(7, "d"))])
+        let page = NextHomeFeed.page(home: full, saves: saves, inbox: [], filter: .all)
+        XCTAssertEqual(page.flatMap(\.cards).map(\.id), ["d0", "d1", "d2", "d3", "s0"])
+        let finished = home([section("hed-d0", "collection", "Second", ["d0", "d2", "d3", "d4", "d5", "d6"])])
+        let after = NextHomeFeed.page(home: finished, saves: saves.filter { $0.id != "d1" }, inbox: [], filter: .all)
+        XCTAssertEqual(after.map(\.id), page.map(\.id), "The section keeps its place and id")
+        XCTAssertEqual(after.flatMap(\.cards).map(\.id), ["d0", "d2", "d3", "d4", "s0"])
     }
 
     func testInboxRailLeadsThePage() {
@@ -133,7 +150,7 @@ final class NextHomePageTests: XCTestCase {
             if case let .block(block, _) = element { return block } else { return nil }
         }
         XCTAssertEqual(tail.flatMap { [$0.spread.hero.id] + $0.spread.rows.map(\.id) }, ["s0", "s1", "s2", "s3", "s4"])
-        XCTAssertEqual(tail.map(\.index), [4, 5], "Block sides keep alternating down the whole page")
+        XCTAssertEqual(tail.map(\.index), [3, 4], "Block sides keep alternating down the whole page")
 
         let nothingLeft = NextHomeFeed.page(home: editionHome, saves: [item("n0"), item("c1")], inbox: [], filter: .all)
         XCTAssertFalse(outline(nothingLeft).contains { $0.hasPrefix("block") }, "No heading without a tail")
@@ -177,7 +194,7 @@ final class NextHomePageTests: XCTestCase {
         var sections = editionHome.sections
         sections.insert(section("future", "spotlight", "Something new", ids(6, "f")), at: 4)
         let page = NextHomeFeed.page(home: home(sections), saves: [], inbox: [], filter: .all)
-        XCTAssertTrue(outline(page).contains("section Something new [3, 3]"))
+        XCTAssertTrue(outline(page).contains("section Something new [4]"))
     }
 
     func testSameResponsesGiveTheSamePage() {

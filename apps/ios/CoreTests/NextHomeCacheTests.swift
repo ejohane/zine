@@ -251,8 +251,11 @@ final class NextHomeSectionIdentityTests: XCTestCase {
         guard case let .section(_, _, blocks) = new[1], case let .section(_, _, oldBlocks) = old[1] else {
             return XCTFail("Sections expected")
         }
-        XCTAssertEqual(oldBlocks.map(\.id), ["recent-recent-0", "recent-recent-1"])
+        XCTAssertEqual(oldBlocks.map(\.id), ["recent-recent-0"])
         XCTAssertEqual(blocks.map(\.id), ["recent-recent-0"], "Blocks are their place in the section")
+        XCTAssertEqual(oldBlocks[0].spread.rows.count, 3, "A big card and three rows")
+        XCTAssertEqual(Set(([blocks[0].spread.hero] + blocks[0].spread.rows).map(\.id)), ["n1", "n2", "n3", "n4"],
+                       "The backlog's next card moves up")
     }
 }
 
