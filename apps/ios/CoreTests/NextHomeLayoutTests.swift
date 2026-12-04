@@ -71,6 +71,27 @@ final class NextHomeLayoutTests: XCTestCase {
         XCTAssertNil(NextHomeLayout.verticalFold(division: nil))
     }
 
+    func testATileIsTheSumOfItsReservedParts() {
+        typealias Tile = NextTileDesign
+        XCTAssertEqual(Tile.titleLines, 3, "A title keeps room for three lines, however short")
+        XCTAssertEqual(Tile.summaryLines, 1, "and the description for one, there or not")
+        XCTAssertEqual(NextCardDesign.tileWidth, 188)
+        XCTAssertEqual(Tile.stage, 188 * 9 / 16, accuracy: 0.0001)
+        // Each reserved line is at least as tall as the system font draws it (about 1.2x its size).
+        XCTAssertGreaterThanOrEqual(Tile.title, CGFloat(Tile.titleLines) * Tile.titleSize * 1.2)
+        XCTAssertGreaterThanOrEqual(Tile.summary, CGFloat(Tile.summaryLines) * Tile.summarySize * 1.2)
+        let parts = Tile.stage + Tile.stageGap + Tile.title + Tile.titleGap + Tile.creator
+            + Tile.summaryTop + Tile.summary + Tile.footer
+        XCTAssertEqual(NextCardDesign.tileHeight, parts, accuracy: 0.0001)
+        XCTAssertEqual(NextCardDesign.tileHeight, 252.35, accuracy: 0.0001)
+        XCTAssertEqual(Tile.stage + Tile.stageGap + Tile.text, NextCardDesign.tileHeight, accuracy: 0.0001,
+                       "A post tile gives its text the picture's room and is as tall as the rest")
+        for width: CGFloat in [390, 600, 1000] {
+            let scale = NextHomeLayout(pageWidth: width).tileScale
+            XCTAssertEqual(NextCardDesign.tileHeight * scale, parts * scale, accuracy: 0.0001)
+        }
+    }
+
     func testCardSourcesDifferForTheSameItemInTwoPlaces() {
         let inBlock = NextCardSourceID(placement: .row, itemID: "i1")
         let onRail = NextCardSourceID(placement: .inbox, itemID: "i1")

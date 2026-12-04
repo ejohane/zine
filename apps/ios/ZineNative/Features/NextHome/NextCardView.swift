@@ -108,7 +108,7 @@ struct NextCardView: View {
         switch size {
         case .large where item.kind == .article && !item.hasPicture: CardFont(size: 28, line: 30, weight: .bold)
         case .large, .row: CardFont(size: 16, line: 18, weight: .bold)
-        case .tile: CardFont(size: 16, line: 19, weight: .bold)
+        case .tile: CardFont(size: NextTileDesign.titleSize, line: NextTileDesign.titleLine, weight: .bold)
         }
     }
 
@@ -116,14 +116,14 @@ struct NextCardView: View {
         switch size {
         case .large: isPost ? 2 : (item.hasPicture ? 3 : 4)
         case .row: isPost ? 1 : 2
-        case .tile: isPost ? 2 : 4
+        case .tile: isPost ? 2 : NextTileDesign.titleLines
         }
     }
 
     private var summaryFont: CardFont {
         switch size {
         case .large, .row: CardFont(size: 13, line: 18, weight: .regular)
-        case .tile: CardFont(size: 13, line: 17, weight: .regular)
+        case .tile: CardFont(size: NextTileDesign.summarySize, line: NextTileDesign.summaryLine, weight: .regular)
         }
     }
 
@@ -136,8 +136,8 @@ struct NextCardView: View {
         }
     }
 
-    private var footerHeight: CGFloat { size == .tile ? 28 : 26 }
-    private var gap: CGFloat { size == .tile ? 10 : 12 }
+    private var footerHeight: CGFloat { size == .tile ? NextTileDesign.footer : 26 }
+    private var gap: CGFloat { size == .tile ? NextTileDesign.stageGap : 12 }
 
     // MARK: Layout
 
@@ -145,7 +145,40 @@ struct NextCardView: View {
         switch size {
         case .row: rowContent
         case let .large(stage): stacked(stage: stage)
-        case .tile: stacked(stage: width * 9 / 16)
+        case .tile where isPost: stacked(stage: 0)
+        case .tile: tileContent
+        }
+    }
+
+    /// A rail tile: every part keeps its room in `NextTileDesign` whether it fills it or not, so
+    /// all tiles are one height and their title, creator, description and footer line up.
+    private var tileContent: some View {
+        let stage = width * 9 / 16
+        return VStack(alignment: .leading, spacing: 0) {
+            NextCardStage(item: item, scale: scale, radius: 12, size: CGSize(width: width, height: stage))
+                .frame(width: width, height: stage)
+                .padding(.bottom, NextTileDesign.stageGap * scale)
+            Text(item.title ?? "")
+                .card(titleFont, scale, tracking: -0.03)
+                .foregroundStyle(Ember.ink)
+                .lineLimit(NextTileDesign.titleLines)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: NextTileDesign.title * scale,
+                       maxHeight: NextTileDesign.title * scale, alignment: .topLeading)
+                .padding(.bottom, NextTileDesign.titleGap * scale)
+            NextCreatorLine(creator: item.creator, avatar: NextCardPictures.avatar(size), scale: scale)
+                .frame(height: NextTileDesign.creator * scale)
+            Text(item.description ?? "")
+                .card(summaryFont, scale)
+                .foregroundStyle(Ember.muted)
+                .lineLimit(NextTileDesign.summaryLines)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: NextTileDesign.summary * scale,
+                       maxHeight: NextTileDesign.summary * scale, alignment: .topLeading)
+                .padding(.top, NextTileDesign.summaryTop * scale)
+            footer
         }
     }
 

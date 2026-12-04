@@ -150,6 +150,7 @@ final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
         var title: String
         var creator: String
         var status = "saved"
+        var summary: String? = nil
     }
 
     private static let saves: [Fixture] = {
@@ -183,9 +184,20 @@ final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
         return out
     }()
 
-    private static let inbox: [Fixture] = (0..<6).map {
-        Fixture(id: "inbox-\($0)", type: $0 % 2 == 0 ? "article" : "video",
-                title: "Waiting in the inbox, number \($0 + 1)", creator: "Newsletter", status: "received")
+    /// Titles from one line to far more than a tile shows, some with a description and some
+    /// without, so the rail shows every tile is one height with its text in the same places.
+    private static let inbox: [Fixture] = [
+        ("Short", "A description long enough to run on past a single line of the tile, and further still."),
+        ("Why the biggest companies in the world keep getting bigger, and what regulators, founders "
+            + "and everyone else should do about it before it is too late", "The full conversation, with questions."),
+        ("Waiting in the inbox, number 3", nil),
+        ("A title that takes exactly two lines here", "One line of summary."),
+        ("Waiting in the inbox, number 5", "Another description that is far too long to fit on one line."),
+        ("Waiting in the inbox, number 6", nil),
+    ].enumerated().map { index, entry in
+        Fixture(id: "inbox-\(index)", type: index % 2 == 0 ? "article" : "video", title: entry.0,
+                creator: index == 1 ? "Sharp Tech with Ben Thompson" : "Newsletter", status: "received",
+                summary: entry.1)
     }
 
     /// Old saves never started, resurfaced by Home's `missed` section.
@@ -256,11 +268,12 @@ final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
             let url = item.type == "post"
                 ? "https://x.com/ada/status/\(1000 + index)" : "https://example.com/\(item.id)"
             let minutes = item.type == "article" ? #","readMinutes":\#(6 + index % 9)"# : #","durationSeconds":\#(600 + index * 137)"#
+            let summary = item.summary.map { #","summary":"\#($0)""# } ?? ""
             return """
             {"id":"\(item.id)","status":"\(item.status)","archived":false,"savedAt":"\(savedAt)",\
             "progress":\(progress),\
             "content":{"url":"\(url)","type":"\(item.type)","title":"\(item.title)","creator":"\(item.creator)",\
-            "preview":"\(item.title)"\(minutes)}}
+            "preview":"\(item.title)"\(minutes)\(summary)}}
             """
         }
     }

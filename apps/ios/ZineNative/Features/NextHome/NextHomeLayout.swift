@@ -117,8 +117,45 @@ enum NextCardDesign {
     static let largeText: CGFloat = large - stage
     /// A list row on Home: the compact card plus room between its text and footer.
     static let row: CGFloat = 84 + 20
-    static let tileWidth: CGFloat = 188
-    static let tileHeight: CGFloat = 258
+    static let tileWidth: CGFloat = NextTileDesign.width
+    static var tileHeight: CGFloat { NextTileDesign.height }
+}
+
+/// A rail tile, part by part, in designed units. Every tile on a rail is one height and its text
+/// sits at the same place on each: the title keeps room for `titleLines` however short it is, the
+/// description for `summaryLines` whether or not there is one, then the footer (Erik, 4 Dec 2026:
+/// a four-line title pushed the footer out of the tile). The web tile (`cards.css`, 188 x 258) lets
+/// its content take whatever the title leaves; native fixes it at the web's own split for a
+/// three-line title, so the height is the sum of the parts below and cannot drift from them.
+enum NextTileDesign {
+    static let width: CGFloat = 188
+    /// The picture, 16:9 across the tile, and the space under it.
+    static let stage: CGFloat = width * 9 / 16
+    static let stageGap: CGFloat = 10
+    static let titleSize: CGFloat = 16
+    static let titleLine: CGFloat = 19
+    static let titleLines = 3
+    static let titleGap: CGFloat = 6
+    /// The creator row: its avatar's height.
+    static let creator: CGFloat = 24
+    static let summaryTop: CGFloat = 4
+    static let summarySize: CGFloat = 13
+    static let summaryLine: CGFloat = 17
+    static let summaryLines = 1
+    static let footer: CGFloat = 28
+
+    /// The height a line of text takes on screen: its designed line, or the system font's own
+    /// line height when that is taller (about 1.2 times its size), so reserved room always holds
+    /// the lines it is reserved for.
+    static func drawnLine(size: CGFloat, line: CGFloat) -> CGFloat { max(line, size * 1.2) }
+
+    static var title: CGFloat { CGFloat(titleLines) * drawnLine(size: titleSize, line: titleLine) }
+    static var summary: CGFloat { CGFloat(summaryLines) * drawnLine(size: summarySize, line: summaryLine) }
+
+    /// Everything under the picture. A post tile has no picture and gives its text this and the
+    /// picture's room together, so it is as tall as the others.
+    static var text: CGFloat { title + titleGap + creator + summaryTop + summary + footer }
+    static var height: CGFloat { stage + stageGap + text }
 }
 
 extension NextHomeLayout {
