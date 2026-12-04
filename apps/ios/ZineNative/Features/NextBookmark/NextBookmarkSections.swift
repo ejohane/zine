@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // The parts of the bookmark page. Each draws what `NextBookmarkPage` decided, in the page's
 // palette; sizes follow `apps/next-web/src/bookmark-page.css`.
@@ -104,7 +105,8 @@ struct NextBookmarkLead: View {
         let finished = store.isFinished
         return HStack(spacing: metrics.isPhone ? 8 : 12) {
             NextBookmarkRoundButton(
-                symbol: bookmarked ? "bookmark.fill" : "bookmark", pressed: bookmarked, palette: palette
+                symbol: bookmarked ? "bookmark.fill" : "bookmark", pressed: bookmarked, haptic: .medium,
+                palette: palette
             ) {
                 store.setBookmarked(!bookmarked)
             }
@@ -128,12 +130,12 @@ struct NextBookmarkLead: View {
                 .background(palette.ink, in: .capsule)
                 .contentShape(.capsule)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.nextBookmark)
             .layoutPriority(1)
             .accessibilityLabel(page.actionLabel)
             .accessibilityIdentifier("next-bookmark-open")
 
-            NextBookmarkRoundButton(symbol: "checkmark", pressed: finished, palette: palette) {
+            NextBookmarkRoundButton(symbol: "checkmark", pressed: finished, haptic: .medium, palette: palette) {
                 store.setFinished(!finished)
             }
             .disabled(!store.canFinish)
@@ -262,7 +264,7 @@ struct NextBookmarkSide: View {
                 .padding(.vertical, 11)
                 .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.nextBookmark)
             .opacity(key == .finished ? 0.6 : 1)
 
             switch key {
@@ -335,7 +337,7 @@ struct NextBookmarkBelow: View {
                     .overlay(alignment: .top) { NextBookmarkRule(palette: palette) }
                     if let href, let url = URL(string: href) {
                         Button { openURL(url) } label: { row.contentShape(.rect) }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.nextBookmark)
                     } else {
                         row
                     }
@@ -395,7 +397,7 @@ struct NextBookmarkBelow: View {
                         .overlay(alignment: .bottom) { NextBookmarkRule(palette: palette) }
                         .contentShape(.rect)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.nextBookmark)
                 }
             }
             if page.links.count > NextBookmarkPage.linkLimit {
@@ -425,7 +427,7 @@ struct NextBookmarkBelow: View {
                     .frame(minHeight: 44)
                     .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.nextBookmark)
             }
         }
         .padding(.top, 20)
@@ -445,14 +447,9 @@ struct NextBookmarkAbout: View {
             NextBookmarkHeading(text: page.aboutHeading)
             if !page.about.isEmpty {
                 if expanded.about, let full = page.fullDescription {
-                    Text(full)
-                        .font(.system(size: 15))
-                        .lineSpacing(8)
-                        .foregroundStyle(palette.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                    description(full)
                 } else {
-                    NextBookmarkProse(text: page.about, palette: palette, lines: 8)
+                    description(page.about, lines: 8)
                 }
                 if page.fullDescription != nil {
                     Button(expanded.about ? "Show less" : "Show the full description") {
@@ -461,10 +458,10 @@ struct NextBookmarkAbout: View {
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(palette.ink)
                     .frame(minHeight: 44)
-                    .buttonStyle(.plain)
+                    .buttonStyle(.nextBookmark)
                 }
             } else if let summary = page.aboutBlockSummary {
-                NextBookmarkProse(text: summary, palette: palette)
+                description(summary)
             }
             if !page.topics.isEmpty {
                 NextBookmarkChips(values: page.topics, palette: palette)
@@ -472,6 +469,17 @@ struct NextBookmarkAbout: View {
                     .accessibilityLabel("Topics: " + page.topics.joined(separator: ", "))
             }
         }
+    }
+
+    /// One size and spacing whether the description is cut short or shown in full.
+    private func description(_ text: String, lines: Int? = nil) -> some View {
+        Text(text)
+            .font(.system(size: ZineNextTokens.TypeScale.body.size))
+            .lineSpacing(8)
+            .foregroundStyle(palette.ink)
+            .lineLimit(lines)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
     }
 }
 
@@ -621,6 +629,7 @@ struct NextBookmarkRoundButton: View {
     var pressed = false
     var outlined = false
     var size: CGFloat = 52
+    var haptic: UIImpactFeedbackGenerator.FeedbackStyle = .light
     let palette: NextBookmarkPalette
     let action: () -> Void
 
@@ -641,7 +650,7 @@ struct NextBookmarkRoundButton: View {
                 }
                 .contentShape(.circle)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(NextBookmarkButtonStyle(haptic: haptic))
         .opacity(isEnabled ? 1 : 0.5)
         .accessibilityAddTraits(pressed ? .isSelected : [])
     }
@@ -664,7 +673,7 @@ struct NextBookmarkOutlineButton: View {
                 .overlay { Capsule().strokeBorder(palette.outline, lineWidth: 1) }
                 .contentShape(.capsule)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.nextBookmark)
         .opacity(isEnabled ? 1 : 0.5)
     }
 }

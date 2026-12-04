@@ -415,7 +415,11 @@ struct AuthenticatedAppView: View {
                 }
                 if selectedTab == .home && navigationPath.isEmpty && inlineNextBookmark != nil {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button(action: closeInlineNextBookmark) {
+                        // A toolbar button keeps the bar's own look, so its feedback comes with the tap.
+                        Button {
+                            ActionRowHaptics.play()
+                            closeInlineNextBookmark()
+                        } label: {
                             Image(systemName: "chevron.left")
                                 .font(.system(size: 20, weight: .medium))
                                 // The page beneath may be dark in either appearance (page colour),
