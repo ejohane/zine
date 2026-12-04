@@ -102,7 +102,7 @@ final class NextHomeFeedTests: XCTestCase {
         XCTAssertEqual(NextHomeFeed.missed(home: nil), [])
         var untitled = home
         untitled.sections[1].title = " "
-        XCTAssertEqual(NextHomeFeed.missedTitle(home: untitled), "Ones you missed")
+        XCTAssertEqual(NextHomeFeed.missedTitle(home: untitled), "The ones that got away")
         untitled.sections[1].title = "From the past"
         XCTAssertEqual(NextHomeFeed.missedTitle(home: untitled), "From the past")
     }

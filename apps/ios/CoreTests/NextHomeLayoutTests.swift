@@ -35,6 +35,12 @@ final class NextHomeLayoutTests: XCTestCase {
         let stage = layout.heroStage(block, rowCount: 3)
         XCTAssertEqual(stage + NextCardDesign.largeText * block.heroScale,
                        layout.rowsHeight(3, scale: block.rowScale), accuracy: 0.001)
+        for width: CGFloat in [600, 1000] {
+            let wide = NextHomeLayout(pageWidth: width), four = wide.block(0)
+            XCTAssertEqual(wide.heroStage(four, rowCount: 4) + NextCardDesign.largeText * four.heroScale,
+                           wide.rowsHeight(4, scale: four.rowScale), accuracy: 0.001,
+                           "Beside an edition's four rows the big card is as tall as the list")
+        }
         XCTAssertEqual(layout.heroStage(block, rowCount: 1), min(block.heroWidth * 9 / 16,
                        NextCardDesign.stage * block.heroOwnScale), accuracy: 0.001)
     }

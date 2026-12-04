@@ -32,6 +32,11 @@ final class NextHomeStore {
 
     var cards: [NextCardItem] { NextHomeFeed.items(home: home, saves: saves, filter: filter) }
     var spreads: [NextSpread] { NextHomeFeed.spreads(cards) }
+    /// The page top to bottom, from what has loaded and nothing else: under "All" with an edition,
+    /// Home's sections then the rest of the saves; otherwise the saves in blocks with the rails.
+    var elements: [NextHomeElement] {
+        NextHomeFeed.page(home: home, saves: saves, inbox: inboxCards, filter: filter)
+    }
     var inboxCards: [NextCardItem] { Array(NextHomeFeed.inbox(inbox).prefix(16)) }
     /// The inbox rail shows under "All" once at least three things are waiting.
     var showsInboxRail: Bool { filter == .all && inboxCards.count >= 3 }

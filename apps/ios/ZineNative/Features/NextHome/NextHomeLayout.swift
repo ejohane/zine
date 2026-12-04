@@ -95,11 +95,13 @@ struct NextHomeLayout: Equatable {
         return CGFloat(count) * NextCardDesign.row * scale + CGFloat(count - 1) * (rowTop + rowBottom + 1)
     }
 
-    /// The big card's picture height. Beside a full list of three the card is exactly as tall as
-    /// the list; otherwise the picture keeps the size it would have if the card were magnified whole.
+    /// The big card's picture height. Beside a list of three or four (an edition's collection can
+    /// have four) the card is exactly as tall as the list; beside fewer the picture keeps the size
+    /// it would have if the card were magnified whole.
     func heroStage(_ block: Block, rowCount: Int) -> CGFloat {
         if block.twoColumns, rowCount >= 3 {
-            let matched = rowsHeight(3, scale: block.rowScale) - NextCardDesign.largeText * block.heroScale
+            let matched = rowsHeight(min(rowCount, 4), scale: block.rowScale)
+                - NextCardDesign.largeText * block.heroScale
             if matched > 80 * block.heroScale { return matched }
         }
         return min(block.heroWidth * 9 / 16, NextCardDesign.stage * block.heroOwnScale)

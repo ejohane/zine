@@ -13,6 +13,7 @@ import UIKit
 /// part-way), and `-next-home-open-then-back` scrolls the selected page down, opens a card, goes
 /// back after a while and logs Home's state before and after (`-next-home-scroll <points>` sets how
 /// far down; `-next-home-landscape` turns the device first, for side safe areas).
+/// `-next-home-fixture-no-edition` serves Home without an edition (see `NextHomeFixtureServer.home`).
 struct ScreenshotNextHomeShell: View {
     @State private var tab = 0
     @State private var path = NavigationPath()
@@ -178,23 +179,65 @@ final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
         Fixture(id: "missed-\(index)", type: entry.0, title: entry.2, creator: entry.1)
     }
 
-    private static let home = #"{"sections":[{"id":"missed","kind":"missed","title":"Ones you missed","cards":["#
-        + cards(missed, savedAt: "2026-03-01T09:00:00Z").joined(separator: ",") + "]}]}"
+    /// `/v1/home` with a published edition, in the API's order: Recently opened, Just saved, three
+    /// collections (3, 4 and 7 cards, one with a long title) and The ones that got away. Every card
+    /// but the missed ones is also an open save, so the page's "Everything else" shows only what
+    /// the sections left. `-next-home-fixture-no-edition` serves only the missed section, the
+    /// arrangement Home falls back to without an edition.
+    private static var home: String {
+        let missedSection = section("missed", kind: "missed", title: "The ones that got away",
+                                    cards: cards(missed, savedAt: "2026-03-01T09:00:00Z"))
+        if ProcessInfo.processInfo.arguments.contains("-next-home-fixture-no-edition") {
+            return #"{"sections":["# + missedSection + "]}"
+        }
+        // A card as its open save is written, so the section and the saves list agree.
+        func pick(_ ids: [String], progress: [String: String] = [:]) -> [String] {
+            ids.compactMap { id in saves.firstIndex { $0.id == id } }.map { index in
+                cards([saves[index]], offset: index, progress: progress[saves[index].id])[0]
+            }
+        }
+        let sections = [
+            section("resume", kind: "resume", title: "Recently opened", cards: pick(
+                ["video-0", "article-1"],
+                progress: ["video-0": #"{"position":300,"unit":"seconds","completedAt":null}"#,
+                           "article-1": #"{"position":0.4,"unit":"fraction","completedAt":null}"#])),
+            section("recent", kind: "recent", title: "Just saved",
+                    cards: pick(["article-6", "video-6", "podcast_episode-6", "post-6", "article-5"])),
+            section("hed_fixture-article-0", kind: "collection", title: "Slow reads for a quiet weekend",
+                    cards: pick(["article-0", "article-2", "article-3"])),
+            section("hed_fixture-video-1", kind: "collection",
+                    title: "How things move: trains, glaciers, falling cats and the engines that keep the world turning",
+                    cards: pick(["video-1", "video-2", "podcast_episode-0", "podcast_episode-1"])),
+            section("hed_fixture-video-3", kind: "collection", title: "History, close up",
+                    cards: pick(["video-3", "video-4", "post-0", "post-1", "article-4",
+                                 "podcast_episode-2", "podcast_episode-3"])),
+            missedSection,
+        ]
+        return #"{"editionId":"hed_fixture","sections":["# + sections.joined(separator: ",") + "]}"
+    }
+
+    private static func section(_ id: String, kind: String, title: String, cards: [String]) -> String {
+        #"{"id":"\#(id)","kind":"\#(kind)","title":"\#(title)","cards":["# + cards.joined(separator: ",") + "]}"
+    }
 
     private static func page(_ items: [Fixture]) -> String {
         #"{"items":["# + cards(items).joined(separator: ",") + #"],"nextCursor":null}"#
     }
 
     /// Items as `/v1/items` writes them; Home's cards read the same fields.
-    private static func cards(_ items: [Fixture], savedAt: String? = nil) -> [String] {
-        items.enumerated().map { index, item in
+    private static func cards(
+        _ items: [Fixture], savedAt: String? = nil, offset: Int = 0, progress: String? = nil
+    ) -> [String] {
+        items.enumerated().map { position, item in
+            let index = position + offset
             let savedAt = savedAt ?? "2026-12-0\(1 + index % 3)T09:00:00Z"
+            let progress = progress ?? #"{"position":null,"unit":null,"completedAt":null}"#
             let url = item.type == "post"
                 ? "https://x.com/ada/status/\(1000 + index)" : "https://example.com/\(item.id)"
             let minutes = item.type == "article" ? #","readMinutes":\#(6 + index % 9)"# : #","durationSeconds":\#(600 + index * 137)"#
             return """
             {"id":"\(item.id)","status":"\(item.status)","archived":false,"savedAt":"\(savedAt)",\
-            "progress":{"position":null,"unit":null,"completedAt":null},\
+            "progress":\(progress),\
             "content":{"url":"\(url)","type":"\(item.type)","title":"\(item.title)","creator":"\(item.creator)",\
             "preview":"\(item.title)"\(minutes)}}
             """
@@ -256,7 +299,8 @@ enum NextHomeDebugDriver {
         logState("before open")
         try? await Task.sleep(for: .seconds(2))
         NSLog("NextHomeDebugDriver: open")
-        // The fifth card: the hero of the second block, on screen after the scroll above.
+        // The fifth card down the page: without an edition the hero of the second block, on
+        // screen after the scroll above.
         open(4)
     }
 

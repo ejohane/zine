@@ -9,8 +9,11 @@ enum NextHomePreference {
     static let key = "zine.nextHome.enabled"
 }
 
-/// Home on the new API ("Spotlight", after `apps/next-web`): blocks of one big card beside three
-/// rows, sides swapping from block to block, with the inbox as a sideways rail after the first and
+/// Home on the new API ("Spotlight", after `apps/next-web`): blocks of one big card beside its
+/// rows, sides swapping from block to block. Under "All" with a published edition the page is built
+/// from `GET /v1/home` (see `NextHomeFeed.page`): rails for the inbox, recently opened and the ones
+/// that got away, the edited sections as headed blocks between them, then "Everything else";
+/// without one, the saves in blocks with the inbox as a sideways rail after the first block and
 /// old saves you missed as another after the third.
 /// The filter pills sit at the top with Settings beside them; under them each filter is a page of
 /// its own, side by side, so a swipe moves to the next or previous filter.
@@ -75,12 +78,24 @@ struct NextHomeView: View {
             load(pager.selected, neighbours: true)
 #if DEBUG
             await NextHomeDebugDriver.run(select: show) { index in
+                // The page's cards top to bottom, each with the placement it is drawn in.
                 let filter = pager.selected
-                guard let cards = stores[filter]?.cards, cards.indices.contains(index) else { return }
-                let item = cards[index]
-                let hero = stores[filter]?.spreads.contains { $0.hero.id == item.id } ?? false
+                var placed: [(NextCardItem, NextCardPlacement)] = []
+                func add(_ block: NextHomeBlock) {
+                    placed.append((block.spread.hero, .hero))
+                    placed += block.spread.rows.map { ($0, NextCardPlacement.row) }
+                }
+                for element in stores[filter]?.elements ?? [] {
+                    switch element {
+                    case let .rail(_, _, cards): placed += cards.map { ($0, NextCardPlacement.inbox) }
+                    case let .section(_, _, blocks): blocks.forEach(add)
+                    case let .block(block, _): add(block)
+                    }
+                }
+                guard placed.indices.contains(index) else { return }
+                let (item, placement) = placed[index]
                 NextHomeOpen(bookmark: openBookmark, url: openURL)(
-                    item, NextCardSourceID(placement: hero ? .hero : .row, itemID: item.id, page: filter))
+                    item, NextCardSourceID(placement: placement, itemID: item.id, page: filter))
             }
 #endif
         }
@@ -377,30 +392,59 @@ private struct NextHomePage: View, Equatable {
         case let .failed(message):
             notice(message, action: "Try again") { Task { await store.load() } }
         default:
-            if store.cards.isEmpty {
+            let elements = store.elements
+            if elements.isEmpty {
                 notice(store.filter == .all ? "Nothing saved yet." : "Nothing saved here yet.")
             } else {
-                spreads(layout)
+                feed(elements, layout: layout)
             }
         }
     }
 
-    private func spreads(_ layout: NextHomeLayout) -> some View {
-        let spreads = store.spreads
-        // After the third block, or the last when there are fewer, so it never follows the inbox.
-        let missedAfter = min(2, spreads.count - 1)
-        return LazyVStack(alignment: .leading, spacing: layout.blockGap) {
-            ForEach(Array(spreads.enumerated()), id: \.element.id) { index, spread in
-                block(spread, layout: layout, index: index)
-                if index == 0, store.showsInboxRail {
-                    rail("Inbox", cards: store.inboxCards, layout: layout)
-                }
-                if index == missedAfter, store.showsMissedRail {
-                    rail(store.missedTitle, cards: store.missedCards, layout: layout)
+    /// The page's elements, read only from what the store has loaded: with an edition, Home's
+    /// sections and then the rest of the saves; without one, blocks with the rails between them.
+    private func feed(_ elements: [NextHomeElement], layout: NextHomeLayout) -> some View {
+        LazyVStack(alignment: .leading, spacing: layout.blockGap) {
+            ForEach(elements) { element in
+                switch element {
+                case let .rail(_, title, cards):
+                    rail(title, cards: cards, layout: layout)
+                case let .section(_, title, blocks):
+                    VStack(alignment: .leading, spacing: Self.headingGap) {
+                        heading(title, layout: layout)
+                        VStack(alignment: .leading, spacing: layout.blockGap) {
+                            ForEach(blocks) { placed in
+                                block(placed.spread, layout: layout, index: placed.index)
+                            }
+                        }
+                    }
+                case let .block(placed, heading: title?):
+                    VStack(alignment: .leading, spacing: Self.headingGap) {
+                        heading(title, layout: layout)
+                        block(placed.spread, layout: layout, index: placed.index)
+                    }
+                case let .block(placed, heading: nil):
+                    block(placed.spread, layout: layout, index: placed.index)
                 }
             }
             more
         }
+    }
+
+    /// Between a heading and what it titles.
+    private static let headingGap: CGFloat = 20
+
+    /// A section's or rail's heading. An edition's titles can be long, so it wraps rather than
+    /// cutting off.
+    private func heading(_ title: String, layout: NextHomeLayout) -> some View {
+        Text(title)
+            .font(.system(size: layout.pageWidth <= 520 ? 22 : 26, weight: .bold))
+            .tracking(-0.04 * 26)
+            .foregroundStyle(Ember.ink)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
     }
 
     @ViewBuilder private var more: some View {
@@ -462,12 +506,8 @@ private struct NextHomePage: View, Equatable {
     /// old saves you missed.
     private func rail(_ title: String, cards: [NextCardItem], layout: NextHomeLayout) -> some View {
         let scale = layout.tileScale
-        return VStack(alignment: .leading, spacing: 20) {
-            Text(title)
-                .font(.system(size: layout.pageWidth <= 520 ? 22 : 26, weight: .bold))
-                .tracking(-0.04 * 26)
-                .foregroundStyle(Ember.ink)
-                .accessibilityAddTraits(.isHeader)
+        return VStack(alignment: .leading, spacing: Self.headingGap) {
+            heading(title, layout: layout)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 20 * scale) {
                     ForEach(cards) { item in

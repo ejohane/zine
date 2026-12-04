@@ -117,7 +117,166 @@ struct NextSpread: Hashable, Identifiable, Sendable {
     var id: String { hero.id }
 }
 
+/// A block as placed on a page: `index` counts blocks from the top of the page, so the big card
+/// swaps sides from one block to the next across sections. Identity comes from the data only.
+struct NextHomeBlock: Hashable, Identifiable, Sendable {
+    /// What the block belongs to (a section's id, or the open saves).
+    var group: String
+    var spread: NextSpread
+    var index: Int
+    var id: String { "\(group)-\(spread.id)" }
+}
+
+/// One element of a Home page, top to bottom.
+enum NextHomeElement: Hashable, Identifiable, Sendable {
+    /// A heading over a sideways rail of tiles: the inbox, Recently opened, The ones that got away.
+    case rail(id: String, title: String, cards: [NextCardItem])
+    /// A heading over one or more blocks: Just saved, an edition's collection.
+    case section(id: String, title: String, blocks: [NextHomeBlock])
+    /// A block of the open saves; `heading` titles the first block of the tail.
+    case block(NextHomeBlock, heading: String?)
+
+    var id: String {
+        switch self {
+        case let .rail(id, _, _), let .section(id, _, _): id
+        case let .block(block, _): block.id
+        }
+    }
+
+    /// Every card the element shows.
+    var cards: [NextCardItem] {
+        switch self {
+        case let .rail(_, _, cards): cards
+        case let .section(_, _, blocks): blocks.flatMap { [$0.spread.hero] + $0.spread.rows }
+        case let .block(block, _): [block.spread.hero] + block.spread.rows
+        }
+    }
+}
+
 enum NextHomeFeed {
+    /// The heading over the open saves that follow an edition's sections.
+    static let tailTitle = "Everything else"
+    /// A rail of waiting or missed things shows once it has this many cards.
+    static let railMinimum = 3
+    /// Headings for the `resume` and `missed` rails when the API sends no title.
+    static let recentlyOpenedTitle = "Recently opened"
+    static let missedFallbackTitle = "The ones that got away"
+
+    /// A whole Home page, top to bottom. Pure: the same Home, saves and inbox give the same
+    /// elements, order and ids.
+    ///
+    /// Under "All", when Home has an edition (at least one `collection` section), the page is
+    /// (Erik, 3 Dec 2026: sideways lists for the inbox, recently opened and the ones that got away,
+    /// edited sections in the Spotlight layout between them, biased towards recency):
+    /// the inbox rail; the first half of the Spotlight sections (every section but `resume` and
+    /// `missed`, in the API's order, so Just saved normally leads); the `resume` rail ("Recently
+    /// opened"); the rest of the Spotlight sections; the `missed` rail; then "Everything else":
+    /// the open saves not shown above, in blocks of four. Absent rails are simply left out.
+    /// Without an edition, and under the format filters, it is the open saves in blocks of four as
+    /// before, with the inbox rail after the first block and the missed rail after the third.
+    static func page(
+        home: NextHome?, saves: [NextItem], inbox: [NextCardItem], filter: NextContentFilter
+    ) -> [NextHomeElement] {
+        guard filter == .all, let home, home.sections.contains(where: { $0.kind == "collection" }) else {
+            return feedPage(home: filter == .all ? home : nil, saves: saves,
+                            inbox: filter == .all ? inbox : [], filter: filter)
+        }
+        var used = Set<String>()
+        var ids = Set<String>()
+        var blockIndex = 0
+        var recentlyOpened: [NextHomeElement] = []
+        var gotAway: [NextHomeElement] = []
+        var spotlight: [NextHomeElement] = []
+        // Cards are claimed in the API's order, so a card the server (wrongly) sent twice stays in
+        // the section the API put first; the page then shows each card once.
+        for section in home.sections {
+            // The server never repeats a card across sections; should it, the first one wins.
+            var cards: [NextCardItem] = []
+            for card in section.cards.compactMap(NextCardItem.init) where !used.contains(card.id) {
+                used.insert(card.id)
+                cards.append(card)
+            }
+            guard let first = cards.first else { continue }
+            let title = section.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            var id = "\(section.kind)-\(section.id)-\(first.id)"
+            while ids.contains(id) { id += "+" }
+            ids.insert(id)
+            switch section.kind {
+            case "resume":
+                recentlyOpened.append(.rail(id: id, title: title.isEmpty ? recentlyOpenedTitle : title, cards: cards))
+            case "missed":
+                guard cards.count >= railMinimum else { continue }
+                gotAway.append(.rail(id: id, title: title.isEmpty ? missedFallbackTitle : title, cards: cards))
+            default:
+                // `recent`, `collection`, and any kind this app does not know yet. Blocks are
+                // numbered in page order (rails have none), so sides alternate down the page.
+                let blocks = sectionBlocks(cards).map { spread in
+                    defer { blockIndex += 1 }
+                    return NextHomeBlock(group: id, spread: spread, index: blockIndex)
+                }
+                spotlight.append(.section(id: id, title: title, blocks: blocks))
+            }
+        }
+        var elements: [NextHomeElement] = []
+        let waiting = inbox.filter { !used.contains($0.id) }
+        if waiting.count >= railMinimum {
+            elements.append(.rail(id: "inbox", title: "Inbox", cards: waiting))
+            used.formUnion(waiting.map(\.id))
+        }
+        let firstRun = (spotlight.count + 1) / 2
+        elements += spotlight.prefix(firstRun)
+        elements += recentlyOpened
+        elements += spotlight.dropFirst(firstRun)
+        elements += gotAway
+        let rest = saves.filter(\.isOpenSave).compactMap { NextCardItem($0.asHomeCard) }
+            .filter { !used.contains($0.id) }
+        for (offset, spread) in spreads(rest).enumerated() {
+            elements.append(.block(NextHomeBlock(group: "tail", spread: spread, index: blockIndex + offset),
+                                   heading: offset == 0 ? tailTitle : nil))
+        }
+        return elements
+    }
+
+    /// The page before editions: the feed in blocks of four, the inbox rail after the first block
+    /// and the missed rail after the third (or the last, when there are fewer).
+    private static func feedPage(
+        home: NextHome?, saves: [NextItem], inbox: [NextCardItem], filter: NextContentFilter
+    ) -> [NextHomeElement] {
+        let spreads = spreads(items(home: home, saves: saves, filter: filter))
+        let missed = missed(home: home)
+        let missedAfter = min(2, spreads.count - 1)
+        var elements: [NextHomeElement] = []
+        for (index, spread) in spreads.enumerated() {
+            elements.append(.block(NextHomeBlock(group: "feed", spread: spread, index: index), heading: nil))
+            if index == 0, inbox.count >= railMinimum {
+                elements.append(.rail(id: "inbox", title: "Inbox", cards: inbox))
+            }
+            if index == missedAfter, missed.count >= railMinimum {
+                elements.append(.rail(id: "missed", title: missedTitle(home: home), cards: missed))
+            }
+        }
+        return elements
+    }
+
+    /// A section's cards as blocks of a big card and up to four rows: up to five cards make one
+    /// block; more are split into as few blocks as that allows, as evenly as possible, the first
+    /// blocks taking the extra card.
+    static func sectionBlocks(_ cards: [NextCardItem]) -> [NextSpread] {
+        guard !cards.isEmpty else { return [] }
+        let count = (cards.count + 4) / 5
+        var start = 0
+        return (0..<count).map { block in
+            let size = cards.count / count + (block < cards.count % count ? 1 : 0)
+            defer { start += size }
+            return spread(Array(cards[start..<start + size]))
+        }
+    }
+
+    private static func spread(_ group: [NextCardItem]) -> NextSpread {
+        let hero = group.first(where: \.hasPicture) ?? group[0]
+        return NextSpread(hero: hero, rows: group.filter { $0.id != hero.id })
+    }
+
     /// What Home shows, in order. Under "All", up to four things you have started lead (those with
     /// a picture first), then the open saves as the API ordered them. A format filter shows only
     /// the saves, which the API has already narrowed.
@@ -142,10 +301,10 @@ enum NextHomeFeed {
         (missedSection(home)?.cards ?? []).compactMap(NextCardItem.init)
     }
 
-    /// The missed rail's heading: the API's title, or "Ones you missed" without one.
+    /// The missed rail's heading: the API's title, or "The ones that got away" without one.
     static func missedTitle(home: NextHome?) -> String {
         let title = missedSection(home)?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return title.isEmpty ? "Ones you missed" : title
+        return title.isEmpty ? missedFallbackTitle : title
     }
 
     private static func missedSection(_ home: NextHome?) -> NextHomeSection? {
@@ -156,9 +315,7 @@ enum NextHomeFeed {
     /// rest are its rows. A last, shorter group still gets a big card.
     static func spreads(_ items: [NextCardItem]) -> [NextSpread] {
         stride(from: 0, to: items.count, by: 4).map { start in
-            let group = Array(items[start..<min(start + 4, items.count)])
-            let hero = group.first(where: \.hasPicture) ?? group[0]
-            return NextSpread(hero: hero, rows: group.filter { $0.id != hero.id })
+            spread(Array(items[start..<min(start + 4, items.count)]))
         }
     }
 }
