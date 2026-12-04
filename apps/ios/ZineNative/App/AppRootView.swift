@@ -194,16 +194,26 @@ struct AuthenticatedAppView: View {
             ? .replay
             : (shouldPresentFirstUse ? .firstUse : nil))
         let localToken = configuration.nextAPILocalToken
+        // The token is kept in memory until shortly before it expires, so a request only goes to
+        // the main actor (where Clerk hands tokens out) about once a minute, not every time.
+        let tokens = NextTokenCache.shared(for: userID) { @MainActor in
+            guard let token = try await Clerk.shared.auth.getToken() else {
+                throw NextAPIError.missingSession
+            }
+            return token
+        }
         nextClient = NextAPIClient(
             baseURL: configuration.nextAPIBaseURL,
-            tokenProvider: { @MainActor in
+            tokenProvider: {
                 if let localToken { return localToken }
-                guard let token = try await Clerk.shared.auth.getToken() else {
-                    throw NextAPIError.missingSession
-                }
-                return token
+                return try await tokens.token()
             }
         )
+        // Start reading new Home's cached answers now, off the main thread, so they are ready by
+        // Home's first frame.
+        if UserDefaults.standard.bool(forKey: NextHomePreference.key) {
+            _ = NextHomeCache.shared(for: userID)
+        }
         _session = State(initialValue: initialSession ?? AuthenticatedAppSession(
             baseURL: configuration.apiBaseURL, userID: userID,
             tokenProvider: {
@@ -239,6 +249,14 @@ struct AuthenticatedAppView: View {
     /// bar (Settings, the bookmark page).
     private var showsNextHome: Bool {
         selectedTab == .home && usesNextHome
+    }
+
+    /// Waits a moment while new Home is on screen, so legacy work starts after new Home's own
+    /// requests; at once otherwise. False when the wait was cancelled (a newer revision took over).
+    private func deferredBehindNextHome() async -> Bool {
+        guard showsNextHome else { return true }
+        try? await Task.sleep(for: .seconds(3))
+        return !Task.isCancelled
     }
 
     private var appShell: some View {
@@ -541,10 +559,16 @@ struct AuthenticatedAppView: View {
                 widgetOpenError = "This bookmark couldn’t be opened. Check your connection and try again in Zine."
             }
         }
+        // With new Home on, the older Home's reload (still read by the Inbox tab, Home Lab and the
+        // Jump Back In widget) and the offline library sync wait a few seconds at launch and on
+        // return to the foreground, so they do not compete with new Home's own requests and first
+        // frames. Deferred, never dropped: a newer revision restarts the wait.
         .task(id: homeRevision) {
+            guard await deferredBehindNextHome() else { return }
             await homeStore.reload()
         }
         .task(id: offlineSyncRevision) {
+            guard await deferredBehindNextHome() else { return }
             await offlineLibrarySynchronizer.synchronize()
         }
         .onChange(of: externalOpenEvent, initial: true) { _, event in
@@ -606,6 +630,7 @@ struct AuthenticatedAppView: View {
         NavigationStack(path: $nextHomePath) {
             NextHomeView(
                 client: nextClient,
+                cache: NextHomeCache.shared(for: userID),
                 transition: navigationTransition,
                 openBookmark: usesNextBookmark ? openNextBookmark : nil,
                 openSettings: openSettings
@@ -625,6 +650,8 @@ struct AuthenticatedAppView: View {
                     onSignedOut: {
                         await client.removeOfflineArticleData()
                         await libraryCache.removeAll()
+                        NextHomeCache.signOut()
+                        NextTokenCache.reset()
                     }
                 )
                 .zinePushedDestinationChrome()

@@ -5,7 +5,8 @@ captures its NEXTPERF lines and stops it.
 
 usage: next-perf-run.py <out.log> <api-latency-ms> <image-latency-ms> [--cold] [--no-drive] [app args...]
 
-  --cold      remove the image disk cache first (the fixture's generated JPEGs stay)
+  --cold      remove the image disk cache and new Home's cached answers first (the fixture's
+              generated JPEGs stay)
   --no-drive  launch only: stop once Home has fully loaded (a relaunch measurement)
 
 Environment: ZINE_PERF_SIMULATOR (UDID, required), DEVELOPER_DIR (the Xcode to use).
@@ -36,6 +37,8 @@ def main() -> None:
         data = subprocess.run(["xcrun", "simctl", "get_app_container", udid, BUNDLE, "data"],
                               capture_output=True, text=True, check=True).stdout.strip()
         shutil.rmtree(os.path.join(data, "Library", "Caches", "app.zine.native.images"), ignore_errors=True)
+        # New Home's cached answers (`NextHomeCache`): a cold run starts with none.
+        shutil.rmtree(os.path.join(data, "Library", "Caches", "app.zine.native.next-home"), ignore_errors=True)
 
     args = ["-screenshot-app-shell-fixture", "-shell-next-home", "on", "-shell-next-bookmark", "on",
             "-zine.nextBookmark.pageColour", "YES", "-screenshot-light-mode",

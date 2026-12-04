@@ -185,8 +185,8 @@ final class NextHomePageTests: XCTestCase {
         let again = NextHomeFeed.page(home: editionHome, saves: saves, inbox: cards(ids(3, "i")), filter: .all)
         XCTAssertEqual(first, again)
         XCTAssertEqual(first.map(\.id), [
-            "inbox", "collection-hed-c0-c0", "recent-recent-n0", "resume-resume-r0", "collection-hed-d0-d0",
-            "missed-missed-m0", "tail-s0", "tail-s4",
+            "inbox", "collection-hed-c0", "recent-recent", "resume-resume", "collection-hed-d0",
+            "missed-missed", "tail-0", "tail-1",
         ])
     }
 

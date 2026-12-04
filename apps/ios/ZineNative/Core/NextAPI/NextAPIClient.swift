@@ -48,11 +48,27 @@ struct NextAPIClient: Sendable {
 
     /// `GET /v1/home`: the composed edition, including what you have started.
     func home() async throws -> NextHome {
-        try await get("/v1/home")
+        try await homeResponse().value
+    }
+
+    /// `GET /v1/home` with the bytes it came in, which Home keeps on disk (`NextHomeCache`).
+    func homeResponse() async throws -> NextResponse<NextHome> {
+        try await fetch("/v1/home")
     }
 
     /// Open saves (not archived, not finished), newest first as the API orders them.
     func openSaves(filter: NextContentFilter = .all, cursor: String? = nil) async throws -> NextItemPage {
+        try await openSavesResponse(filter: filter, cursor: cursor).value
+    }
+
+    /// The inbox's first page.
+    func inbox() async throws -> NextItemPage {
+        try await inboxResponse().value
+    }
+
+    func openSavesResponse(
+        filter: NextContentFilter = .all, cursor: String? = nil
+    ) async throws -> NextResponse<NextItemPage> {
         var query = [
             URLQueryItem(name: "limit", value: String(Self.pageSize)),
             URLQueryItem(name: "archived", value: "false"),
@@ -62,12 +78,12 @@ struct NextAPIClient: Sendable {
             query.append(URLQueryItem(name: "type", value: filter.types.joined(separator: ",")))
         }
         if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
-        return try await get("/v1/items", query: query)
+        return try await fetch("/v1/items", query: query)
     }
 
-    /// The first page of what waits in the inbox.
-    func inbox() async throws -> NextItemPage {
-        try await get("/v1/items", query: [
+    /// The first page of what waits in the inbox, with its bytes.
+    func inboxResponse() async throws -> NextResponse<NextItemPage> {
+        try await fetch("/v1/items", query: [
             URLQueryItem(name: "status", value: "received"),
             URLQueryItem(name: "archived", value: "false"),
             URLQueryItem(name: "limit", value: String(Self.pageSize)),
@@ -78,6 +94,21 @@ struct NextAPIClient: Sendable {
         try await send("GET", path, query: query)
     }
 
+    /// A GET, decoded, with the bytes it was decoded from.
+    func fetch<T: Decodable & Sendable>(_ path: String, query: [URLQueryItem] = []) async throws -> NextResponse<T> {
+        let data = try await exchange("GET", path, query: query)
+        return NextResponse(value: try Self.decode(T.self, from: data, method: "GET", path: path), data: data)
+    }
+
+    private static func decode<T: Decodable>(_ type: T.Type, from data: Data, method: String, path: String) throws -> T {
+        do {
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            log("unreadable \(T.self) for \(method) \(path): \(String(reflecting: error))")
+            throw NextAPIError.invalidResponse
+        }
+    }
+
     /// Sends a request with an optional JSON body and decodes the answer. `path` is already
     /// percent-encoded (see `pathSegment`); query values are encoded here, strictly enough that a
     /// `+` or `&` inside a value (a URL, a cursor, a creator's name) reaches the server intact.
@@ -85,12 +116,7 @@ struct NextAPIClient: Sendable {
         _ method: String, _ path: String, query: [URLQueryItem] = [], body: (any Encodable & Sendable)? = nil
     ) async throws -> T {
         let data = try await exchange(method, path, query: query, body: body)
-        do {
-            return try JSONDecoder().decode(T.self, from: data)
-        } catch {
-            Self.log("unreadable \(T.self) for \(method) \(path): \(String(reflecting: error))")
-            throw NextAPIError.invalidResponse
-        }
+        return try Self.decode(T.self, from: data, method: method, path: path)
     }
 
     /// Sends a change whose answer the caller does not read. A 2xx status means the change landed,
@@ -203,6 +229,106 @@ extension NextAPIClient {
     /// Printed so a device console (`devicectl ... --console`) shows what went wrong.
     static func log(_ message: String) {
         print("[NextAPI] \(message)")
+    }
+}
+
+/// A decoded answer and the bytes it came in.
+struct NextResponse<Value: Sendable>: Sendable {
+    var value: Value
+    var data: Data
+}
+
+/// Keeps the sign-in token between requests, in memory only, until shortly before it expires, so
+/// a request does not wait for a busy main thread to hand it one (Clerk's `getToken` runs on the
+/// main actor even when its own cache answers). Concurrent requests that find no usable token
+/// share one fetch. The token is never logged or written anywhere.
+final class NextTokenCache: @unchecked Sendable {
+    typealias Fetch = @Sendable () async throws -> String
+
+    /// A token is used until this many seconds before it expires (Clerk's own margin is 10).
+    static let margin: TimeInterval = 15
+
+    private let fetch: Fetch
+    private let now: @Sendable () -> Date
+    private let lock = NSLock()
+    private var token: String?
+    private var expiresAt: Date?
+    private var refresh: Task<String, Error>?
+
+    init(now: @escaping @Sendable () -> Date = Date.init, fetch: @escaping Fetch) {
+        self.now = now
+        self.fetch = fetch
+    }
+
+    func token() async throws -> String {
+        let (cached, task): (String?, Task<String, Error>?) = lock.withLock {
+            if let token, let expiresAt, expiresAt.timeIntervalSince(now()) > Self.margin { return (token, nil) }
+            if let refresh { return (nil, refresh) }
+            let fetch = self.fetch
+            let task = Task { try await fetch() }
+            refresh = task
+            return (nil, task)
+        }
+        if let cached { return cached }
+        guard let task else { throw NextAPIError.missingSession }
+        do {
+            let value = try await task.value
+            lock.withLock {
+                if refresh == task { refresh = nil }
+                // A token whose expiry cannot be read is used once and not kept.
+                if let expiry = Self.expiry(of: value) {
+                    token = value
+                    expiresAt = expiry
+                }
+            }
+            return value
+        } catch {
+            lock.withLock { if refresh == task { refresh = nil } }
+            throw error
+        }
+    }
+
+    /// Forgets the token, so the next request fetches a new one.
+    func invalidate() {
+        lock.withLock {
+            token = nil
+            expiresAt = nil
+        }
+    }
+
+    /// The `exp` claim of a JWT.
+    static func expiry(of jwt: String) -> Date? {
+        let parts = jwt.split(separator: ".")
+        guard parts.count == 3 else { return nil }
+        var base64 = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        base64 += String(repeating: "=", count: (4 - base64.count % 4) % 4)
+        guard let data = Data(base64Encoded: base64),
+              let claims = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let exp = (claims["exp"] as? NSNumber)?.doubleValue
+        else { return nil }
+        return Date(timeIntervalSince1970: exp)
+    }
+
+    private static let registryLock = NSLock()
+    nonisolated(unsafe) private static var current: (user: String, cache: NextTokenCache)?
+
+    /// One cache per signed-in user for the whole process, whichever copy of the shell asks: a
+    /// different user gets a new, empty one, so a token never crosses accounts.
+    static func shared(for userID: String, fetch: @escaping Fetch) -> NextTokenCache {
+        registryLock.withLock {
+            if let current, current.user == userID { return current.cache }
+            let cache = NextTokenCache(fetch: fetch)
+            current = (userID, cache)
+            return cache
+        }
+    }
+
+    /// Signing out forgets every token.
+    static func reset() {
+        registryLock.withLock {
+            current?.cache.invalidate()
+            current = nil
+        }
     }
 }
 

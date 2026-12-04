@@ -21,15 +21,24 @@ enum NextHomePreference {
 /// The selection lives in `NextHomePager`. Only the filter row reads it; the pages never do, and
 /// their inputs stay the same while the pager scrolls, so a drag redraws nothing in the feeds. The
 /// pager reports its offset reduced to a page index, so the selection (and the haptic) changes
-/// once, as the finger crosses the midpoint between two pages. A page loads when it is first
-/// shown or settled on, and its neighbours once it has loaded, never part-way through a drag.
+/// once, as the finger crosses the midpoint between two pages.
+///
+/// Cache first: with a `NextHomeCache`, every page starts with its cards as last seen. The page
+/// shown and its neighbours are read again together when Home first appears and when the pager
+/// settles on a page, never part-way through a drag; after that a page is read again only when it
+/// is older than `NextHomeStore.freshness` as Home reappears or the app returns to the foreground.
 struct NextHomeView: View {
-    /// One store per filter, made up front and loaded lazily.
-    @State private var stores: [NextContentFilter: NextHomeStore]
+    /// One store per filter, made once (on first use) and loaded lazily.
+    @State private var stores: NextHomeStores
     @State private var pager = NextHomePager()
     @State private var haptic = NextHomeSelectionHaptic()
+    /// Whether Home has appeared before: a later appearance is a return (Back, a tab switch).
+    @State private var hasAppeared = false
+    /// Whether Home is on screen (not under a pushed page, not on another tab).
+    @State private var isVisible = false
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     /// Opens a card on the new bookmark page, with the card it came from; without it a card opens
     /// the original.
     private let openBookmark: ((NextCardItem, NextCardSourceID) -> Void)?
@@ -38,14 +47,14 @@ struct NextHomeView: View {
     /// The namespace the bookmark page zooms in, so each card is a zoom source.
     private let transition: Namespace.ID?
 
+    /// `cache`: the signed-in user's copy of Home's last answers, shown before anything loads.
     init(
-        client: NextAPIClient, transition: Namespace.ID? = nil,
+        client: NextAPIClient, cache: NextHomeCache? = nil, transition: Namespace.ID? = nil,
         openBookmark: ((NextCardItem, NextCardSourceID) -> Void)? = nil,
         openSettings: (() -> Void)? = nil
     ) {
-        _stores = State(initialValue: Dictionary(uniqueKeysWithValues: NextContentFilter.allCases.map {
-            ($0, NextHomeStore(client: client, filter: $0))
-        }))
+        // Cheap: the stores themselves are made on first use, once per `@State`.
+        _stores = State(initialValue: NextHomeStores(client: client, cache: cache))
         self.transition = transition
         self.openBookmark = openBookmark
         self.openSettings = openSettings
@@ -59,7 +68,7 @@ struct NextHomeView: View {
                     pager: pager, layout: layout, motion: motion, openSettings: openSettings, select: show)
                     .padding(.top, NextHomeLayout.tabsTop)
                 NextHomePagerView(
-                    pager: pager, stores: stores, layout: layout,
+                    pager: pager, stores: stores.byFilter, layout: layout,
                     // Pages are as wide as the safe area: with a bar at the side (the opened Duo's
                     // tab bar) the next page would show under it.
                     clipsSides: proxy.safeAreaInsets.leading > 0 || proxy.safeAreaInsets.trailing > 0,
@@ -68,7 +77,7 @@ struct NextHomeView: View {
                     dragBegan: { haptic.prepare() },
                     settled: {
                         NextPerf.endAfterFrame("home.filter.settled")
-                        load(pager.selected, neighbours: true)
+                        load(around: pager.selected)
                     })
             }
         }
@@ -85,16 +94,26 @@ struct NextHomeView: View {
             haptic.prepare()
             NextPerf.enterScreen("home")
             NextPerf.endAfterFrame("back.home")
+            // Back from a page, or the Home tab again: read again only what has gone stale.
+            if hasAppeared { load(around: pager.selected, maxAge: NextHomeStore.freshness) }
+            hasAppeared = true
+            isVisible = true
+        }
+        .onDisappear { isVisible = false }
+        // Back in the foreground: the same, if Home is the screen showing. Under a pushed page Home
+        // does nothing until it appears again.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, isVisible { load(around: pager.selected, maxAge: NextHomeStore.freshness) }
         }
         .task {
             NextPerf.beginFromLaunchOnce(
                 "launch.home.loaded", parts: ["store.all", "store.articles"], waitsForImages: true)
-            load(pager.selected, neighbours: true)
+            load(around: pager.selected)
 #if DEBUG
             // Not tied to this task: Home disappears under every page the drive opens.
             Task { @MainActor in
                 await NextHomeDebugDriver.perfDrive(select: show, open: openCard) {
-                    stores[.all]?.phase == .loaded
+                    stores[.all]?.fetchedAt != nil
                 }
             }
             await NextHomeDebugDriver.run(select: show, open: openCard)
@@ -136,25 +155,19 @@ struct NextHomeView: View {
     /// A tapped pill selects its filter at once (and plays the haptic) and slides the pages to it.
     private func show(_ filter: NextContentFilter) {
         pager.select(filter, animated: !reduceMotion)
-        load(filter, neighbours: true)
+        load(around: filter)
     }
 
-    /// Starts a page's first load and, once it has loaded, its neighbours', so the next swipe
-    /// usually lands on cards. Never called part-way through a drag. Not tied to the view's
-    /// lifetime: swiping past a page must not cancel its first load.
-    private func load(_ filter: NextContentFilter, neighbours: Bool) {
-        guard let store = stores[filter] else { return }
+    /// Reads a page and its neighbours together (at most three pages at a time), so the next swipe
+    /// lands on cards: each page not yet read in this process, or (with `maxAge`) read longer ago
+    /// than that. A page with a load on its way is left to it. Never called part-way through a
+    /// drag. Not tied to the view's lifetime: swiping past a page must not cancel its load.
+    private func load(around filter: NextContentFilter, maxAge: TimeInterval = .infinity) {
         let pages = pager.pages
-        let others: [NextHomeStore] = neighbours
-            ? pages.firstIndex(of: filter).map { index in
-                [index - 1, index + 1].filter(pages.indices.contains).compactMap { stores[pages[$0]] }
-            } ?? []
-            : []
-        Task {
-            if store.phase == .idle { await store.load() }
-            for other in others where other.phase == .idle {
-                Task { await other.load() }
-            }
+        guard let index = pages.firstIndex(of: filter) else { return }
+        for page in [index, index - 1, index + 1] where pages.indices.contains(page) {
+            guard let store = stores[pages[page]], store.needsRefresh(maxAge: maxAge) else { continue }
+            Task { await store.load() }
         }
     }
 }
@@ -392,6 +405,7 @@ private struct NextHomePage: View, Equatable {
     let layout: NextHomeLayout
     let transition: Namespace.ID?
     let open: NextHomeOpen
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.store === rhs.store && lhs.layout == rhs.layout && lhs.transition == rhs.transition
@@ -409,14 +423,17 @@ private struct NextHomePage: View, Equatable {
         .refreshable { await store.load() }
     }
 
+    /// A spinner only before anything is known (no cached copy and no answer yet); once a page
+    /// has shown cards, a reload keeps them until the new ones arrive.
     @ViewBuilder private func page(_ layout: NextHomeLayout) -> some View {
         switch store.phase {
-        case .idle, .loading where store.cards.isEmpty:
+        case .idle, .loading:
             ProgressView()
                 .frame(maxWidth: .infinity, minHeight: 240)
         case let .failed(message):
             notice(message, action: "Try again") { Task { await store.load() } }
-        default:
+        case .loaded:
+            // Laid out by the store when its data changed; reading it costs nothing.
             let elements = store.elements
             if elements.isEmpty {
                 notice(store.filter == .all ? "Nothing saved yet." : "Nothing saved here yet.")
@@ -432,6 +449,9 @@ private struct NextHomePage: View, Equatable {
         LazyVStack(alignment: .leading, spacing: layout.blockGap) {
             ForEach(elements) { element in
                 switch element {
+                case let .rail(_, title, cards) where cards.isEmpty:
+                    // A rail whose cards are still on their way keeps its place.
+                    railPlaceholder(title, layout: layout)
                 case let .rail(_, title, cards):
                     rail(title, cards: cards, layout: layout)
                 case let .section(_, title, blocks):
@@ -454,6 +474,9 @@ private struct NextHomePage: View, Equatable {
             }
             more
         }
+        // A fresh copy that differs from the one shown (the cached page refreshed, a finished card
+        // gone) moves into place briefly instead of jumping. Ids are stable, so nothing is re-made.
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: store.layoutRevision)
         .onAppear {
             // `-next-perf-log`: this page's first cards are drawn.
             let filter = store.filter
@@ -556,6 +579,25 @@ private struct NextHomePage: View, Equatable {
             .scrollTargetBehavior(.viewAligned)
             .padding(.trailing, -layout.margin)
         }
+    }
+
+    /// A rail's heading over empty tiles of the rail's height.
+    private func railPlaceholder(_ title: String, layout: NextHomeLayout) -> some View {
+        let scale = layout.tileScale
+        return VStack(alignment: .leading, spacing: Self.headingGap) {
+            heading(title, layout: layout)
+            HStack(alignment: .top, spacing: 20 * scale) {
+                ForEach(0..<3, id: \.self) { _ in
+                    RoundedRectangle(cornerRadius: 12 * scale)
+                        .fill(Ember.bubble)
+                        .frame(width: NextCardDesign.tileWidth * scale, height: NextCardDesign.tileHeight * scale)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .clipped()
+            .padding(.trailing, -layout.margin)
+        }
+        .accessibilityHidden(true)
     }
 
     private func notice(_ message: String, action: String? = nil, perform: @escaping () -> Void = {}) -> some View {

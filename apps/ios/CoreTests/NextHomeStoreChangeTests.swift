@@ -66,7 +66,7 @@ final class NextHomeStoreChangeTests: XCTestCase {
         let center = NotificationCenter()
         let store = await store(center: center)
         ChangeStub.homes = [(Self.home([]), 10)]
-        XCTAssertTrue(store.elements.contains { $0.id == "collection-pair-p0" })
+        XCTAssertTrue(store.elements.contains { $0.id == "collection-pair" })
 
         finished("p0").post(to: center)
 

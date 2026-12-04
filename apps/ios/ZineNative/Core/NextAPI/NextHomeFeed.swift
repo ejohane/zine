@@ -103,11 +103,20 @@ extension NextCardItem {
         return value.map { min(1, max(0, $0)) }
     }
 
+    /// An API timestamp, with or without fractional seconds. The two formatters are made once:
+    /// making two per card was most of the cost of laying out a Home page.
+    /// (`ISO8601DateFormatter` is safe to share between threads.)
     static func date(_ value: String) -> Date? {
-        let withFraction = ISO8601DateFormatter()
-        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return withFraction.date(from: value) ?? ISO8601DateFormatter().date(from: value)
+        withFraction.date(from: value) ?? plain.date(from: value)
     }
+
+    nonisolated(unsafe) private static let withFraction: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+
+    nonisolated(unsafe) private static let plain = ISO8601DateFormatter()
 }
 
 /// One block of Home: a big card and the short list beside it.
@@ -118,13 +127,26 @@ struct NextSpread: Hashable, Identifiable, Sendable {
 }
 
 /// A block as placed on a page: `index` counts blocks from the top of the page, so the big card
-/// swaps sides from one block to the next across sections. Identity comes from the data only.
+/// swaps sides from one block to the next across sections. Identity is the block's place in what
+/// it belongs to (`slot`), not its big card: a card that leaves, or a fresh copy of the page that
+/// moves a card, changes what a block shows, never which block it is, so no block is made again
+/// and the page does not jump.
 struct NextHomeBlock: Hashable, Identifiable, Sendable {
     /// What the block belongs to (a section's id, or the open saves).
     var group: String
     var spread: NextSpread
     var index: Int
-    var id: String { "\(group)-\(spread.id)" }
+    /// The block's place within its group, from 0.
+    var slot: Int
+
+    init(group: String, spread: NextSpread, index: Int, slot: Int? = nil) {
+        self.group = group
+        self.spread = spread
+        self.index = index
+        self.slot = slot ?? index
+    }
+
+    var id: String { "\(group)-\(slot)" }
 }
 
 /// One element of a Home page, top to bottom.
@@ -174,12 +196,18 @@ enum NextHomeFeed {
     /// the open saves not shown above, in blocks of four. Absent rails are simply left out.
     /// Without an edition, and under the format filters, it is the open saves in blocks of four as
     /// before, with the inbox rail after the first block and the missed rail after the third.
+    ///
+    /// `reservesInbox`: the inbox has not answered yet but Home's counts say its rail will show,
+    /// so the rail is placed now with no cards (drawn as an empty rail of the same height) and the
+    /// page does not move down when the cards arrive.
     static func page(
-        home: NextHome?, saves: [NextItem], inbox: [NextCardItem], filter: NextContentFilter
+        home: NextHome?, saves: [NextItem], inbox: [NextCardItem], filter: NextContentFilter,
+        reservesInbox: Bool = false
     ) -> [NextHomeElement] {
+        let reservesInbox = reservesInbox && filter == .all && inbox.count < railMinimum
         guard filter == .all, let home, home.sections.contains(where: { $0.kind == "collection" }) else {
             return feedPage(home: filter == .all ? home : nil, saves: saves,
-                            inbox: filter == .all ? inbox : [], filter: filter)
+                            inbox: filter == .all ? inbox : [], filter: filter, reservesInbox: reservesInbox)
         }
         var used = Set<String>()
         var ids = Set<String>()
@@ -197,11 +225,13 @@ enum NextHomeFeed {
             // A collection needs two cards, as the API has it; one can fall to a single card
             // here when the other was just finished and Home has not been read again yet. Its
             // last card then stays free for the tail.
-            guard let first = cards.first, section.kind != "collection" || cards.count >= 2 else { continue }
+            guard !cards.isEmpty, section.kind != "collection" || cards.count >= 2 else { continue }
             if section.kind == "missed", cards.count < railMinimum { continue }
             used.formUnion(cards.map(\.id))
             let title = section.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            var id = "\(section.kind)-\(section.id)-\(first.id)"
+            // The section's own id, not its first card's: finishing that card must not make the
+            // whole section a new one.
+            var id = "\(section.kind)-\(section.id)"
             while ids.contains(id) { id += "+" }
             ids.insert(id)
             switch section.kind {
@@ -212,9 +242,9 @@ enum NextHomeFeed {
             default:
                 // `recent`, `collection`, and any kind this app does not know yet. Blocks are
                 // numbered in page order (rails have none), so sides alternate down the page.
-                let blocks = sectionBlocks(cards).map { spread in
+                let blocks = sectionBlocks(cards).enumerated().map { slot, spread in
                     defer { blockIndex += 1 }
-                    return NextHomeBlock(group: id, spread: spread, index: blockIndex)
+                    return NextHomeBlock(group: id, spread: spread, index: blockIndex, slot: slot)
                 }
                 spotlight.append(.section(id: id, title: title, blocks: blocks))
             }
@@ -224,6 +254,8 @@ enum NextHomeFeed {
         if waiting.count >= railMinimum {
             elements.append(.rail(id: "inbox", title: "Inbox", cards: waiting))
             used.formUnion(waiting.map(\.id))
+        } else if reservesInbox {
+            elements.append(.rail(id: "inbox", title: "Inbox", cards: []))
         }
         let firstRun = (spotlight.count + 1) / 2
         elements += spotlight.prefix(firstRun)
@@ -233,7 +265,7 @@ enum NextHomeFeed {
         let rest = saves.filter(\.isOpenSave).compactMap { NextCardItem($0.asHomeCard) }
             .filter { !used.contains($0.id) }
         for (offset, spread) in spreads(rest).enumerated() {
-            elements.append(.block(NextHomeBlock(group: "tail", spread: spread, index: blockIndex + offset),
+            elements.append(.block(NextHomeBlock(group: "tail", spread: spread, index: blockIndex + offset, slot: offset),
                                    heading: offset == 0 ? tailTitle : nil))
         }
         return elements
@@ -242,7 +274,8 @@ enum NextHomeFeed {
     /// The page before editions: the feed in blocks of four, the inbox rail after the first block
     /// and the missed rail after the third (or the last, when there are fewer).
     private static func feedPage(
-        home: NextHome?, saves: [NextItem], inbox: [NextCardItem], filter: NextContentFilter
+        home: NextHome?, saves: [NextItem], inbox: [NextCardItem], filter: NextContentFilter,
+        reservesInbox: Bool
     ) -> [NextHomeElement] {
         let spreads = spreads(items(home: home, saves: saves, filter: filter))
         let missed = missed(home: home)
@@ -252,6 +285,8 @@ enum NextHomeFeed {
             elements.append(.block(NextHomeBlock(group: "feed", spread: spread, index: index), heading: nil))
             if index == 0, inbox.count >= railMinimum {
                 elements.append(.rail(id: "inbox", title: "Inbox", cards: inbox))
+            } else if index == 0, reservesInbox {
+                elements.append(.rail(id: "inbox", title: "Inbox", cards: []))
             }
             if index == missedAfter, missed.count >= railMinimum {
                 elements.append(.rail(id: "missed", title: missedTitle(home: home), cards: missed))
@@ -295,6 +330,14 @@ enum NextHomeFeed {
     /// Inbox items as cards for the sideways rail.
     static func inbox(_ items: [NextItem]) -> [NextCardItem] {
         items.filter(\.isWaitingInInbox).compactMap { NextCardItem($0.asHomeCard) }
+    }
+
+    /// The most cards the inbox rail shows.
+    static let inboxRailLimit = 16
+
+    /// The inbox rail's cards from the inbox's items.
+    static func inboxRail(_ items: [NextItem]) -> [NextCardItem] {
+        Array(inbox(items).prefix(inboxRailLimit))
     }
 
     /// Old saves never started, resurfaced by the API in its `missed` section, as cards for the
