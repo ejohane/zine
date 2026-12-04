@@ -59,7 +59,8 @@
    on its ends centre it when they do, without hiding the first tab when they do not. */
 .sp-tabs {
   display: flex;
-  gap: 10px;
+  /* Spread out a little, as on iOS (Erik, 2026-12-03). */
+  gap: 16px;
   margin: 0 calc(-1 * var(--page-right)) 40px calc(-1 * var(--page-left));
   padding-inline: var(--page-left) var(--page-right);
   overflow-x: auto;
@@ -222,7 +223,7 @@
   letter-spacing: var(--zn-tracking-display);
 }
 /* An edited section or the rest of the saves: the rail's heading, which may run to a second line,
-   over one or more blocks spaced as the page spaces its own. */
+   over its block. A section is one block (a big card and at most three rows, 2026-12-04). */
 .sp-section {
   display: flex;
   flex-direction: column;
@@ -236,9 +237,6 @@
   letter-spacing: var(--zn-tracking-display);
   text-wrap: balance;
   overflow-wrap: break-word;
-}
-.sp-section > .sp-spread + .sp-spread {
-  margin-top: calc(var(--sp-gap) - 20px);
 }
 .sp-rail__arrow {
   display: grid;

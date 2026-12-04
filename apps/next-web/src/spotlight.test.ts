@@ -196,9 +196,9 @@ describe('the Home page with an edition', () => {
     expect(outline(page)).toEqual([
       'rail Inbox i0,i1,i2',
       'section Lead 3',
-      'section Just saved 5',
+      'section Just saved 4',
       'rail Jump back in r0',
-      'section Second 4,3',
+      'section Second 4',
       'rail Ones you missed m0,m1,m2',
       'block Everything else s0',
       'block - s4',
@@ -277,20 +277,50 @@ describe('the Home page with an edition', () => {
     expect(ids(page.flatMap(elementCards))).toEqual(['c0', 'c1', 'l0', 'm0', 'm1']);
   });
 
-  test('blocks hold at most five cards, split as evenly as possible', () => {
+  test('a section is one big card and at most three rows, however many cards it has', () => {
     const items = (count: number) => many(count, 'x').map((id) => toCardItem(card(id))!);
     const sizes = (count: number) => sectionBlocks(items(count)).map((b) => b.rows.length + 1);
     expect(sizes(1)).toEqual([1]);
     expect(sizes(2)).toEqual([2]);
     expect(sizes(3)).toEqual([3]);
-    expect(sizes(5)).toEqual([5]);
-    expect(sizes(6)).toEqual([3, 3]);
-    expect(sizes(7)).toEqual([4, 3]);
-    expect(sizes(8)).toEqual([4, 4]);
+    expect(sizes(4)).toEqual([4]);
+    expect(sizes(5)).toEqual([4]);
+    expect(sizes(8)).toEqual([4]);
     expect(sectionBlocks([])).toEqual([]);
+    const late = sectionBlocks(many(6, 'x').map((id) => toCardItem(card(id, id === 'x5'))!));
+    // The big card comes from the shown four, not the backlog.
+    expect(late[0]!.hero.id).toBe('x0');
+    expect(ids(late[0]!.rows)).toEqual(['x1', 'x2', 'x3']);
     const mixed = sectionBlocks(['a', 'b', 'c'].map((id) => toCardItem(card(id, id === 'b'))!));
     expect(mixed[0]!.hero.id).toBe('b');
     expect(ids(mixed[0]!.rows)).toEqual(['a', 'c']);
+  });
+
+  test("a section's later cards wait as its backlog and move up in place", () => {
+    const backlog = library([...many(7, 'd'), 's0']);
+    const full = edition([section('hed-d0', 'collection', 'Second', many(7, 'd'))]);
+    const page = homePage(full, backlog, [], 'Home');
+    expect(ids(page.flatMap(elementCards))).toEqual(['d0', 'd1', 'd2', 'd3', 's0']);
+    // d1 is finished: Home drops it at once, and d4 takes the last row in the same section.
+    const after = homePage(
+      edition([section('hed-d0', 'collection', 'Second', ['d0', 'd2', 'd3', 'd4', 'd5', 'd6'])]),
+      backlog.filter((save) => save.id !== 'd1'),
+      [],
+      'Home'
+    );
+    expect(after.map((element) => element.key)).toEqual(page.map((element) => element.key));
+    const blockKeys = (elements: HomeElement[]) =>
+      elements.flatMap((e) => (e.type === 'section' ? e.blocks.map((b) => b.key) : []));
+    expect(blockKeys(after)).toEqual(blockKeys(page));
+    expect(ids(after.flatMap(elementCards))).toEqual(['d0', 'd2', 'd3', 'd4', 's0']);
+    // Finishing the section's first card does not make it a new section either.
+    const lead = homePage(
+      edition([section('hed-d0', 'collection', 'Second', many(7, 'd').slice(1))]),
+      backlog.filter((save) => save.id !== 'd0'),
+      [],
+      'Home'
+    );
+    expect(lead[0]!.key).toBe(page[0]!.key);
   });
 
   test('the tail keeps the saves order without anything shown above, sides alternating on', () => {
@@ -303,9 +333,9 @@ describe('the Home page with an edition', () => {
       's3',
       's4',
     ]);
-    expect(tail.map((b) => b.index)).toEqual([4, 5]);
+    expect(tail.map((b) => b.index)).toEqual([3, 4]);
     const placed = page.flatMap((e) => (e.type === 'section' ? e.blocks : []));
-    expect(placed.map((b) => b.index)).toEqual([0, 1, 2, 3]);
+    expect(placed.map((b) => b.index)).toEqual([0, 1, 2]);
     const nothingLeft = homePage(editionHome, library(['n0', 'c1']), [], 'Home');
     expect(nothingLeft.some((element) => element.type === 'block')).toBe(false);
   });
@@ -381,7 +411,7 @@ describe('the Home page with an edition', () => {
     const sections = [...editionHome.sections];
     sections.splice(4, 0, section('future', 'spotlight', 'Something new', many(6, 'f')));
     expect(outline(homePage(edition(sections), [], [], 'Home'))).toContain(
-      'section Something new 3,3'
+      'section Something new 4'
     );
   });
 
@@ -391,11 +421,11 @@ describe('the Home page with an edition', () => {
     expect(again).toEqual(first);
     expect(first.map((element) => element.key)).toEqual([
       'inbox',
-      'collection-hed-c0-c0',
-      'recent-recent-n0',
-      'resume-resume-r0',
-      'collection-hed-d0-d0',
-      'missed-missed-m0',
+      'collection-hed-c0',
+      'recent-recent',
+      'resume-resume',
+      'collection-hed-d0',
+      'missed-missed',
       'tail-s0',
       'tail-s4',
     ]);

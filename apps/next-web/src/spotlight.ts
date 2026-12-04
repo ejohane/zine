@@ -76,21 +76,19 @@ export function toSpreads(items: readonly CardItem[]): Spread[] {
 }
 
 /**
- * A section's cards as blocks of a big card and up to four rows: up to five cards make one block;
- * more are split into as few blocks as that allows, as evenly as possible, the first blocks taking
- * the extra card.
+ * The most cards a Spotlight section shows: its big card and a list of three (Erik, 4 Dec 2026:
+ * "a spotlight card with list of 3 next to it, not 4"), at every width. iOS has the same limit
+ * (`NextHomeFeed.sectionCardLimit`).
+ */
+export const SECTION_CARD_LIMIT = 4;
+
+/**
+ * A section's one block: a big card and up to three rows, from its first `SECTION_CARD_LIMIT`
+ * cards. The section's later cards are its backlog: they are not drawn here nor in the tail, and
+ * move up when a shown card is finished, archived or removed.
  */
 export function sectionBlocks(items: readonly CardItem[]): Spread[] {
-  if (!items.length) return [];
-  const count = Math.ceil(items.length / 5);
-  const blocks: Spread[] = [];
-  let start = 0;
-  for (let block = 0; block < count; block += 1) {
-    const size = Math.floor(items.length / count) + (block < items.length % count ? 1 : 0);
-    blocks.push(spreadOf(items.slice(start, start + size)));
-    start += size;
-  }
-  return blocks;
+  return items.length ? [spreadOf(items.slice(0, SECTION_CARD_LIMIT))] : [];
 }
 
 /**
@@ -113,7 +111,7 @@ export type HomeElement =
       title: string;
       cards: CardItem[];
     }
-  /** A heading over one or more blocks: Just saved, an edition's collection. */
+  /** A heading over its block: Just saved, an edition's collection. */
   | { type: 'section'; key: string; title: string; blocks: HomeBlock[] }
   /** A block of the open saves; `heading` titles the first block of the tail. */
   | { type: 'block'; key: string; block: HomeBlock; heading?: string };
@@ -143,7 +141,8 @@ export const elementCards = (element: HomeElement): CardItem[] =>
  * sections in the Spotlight layout between them, biased towards recency): the inbox rail; the
  * first half of the Spotlight sections (every section but `resume` and `missed`, in the API's
  * order); the `resume` rail ("Recently opened"); the rest of the Spotlight sections; the `missed`
- * rail; then "Everything else": the open saves not shown above, in blocks of four. Absent rails
+ * rail; then "Everything else": the open saves not shown above, in blocks of four. A Spotlight
+ * section is one block of at most four cards; its later cards wait as its backlog. Absent rails
  * are left out. Without an edition, and under the format filters, it is the open saves in blocks
  * of four as before, with the inbox rail after the first block and the missed rail after the
  * third (or the last, when there are fewer).
@@ -188,9 +187,13 @@ export function homePage(
     // free for the tail.
     if (!first || (source.kind === 'collection' && sectionCards.length < 2)) continue;
     if (source.kind === 'missed' && sectionCards.length < RAIL_MINIMUM) continue;
+    // A Spotlight section's cards past its block are claimed too: they wait as its backlog, not
+    // in the tail, so finishing a shown card moves the next one up in place.
     for (const item of sectionCards) used.add(item.id);
     const title = source.title.trim();
-    let key = `${source.kind}-${source.id}-${first.id}`;
+    // The section's own id, not its first card's: finishing that card must not make the whole
+    // section a new one.
+    let key = `${source.kind}-${source.id}`;
     while (keys.has(key)) key += '+';
     keys.add(key);
     if (source.kind === 'resume')
@@ -216,8 +219,8 @@ export function homePage(
         type: 'section',
         key,
         title,
-        blocks: sectionBlocks(sectionCards.map(adjust)).map((spread) => ({
-          key: `${key}-${spread.hero.id}`,
+        blocks: sectionBlocks(sectionCards.map(adjust)).map((spread, slot) => ({
+          key: `${key}-${slot}`,
           spread,
           index: blockIndex++,
         })),
