@@ -12,7 +12,9 @@ import UIKit
 /// a finger, `-next-home-swipe <pages>` drags the pager by that many pages (fractions stop
 /// part-way), and `-next-home-open-then-back` scrolls the selected page down, opens a card, goes
 /// back after a while and logs Home's state before and after (`-next-home-scroll <points>` sets how
-/// far down; `-next-home-landscape` turns the device first, for side safe areas).
+/// far down; `-next-home-landscape` turns the device first, for side safe areas);
+/// `-next-home-rest-scroll <points>` scrolls the shown page down that far and stays, so cards sit
+/// under the floating pills.
 /// `-next-home-fixture-no-edition` serves Home without an edition (see `NextHomeFixtureServer.home`).
 struct ScreenshotNextHomeShell: View {
     @State private var tab = 0
@@ -305,7 +307,9 @@ enum NextHomeDebugDriver {
         func value(_ name: String) -> String? {
             arguments.firstIndex(of: name).flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
         }
+        let restScroll = value("-next-home-rest-scroll").flatMap(Double.init)
         guard !started, value("-next-home-select") != nil || value("-next-home-swipe") != nil || opensThenGoesBack
+            || restScroll != nil
         else { return }
         started = true
         if arguments.contains("-next-home-landscape") {
@@ -321,6 +325,15 @@ enum NextHomeDebugDriver {
         }
         if let pages = value("-next-home-swipe").flatMap(Double.init) {
             await drag(pages: CGFloat(pages))
+        }
+        // `-next-home-rest-scroll <points>`: the shown page scrolled down that far and left there,
+        // so cards sit under the filter pills for a screenshot.
+        if let restScroll {
+            // After the shell's own turn (`-shell-landscape`), which would move the page back.
+            try? await Task.sleep(for: .seconds(3))
+            if let page = shownPageScrollView() {
+                page.setContentOffset(CGPoint(x: 0, y: page.contentOffset.y + restScroll), animated: false)
+            }
         }
         guard opensThenGoesBack else { return }
         // Down the page a known way (`-next-home-scroll <points>`, 700 by default), so a return to
@@ -484,16 +497,17 @@ enum NextHomeDebugDriver {
     }
 
     /// The vertical scroll view of the page the pager shows: taller content than it is, inside the
-    /// pager, at the window's leading edge.
+    /// pager, at the pager's visible leading edge (the window's, or a side safe area's).
     @MainActor
     private static func shownPageScrollView() -> UIScrollView? {
         guard let pager = pagerScrollView() else { return nil }
+        let leading = pager.convert(CGPoint(x: pager.bounds.minX + pager.adjustedContentInset.left, y: 0), to: nil).x
         var queue: [UIView] = pager.subviews
         while !queue.isEmpty {
             let view = queue.removeFirst()
             if let scroll = view as? UIScrollView, scroll.bounds.height > 250,
                scroll.contentSize.height > scroll.bounds.height,
-               abs(scroll.convert(scroll.bounds.origin, to: nil).x) < 2 {
+               abs(scroll.convert(scroll.bounds.origin, to: nil).x - leading) < 2 {
                 return scroll
             }
             queue.append(contentsOf: view.subviews)

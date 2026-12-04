@@ -202,13 +202,22 @@ orange (the page's `.tint` is applied after `.toolbar` so it reaches them); the 
 or back button of its own. The page leaves
 out ratings, reviews, a mini player, shuffle, per-row menus and explicit badges.
 
-New Home (`Features/NextHome`) has no navigation bar over its cards: the filter pills (All,
-Articles, Videos, Podcasts, Posts; 48 points tall, 16 apart, centred when they fit and scrolling
-sideways when they do not) are its first row, 8 points under the status bar, and Settings is a
-round 48-point Ember bubble with a gear pinned at the row's trailing end (a light press haptic).
-Pages pushed from Home keep their bars and back buttons; the shell's bar is hidden through the
-root chrome's one `barVisibility` (never a second, competing `toolbarVisibility`), so nothing
-sits over the row. Under the row each filter is its own page, side by side, in a scroll view
+New Home (`Features/NextHome`) has no navigation bar over its cards, and no strip behind its
+filter row: the filter pills (All, Articles, Videos, Podcasts, Posts; 48 points tall, 20 apart on
+a wide page and 16 on a phone, centred when they fit and scrolling sideways when they do not)
+float as separate pieces of Liquid Glass, 12 points under a status bar or half a pill's height
+(24) from a bare top edge (an opened Duo, a phone on its side). Unselected pills are regular glass
+lightly frosted with the canvas; the selected pill is glass tinted with Ember ink (canvas label,
+orange icon), so it reads as clearly as the old ink pill over any picture, light or dark. Reduce
+Transparency gets opaque ink and bubble pills with a hairline; before iOS 26, a material. Each
+page starts below the row at rest and scrolls up under it; the system scroll edge effect is
+hidden (its band read as a bar) and a full-width blur and canvas wash fades the top instead.
+Settings is a round 48-point glass button with a gear at the row's trailing end (a light press
+haptic); on an opened Duo it moves into the side strip, centred just above the tab bar's capsule,
+when the tab bar is found there (`NextHomeLayout.stripSettingsCenter`), and otherwise stays in
+the row. Pages pushed from Home keep their bars and back buttons; the shell's bar is hidden
+through the root chrome's one `barVisibility` (never a second, competing `toolbarVisibility`), so
+nothing sits over the row. Under the row each filter is its own page, side by side, in a scroll view
 that follows the finger and rests one page per swipe (stopping at either end); a tapped pill
 selects at once and slides to its page (without animation under Reduce Motion). The selection
 lives in `NextHomePager` (core, unit-tested): it changes as a swipe crosses the midpoint between
@@ -221,7 +230,7 @@ settled on, and its neighbours once it has loaded, never part-way through a drag
 cards, scroll position, pull to refresh and paging while another is showing, and scrolls under
 the tab bar. A swipe that starts on the pills or the inbox rail scrolls those instead. Debug
 builds show it with fixture cards under `-screenshot-next-home-fixture` (optionally
-`-next-home-select <filter>` and `-next-home-swipe <pages>`).
+`-next-home-select <filter>`, `-next-home-swipe <pages>` and `-next-home-rest-scroll <points>`).
 
 From New Home the page zooms out of the card that was tapped (a full-screen push with the
 system zoom transition; each card is its own source, so an item on both a block and the inbox

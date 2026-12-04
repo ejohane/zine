@@ -50,13 +50,35 @@ struct NextHomeLayout: Equatable {
     /// Above each list row after the first, under its dividing line.
     var rowTop: CGFloat { pageWidth <= 520 ? 20 : 28 }
     let rowBottom: CGFloat = 6
+    /// Under the filter row, before a page's first card at rest.
     var tabsBottom: CGFloat { pageWidth <= 900 ? 28 : 40 }
-    /// Between the filter pills, spread out a little (Erik, 3 Dec 2026).
-    let tabGap: CGFloat = 16
+    /// Between the filter pills. They float apart as separate pieces of glass, as the system
+    /// apps' do (Erik, 4 Dec 2026, after Health on the opened Duo); a phone's row scrolls
+    /// sideways and keeps a little less.
+    var tabGap: CGFloat { pageWidth > 520 ? 20 : 16 }
+    /// Inside a pill: before its icon and after its title.
+    var pillLeading: CGFloat { pageWidth > 520 ? 18 : 14 }
+    var pillTrailing: CGFloat { pageWidth > 520 ? 22 : 18 }
     /// The filter row's height: the pills and the Settings button beside them.
     static let tabHeight: CGFloat = 48
-    /// Above the filter row, under the status bar.
-    static let tabsTop: CGFloat = 8
+    /// Between the Settings button and the tab bar under it, on an opened Duo's side strip.
+    static let settingsAboveTabBar: CGFloat = 12
+    /// A top safe area at least this tall is a status bar (or Dynamic Island) above Home.
+    static let statusBarMin: CGFloat = 24
+
+    /// Above the filter row. Under a status bar a small gap; with nothing above it (an opened Duo,
+    /// whose status items are in the side strip, or a phone on its side) half a pill's height, so
+    /// the row floats clear of the edge with the page showing above it.
+    static func tabsTop(safeAreaTop: CGFloat) -> CGFloat {
+        safeAreaTop >= statusBarMin ? 12 : tabHeight / 2
+    }
+
+    /// Where a page's first card starts at rest, from the top safe area's edge: under the row and
+    /// its gap. Pages scroll under the row from there.
+    func contentTop(safeAreaTop: CGFloat) -> CGFloat {
+        Self.tabsTop(safeAreaTop: safeAreaTop) + Self.tabHeight + tabsBottom
+    }
+
     var tileScale: CGFloat { pageWidth <= 520 ? 0.9 : 0.95 }
 
     /// Magnification for a card given `width`: never under the designed size (before Home's type
@@ -164,6 +186,21 @@ extension NextHomeLayout {
     static func verticalFold(division: CGRect?) -> ClosedRange<CGFloat>? {
         guard let division, division.height > division.width else { return nil }
         return division.minX...division.maxX
+    }
+
+    /// Where the Settings button sits on an opened Duo, in window coordinates: in the side strip
+    /// past Home's trailing edge, centred over the tab bar and just above it. Nil (the button stays
+    /// at the end of the filter row) unless the tab bar is in that strip, narrow enough to be its
+    /// vertical capsule and low enough that the button stays clear of the status items at the top
+    /// of the strip.
+    static func stripSettingsCenter(home: CGRect, trailingInset: CGFloat, tabBar: CGRect?) -> CGPoint? {
+        guard let tabBar, trailingInset >= tabHeight, !tabBar.isEmpty,
+              tabBar.minX >= home.maxX - 1, tabBar.width <= trailingInset + 1
+        else { return nil }
+        let center = CGPoint(x: tabBar.midX, y: tabBar.minY - settingsAboveTabBar - tabHeight / 2)
+        // The status items take the top of the strip: below its upper 40%, or not at all.
+        guard center.y - tabHeight / 2 >= home.minY + home.height * 0.4 else { return nil }
+        return center
     }
 }
 

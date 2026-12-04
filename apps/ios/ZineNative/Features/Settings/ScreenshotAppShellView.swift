@@ -21,7 +21,10 @@ import UIKit
 ///   <points>|bottom` then scrolls the page down); `bookmark-abc`: open card A, Back, card B, Back, card C, Back, each Back popped
 ///   on the real navigation controller as the system back button does; `settings-twice`: the gear,
 ///   Back, the gear, Back, the same way. Each step logs both paths and every controller's depth.
-/// - `-shell-vertical-fold`: push the bookmark page as an opened Duo does, on Home's own stack.
+/// - `-shell-vertical-fold`: push the bookmark page as an opened Duo does, on Home's own stack;
+///   with `-shell-landscape`, Home also lays out around a fold down the middle of the screen.
+///   `-shell-side-strip-fixture` adds a stand-in tab bar at the bottom of the trailing safe area,
+///   so Settings shows where it goes on an opened Duo's side strip.
 /// - `-shell-landscape`: turn the device first.
 /// - `-shell-settings-bottom`: scroll Settings to its end, where the preview switches are.
 /// - `-screenshot-light-mode` / `-screenshot-dark-mode`: the appearance, as for other fixtures.

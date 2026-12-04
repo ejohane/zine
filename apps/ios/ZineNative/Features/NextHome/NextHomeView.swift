@@ -15,8 +15,10 @@ enum NextHomePreference {
 /// that got away, the edited sections as headed blocks between them, then "Everything else";
 /// without one, the saves in blocks with the inbox as a sideways rail after the first block and
 /// old saves you missed as another after the third.
-/// The filter pills sit at the top with Settings beside them; under them each filter is a page of
-/// its own, side by side, so a swipe moves to the next or previous filter.
+/// The filter pills float at the top as glass, with Settings beside them (on an opened Duo, in the
+/// side strip above the tab bar) and no bar behind them; under them each filter is a page of its
+/// own, side by side, so a swipe moves to the next or previous filter, and each page scrolls up
+/// under the pills.
 ///
 /// The selection lives in `NextHomePager`. Only the filter row reads it; the pages never do, and
 /// their inputs stay the same while the pager scrolls, so a drag redraws nothing in the feeds. The
@@ -32,6 +34,8 @@ struct NextHomeView: View {
     @State private var stores: NextHomeStores
     @State private var pager = NextHomePager()
     @State private var haptic = NextHomeSelectionHaptic()
+    /// The tab bar's frame in the window, read only on an opened Duo (see `NextHomeTabBarReader`).
+    @State private var tabBarFrame: CGRect?
     /// Whether Home has appeared before: a later appearance is a return (Back, a tab switch).
     @State private var hasAppeared = false
     /// Whether Home is on screen (not under a pushed page, not on another tab).
@@ -62,23 +66,41 @@ struct NextHomeView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let layout = NextHomeLayout(pageWidth: proxy.size.width, fold: Self.verticalFold(proxy))
-            VStack(spacing: 0) {
+            let fold = Self.verticalFold(proxy)
+            let layout = NextHomeLayout(pageWidth: proxy.size.width, fold: fold)
+            // On an opened Duo, Settings moves to the side strip, above the tab bar.
+            let stripSettings = fold == nil ? nil : NextHomeLayout.stripSettingsCenter(
+                home: proxy.frame(in: .global), trailingInset: proxy.safeAreaInsets.trailing,
+                tabBar: Self.fixtureTabBar(proxy) ?? tabBarFrame)
+            NextHomePagerView(
+                pager: pager, stores: stores.byFilter, layout: layout,
+                // Pages are as wide as the safe area: with a bar at the side (the opened Duo's
+                // tab bar) the next page would show under it.
+                clipsSides: proxy.safeAreaInsets.leading > 0 || proxy.safeAreaInsets.trailing > 0,
+                motion: motion, transition: transition,
+                open: NextHomeOpen(bookmark: openBookmark, url: openURL),
+                dragBegan: { haptic.prepare() },
+                settled: {
+                    NextPerf.endAfterFrame("home.filter.settled")
+                    load(around: pager.selected)
+                })
+            // No bar behind the pills: they float over the pages, which start below them at rest
+            // and scroll under them, softened at the top by `NextHomeTopFade`.
+            .modifier(NextHomeTopBar {
                 NextHomeFilterRow(
-                    pager: pager, layout: layout, motion: motion, openSettings: openSettings, select: show)
-                    .padding(.top, NextHomeLayout.tabsTop)
-                NextHomePagerView(
-                    pager: pager, stores: stores.byFilter, layout: layout,
-                    // Pages are as wide as the safe area: with a bar at the side (the opened Duo's
-                    // tab bar) the next page would show under it.
-                    clipsSides: proxy.safeAreaInsets.leading > 0 || proxy.safeAreaInsets.trailing > 0,
-                    motion: motion, transition: transition,
-                    open: NextHomeOpen(bookmark: openBookmark, url: openURL),
-                    dragBegan: { haptic.prepare() },
-                    settled: {
-                        NextPerf.endAfterFrame("home.filter.settled")
-                        load(around: pager.selected)
-                    })
+                    pager: pager, layout: layout, motion: motion,
+                    openSettings: stripSettings == nil ? openSettings : nil, select: show)
+                    .padding(.top, NextHomeLayout.tabsTop(safeAreaTop: proxy.safeAreaInsets.top))
+                    .background { NextHomeTopFade() }
+            })
+            .overlay {
+                if let openSettings, let stripSettings {
+                    NextHomeStripSettings(center: stripSettings, action: openSettings)
+                }
+            }
+            .background {
+                // Only an opened Duo needs to know where the tab bar is.
+                if fold != nil { NextHomeTabBarReader(frame: $tabBarFrame) }
             }
         }
         .background(Ember.canvas)
@@ -147,7 +169,32 @@ struct NextHomeView: View {
 
     /// A fold running top to bottom, in this view's coordinates.
     private static func verticalFold(_ proxy: GeometryProxy) -> ClosedRange<CGFloat>? {
-        NextHomeLayout.verticalFold(division: proxy.zineDivision)
+#if DEBUG
+        // `-shell-vertical-fold` on a phone on its side: a fold down the middle of the screen, the
+        // nearest a Simulator driven from the shell gets to an opened Duo's layout.
+        if AppShellFixtureDriver.forcesVerticalFold, proxy.size.width > proxy.size.height {
+            let frame = proxy.frame(in: .global)
+            let middle = (frame.minX - proxy.safeAreaInsets.leading + frame.maxX
+                + proxy.safeAreaInsets.trailing) / 2 - frame.minX
+            return (middle - 6)...(middle + 6)
+        }
+#endif
+        return NextHomeLayout.verticalFold(division: proxy.zineDivision)
+    }
+
+    /// `-shell-side-strip-fixture` (with `-shell-vertical-fold`): a stand-in for an opened Duo's
+    /// tab bar capsule at the bottom of the trailing safe area, so the Simulator shows where
+    /// Settings goes on the strip. Nil in Release and without the argument.
+    private static func fixtureTabBar(_ proxy: GeometryProxy) -> CGRect? {
+#if DEBUG
+        guard ProcessInfo.processInfo.arguments.contains("-shell-side-strip-fixture") else { return nil }
+        let frame = proxy.frame(in: .global)
+        let width: CGFloat = 56
+        return CGRect(x: frame.maxX + (proxy.safeAreaInsets.trailing - width) / 2,
+                      y: frame.maxY - 130, width: width, height: 120)
+#else
+        return nil
+#endif
     }
 
     private var motion: Animation? { reduceMotion ? nil : .smooth }
@@ -207,7 +254,9 @@ final class NextHomeSelectionHaptic {
 // MARK: Filters
 
 /// The pills, scrolling sideways when they do not fit (centred when they do, as on the web), and
-/// Settings pinned after them. The only part of Home that reads the selection.
+/// Settings pinned after them (unless an opened Duo has it in the side strip). Each is its own
+/// piece of glass floating over the pages, with no bar behind them. The only part of Home that
+/// reads the selection.
 private struct NextHomeFilterRow: View {
     let pager: NextHomePager
     let layout: NextHomeLayout
@@ -220,15 +269,21 @@ private struct NextHomeFilterRow: View {
         HStack(spacing: 0) {
             ScrollViewReader { reader in
                 ScrollView(.horizontal) {
-                    HStack(spacing: layout.tabGap) {
-                        ForEach(pager.pages, id: \.self) { filter in
-                            pill(filter).id(filter)
+                    NextHomeGlassGroup(spacing: layout.tabGap) {
+                        HStack(spacing: layout.tabGap) {
+                            ForEach(pager.pages, id: \.self) { filter in
+                                pill(filter).id(filter)
+                            }
                         }
                     }
                     .padding(.leading, layout.margin)
                     .padding(.trailing, openSettings == nil ? layout.margin : layout.tabGap)
                     .frame(minWidth: max(0, layout.pageWidth - settingsWidth))
                 }
+                // Clipped at its sides only (a pill scrolled past must not show beside Settings),
+                // so above and below the glass keeps its shadow and its press bounce.
+                .scrollClipDisabled()
+                .clipShape(NextHomeSidesOnly())
                 .scrollIndicators(.hidden)
                 // When the pills fit there is nothing to scroll: a finger that moves a little
                 // during a tap must not start a bounce that cancels the tap.
@@ -246,7 +301,7 @@ private struct NextHomeFilterRow: View {
                 }
             }
             if let openSettings {
-                settingsButton(openSettings)
+                NextHomeSettingsButton(action: openSettings)
                     .padding(.trailing, layout.margin)
             }
         }
@@ -266,32 +321,152 @@ private struct NextHomeFilterRow: View {
                 Text(filter.title)
                     .font(.system(size: 14, weight: .semibold))
             }
-            .padding(.leading, 14)
-            .padding(.trailing, 18)
+            .padding(.leading, layout.pillLeading)
+            .padding(.trailing, layout.pillTrailing)
             .frame(height: NextHomeLayout.tabHeight)
             .foregroundStyle(selected ? Ember.canvas : Ember.ink)
-            .background(selected ? Ember.ink : Ember.bubble,
-                        in: .rect(cornerRadius: ZineNextTokens.Radius.bubble))
-            .contentShape(.rect)
+            .contentShape(.rect(cornerRadius: ZineNextTokens.Radius.bubble))
+            .modifier(NextHomeGlass(shape: .rect(cornerRadius: ZineNextTokens.Radius.bubble), selected: selected))
         }
         .buttonStyle(NextHomePillStyle())
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("home-filter-\(filter.rawValue)")
     }
+}
 
-    private func settingsButton(_ action: @escaping () -> Void) -> some View {
+/// The round Settings button: at the end of the filter row, or in an opened Duo's side strip.
+private struct NextHomeSettingsButton: View {
+    let action: () -> Void
+
+    var body: some View {
         Button(action: action) {
             Image(systemName: "gearshape")
                 .font(.system(size: 19, weight: .semibold))
                 .foregroundStyle(Ember.ink)
                 .frame(width: NextHomeLayout.tabHeight, height: NextHomeLayout.tabHeight)
-                .background(Ember.bubble, in: .circle)
                 .contentShape(.circle)
+                .modifier(NextHomeGlass(shape: .circle, selected: false))
         }
         // Plain-looking with a light tap of feedback on press, as the bookmark page's buttons.
         .buttonStyle(.nextBookmark)
         .accessibilityLabel("Settings")
         .accessibilityIdentifier("home-settings-button")
+    }
+}
+
+/// Settings on an opened Duo: in the side strip, just above the tab bar's capsule. `center` is in
+/// window coordinates, past Home's own trailing edge.
+private struct NextHomeStripSettings: View {
+    let center: CGPoint
+    let action: () -> Void
+
+    var body: some View {
+        GeometryReader { proxy in
+            let origin = proxy.frame(in: .global).origin
+            NextHomeSettingsButton(action: action)
+                .position(x: center.x - origin.x, y: center.y - origin.y)
+        }
+        .ignoresSafeArea()
+    }
+}
+
+/// The filter row over the pages: it adds to their top safe area, so each page starts below it
+/// at rest and scrolls up under it. A plain inset, not a system bar: nothing is drawn behind the
+/// pills but `NextHomeTopFade` (see `NextHomeNoTopEdgeEffect`).
+private struct NextHomeTopBar<Bar: View>: ViewModifier {
+    @ViewBuilder let bar: () -> Bar
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(NextHomeNoTopEdgeEffect())
+            .safeAreaInset(edge: .top, spacing: 0, content: bar)
+    }
+}
+
+/// The pills' glass, sampled together. Spaced as the pills are, so neighbours never melt into
+/// one another.
+private struct NextHomeGlassGroup<Content: View>: View {
+    let spacing: CGFloat
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing / 2, content: content)
+        } else {
+            content()
+        }
+    }
+}
+
+/// One floating control's backing. Liquid Glass where the system has it, lightly frosted with the
+/// canvas for the pills and Settings and tinted with Ember's ink for the selected pill, so the selection reads as solidly
+/// as the ink pill did before, over any picture, light or dark. Reduce Transparency gets the
+/// opaque Ember pills (ink, or bubble with a hairline); before Liquid Glass, a material.
+private struct NextHomeGlass<S: Shape>: ViewModifier {
+    let shape: S
+    let selected: Bool
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        if reduceTransparency {
+            content
+                .background(selected ? Ember.ink : Ember.bubble, in: shape)
+                .overlay { if !selected { shape.stroke(Ember.line, lineWidth: 1) } }
+        } else if #available(iOS 26.0, *) {
+            // The clear pills carry a little canvas in their glass: plain glass let a card's
+            // title read through a pill's own label.
+            content.glassEffect(
+                (selected ? Glass.regular.tint(Ember.ink) : .regular.tint(Ember.canvas.opacity(0.5))).interactive(),
+                in: shape)
+        } else {
+            content
+                .background(selected ? AnyShapeStyle(Ember.ink) : AnyShapeStyle(.regularMaterial), in: shape)
+                .overlay { shape.stroke(Ember.outline.opacity(0.5), lineWidth: 0.5) }
+                .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+        }
+    }
+}
+
+/// No system scroll edge at the top. Its soft style still drew a tinted band the width of the page,
+/// with a hairline under it, behind the pills, at rest too: the bar Erik asked to lose (4 Dec
+/// 2026), with visible ends where a side safe area clips the pages. `NextHomeTopFade` softens
+/// the top instead, across the whole screen.
+private struct NextHomeNoTopEdgeEffect: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            content
+        }
+    }
+}
+
+/// Behind the pills: the page blurring and fading into the canvas towards the top edge, across the
+/// whole screen and with no edge of its own (a blur masked to nothing at the row's foot, under a
+/// canvas wash), so the status bar and the pills stay legible over cards scrolled under them while
+/// the cards still show through, softly, around the pills. Takes no touches.
+private struct NextHomeTopFade: View {
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .mask {
+                    LinearGradient(
+                        stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.45),
+                                .init(color: .clear, location: 1)],
+                        startPoint: .top, endPoint: .bottom)
+                }
+            LinearGradient(
+                stops: [
+                    .init(color: Ember.canvas.opacity(0.85), location: 0),
+                    .init(color: Ember.canvas.opacity(0.6), location: 0.5),
+                    .init(color: Ember.canvas.opacity(0), location: 1),
+                ],
+                startPoint: .top, endPoint: .bottom)
+        }
+        .ignoresSafeArea(edges: [.top, .horizontal])
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -303,10 +478,70 @@ private struct NextHomePillStyle: ButtonStyle {
     }
 }
 
+/// Reports the frame (in window coordinates) of the tab bar Home sits in, so an opened Duo can put
+/// Settings above it. SwiftUI's `TabView` places its bar in the Duo's side strip itself and says
+/// nothing about where; UIKit's tab bar controller behind it does. Read on layout only (a turn, a
+/// fold, the strip appearing), never while scrolling; nil without a visible tab bar.
+private struct NextHomeTabBarReader: UIViewRepresentable {
+    @Binding var frame: CGRect?
+
+    func makeUIView(context: Context) -> Probe {
+        let view = Probe()
+        view.isUserInteractionEnabled = false
+        view.report = { frame in
+            if self.frame != frame { self.frame = frame }
+        }
+        return view
+    }
+
+    func updateUIView(_ view: Probe, context: Context) {
+        view.report = { frame in
+            if self.frame != frame { self.frame = frame }
+        }
+    }
+
+    final class Probe: UIView {
+        var report: ((CGRect?) -> Void)?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            read()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            read()
+        }
+
+        /// After this pass, once the tab bar has been laid out too.
+        private func read() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let window = self.window else { return }
+                self.report?(Self.tabBarFrame(in: window))
+            }
+        }
+
+        private static func tabBarFrame(in window: UIWindow) -> CGRect? {
+            var queue = window.rootViewController.map { [$0] } ?? []
+            while !queue.isEmpty {
+                let controller = queue.removeFirst()
+                if let tabs = controller as? UITabBarController {
+                    let bar = tabs.tabBar
+                    guard bar.window != nil, !bar.isHidden, bar.alpha > 0.01 else { return nil }
+                    return bar.convert(bar.bounds, to: nil)
+                }
+                queue += controller.children
+                if let presented = controller.presentedViewController { queue.append(presented) }
+            }
+            return nil
+        }
+    }
+}
+
 // MARK: Pages
 
 /// One page per filter, side by side, following the finger and coming to rest one page per
-/// swipe. A swipe that starts on a sideways rail scrolls the rail; the pill row sits above.
+/// swipe. A swipe that starts on a sideways rail scrolls the rail; the pill row floats above.
 private struct NextHomePagerView: View {
     let pager: NextHomePager
     let stores: [NextContentFilter: NextHomeStore]
@@ -384,16 +619,17 @@ private struct NextHomeSideClip: ViewModifier {
 
     func body(content: Content) -> some View {
         if active {
-            content.clipShape(SidesOnly())
+            content.clipShape(NextHomeSidesOnly())
         } else {
             content
         }
     }
+}
 
-    private struct SidesOnly: Shape {
-        func path(in rect: CGRect) -> Path {
-            Path(rect.insetBy(dx: 0, dy: -10_000))
-        }
+/// A clip at the sides only: a rectangle stretched far above and below.
+private struct NextHomeSidesOnly: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(rect.insetBy(dx: 0, dy: -10_000))
     }
 }
 
@@ -420,6 +656,7 @@ private struct NextHomePage: View, Equatable {
                 .padding(.bottom, 44)
         }
         .scrollIndicators(.hidden)
+        .modifier(NextHomeNoTopEdgeEffect())
         .refreshable { await store.load() }
     }
 

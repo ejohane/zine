@@ -7,13 +7,50 @@ final class NextHomeLayoutTests: XCTestCase {
         let layout = NextHomeLayout(pageWidth: 390)
         XCTAssertFalse(layout.twoColumns)
         XCTAssertEqual(layout.margin, 16)
-        XCTAssertEqual(layout.tabGap, 16, "The filter pills are spread out")
+        XCTAssertEqual(layout.tabGap, 16, "A phone's pills keep a little less room; the row scrolls")
         XCTAssertEqual(NextHomeLayout.tabHeight, 48)
         let block = layout.block(1)
         XCTAssertFalse(block.heroOnRight, "Stacked blocks never swap sides")
         XCTAssertEqual(block.heroWidth, 358)
         XCTAssertEqual(block.rowScale, 0.88, accuracy: 0.0001)
         XCTAssertEqual(layout.heroStage(block, rowCount: 3), NextCardDesign.stage * 0.88, accuracy: 0.01)
+    }
+
+    /// The pills float apart, as the system apps' glass pills do, with room above the row where
+    /// nothing (no status bar) sits over it.
+    func testFloatingPillsAreSpacedOutAndClearOfTheTop() {
+        let phone = NextHomeLayout(pageWidth: 390)
+        let wide = NextHomeLayout(pageWidth: 860, fold: 424...436)
+        XCTAssertEqual(wide.tabGap, 20)
+        XCTAssertEqual(wide.pillLeading, 18)
+        XCTAssertEqual(wide.pillTrailing, 22)
+        XCTAssertEqual(phone.pillLeading, 14)
+        XCTAssertEqual(phone.pillTrailing, 18)
+        // Under a phone's status bar a small gap; at a bare top edge half a pill's height.
+        XCTAssertEqual(NextHomeLayout.tabsTop(safeAreaTop: 62), 12)
+        XCTAssertEqual(NextHomeLayout.tabsTop(safeAreaTop: 0), NextHomeLayout.tabHeight / 2)
+        XCTAssertEqual(NextHomeLayout.tabsTop(safeAreaTop: 0), 24)
+        // A page's first card at rest sits under the row and its gap.
+        XCTAssertEqual(phone.contentTop(safeAreaTop: 62), 12 + 48 + 28)
+        XCTAssertEqual(wide.contentTop(safeAreaTop: 0), 24 + 48 + 28)
+    }
+
+    /// On an opened Duo Settings sits in the side strip, centred over the tab bar's capsule and
+    /// just above it; anywhere the tab bar is not a capsule in that strip, it stays in the row.
+    func testSettingsGoesAboveATabBarInTheSideStrip() {
+        let home = CGRect(x: 0, y: 0, width: 870, height: 680)
+        let capsule = CGRect(x: 892, y: 470, width: 52, height: 180)
+        let center = NextHomeLayout.stripSettingsCenter(home: home, trailingInset: 96, tabBar: capsule)
+        XCTAssertEqual(center, CGPoint(x: 918, y: 470 - 12 - 24))
+        // A phone on its side: the tab bar is along the bottom, inside Home's width.
+        XCTAssertNil(NextHomeLayout.stripSettingsCenter(
+            home: home, trailingInset: 62, tabBar: CGRect(x: 250, y: 620, width: 400, height: 60)))
+        // A bar filling the whole strip leaves no room clear of the status items.
+        XCTAssertNil(NextHomeLayout.stripSettingsCenter(
+            home: home, trailingInset: 96, tabBar: CGRect(x: 870, y: 0, width: 96, height: 680)))
+        // No strip, or no tab bar.
+        XCTAssertNil(NextHomeLayout.stripSettingsCenter(home: home, trailingInset: 0, tabBar: capsule))
+        XCTAssertNil(NextHomeLayout.stripSettingsCenter(home: home, trailingInset: 96, tabBar: nil))
     }
 
     func testTabletWidthsKeepTwoColumnsAndSwapSides() {

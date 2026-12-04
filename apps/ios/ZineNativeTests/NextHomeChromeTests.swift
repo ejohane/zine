@@ -20,7 +20,8 @@ final class NextHomeChromeTests: XCTestCase {
             XCTAssertTrue(navigation.isNavigationBarHidden, "\(navigation) shows a bar over New Home")
         }
         let window = try XCTUnwrap(host.view.window)
-        let rowY = window.safeAreaInsets.top + NextHomeLayout.tabsTop + NextHomeLayout.tabHeight / 2
+        let rowY = window.safeAreaInsets.top + NextHomeLayout.tabsTop(safeAreaTop: window.safeAreaInsets.top)
+            + NextHomeLayout.tabHeight / 2
         for x in stride(from: CGFloat(30), to: window.bounds.width - 20, by: 40) {
             let hit = try XCTUnwrap(window.hitTest(CGPoint(x: x, y: rowY), with: nil), "x \(x)")
             var view: UIView? = hit
