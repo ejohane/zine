@@ -92,11 +92,30 @@ for path in sorted(glob.glob(os.path.join(root, "*.log"))):
             process_ms[lat][f"image-total:{kv['cache']}"].append(ms)
             tw, th = map(int, kv["target"].split("x"))
             images[lat][segment]["targetpx"] += tw * th
-        elif name == "image.process":
-            iw, ih = map(int, kv["in"].split("x"))
-            process_ms[lat]["process"].append(ms)
+            if kv["cache"] != "memory":
+                # The picture a view was handed against the pixels it shows, for loads that
+                # decoded (memory hits excluded).
+                ow, oh = map(int, kv["out"].split("x"))
+                images[lat][segment]["loaded_outpx"] += ow * oh
+                images[lat][segment]["loaded_targetpx"] += tw * th
+        elif name == "image.decode":
+            # Pixels made by the decoder: the whole picture before decode-time thumbnailing
+            # (`thumb=0`, resized after by `image.process`), the shown size with it (`thumb=1`).
+            iw, ih = map(int, kv["px"].split("x"))
+            process_ms[lat]["decode"].append(ms)
             images[lat][segment]["decodedpx"] += iw * ih
+            images[lat][segment]["decode_ms"] += ms
+        elif name == "image.process":
+            process_ms[lat]["process"].append(ms)
             images[lat][segment]["process_ms"] += ms
+        elif name.startswith("bookmark.hero."):
+            # What the bookmark page's artwork / avatar drew when it appeared, and when the
+            # picture was drawn, from the card tap.
+            label = {1: "inbox", 2: "save", 3: "save2", 4: "reopen", 5: "toggle-page"}.get(opens, "?")
+            if name.endswith(".first"):
+                R[f"{name}:{kv.get('shown', '?')}"].append(ms)
+            else:
+                R[f"{name}:{label}"].append(ms)
         elif name == "image.cancelled":
             images[lat][segment]["cancelled"] += 1
         elif name == "home.elements":
@@ -115,6 +134,7 @@ for lat in sorted(results, key=int):
     print("  images by segment (all runs summed):")
     for seg, c in images[lat].items():
         ratio = c["decodedpx"] / c["targetpx"] if c["targetpx"] else 0
-        print(f"    {seg:18s} memory={c['memory']} disk={c['disk']} network={c['network']} cancelled={c['cancelled']} decodedpx/targetpx={ratio:.1f} process_ms_total={c['process_ms']:.0f}")
+        out = c["loaded_outpx"] / c["loaded_targetpx"] if c["loaded_targetpx"] else 0
+        print(f"    {seg:18s} memory={c['memory']} disk={c['disk']} network={c['network']} cancelled={c['cancelled']} decodedpx/targetpx={ratio:.1f} out/target(loaded)={out:.2f} decode_ms_total={c['decode_ms']:.0f} process_ms_total={c['process_ms']:.0f}")
     for m, v in sorted(process_ms[lat].items()):
         print(f"  {m:45s} {stats(v)}")

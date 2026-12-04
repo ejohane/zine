@@ -477,6 +477,7 @@ private struct NextHomePage: View, Equatable {
         // A fresh copy that differs from the one shown (the cached page refreshed, a finished card
         // gone) moves into place briefly instead of jumping. Ids are stable, so nothing is re-made.
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: store.layoutRevision)
+        .nextHomePicturePrefetch(store.filter, elements: elements, layout: layout)
         .onAppear {
             // `-next-perf-log`: this page's first cards are drawn.
             let filter = store.filter

@@ -1,3 +1,4 @@
+import Nuke
 import SwiftUI
 
 // Native item cards for screens on the new API, after `packages/next-ui` (ItemCard, cards.css) and
@@ -70,6 +71,8 @@ struct NextCardView: View {
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint("Opens the original")
         .modifier(NextCardZoomSource(id: sourceID, namespace: transition))
+        // Pictures further down the page start decoding as this card comes into view.
+        .onAppear { [sourceID] in AppImagePrefetchQueue.shared.shown(page: "\(sourceID.page)", key: sourceID) }
     }
 
     var height: CGFloat {
@@ -133,7 +136,6 @@ struct NextCardView: View {
         }
     }
 
-    private var avatar: CGFloat { size == .tile ? 24 : 18 }
     private var footerHeight: CGFloat { size == .tile ? 28 : 26 }
     private var gap: CGFloat { size == .tile ? 10 : 12 }
 
@@ -151,7 +153,9 @@ struct NextCardView: View {
     private func stacked(stage: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if hasStage {
-                NextCardStage(item: item, scale: scale, radius: size == .tile ? 12 : 14)
+                NextCardStage(
+                    item: item, scale: scale, radius: size == .tile ? 12 : 14,
+                    size: CGSize(width: width, height: stage))
                     .frame(width: width, height: stage)
                     .padding(.bottom, gap * scale)
             }
@@ -176,7 +180,7 @@ struct NextCardView: View {
 
     /// A compact row: picture beside text, the footer across the whole width under both.
     private var rowContent: some View {
-        let rowHeight = (84 - 26) * scale
+        let rowHeight = NextCardPictures.rowHeight(scale: scale)
         let plays = item.kind == .video || item.kind == .podcast
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 14 * scale) {
@@ -202,11 +206,11 @@ struct NextCardView: View {
 
     @ViewBuilder private func thumb(height: CGFloat) -> some View {
         if let url = item.pictureURL {
-            let thumbWidth = item.kind == .video ? height * 16 / 9 : height
-            CachedRemoteImage(url: url, targetSize: CGSize(width: thumbWidth, height: height)) {
+            let thumb = NextCardPictures.rowThumb(item, height: height)
+            CachedRemoteImage(url: url, targetSize: thumb) {
                 Ember.line
             }
-            .frame(width: thumbWidth, height: height)
+            .frame(width: thumb.width, height: thumb.height)
             .clipShape(.rect(cornerRadius: ZineNextTokens.Radius.thumb * scale))
         }
     }
@@ -221,7 +225,7 @@ struct NextCardView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, (size == .row ? 2 : 6) * scale)
         }
-        NextCreatorLine(creator: item.creator, avatar: avatar, scale: scale)
+        NextCreatorLine(creator: item.creator, avatar: NextCardPictures.avatar(size), scale: scale)
     }
 
     @ViewBuilder private var postBody: some View {
@@ -233,7 +237,7 @@ struct NextCardView: View {
             fill(text, style: style, muted: false, top: gap)
                 .frame(maxHeight: size == .tile ? 3 * style.line * scale : 5 * style.line * scale, alignment: .top)
                 .layoutPriority(1)
-            CachedRemoteImage(url: url, targetSize: CGSize(width: width, height: width), contentMode: .fit) {
+            CachedRemoteImage(url: url, targetSize: NextCardPictures.postPicture(width: width), contentMode: .fit) {
                 Ember.line
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -279,35 +283,36 @@ private struct NextCardStage: View {
     let item: NextCardItem
     let scale: CGFloat
     let radius: CGFloat
+    /// The stage's size in points; the pictures are decoded for it (`NextCardPictures.stage`).
+    let size: CGSize
 
     var body: some View {
-        GeometryReader { proxy in
-            let size = proxy.size
-            ZStack {
-                Ember.line
-                if let url = item.pictureURL {
-                    if item.kind == .podcast {
-                        CachedRemoteImage(url: url, targetSize: size) { Color.clear }
-                            .frame(width: size.width * 1.4, height: size.height * 1.4)
-                            .blur(radius: 18 * scale)
-                            .brightness(-0.3)
-                        CachedRemoteImage(url: url, targetSize: CGSize(width: size.height, height: size.height)) {
-                            Color.clear
-                        }
-                        .frame(width: size.height, height: size.height)
-                    } else {
-                        CachedRemoteImage(url: url, targetSize: size) { Color.clear }
-                            .frame(width: size.width, height: size.height)
+        ZStack {
+            Ember.line
+            if let url = item.pictureURL {
+                if item.kind == .podcast {
+                    // One decode for both: the blurred backdrop is the cover, enlarged.
+                    let cover = NextCardPictures.podcastCover(stage: size)
+                    CachedRemoteImage(url: url, targetSize: cover) { Color.clear }
+                        .frame(width: size.width * 1.4, height: size.height * 1.4)
+                        .blur(radius: 18 * scale)
+                        .brightness(-0.3)
+                    CachedRemoteImage(url: url, targetSize: cover) {
+                        Color.clear
                     }
+                    .frame(width: cover.width, height: cover.height)
                 } else {
-                    Text(item.creator.name.prefix(1).uppercased())
-                        .font(.system(size: 34 * scale, weight: .bold))
-                        .foregroundStyle(Ember.muted)
+                    CachedRemoteImage(url: url, targetSize: size) { Color.clear }
+                        .frame(width: size.width, height: size.height)
                 }
+            } else {
+                Text(item.creator.name.prefix(1).uppercased())
+                    .font(.system(size: 34 * scale, weight: .bold))
+                    .foregroundStyle(Ember.muted)
             }
-            .frame(width: size.width, height: size.height)
-            .clipped()
         }
+        .frame(width: size.width, height: size.height)
+        .clipped()
         .clipShape(.rect(cornerRadius: radius * scale))
         .accessibilityHidden(true)
     }
@@ -367,5 +372,60 @@ private struct NextCardZoomSource: ViewModifier {
 private struct NextCardButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+/// The pictures a card draws and the sizes it draws them at, in points. The card's views and
+/// Home's prefetch (`NextHomePicturePrefetch`) both read them, so a prefetched picture is the
+/// one the card asks for.
+enum NextCardPictures {
+    static func rowHeight(scale: CGFloat) -> CGFloat { (84 - 26) * scale }
+
+    /// A list row's thumbnail: 16:9 for a video, square otherwise.
+    static func rowThumb(_ item: NextCardItem, height: CGFloat) -> CGSize {
+        CGSize(width: item.kind == .video ? height * 16 / 9 : height, height: height)
+    }
+
+    /// A podcast's cover on its stage: a square as tall as the stage.
+    static func podcastCover(stage: CGSize) -> CGSize {
+        CGSize(width: stage.height, height: stage.height)
+    }
+
+    /// A post's own picture, fitted whole in a square as wide as the card.
+    static func postPicture(width: CGFloat) -> CGSize { CGSize(width: width, height: width) }
+
+    /// The creator's picture, in designed units.
+    static func avatar(_ size: NextCardSize) -> CGFloat { size == .tile ? 24 : 18 }
+
+    /// The picture area of a large card or tile, or nil when the card has none.
+    static func stage(_ item: NextCardItem, size: NextCardSize, width: CGFloat) -> CGSize? {
+        switch size {
+        case let .large(stage): item.kind != .post && item.hasPicture ? CGSize(width: width, height: stage) : nil
+        case .tile: item.kind != .post ? CGSize(width: width, height: width * 9 / 16) : nil
+        case .row: nil
+        }
+    }
+
+    /// Every request a card makes for its pictures, at `displayScale`.
+    @MainActor static func requests(
+        _ item: NextCardItem, size: NextCardSize, scale: CGFloat, width: CGFloat, displayScale: CGFloat
+    ) -> [ImageRequest] {
+        var wanted: [(URL, CGSize, AppImageSizing.Fit)] = []
+        if let url = item.pictureURL {
+            if let stage = stage(item, size: size, width: width) {
+                wanted.append((url, item.kind == .podcast ? podcastCover(stage: stage) : stage, .fill))
+            } else if size == .row {
+                wanted.append((url, rowThumb(item, height: rowHeight(scale: scale)), .fill))
+            } else if item.kind == .post {
+                wanted.append((url, postPicture(width: width), .fit))
+            }
+        }
+        if let avatar = item.creator.avatarURL {
+            let side = Self.avatar(size) * scale
+            wanted.append((avatar, CGSize(width: side, height: side), .fill))
+        }
+        return wanted.compactMap { url, points, fit in
+            AppImagePipeline.request(for: url, points: points, fit: fit, scale: displayScale, priority: .low)
+        }
     }
 }

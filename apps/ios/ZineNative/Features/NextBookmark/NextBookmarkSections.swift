@@ -629,9 +629,11 @@ struct NextBookmarkAvatar: View {
     let url: URL
     let size: CGFloat
     let palette: NextBookmarkPalette
+    /// Times the picture under `-next-perf-log` (`CachedRemoteImage.perfName`).
+    var perfName: String? = nil
 
     var body: some View {
-        CachedRemoteImage(url: url, targetSize: CGSize(width: size, height: size)) {
+        CachedRemoteImage(url: url, targetSize: CGSize(width: size, height: size), perfName: perfName) {
             palette.bubble
         }
         .frame(width: size, height: size)

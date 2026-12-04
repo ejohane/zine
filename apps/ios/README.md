@@ -162,6 +162,7 @@ to stdout and the unified log, and counts main-thread hitches
 | `api`                                      | one `/v1` request: path, status, bytes, `token` wait, `dup=inflight/recent/no`                      |
 | `visit.requests`                           | `/v1` requests (and duplicates) made while a screen was shown                                       |
 | `image`, `image.process`, `image.decode`   | one picture: `cache=memory/disk/network`, total ms, target vs output pixels; the resize; the decode |
+| `bookmark.hero.picture.first` / `.full`    | tap → artwork appears (`shown=picture/standin/placeholder`) / at its own size; also `hero.avatar`   |
 | `home.elements`, `bookmark.layout`         | each computation of Home's page elements / the bookmark page's layout                               |
 | `hitch`, `hitches`                         | a frame gap over 50 ms; per driver step, count and worst gap of gaps over 1.5 frames                |
 

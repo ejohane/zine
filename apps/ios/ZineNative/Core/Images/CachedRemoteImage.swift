@@ -3,12 +3,21 @@ import NukeUI
 import SwiftUI
 import UIKit
 
+/// A remote picture, decoded at the size it is drawn (`AppImagePipeline.request`). In its first
+/// frame it draws the picture from memory if it is there, or another size of the same picture
+/// that is (the card's picture under the bookmark page's larger one), or the placeholder; a
+/// larger size replaces a stand-in in place, with no fade. `.fill` crops to the view's frame.
 struct CachedRemoteImage<Placeholder: View>: View {
     let url: URL?
     let targetSize: CGSize
     let contentMode: SwiftUI.ContentMode
     let onImageLoaded: (@MainActor @Sendable (UIImage) -> Void)?
+    /// Under `-next-perf-log`, logs `<name>.first` (what the view drew when it appeared: the
+    /// picture, a stand-in or the placeholder) and `<name>.full` (the picture drawn), each timed
+    /// from the last card tap.
+    let perfName: String?
     @ViewBuilder let placeholder: () -> Placeholder
+    @Environment(\.displayScale) private var displayScale
     /// Timing under `-next-perf-log` (`NEXTPERF image`); does nothing otherwise.
     @State private var perf = NextPerfImageLoad()
 
@@ -17,48 +26,62 @@ struct CachedRemoteImage<Placeholder: View>: View {
         targetSize: CGSize,
         contentMode: SwiftUI.ContentMode = .fill,
         onImageLoaded: (@MainActor @Sendable (UIImage) -> Void)? = nil,
+        perfName: String? = nil,
         @ViewBuilder placeholder: @escaping () -> Placeholder
     ) {
         self.url = url
         self.targetSize = targetSize
         self.contentMode = contentMode
         self.onImageLoaded = onImageLoaded
+        self.perfName = perfName
         self.placeholder = placeholder
     }
 
     var body: some View {
+        let request = url.flatMap {
+            AppImagePipeline.request(
+                for: $0, points: targetSize, fit: contentMode == .fill ? .fill : .fit, scale: displayScale)
+        }
         LazyImage(request: request) { state in
             if let image = state.image {
-                image
-                    .resizable()
-                    .aspectRatio(contentMode: contentMode)
+                picture(image)
+            } else if let request, let early = AppImagePipeline.memoryImage(for: request) {
+                picture(Image(uiImage: early.image))
             } else {
                 placeholder()
             }
         }
         .pipeline(AppImagePipeline.shared)
         .onStart { [perf] _ in perf.started() }
-        .onCompletion { [perf, targetSize] result in
-            perf.finished(result, targetSize: targetSize)
+        .onCompletion { [perf, targetSize, perfName] result in
+            perf.finished(result, targetSize: targetSize, name: perfName)
             guard case let .success(response) = result else { return }
             onImageLoaded?(response.image)
         }
+        .onAppear { [perf, perfName] in
+            guard let request else { return }
+            AppImagePipeline.record(request)
+            if let perfName { perf.appeared(name: perfName, request: request) }
+        }
         .onDisappear(perform: { [perf] in perf.disappeared() })
+        // LazyImage reloads when its URL changes, not its decode size: a new size is a new view.
+        .id(request.map { RequestIdentity(url: $0.url, thumbnail: $0.thumbnail) })
     }
 
-    private var request: ImageRequest? {
-        guard let url else { return nil }
-        let resize = ImageProcessors.Resize(
-            size: targetSize,
-            unit: .points,
-            contentMode: contentMode == .fill ? .aspectFill : .aspectFit,
-            crop: contentMode == .fill
-        )
-        return ImageRequest(
-            url: url,
-            processors: [NextPerf.isLogging ? NextPerfTimedProcessor(base: resize) : resize]
-        )
+    @ViewBuilder private func picture(_ image: Image) -> some View {
+        if contentMode == .fill {
+            Color.clear
+                .overlay { image.resizable().scaledToFill() }
+                .clipped()
+        } else {
+            image.resizable().scaledToFit()
+        }
     }
+}
+
+private struct RequestIdentity: Hashable {
+    var url: URL?
+    var thumbnail: ImageRequest.ThumbnailOptions?
 }
 
 /// One image view's load, for `-next-perf-log`: whether it came from memory, disk or the network,
@@ -74,8 +97,23 @@ final class NextPerfImageLoad {
         start = NextPerf.now()
     }
 
-    func finished(_ result: Result<ImageResponse, Error>, targetSize: CGSize) {
+    /// What a view timed with `perfName` drew when it appeared, from the last card tap.
+    func appeared(name: String, request: ImageRequest) {
         guard NextPerf.isLogging else { return }
+        let shown = switch AppImagePipeline.memoryImage(for: request)?.exact {
+        case true?: "picture"
+        case false?: "standin"
+        case nil: "placeholder"
+        }
+        NextPerf.event(
+            "\(name).first", ms: NextPerf.elapsed(since: "bookmark.open.shell") ?? -1, detail: "shown=\(shown)")
+    }
+
+    func finished(_ result: Result<ImageResponse, Error>, targetSize: CGSize, name: String? = nil) {
+        guard NextPerf.isLogging else { return }
+        if let name, case .success = result {
+            NextPerf.event("\(name).full", ms: NextPerf.elapsed(since: "bookmark.open.shell") ?? -1)
+        }
         let began = start
         start = nil
         let ms = began.map { NextPerf.now() - $0 } ?? 0
@@ -105,24 +143,5 @@ final class NextPerfImageLoad {
         start = nil
         NextPerf.event("image.cancelled", ms: NextPerf.now() - began)
         NextPerf.imageFinished()
-    }
-}
-
-/// The resize, timed under `-next-perf-log` (`NEXTPERF image.process`): with Nuke's default
-/// decoder this is where a picture's pixels are actually decoded and scaled down. Same identifiers
-/// as the resize it wraps, so cache keys do not change.
-struct NextPerfTimedProcessor: ImageProcessing {
-    let base: ImageProcessors.Resize
-
-    var identifier: String { base.identifier }
-    var hashableIdentifier: AnyHashable { base.hashableIdentifier }
-
-    func process(_ image: PlatformImage) -> PlatformImage? {
-        let start = NextPerf.now()
-        let output = base.process(image)
-        let input = "\(image.cgImage?.width ?? 0)x\(image.cgImage?.height ?? 0)"
-        let made = output.map { "\($0.cgImage?.width ?? 0)x\($0.cgImage?.height ?? 0)" } ?? "nil"
-        NextPerf.event("image.process", ms: NextPerf.now() - start, detail: "in=\(input) out=\(made)")
-        return output
     }
 }

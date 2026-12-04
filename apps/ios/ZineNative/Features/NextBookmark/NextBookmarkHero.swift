@@ -104,7 +104,9 @@ struct NextBookmarkHero: View {
     private func creatorLine(_ creator: String) -> some View {
         HStack(spacing: 8) {
             if let avatar = NextBookmarkView.https(item.content.creatorImageUrl) {
-                NextBookmarkAvatar(url: avatar, size: NextBookmarkTitleScale.creatorAvatarSize, palette: palette)
+                NextBookmarkAvatar(
+                    url: avatar, size: NextBookmarkTitleScale.creatorAvatarSize, palette: palette,
+                    perfName: "bookmark.hero.avatar")
             }
             Text(creator)
                 .font(.system(size: NextBookmarkTitleScale.creatorSize, weight: .regular))
@@ -190,7 +192,11 @@ struct NextBookmarkArtwork: View {
     let palette: NextBookmarkPalette
 
     var body: some View {
-        let picture = CachedRemoteImage(url: url, targetSize: size) { palette.bubble }
+        // From Home, the card's picture is in memory: it stands in, in the first frame of the
+        // zoom, until this larger size is decoded (`CachedRemoteImage`).
+        let picture = CachedRemoteImage(url: url, targetSize: size, perfName: "bookmark.hero.picture") {
+            palette.bubble
+        }
             .frame(width: size.width, height: size.height)
             .clipped()
         Group {
