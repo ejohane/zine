@@ -246,8 +246,9 @@ async function saveOnce(env: Env, principal: Principal, input: SaveInput, key?: 
   }
 }
 
-interface ContributionRow {
+export interface ContributionRow {
   id: string;
+  content_id: string;
   field: string;
   value_json: string | null;
   artifact_key: string | null;
@@ -269,6 +270,44 @@ export async function visibleContributions(env: Env, owner: string, contentId: s
     owner,
     owner
   );
+}
+
+/**
+ * The content fields an owner is shown, from visible contributions in `visibleContributions`
+ * order: the first contribution per field wins. Large fields load only when included.
+ */
+export async function shownFields(
+  env: Env,
+  content: { platform: string; canonical_url: string },
+  contributions: ContributionRow[],
+  include: readonly string[]
+) {
+  const creatorImage = await shownCreatorImage(env, content, contributions);
+  const fields: Record<string, unknown> = {};
+  const large = new Set(['transcript', 'article', 'thread', 'raw', 'members', 'structuredData']);
+  const selected: Record<
+    string,
+    { contributionId: string | null; category: string; provenance: unknown }
+  > = {};
+  for (const contribution of contributions) {
+    if (Object.hasOwn(selected, contribution.field)) continue;
+    selected[contribution.field] = {
+      contributionId: contribution.id,
+      category: contribution.category,
+      provenance: JSON.parse(contribution.provenance_json),
+    };
+    if (large.has(contribution.field) && !include.includes(contribution.field)) continue;
+    if (contribution.value_json) fields[contribution.field] = JSON.parse(contribution.value_json);
+    else if (contribution.artifact_key) {
+      const object = await env.ARTIFACTS.get(contribution.artifact_key);
+      if (object) fields[contribution.field] = await object.json();
+    }
+  }
+  if (creatorImage) {
+    fields.creatorImageUrl = creatorImage.value;
+    selected.creatorImageUrl = creatorImage.selection;
+  }
+  return { fields, selected };
 }
 
 export async function getItem(env: Env, owner: string, itemId: string, include: string[] = []) {
@@ -330,31 +369,7 @@ async function getCanonicalItem(env: Env, owner: string, itemId: string, include
     ),
   ]);
   const [contributions, context, tags, collections, progress, components, occurrences] = results;
-  const creatorImage = await shownCreatorImage(env, content, contributions);
-  const fields: Record<string, unknown> = {};
-  const large = new Set(['transcript', 'article', 'thread', 'raw', 'members', 'structuredData']);
-  const selected: Record<
-    string,
-    { contributionId: string | null; category: string; provenance: unknown }
-  > = {};
-  for (const contribution of contributions) {
-    if (Object.hasOwn(selected, contribution.field)) continue;
-    selected[contribution.field] = {
-      contributionId: contribution.id,
-      category: contribution.category,
-      provenance: JSON.parse(contribution.provenance_json),
-    };
-    if (large.has(contribution.field) && !include.includes(contribution.field)) continue;
-    if (contribution.value_json) fields[contribution.field] = JSON.parse(contribution.value_json);
-    else if (contribution.artifact_key) {
-      const object = await env.ARTIFACTS.get(contribution.artifact_key);
-      if (object) fields[contribution.field] = await object.json();
-    }
-  }
-  if (creatorImage) {
-    fields.creatorImageUrl = creatorImage.value;
-    selected.creatorImageUrl = creatorImage.selection;
-  }
+  const { fields, selected } = await shownFields(env, content, contributions, include);
   return {
     id: itemId,
     status: personal.status,

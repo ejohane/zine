@@ -540,3 +540,40 @@ checks, so the new kind does not break either. Not verified: a deployed Worker
 or a client rendering the rail. Renamed afterwards: the `missed` section's title
 is now "The ones that got away" and the `resume` section's "Jump back in" is now
 "Recently opened"; section ids and kinds are unchanged.
+
+Update 2026-12-04: collections carry a backlog, so finishing cards no longer
+empties Home. Owner request: a finished item must leave Home and something else
+take its place. A collection holds 2–20 ordered ids (an edition at most 120
+unique ids, still 12 collections; stored 2–8-id editions parse unchanged) and
+shows its first four eligible ids not shown above; collection sections gain an
+optional `backlog` count. The 30-card cap is gone: Recently opened shows up to
+6 (was 3), Just saved 5, collections 12 × 4, the rail 10, and the rail never
+takes an edition id, backlog included. See [Personal Home](usage.md#personal-home).
+Cost: a Home read now runs four or five independent statements, one
+eligibility statement over every candidate id (live, edition and rail; at most
+6 + 5 + 120 + 10 ids), one batched contributions statement for the shown cards,
+and per shown card at most two creator-image lookups plus R2 reads for an
+article or thread artifact. Worst case 69 cards: about 145 D1 statements and
+138 R2 reads, where the previous path ran `getItem` (about 10–12 statements)
+per hydrated id. Backlog ids are checked, never loaded. The eligibility
+statement and the publish check drive from the id list with `CROSS JOIN`;
+`EXPLAIN QUERY PLAN` (local SQLite, all migrations) shows a
+`personal_items_owner_id_id` point lookup per id instead of the previous
+owner/status range scan. Behaviour change: an id that became an identity alias
+after publication now drops out of its collection instead of showing its
+canonical item. Deleting a save still removes every collection that lists it
+(privacy rule in `deleteItem`), so with large backlogs one deletion can remove a
+whole collection. `scripts/home-preview.ts` now asks for 4–12 ids per collection
+and a wider pool (100 recent saves, 8 hybrid queries); untested against the
+model. Checks: see the commit. Not verified: a deployed Worker or a client
+showing `backlog`.
+
+Next: daily editions. Generation still runs on demand from the preview CLI.
+Automating it would need a scheduled trigger in `wrangler.jsonc` (or an
+external scheduled job), a model credential available to the Worker or that
+job, server-side candidate gathering equivalent to `scripts/home-preview.ts`
+(recent eligible saves, hybrid-search neighbours, bounded text), output
+validated by `homeDraftSchema` and the shortlist check, and publication through
+the same compare-and-swap `PUT /v1/home/edition` path. Any failure (model,
+validation or a 409) must leave the previous edition in place and be recorded
+for diagnosis, not retried in a loop.

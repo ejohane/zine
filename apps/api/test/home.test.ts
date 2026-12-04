@@ -1,12 +1,20 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runtimeHarness } from '../scripts/runtime-harness';
-import { missedOrder, type getHome } from '../src/home';
+import { contribute } from '../src/enrichment';
+import { getHome, homeCard, homeDraftSchema, missedOrder } from '../src/home';
+import { getItem } from '../src/items';
 import { responseContract } from '../src/openapi';
+import type { Env } from '../src/types';
 
 describe('personal Home editorial', () => {
   let runtime: Awaited<ReturnType<typeof runtimeHarness>>;
+  let env: Env;
   beforeAll(async () => {
     runtime = await runtimeHarness();
+    env = {
+      DB: runtime.db,
+      ARTIFACTS: await runtime.mf.getR2Bucket('ARTIFACTS'),
+    } as unknown as Env;
   });
   afterAll(async () => runtime?.close());
 
@@ -131,14 +139,15 @@ describe('personal Home editorial', () => {
     expect(new Set(shown).size).toBe(shown.length);
   });
 
-  it('caps the rail at ten outside the feed budget and omits it under three', async () => {
+  it('has no feed cap: twelve collections of four sit beside full live sections and the rail', async () => {
     const token = await runtime.token('missed-full');
-    const started = await saveAged(token, 'full-started', [50, 51, 52]);
+    const owner = 'missed-full';
+    const started = await saveAged(token, 'full-started', [50, 51, 52, 53, 54, 55, 56]);
     await saveAged(token, 'full-fresh', [1, 2, 3, 4, 5, 6, 7, 8]);
     const editorial = await saveAged(
       token,
       'full-editorial',
-      Array.from({ length: 24 }, (_, index) => 10 + index)
+      Array.from({ length: 72 }, (_, index) => 10 + index / 10)
     );
     const old = await saveAged(
       token,
@@ -146,21 +155,95 @@ describe('personal Home editorial', () => {
       Array.from({ length: 14 }, (_, index) => 200 + index)
     );
     for (const itemId of started) await progress(token, itemId, { position: 30, unit: 'seconds' });
+    // Cards carry real contributions; articles are stored as R2 artifacts. editorial[5] waits in
+    // its collection's backlog.
+    const principal = { userId: owner, contributor: 'home-test' };
+    const provenance = { method: 'home-test', inputContributionIds: [] };
+    for (const itemId of [editorial[0], editorial[5], editorial[6]]) {
+      await contribute(env, principal, itemId, {
+        field: 'title',
+        value: `Title for ${itemId}`,
+        category: 'source',
+        provenance,
+      });
+      await contribute(env, principal, itemId, {
+        field: 'article',
+        value: { text: 'A retained paragraph of article text. '.repeat(80) },
+        category: 'source',
+        provenance,
+      });
+    }
     const draft = {
       leadBeforeRecent: false,
       collections: Array.from({ length: 12 }, (_, index) => ({
-        title: `Pair ${index + 1}`,
-        itemIds: editorial.slice(index * 2, index * 2 + 2),
+        title: `Set ${index + 1}`,
+        itemIds: editorial.slice(index * 6, index * 6 + 6),
       })),
     };
     const home = (await call(token, '/home/preview', 'POST', draft)).body;
-    const feed = home.sections.filter((section: Section) => section.kind !== 'missed');
-    expect(feed.flatMap((section: Section) => section.cards)).toHaveLength(30);
-    expect(feed.filter((section: Section) => section.kind === 'collection')).toHaveLength(11);
+    expect(responseContract('GET', '/v1/home', 200)?.safeParse(home).success).toBe(true);
+    expect(home.sections.map(({ kind }: Section) => kind)).toEqual([
+      'resume',
+      'recent',
+      ...Array(12).fill('collection'),
+      'missed',
+    ]);
+    const cardsOf = (kind: string) =>
+      home.sections.filter((section: Section) => section.kind === kind);
+    expect(cardsOf('resume')[0].cards).toHaveLength(6);
+    expect(cardsOf('recent')[0].cards).toHaveLength(5);
+    cardsOf('collection').forEach((section: Section, index: number) => {
+      expect(ids(section.cards)).toEqual(editorial.slice(index * 6, index * 6 + 4));
+      expect(section.backlog).toBe(2);
+    });
     const rail = home.sections.at(-1)!;
-    expect(rail.kind).toBe('missed');
     expect(rail.cards).toHaveLength(10);
     expect(old).toEqual(expect.arrayContaining(ids(rail.cards)));
+    const shown = home.sections.flatMap((section: Section) => ids(section.cards));
+    expect(shown).toHaveLength(6 + 5 + 48 + 10);
+    expect(new Set(shown).size).toBe(shown.length);
+    for (const section of home.sections as Section[])
+      if (section.kind !== 'collection') expect(section).not.toHaveProperty('backlog');
+
+    // Read directly to count statements and storage reads, and to compare every card with the
+    // card built from the full item.
+    let statements = 0;
+    let objects = 0;
+    const counted = {
+      DB: new Proxy(env.DB, {
+        get(target, prop) {
+          if (prop === 'prepare') statements++;
+          const value = Reflect.get(target, prop);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      }),
+      ARTIFACTS: new Proxy(env.ARTIFACTS, {
+        get(target, prop) {
+          if (prop === 'get') objects++;
+          const value = Reflect.get(target, prop);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      }),
+    } as unknown as Env;
+    const direct = await getHome(counted, owner, draft);
+    const cards = direct.sections.flatMap((section) => section.cards);
+    expect(cards).toHaveLength(69);
+    // Four independent reads (a preview reads no stored edition), one eligibility read and one
+    // contributions read; none per card here, because no card has a creator record to look up.
+    // Only the two shown articles are read; backlog ids are never loaded.
+    expect(statements).toBe(6);
+    expect(objects).toBe(2);
+    expect(cards.find((card) => card.id === editorial[0])?.content).toMatchObject({
+      title: `Title for ${editorial[0]}`,
+      readMinutes: expect.any(Number),
+      preview: expect.stringContaining('A retained paragraph'),
+    });
+    const sampled = [
+      ...direct.sections.map((section) => section.cards[0]),
+      ...cards.filter((card) => [editorial[0], editorial[6]].includes(card.id)),
+    ];
+    for (const card of sampled)
+      expect(card).toEqual(homeCard(await getItem(env, owner, card.id, ['article', 'thread'])));
 
     const sparse = await runtime.token('missed-sparse');
     await saveAged(sparse, 'sparse-old', [200, 300]);
@@ -276,5 +359,263 @@ describe('personal Home editorial', () => {
       sections: [],
       counts: { saved: 0, inbox: 0, savedByType: {} },
     });
+  });
+
+  const collections = (body: FixtureBody) =>
+    body.sections.filter((section: Section) => section.kind === 'collection');
+  const section = (body: FixtureBody, kind: string) =>
+    body.sections.find((candidate: Section) => candidate.kind === kind);
+  async function read(token: string) {
+    const body = (await call(token, '/home')).body;
+    expect(responseContract('GET', '/v1/home', 200)?.safeParse(body).success).toBe(true);
+    const shown = body.sections.flatMap((candidate: Section) => ids(candidate.cards));
+    expect(new Set(shown).size).toBe(shown.length);
+    return body;
+  }
+
+  it('shows four cards per collection and moves its backlog up as cards are finished or removed', async () => {
+    const token = await runtime.token('backlog-owner');
+    await saveAged(token, 'backlog-fresh', [1, 2, 3, 4, 5]);
+    const deep = await saveAged(
+      token,
+      'backlog-deep',
+      Array.from({ length: 10 }, (_, index) => 10 + index)
+    );
+    const next = await saveAged(token, 'backlog-next', [30, 31, 32]);
+    const draft = {
+      leadBeforeRecent: false,
+      collections: [
+        { title: 'Deep', itemIds: deep },
+        { title: 'Next', itemIds: next },
+      ],
+    };
+    expect(
+      (await call(token, '/home/edition', 'PUT', { draft, expectedEditionId: null })).status
+    ).toBe(200);
+    let home = await read(token);
+    expect(collections(home).map(({ title, backlog }: Section) => [title, backlog])).toEqual([
+      ['Deep', 6],
+      ['Next', 0],
+    ]);
+    expect(ids(collections(home)[0].cards)).toEqual(deep.slice(0, 4));
+    const deepId = collections(home)[0].id;
+
+    // Finishing two shown cards: the other two keep their order and the backlog fills in.
+    await progress(token, deep[1], { completed: true });
+    await progress(token, deep[2], { completed: true });
+    home = await read(token);
+    expect(ids(collections(home)[0].cards)).toEqual([deep[0], deep[3], deep[4], deep[5]]);
+    expect(collections(home)[0].backlog).toBe(4);
+
+    // An archived card leaves the same way.
+    expect((await call(token, `/items/${deep[0]}`, 'PATCH', { archived: true })).status).toBe(200);
+    home = await read(token);
+    expect(ids(collections(home)[0].cards)).toEqual(deep.slice(3, 7));
+    expect(collections(home)[0]).toMatchObject({ id: deepId, backlog: 3 });
+
+    // One eligible id left: the collection is omitted and the next one moves up.
+    for (const itemId of deep.slice(3, 9)) await progress(token, itemId, { completed: true });
+    home = await read(token);
+    expect(collections(home).map(({ title }: Section) => title)).toEqual(['Next']);
+    expect(ids(collections(home)[0].cards)).toEqual(next);
+    expect(home.sections.flatMap((candidate: Section) => ids(candidate.cards))).not.toContain(
+      deep[9]
+    );
+
+    // Unarchiving brings it back with two cards. Deleting (unsaving) one of its ids removes the
+    // whole collection from the stored edition, backlog included: its title may reflect the
+    // deleted item's material.
+    expect((await call(token, `/items/${deep[0]}`, 'PATCH', { archived: false })).status).toBe(200);
+    home = await read(token);
+    expect(collections(home).map((candidate: Section) => ids(candidate.cards))).toEqual([
+      [deep[0], deep[9]],
+      next,
+    ]);
+    expect((await call(token, `/items/${deep[9]}`, 'DELETE')).status).toBe(204);
+    home = await read(token);
+    expect(collections(home).map(({ title }: Section) => title)).toEqual(['Next']);
+    expect(ids(home.sections.flatMap((candidate: Section) => candidate.cards))).not.toContain(
+      deep[0]
+    );
+  });
+
+  it('drops finished, archived and deleted cards from the live sections and the rail', async () => {
+    const token = await runtime.token('live-removal');
+    const owner = 'live-removal';
+    const fresh = await saveAged(token, 'live-fresh', [1, 2, 3, 4, 5, 6, 7, 8]);
+    const opened = await saveAged(
+      token,
+      'live-opened',
+      Array.from({ length: 9 }, (_, index) => 30 + index)
+    );
+    const old = await saveAged(
+      token,
+      'live-old',
+      Array.from({ length: 14 }, (_, index) => 200 + index)
+    );
+    for (const [index, itemId] of opened.entries()) {
+      await progress(token, itemId, { position: 0.2, unit: 'fraction' });
+      await runtime.db
+        .prepare('UPDATE progress SET updated_at=? WHERE item_id=?')
+        .bind(daysAgo(index), itemId)
+        .run();
+    }
+    let home = await read(token);
+    expect(home.sections.map(({ kind }: Section) => kind)).toEqual(['resume', 'recent', 'missed']);
+    expect(ids(section(home, 'resume')!.cards)).toEqual(opened.slice(0, 6));
+    expect(ids(section(home, 'recent')!.cards)).toEqual(fresh.slice(0, 5));
+    const today = new Date().toISOString().slice(0, 10);
+    let pool = old;
+    expect(ids(section(home, 'missed')!.cards)).toEqual(
+      missedOrder(owner, today, pool).slice(0, 10)
+    );
+
+    const actions: ((itemId: string) => Promise<void>)[] = [
+      (itemId) => progress(token, itemId, { completed: true }),
+      async (itemId) =>
+        expect((await call(token, `/items/${itemId}`, 'PATCH', { archived: true })).status).toBe(
+          200
+        ),
+      // Only inbox arrivals can be dismissed; a saved item is unsaved by deleting it.
+      async (itemId) => expect((await call(token, `/items/${itemId}`, 'DELETE')).status).toBe(204),
+    ];
+    for (const act of actions) {
+      const before = home;
+      const kinds = ['resume', 'recent', 'missed'];
+      const removed = kinds.map((kind) => section(before, kind)!.cards[1].id);
+      for (const itemId of removed) await act(itemId);
+      home = await read(token);
+      const shown = home.sections.flatMap((candidate: Section) => ids(candidate.cards));
+      for (const itemId of removed) expect(shown).not.toContain(itemId);
+      for (const kind of kinds) {
+        const kept = ids(section(before, kind)!.cards).filter((id) => !removed.includes(id));
+        const after = ids(section(home, kind)!.cards);
+        // Same size, the survivors in their order, the next candidate appended.
+        expect(after).toHaveLength(section(before, kind)!.cards.length);
+        expect(after.slice(0, kept.length)).toEqual(kept);
+      }
+      pool = pool.filter((itemId) => !removed.includes(itemId));
+      expect(ids(section(home, 'missed')!.cards)).toEqual(
+        missedOrder(owner, today, pool).slice(0, 10)
+      );
+    }
+  });
+
+  it('skips collection ids shown live and keeps every edition id out of the rail', async () => {
+    const token = await runtime.token('edition-dedupe');
+    const fresh = await saveAged(token, 'dedupe-fresh', [1, 2, 3, 4, 5]);
+    const [opened] = await saveAged(token, 'dedupe-opened', [40]);
+    await progress(token, opened, { position: 0.5, unit: 'fraction' });
+    const picks = await saveAged(token, 'dedupe-picks', [10, 11, 12, 13, 14]);
+    const old = await saveAged(
+      token,
+      'dedupe-old',
+      Array.from({ length: 6 }, (_, index) => 200 + index)
+    );
+    const draft = {
+      leadBeforeRecent: false,
+      collections: [
+        {
+          title: 'Mixed',
+          itemIds: [fresh[0], picks[0], opened, picks[1], picks[2], picks[3], old[0], old[1]],
+        },
+      ],
+    };
+    expect(
+      (await call(token, '/home/edition', 'PUT', { draft, expectedEditionId: null })).status
+    ).toBe(200);
+    const home = await read(token);
+    expect(ids(section(home, 'resume')!.cards)).toEqual([opened]);
+    expect(ids(section(home, 'recent')!.cards)).toContain(fresh[0]);
+    expect(collections(home)[0]).toMatchObject({ backlog: 2 });
+    expect(ids(collections(home)[0].cards)).toEqual(picks.slice(0, 4));
+    // old[0] and old[1] wait in the backlog, so the rail does not burn them.
+    expect(new Set(ids(section(home, 'missed')!.cards))).toEqual(new Set(old.slice(2)));
+  });
+
+  it('renders a stored edition from before backlogs with four cards per collection', async () => {
+    const token = await runtime.token('stored-edition');
+    await saveAged(token, 'stored-fresh', [1, 2, 3, 4, 5]);
+    const picks = await saveAged(
+      token,
+      'stored-picks',
+      Array.from({ length: 10 }, (_, index) => 10 + index)
+    );
+    const stored = {
+      leadBeforeRecent: true,
+      collections: [
+        { title: 'Eight', itemIds: picks.slice(0, 8) },
+        { title: 'Two', itemIds: picks.slice(8) },
+      ],
+    };
+    await runtime.db
+      .prepare('INSERT INTO home_editions(owner_id,id,generated_at,sections_json) VALUES(?,?,?,?)')
+      .bind('stored-edition', 'hed_stored', '2026-11-01T00:00:00.000Z', JSON.stringify(stored))
+      .run();
+    const home = await read(token);
+    expect(home.sections.map(({ kind }: Section) => kind)).toEqual([
+      'collection',
+      'recent',
+      'collection',
+    ]);
+    expect(
+      collections(home).map((candidate: Section) => [ids(candidate.cards), candidate.backlog])
+    ).toEqual([
+      [picks.slice(0, 4), 4],
+      [picks.slice(8), 0],
+    ]);
+  });
+
+  it('limits a draft to twenty ids per collection and 120 unique ids per edition', async () => {
+    const fake = (start: number, count: number) =>
+      Array.from(
+        { length: count },
+        (_, index) => `itm_${(start + index).toString(16).padStart(8, '0')}`
+      );
+    const draft = (...sizes: number[]) => {
+      let next = 0;
+      return {
+        leadBeforeRecent: false,
+        collections: sizes.map((size, index) => {
+          next += size;
+          return { title: `C${index}`, itemIds: fake(next - size, size) };
+        }),
+      };
+    };
+    const valid = (value: unknown) => homeDraftSchema.safeParse(value).success;
+    expect(valid(draft(20))).toBe(true);
+    expect(valid(draft(21))).toBe(false);
+    expect(valid(draft(20, 20, 20, 20, 20, 20))).toBe(true);
+    expect(valid(draft(20, 20, 20, 20, 20, 19, 2))).toBe(false);
+    expect(valid(draft(...Array(13).fill(2)))).toBe(false);
+    expect(valid(draft(1))).toBe(false);
+    const duplicated = draft(3, 3);
+    duplicated.collections[1].itemIds[2] = duplicated.collections[0].itemIds[0];
+    expect(valid(duplicated)).toBe(false);
+
+    const token = await runtime.token('draft-limits');
+    expect((await call(token, '/home/preview', 'POST', draft(21))).status).toBe(422);
+    expect((await call(token, '/home/preview', 'POST', draft(20, 20, 20, 20, 20, 20))).status).toBe(
+      200
+    );
+    const saves = await saveAged(
+      token,
+      'limits',
+      Array.from({ length: 20 }, (_, index) => 10 + index)
+    );
+    const full = { leadBeforeRecent: false, collections: [{ title: 'Twenty', itemIds: saves }] };
+    await progress(token, saves[19], { completed: true });
+    expect(
+      await call(token, '/home/edition', 'PUT', { draft: full, expectedEditionId: null })
+    ).toMatchObject({ status: 409, body: { error: { code: 'home_edition_changed' } } });
+    full.collections[0].itemIds = saves.slice(0, 19);
+    expect(
+      (await call(token, '/home/edition', 'PUT', { draft: full, expectedEditionId: null })).status
+    ).toBe(200);
+    // Just saved shows the five newest; the collection shows the next four and holds ten.
+    const home = await read(token);
+    expect(ids(section(home, 'recent')!.cards)).toEqual(saves.slice(0, 5));
+    expect(ids(collections(home)[0].cards)).toEqual(saves.slice(5, 9));
+    expect(collections(home)[0].backlog).toBe(10);
   });
 });

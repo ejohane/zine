@@ -1,6 +1,6 @@
 import { z } from 'zod4';
 import { ApiError, all, id, now, operationGeneration, stmt } from './lib';
-import { getItem } from './items';
+import { shownFields, type ContributionRow, type getItem } from './items';
 import { filterSchema, filterSql } from './query';
 import type { Env } from './types';
 
@@ -10,6 +10,15 @@ export const homeFilters = filterSchema.parse({
   completed: false,
   types: ['article', 'podcast_episode', 'video', 'post'],
 });
+
+/** Ids one collection may hold: the cards it shows first, then its backlog, in order. */
+export const HOME_COLLECTION_IDS = 20;
+/** Unique ids one edition may hold across all its collections. */
+export const HOME_EDITION_IDS = 120;
+/** Cards one collection shows; later eligible ids wait as its backlog. */
+export const HOME_COLLECTION_CARDS = 4;
+export const HOME_RESUME_CARDS = 6;
+export const HOME_RECENT_CARDS = 5;
 
 export const homeDraftSchema = z
   .object({
@@ -22,17 +31,17 @@ export const homeDraftSchema = z
             itemIds: z
               .array(z.string().regex(/^itm_[a-f0-9]+$/))
               .min(2)
-              .max(8),
+              .max(HOME_COLLECTION_IDS),
           })
           .strict()
       )
       .max(12),
   })
   .strict()
-  .refine(({ collections }) => {
-    const ids = collections.flatMap((collection) => collection.itemIds);
-    return ids.length <= 24 && new Set(ids).size === ids.length;
-  }, 'An edition can contain at most 24 unique editorial cards');
+  .refine((draft) => {
+    const ids = draft.collections.flatMap((collection) => collection.itemIds);
+    return ids.length <= HOME_EDITION_IDS && new Set(ids).size === ids.length;
+  }, `An edition can contain at most ${HOME_EDITION_IDS} unique item ids`);
 
 export const homePublishSchema = z
   .object({
@@ -44,6 +53,7 @@ export const homePublishSchema = z
 export type HomeDraft = z.infer<typeof homeDraftSchema>;
 export type HomeCard = ReturnType<typeof homeCard>;
 type Item = Awaited<ReturnType<typeof getItem>>;
+type CardSource = Pick<Item, 'id' | 'savedAt' | 'progress' | 'content'>;
 type Edition = { id: string; generatedAt: string; draft: HomeDraft };
 
 type Post = { id?: string; text?: string; author_id?: string };
@@ -104,7 +114,7 @@ function threadParts(thread: Thread | undefined) {
   return { text: run.map((post) => post.text).join('\n\n'), count: run.length };
 }
 
-export function homeCard(item: Item) {
+export function homeCard(item: CardSource) {
   const { id, savedAt, progress, content } = item;
   const {
     url,
@@ -176,42 +186,69 @@ export function missedOrder(owner: string, day: string, ids: readonly string[]) 
     .map(({ itemId }) => itemId);
 }
 
-export function assembleHome(
+type SectionKind = 'resume' | 'recent' | 'collection' | 'missed';
+/** A section's ids before any card is loaded; `backlog` only on collections. */
+export type PlannedSection = {
+  id: string;
+  kind: SectionKind;
+  title: string;
+  itemIds: string[];
+  backlog?: number;
+};
+
+/**
+ * Which ids each feed section shows, decided from ids alone so only shown cards are loaded.
+ * Live ids come from queries that already apply the Home rules; `eligible` holds the edition ids
+ * that currently meet them. Sections fill in order and an id
+ * is shown once: Recently opened, then Just saved, then each collection. A collection shows its
+ * first `HOME_COLLECTION_CARDS` eligible ids not shown above; the rest of its eligible ids are
+ * its backlog and move up as shown ones are finished, archived or removed. A collection with
+ * fewer than two such ids is omitted.
+ */
+export function planHome(
   edition: Edition | null,
-  resume: HomeCard[],
-  recent: HomeCard[],
-  editorial: ReadonlyMap<string, HomeCard>,
-  missed: HomeCard[] = []
+  resumeIds: readonly string[],
+  recentIds: readonly string[],
+  eligible: ReadonlySet<string> = new Set()
 ) {
-  const sections: {
-    id: string;
-    kind: 'resume' | 'recent' | 'collection' | 'missed';
-    title: string;
-    cards: HomeCard[];
-  }[] = [];
+  const sections: PlannedSection[] = [];
   const used = new Set<string>();
-  function append(
-    id: string,
-    kind: (typeof sections)[number]['kind'],
-    title: string,
-    cards: HomeCard[]
-  ) {
-    const unique = new Map(cards.map((card) => [card.id, card]));
-    const available = [...unique.values()]
-      .filter((card) => !used.has(card.id))
-      .slice(0, 30 - used.size);
-    if (available.length < (kind === 'collection' ? 2 : 1)) return;
-    for (const card of available) used.add(card.id);
-    sections.push({ id, kind, title, cards: available });
+  const open = (ids: readonly string[]) => [...new Set(ids)].filter((itemId) => !used.has(itemId));
+  function append(section: PlannedSection, minimum: number) {
+    if (section.itemIds.length < minimum) return;
+    for (const itemId of section.itemIds) used.add(itemId);
+    sections.push(section);
   }
-  append('resume', 'resume', 'Recently opened', resume.slice(0, 3));
-  append('recent', 'recent', 'Just saved', recent.filter((card) => !used.has(card.id)).slice(0, 5));
+  append(
+    {
+      id: 'resume',
+      kind: 'resume',
+      title: 'Recently opened',
+      itemIds: open(resumeIds).slice(0, HOME_RESUME_CARDS),
+    },
+    1
+  );
+  append(
+    {
+      id: 'recent',
+      kind: 'recent',
+      title: 'Just saved',
+      itemIds: open(recentIds).slice(0, HOME_RECENT_CARDS),
+    },
+    1
+  );
   edition?.draft.collections.forEach(({ title, itemIds }) => {
-    const cards = itemIds.flatMap((itemId) => {
-      const card = editorial.get(itemId);
-      return card ? [card] : [];
-    });
-    append(`${edition.id}-${itemIds[0]}`, 'collection', title, cards);
+    const waiting = open(itemIds).filter((itemId) => eligible.has(itemId));
+    append(
+      {
+        id: `${edition.id}-${itemIds[0]}`,
+        kind: 'collection',
+        title,
+        itemIds: waiting.slice(0, HOME_COLLECTION_CARDS),
+        backlog: Math.max(0, waiting.length - HOME_COLLECTION_CARDS),
+      },
+      2
+    );
   });
   // Keep the two live sections in predictable positions while giving the lead collection
   // the first editorial slot. Resolve duplicates in live-section order before moving it.
@@ -222,15 +259,48 @@ export function assembleHome(
   const recentIndex = sections.findIndex((section) => section.kind === 'recent');
   if (edition?.draft.leadBeforeRecent && recentIndex >= 0 && lead > recentIndex)
     sections.splice(recentIndex, 0, ...sections.splice(lead, 1));
-  // A rail of older saves sits outside the 30-card feed budget, always last, without repeating
-  // a card shown above.
+  return sections;
+}
+
+export function assembleHome(
+  edition: Edition | null,
+  plan: readonly PlannedSection[],
+  cards: ReadonlyMap<string, HomeCard>,
+  missed: HomeCard[] = []
+) {
+  const sections: {
+    id: string;
+    kind: SectionKind;
+    title: string;
+    cards: HomeCard[];
+    backlog?: number;
+  }[] = [];
+  const used = new Set<string>();
+  for (const { itemIds, backlog, ...section } of plan) {
+    // A card can only be missing here if it changed between this read's queries.
+    const shown = itemIds.flatMap((itemId) => {
+      const card = cards.get(itemId);
+      return card && !used.has(itemId) ? [card] : [];
+    });
+    const live = section.kind === 'resume' ? shown.filter(started) : shown;
+    if (live.length < (section.kind === 'collection' ? 2 : 1)) continue;
+    for (const card of live) used.add(card.id);
+    sections.push({
+      ...section,
+      cards: live,
+      ...(section.kind === 'collection' ? { backlog: backlog ?? 0 } : {}),
+    });
+  }
+  // A rail of older saves, always last, without repeating a card shown above.
   const rail = [...new Map(missed.map((card) => [card.id, card])).values()]
-    .filter((card) => !used.has(card.id) && !((card.progress.position ?? 0) > 0))
+    .filter((card) => !used.has(card.id) && !started(card))
     .slice(0, MISSED_CARDS);
   if (rail.length >= MISSED_MINIMUM)
     sections.push({ id: 'missed', kind: 'missed', title: 'The ones that got away', cards: rail });
   return { editionId: edition?.id ?? null, generatedAt: edition?.generatedAt ?? null, sections };
 }
+
+const started = (card: HomeCard) => (card.progress.position ?? 0) > 0;
 
 export function eligibleForHome(item: Item) {
   return (
@@ -241,19 +311,103 @@ export function eligibleForHome(item: Item) {
   );
 }
 
-async function hydrate(env: Env, owner: string, ids: string[]) {
+type HomeRow = {
+  id: string;
+  saved_at: string | null;
+  content_id: string;
+  content_type: string | null;
+  canonical_url: string;
+  platform: string;
+  kind: string;
+  position: number | null;
+  unit: string | null;
+  completed_at: string | null;
+  progress_updated_at: string | null;
+};
+
+/**
+ * The given ids that currently meet the Home rules (the `homeFilters` predicate, the same one
+ * `eligibleForHome` applies to a loaded item), with what a card needs besides contributions.
+ * One owner-scoped statement. `CROSS JOIN` keeps the id list as the outer loop, so each id is a
+ * point lookup on the (owner_id, id) index instead of a scan of the owner's saves.
+ */
+async function homeRows(env: Env, owner: string, ids: readonly string[]) {
+  if (!ids.length) return new Map<string, HomeRow>();
+  const { where, params } = filterSql(owner, homeFilters);
+  const rows = await all<HomeRow>(
+    env.DB,
+    `
+    SELECT p.id,p.saved_at,p.content_id,p.content_type,c.canonical_url,c.platform,c.kind,
+      pr.position,pr.unit,pr.completed_at,pr.updated_at AS progress_updated_at
+    FROM json_each(?) j CROSS JOIN personal_items p JOIN content_items c ON c.id=p.content_id
+    LEFT JOIN progress pr ON pr.item_id=p.id
+    WHERE p.id=j.value AND ${where.join(' AND ')}`,
+    JSON.stringify([...new Set(ids)]),
+    ...params
+  );
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
+const CARD_FIELDS = ['article', 'thread'];
+/** Large fields a card never reads; their inline values are not fetched. */
+const UNUSED_LARGE_FIELDS = ['transcript', 'raw', 'members', 'structuredData'];
+
+/**
+ * Cards for eligible rows, built as `getItem` builds the item: the same visible contributions in
+ * the same precedence, loaded for all rows in one statement. Per card, only the shown creator
+ * image (at most two lookups) and article/thread artifacts stored in R2 are read separately.
+ */
+async function homeCards(env: Env, owner: string, rows: readonly HomeRow[]) {
+  if (!rows.length) return new Map<string, HomeCard>();
+  const contributions = await all<ContributionRow>(
+    env.DB,
+    `SELECT id,content_id,field,artifact_key,owner_id,provenance_json,category,contributor,priority,
+      created_at,updated_at,
+      CASE WHEN field IN (SELECT value FROM json_each(?)) THEN NULL ELSE value_json END AS value_json
+    FROM contributions
+    WHERE content_id IN (SELECT value FROM json_each(?)) AND (owner_id IS NULL OR owner_id=?)
+    ORDER BY content_id,CASE WHEN category='correction' AND owner_id=? THEN 1 ELSE 0 END DESC,
+      priority DESC,created_at ASC,id ASC`,
+    JSON.stringify(UNUSED_LARGE_FIELDS),
+    JSON.stringify([...new Set(rows.map((row) => row.content_id))]),
+    owner,
+    owner
+  );
+  const byContent = new Map<string, ContributionRow[]>();
+  for (const contribution of contributions) {
+    const list = byContent.get(contribution.content_id) ?? [];
+    list.push(contribution);
+    byContent.set(contribution.content_id, list);
+  }
   const entries = await Promise.all(
-    ids.map(async (itemId) => {
-      try {
-        const item = await getItem(env, owner, itemId, ['article', 'thread']);
-        return eligibleForHome(item) ? ([itemId, homeCard(item)] as const) : null;
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 404) return null;
-        throw error;
-      }
+    rows.map(async (row) => {
+      const { fields } = await shownFields(
+        env,
+        row,
+        byContent.get(row.content_id) ?? [],
+        CARD_FIELDS
+      );
+      const card = homeCard({
+        id: row.id,
+        savedAt: row.saved_at,
+        progress: {
+          position: row.position,
+          unit: row.unit,
+          completedAt: row.completed_at,
+          updatedAt: row.progress_updated_at,
+        },
+        content: {
+          id: row.content_id,
+          url: row.canonical_url,
+          platform: row.platform,
+          type: row.content_type ?? row.kind,
+          ...fields,
+        },
+      });
+      return [row.id, card] as const;
     })
   );
-  return new Map(entries.filter((entry) => entry !== null));
+  return new Map(entries);
 }
 
 async function liveIds(env: Env, owner: string, resume: boolean) {
@@ -269,7 +423,8 @@ async function liveIds(env: Env, owner: string, resume: boolean) {
     ${resume ? 'JOIN progress pr ON pr.item_id=p.id' : ''}
     WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ?`,
     ...params,
-    resume ? 3 : 8
+    // Just saved skips cards Recently opened shows, so it reads enough to fill after them.
+    resume ? HOME_RESUME_CARDS : HOME_RESUME_CARDS + HOME_RECENT_CARDS
   );
   return rows.map((row) => row.id);
 }
@@ -321,6 +476,11 @@ async function libraryCounts(env: Env, owner: string) {
   return counts;
 }
 
+/**
+ * One Home read: five independent statements, one eligibility statement over every candidate id
+ * (live, edition and archive rail), then cards for the shown ids only (one contributions
+ * statement plus per-card creator-image lookups). Backlog ids are checked but never loaded.
+ */
 export async function getHome(env: Env, owner: string, preview?: HomeDraft, at: Date = new Date()) {
   const cutoff = new Date(at.getTime() - MISSED_AFTER_DAYS * 86_400_000).toISOString();
   const [row, resumeIds, recentIds, counts, poolIds] = await Promise.all([
@@ -345,30 +505,29 @@ export async function getHome(env: Env, owner: string, preview?: HomeDraft, at: 
           draft: homeDraftSchema.parse(JSON.parse(row.sections_json)),
         }
       : null;
-  const editorialIds = edition?.draft.collections.flatMap((collection) => collection.itemIds) ?? [];
-  // Walk the day's ranking until it holds the rail plus two spares beyond ids the other sections
-  // may show; those are hydrated anyway, so the rail can still use one a section left out.
-  const shown = new Set([...resumeIds, ...recentIds, ...editorialIds]);
-  const missedIds: string[] = [];
-  let fresh = 0;
-  for (const itemId of missedOrder(owner, at.toISOString().slice(0, 10), poolIds)) {
-    if (fresh >= MISSED_CARDS + 2) break;
-    missedIds.push(itemId);
-    if (!shown.has(itemId)) fresh++;
-  }
-  const hydrated = await hydrate(env, owner, [...new Set([...shown, ...missedIds])]);
-  const cards = (ids: string[]) =>
-    ids.flatMap((itemId) => {
-      const card = hydrated.get(itemId);
-      return card ? [card] : [];
-    });
+  const editionIds = edition?.draft.collections.flatMap((collection) => collection.itemIds) ?? [];
+  // Live sections come first and do not depend on the edition, so the rail's candidates are known
+  // before eligibility is read. The rail never takes an edition id, shown or waiting in a
+  // backlog, nor a live card; an id a live query read but does not show stays available.
+  const liveShown = planHome(null, resumeIds, recentIds).flatMap((section) => section.itemIds);
+  const excluded = new Set([...editionIds, ...liveShown]);
+  const missedIds = missedOrder(owner, at.toISOString().slice(0, 10), poolIds)
+    .filter((itemId) => !excluded.has(itemId))
+    .slice(0, MISSED_CARDS);
+  const rows = await homeRows(env, owner, [...liveShown, ...editionIds, ...missedIds]);
+  const plan = planHome(edition, resumeIds, recentIds, new Set(rows.keys()));
+  const shownIds = new Set([...plan.flatMap((section) => section.itemIds), ...missedIds]);
+  const cards = await homeCards(
+    env,
+    owner,
+    [...shownIds].flatMap((itemId) => rows.get(itemId) ?? [])
+  );
   return {
     ...assembleHome(
       edition,
-      cards(resumeIds).filter((card) => (card.progress.position ?? 0) > 0),
-      cards(recentIds),
-      hydrated,
-      cards(missedIds)
+      plan,
+      cards,
+      missedIds.flatMap((itemId) => cards.get(itemId) ?? [])
     ),
     counts,
   };
@@ -384,7 +543,8 @@ export async function publishHome(
   const timestamp = now();
   const { where, params } = filterSql(owner, homeFilters);
   const ids = draft.collections.flatMap((collection) => collection.itemIds);
-  // Check current ownership, lifecycle, and compare-and-swap in the same write.
+  // Check current ownership, lifecycle, and compare-and-swap in the same write. Each draft id is
+  // a point lookup (see homeRows); the schema guarantees the ids are unique.
   const result = await stmt(
     env.DB,
     `
@@ -392,8 +552,8 @@ export async function publishHome(
     SELECT ?,?,?,?
     WHERE (SELECT id FROM home_editions WHERE owner_id=?) IS ?
       AND COALESCE((SELECT generation FROM owner_generations WHERE owner_id=?),0)=?
-      AND (SELECT count(*) FROM personal_items p JOIN content_items c ON c.id=p.content_id
-        WHERE ${where.join(' AND ')} AND p.id IN (SELECT value FROM json_each(?)))=?
+      AND (SELECT count(*) FROM json_each(?) j CROSS JOIN personal_items p
+        JOIN content_items c ON c.id=p.content_id WHERE p.id=j.value AND ${where.join(' AND ')})=?
     ON CONFLICT(owner_id) DO UPDATE SET
       id=excluded.id,generated_at=excluded.generated_at,sections_json=excluded.sections_json`,
     owner,
@@ -404,8 +564,8 @@ export async function publishHome(
     expectedEditionId,
     owner,
     epoch,
-    ...params,
     JSON.stringify(ids),
+    ...params,
     ids.length
   ).run();
   if (!result.meta.changes)

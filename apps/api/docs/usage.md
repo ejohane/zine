@@ -168,24 +168,44 @@ refresh was pending. Disconnect removes only this service's local connection.
 `GET /v1/home` returns one ordered list of sections. Recently opened and Just
 saved are computed from the current library. Editorial sections contain a
 title and ordered cards. Completion, archive, deletion, ownership, and format
-eligibility are checked during every read. Live sections win duplicate cards.
-A collection is omitted when fewer than two eligible cards survive.
-Recently opened, Just saved and the collections together show at most 30 cards,
-filled in that order, so when the live sections are full an edition's 24
-editorial cards can be cut and later collections dropped.
+eligibility are checked during every read, so a finished, archived or deleted
+save leaves every section on the next read. No card appears twice in one
+response; sections fill in order and earlier ones win duplicates.
+
+Section sizes are structural; there is no overall card cap:
+
+| Section                    | `kind`       | Cards                                         | Omitted when         |
+| -------------------------- | ------------ | --------------------------------------------- | -------------------- |
+| Recently opened            | `resume`     | up to 6, most recently updated progress first | none started         |
+| Just saved                 | `recent`     | up to 5 newest saves not in Recently opened   | none                 |
+| Each collection (up to 12) | `collection` | up to 4                                       | fewer than 2 to show |
+| The ones that got away     | `missed`     | up to 10                                      | fewer than 3 qualify |
+
+An edition collection is an ordered list of 2–20 item ids, strongest first.
+It shows the first four of its ids that are currently eligible and not
+already shown in a section above it. The remaining eligible ids are its
+backlog: when a shown card is finished or archived, the next backlog id takes
+the vacated place on the next read and the other cards keep their order. The
+section's `backlog` number (collections only; 0 when empty) says how many
+eligible ids wait behind the shown cards. When fewer than two ids remain to
+show, the collection is omitted and the following collections move up; a new
+edition is needed to refill it. Deleting a save removes every collection that
+lists it from the stored edition, backlog included, because a collection's
+title can reflect that save's material. With `leadBeforeRecent` the first
+collection is placed before Just saved.
 
 The last section, `kind: "missed"` (id `missed`, title "The ones that got away"),
 is a horizontal rail of older saves. A card qualifies when it meets the usual
 Home rules (saved, unarchived, unfinished, one of the four Home formats), was
 saved more than 120 days ago (`COALESCE(saved_at, created_at)`), was never
-started (no progress or position 0), and is not already shown in another
-section of the same response. Candidates are the newest 2,000 qualifying saves
-past the cutoff. Each is scored with a hash of owner, UTC date and item id and
-the lowest ten are shown, so every read in one UTC day agrees, the selection
-changes the next day, and removing one save does not reshuffle the others. The
-rail sits outside the 30-card cap and never shortens the collections. It is
-omitted when fewer than three cards qualify. Clients should ignore section
-kinds they do not recognize.
+started (no progress or position 0), is not shown in another section of the
+same response, and is not listed anywhere in the current edition (shown or in a
+backlog), so the rail never uses up a backlog. Candidates are the newest 2,000
+qualifying saves past the cutoff. Each is scored with a hash of owner, UTC date
+and item id and the lowest ten are shown, so every read in one UTC day agrees,
+the selection changes the next day, and removing one save does not reshuffle
+the others. Clients should ignore section kinds and fields they do not
+recognize.
 It also returns `counts` for clients that label their filters with numbers:
 `saved` and `inbox` totals and `savedByType`, all over unarchived items.
 
@@ -194,6 +214,9 @@ assembler. Both read operations require `library:read` for personal tokens.
 An authorized editorial caller can use `PUT /v1/home/edition` with
 `library:write`, supplying `expectedEditionId` from its Home read (or null
 before the first edition) and the `draft` returned by the preview tool.
+A draft holds at most 12 collections of 2–20 ids each and at most 120 unique
+ids in total; an id may appear only once in the edition. Every id must be
+saved, unarchived, unfinished and a Home format when it is published.
 Publication uses a conditional atomic write; a 409 means to rebuild using
 current state. Preview and model failures leave the published edition intact.
 

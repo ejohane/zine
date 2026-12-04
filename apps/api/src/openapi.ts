@@ -224,6 +224,8 @@ const schemaSources: Record<string, z.ZodType> = {
             }),
           })
         ),
+        /** Collections only: further eligible ids waiting behind the shown cards. */
+        backlog: z.number().int().min(0).optional(),
       })
     ),
   }),
