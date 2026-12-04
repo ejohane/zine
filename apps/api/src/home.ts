@@ -144,7 +144,7 @@ export function homeCard(item: Item) {
   };
 }
 
-/** Saves older than this many days, never started, can resurface in "Ones you missed". */
+/** Saves older than this many days, never started, can resurface in "The ones that got away". */
 export const MISSED_AFTER_DAYS = 120;
 export const MISSED_CARDS = 10;
 const MISSED_MINIMUM = 3;
@@ -165,7 +165,7 @@ function cyrb53(text: string) {
 }
 
 /**
- * The order "Ones you missed" offers candidates in on one UTC day. Each id is scored on its own
+ * The order "The ones that got away" offers candidates in on one UTC day. Each id is scored on its own
  * (owner, day, id), so removing one candidate does not reshuffle the others, every read on the
  * same day agrees, and the next day draws a different selection.
  */
@@ -204,7 +204,7 @@ export function assembleHome(
     for (const card of available) used.add(card.id);
     sections.push({ id, kind, title, cards: available });
   }
-  append('resume', 'resume', 'Jump back in', resume.slice(0, 3));
+  append('resume', 'resume', 'Recently opened', resume.slice(0, 3));
   append('recent', 'recent', 'Just saved', recent.filter((card) => !used.has(card.id)).slice(0, 5));
   edition?.draft.collections.forEach(({ title, itemIds }) => {
     const cards = itemIds.flatMap((itemId) => {
@@ -228,7 +228,7 @@ export function assembleHome(
     .filter((card) => !used.has(card.id) && !((card.progress.position ?? 0) > 0))
     .slice(0, MISSED_CARDS);
   if (rail.length >= MISSED_MINIMUM)
-    sections.push({ id: 'missed', kind: 'missed', title: 'Ones you missed', cards: rail });
+    sections.push({ id: 'missed', kind: 'missed', title: 'The ones that got away', cards: rail });
   return { editionId: edition?.id ?? null, generatedAt: edition?.generatedAt ?? null, sections };
 }
 

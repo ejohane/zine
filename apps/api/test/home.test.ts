@@ -102,7 +102,7 @@ describe('personal Home editorial', () => {
     expect(responseContract('GET', '/v1/home', 200)?.safeParse(home).success).toBe(true);
     expect(home.sections.map(({ kind }: Section) => kind)).toEqual(['resume', 'recent', 'missed']);
     const rail = missed(home)!;
-    expect(rail).toMatchObject({ id: 'missed', kind: 'missed', title: 'Ones you missed' });
+    expect(rail).toMatchObject({ id: 'missed', kind: 'missed', title: 'The ones that got away' });
     expect(new Set(ids(rail.cards))).toEqual(new Set([...old, unstartedZero]));
     for (const excluded of [...fresh, ...recentish, ...started, completed, archived, repository])
       expect(ids(rail.cards)).not.toContain(excluded);

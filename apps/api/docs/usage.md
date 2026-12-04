@@ -165,16 +165,16 @@ refresh was pending. Disconnect removes only this service's local connection.
 
 ## Personal Home
 
-`GET /v1/home` returns one ordered list of sections. Jump back in and Just
+`GET /v1/home` returns one ordered list of sections. Recently opened and Just
 saved are computed from the current library. Editorial sections contain a
 title and ordered cards. Completion, archive, deletion, ownership, and format
 eligibility are checked during every read. Live sections win duplicate cards.
 A collection is omitted when fewer than two eligible cards survive.
-Jump back in, Just saved and the collections together show at most 30 cards,
+Recently opened, Just saved and the collections together show at most 30 cards,
 filled in that order, so when the live sections are full an edition's 24
 editorial cards can be cut and later collections dropped.
 
-The last section, `kind: "missed"` (id `missed`, title "Ones you missed"),
+The last section, `kind: "missed"` (id `missed`, title "The ones that got away"),
 is a horizontal rail of older saves. A card qualifies when it meets the usual
 Home rules (saved, unarchived, unfinished, one of the four Home formats), was
 saved more than 120 days ago (`COALESCE(saved_at, created_at)`), was never

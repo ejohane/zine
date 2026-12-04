@@ -537,4 +537,6 @@ with `LIMIT 2000`; `EXPLAIN QUERY PLAN` showed an index range search with
 primary-key progress lookups, so no migration was added. The shipped iOS app
 decodes `kind` as a string and the web types it as a union without runtime
 checks, so the new kind does not break either. Not verified: a deployed Worker
-or a client rendering the rail.
+or a client rendering the rail. Renamed afterwards: the `missed` section's title
+is now "The ones that got away" and the `resume` section's "Jump back in" is now
+"Recently opened"; section ids and kinds are unchanged.
