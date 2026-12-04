@@ -191,12 +191,15 @@ enum NextHomeFeed {
         // the section the API put first; the page then shows each card once.
         for section in home.sections {
             // The server never repeats a card across sections; should it, the first one wins.
-            var cards: [NextCardItem] = []
-            for card in section.cards.compactMap(NextCardItem.init) where !used.contains(card.id) {
-                used.insert(card.id)
-                cards.append(card)
-            }
-            guard let first = cards.first else { continue }
+            var seen = Set<String>()
+            let cards = section.cards.compactMap(NextCardItem.init)
+                .filter { !used.contains($0.id) && seen.insert($0.id).inserted }
+            // A collection needs two cards, as the API has it; one can fall to a single card
+            // here when the other was just finished and Home has not been read again yet. Its
+            // last card then stays free for the tail.
+            guard let first = cards.first, section.kind != "collection" || cards.count >= 2 else { continue }
+            if section.kind == "missed", cards.count < railMinimum { continue }
+            used.formUnion(cards.map(\.id))
             let title = section.title.trimmingCharacters(in: .whitespacesAndNewlines)
             var id = "\(section.kind)-\(section.id)-\(first.id)"
             while ids.contains(id) { id += "+" }
@@ -205,7 +208,6 @@ enum NextHomeFeed {
             case "resume":
                 recentlyOpened.append(.rail(id: id, title: title.isEmpty ? recentlyOpenedTitle : title, cards: cards))
             case "missed":
-                guard cards.count >= railMinimum else { continue }
                 gotAway.append(.rail(id: id, title: title.isEmpty ? missedFallbackTitle : title, cards: cards))
             default:
                 // `recent`, `collection`, and any kind this app does not know yet. Blocks are

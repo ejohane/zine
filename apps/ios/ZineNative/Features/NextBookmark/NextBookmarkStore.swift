@@ -40,6 +40,8 @@ final class NextBookmarkStore {
     private(set) var isWorking = false
 
     private let client: NextAPIClient
+    /// Where landed changes are announced (`NextItemChange`).
+    private let changes: NotificationCenter
     /// Bumped by each load so only the newest one sets the phase.
     private var generation = 0
     /// Every read of the item takes a ticket; an answer older than one already shown is dropped.
@@ -51,10 +53,11 @@ final class NextBookmarkStore {
     private var waiting: [Toggle: Int] = [:]
     private var queue: Task<Void, Never>?
 
-    init(itemID: String, item: NextItem? = nil, client: NextAPIClient) {
+    init(itemID: String, item: NextItem? = nil, client: NextAPIClient, changes: NotificationCenter = .default) {
         self.itemID = itemID
         self.item = item
         self.client = client
+        self.changes = changes
         if item != nil { phase = .loaded }
     }
 
@@ -176,6 +179,8 @@ final class NextBookmarkStore {
                 }
             }
             landed = current
+            // Home drops the card at once if the item is no longer an open save.
+            NextItemChange(current).post(to: changes)
             _ = try await fetchItem(current.id, orShow: current).get()
         } catch {
             // After the change landed, only a gone item is worth reporting; `fetchItem` has
@@ -207,6 +212,7 @@ final class NextBookmarkStore {
         guard await act({ try await client.setStatusSaved(itemID: id) }, success: "Saved to your Zine.") else {
             return false
         }
+        NextItemChange(id: id, isOpenSave: true, isWaitingInInbox: false).post(to: changes)
         await loadSiblings()
         return true
     }
@@ -218,6 +224,7 @@ final class NextBookmarkStore {
         guard await act({ try await client.setCompleted(itemID: id, true) }, success: "Marked as finished.") else {
             return false
         }
+        NextItemChange(id: id, isOpenSave: false, isWaitingInInbox: false).post(to: changes)
         await loadSiblings()
         return true
     }

@@ -167,7 +167,10 @@ final class NextHomePageTests: XCTestCase {
         let shown = page.flatMap(\.cards).map(\.id)
         XCTAssertEqual(shown.count, Set(shown).count, "\(shown)")
         XCTAssertEqual(page.map(\.id).count, Set(page.map(\.id)).count)
-        XCTAssertTrue(outline(page).contains("section Repeat [1]"))
+        XCTAssertFalse(outline(page).contains { $0.hasPrefix("section Repeat") },
+                       "A collection left with one new card is not shown")
+        XCTAssertTrue(outline(page).contains("block Everything else s0"))
+        XCTAssertTrue(shown.contains("z0"), "Its card is still on the page, in the tail")
     }
 
     func testUnknownKindsShowAsBlocks() {

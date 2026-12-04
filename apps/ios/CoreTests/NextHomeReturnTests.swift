@@ -131,18 +131,26 @@ final class NextHomeReturnTests: XCTestCase {
         await page.load()
         XCTAssertTrue(page.siblingsLoaded)
 
+        let elementsBefore = stores.map(\.elements)
         await appear(stores)
         XCTAssertEqual(stores.map(shown), before, "Every page shows the same cards in the same order")
+        XCTAssertEqual(stores.map(\.elements), elementsBefore, "The same page elements, ids and order")
         XCTAssertEqual(stores[0].inboxCards.map(\.id), inboxBefore)
         XCTAssertEqual(homeReads, reads, "Coming back reads nothing for Home")
     }
 
-    func testBackAfterAChangeOnThePageMovesOnlyThatItemOnReload() async throws {
+    /// Finishing or un-bookmarking on the page drops exactly that card from every Home page at once
+    /// (Erik: once marked complete it should not be on Home), and under "All" reads `/v1/home`
+    /// again quietly, never the saves; coming back reads nothing more.
+    func testBackAfterAChangeOnThePageShowsAllButThatItem() async throws {
         let client = NextBookmarkServer.client()
         let stores = NextContentFilter.allCases.map { NextHomeStore(client: client, filter: $0) }
         await appear(stores)
-        let before = stores.map(shown)
-        let reads = homeReads
+        let cardsAtStart = stores.map { $0.cards.map(\.id) }
+        let savesReads = { NextBookmarkServer.log.filter { $0.path == "/v1/items" && $0.query["creator"] == nil }.count }
+        let homeOnly = { NextBookmarkServer.log.filter { $0.path == "/v1/home" }.count }
+        let reads = savesReads()
+        let homeReadsBefore = homeOnly()
 
         let videos = stores[2]
         let finished = try XCTUnwrap(videos.spreads.dropFirst().first?.hero.id)
@@ -154,16 +162,21 @@ final class NextHomeReturnTests: XCTestCase {
         await other.load()
         await other.setBookmarked(false)?.value
 
+        // Let the quiet Home re-reads land.
+        for _ in 0..<50 where homeOnly() < homeReadsBefore + 2 { try await Task.sleep(for: .milliseconds(10)) }
         await appear(stores)
-        XCTAssertEqual(stores.map(shown), before, "Back alone changes nothing on Home")
-        XCTAssertEqual(homeReads, reads)
+        let gone = { (id: String) in id != finished && id != unbookmarked }
+        for (index, store) in stores.enumerated() {
+            XCTAssertEqual(store.cards.map(\.id), cardsAtStart[index].filter(gone), "Only the changed cards left \(store.filter)")
+        }
+        XCTAssertEqual(savesReads(), reads, "The saves are not read again")
+        XCTAssertEqual(homeOnly(), homeReadsBefore + 2, "Home is read again once per change, under All only")
 
-        // Pull to refresh: the finished and the unbookmarked item leave; the rest keep their order.
+        // Pull to refresh agrees: the rest keep their order.
         let cardsBefore = stores.map { $0.cards.map(\.id) }
         for store in stores { await store.load() }
         for (index, store) in stores.enumerated() {
-            XCTAssertEqual(store.cards.map(\.id), cardsBefore[index].filter { $0 != finished && $0 != unbookmarked },
-                           "\(store.filter)")
+            XCTAssertEqual(store.cards.map(\.id), cardsBefore[index], "\(store.filter)")
         }
         XCTAssertFalse(stores[0].cards.isEmpty)
     }

@@ -9,6 +9,46 @@ struct NextItemPatch: Encodable, Hashable, Sendable {
     static func archive(_ archived: Bool) -> NextItemPatch { NextItemPatch(archived: archived) }
 }
 
+/// A change to an item that has landed on the server, announced by the bookmark page so the pages
+/// behind it (Home) can drop a card that no longer belongs without reading everything again.
+struct NextItemChange: Hashable, Sendable {
+    var id: String
+    /// Whether the item is still saved, unarchived and unfinished.
+    var isOpenSave: Bool
+    /// Whether the item still waits in the inbox.
+    var isWaitingInInbox: Bool
+
+    init(id: String, isOpenSave: Bool, isWaitingInInbox: Bool) {
+        self.id = id
+        self.isOpenSave = isOpenSave
+        self.isWaitingInInbox = isWaitingInInbox
+    }
+
+    init(_ item: NextItem) {
+        self.init(id: item.id, isOpenSave: item.isOpenSave, isWaitingInInbox: item.isWaitingInInbox)
+    }
+
+    static let notification = Notification.Name("zine.next.itemChanged")
+    private static let key = "change"
+
+    /// Tells every listener in the app, on the main thread, before returning.
+    @MainActor
+    func post(to center: NotificationCenter = .default) {
+        center.post(name: Self.notification, object: nil, userInfo: [Self.key: self])
+    }
+
+    /// Calls `handle` on the main actor for each change posted to `center` until the returned
+    /// token is removed from it.
+    static func observe(
+        _ center: NotificationCenter = .default, _ handle: @escaping @MainActor (NextItemChange) -> Void
+    ) -> NSObjectProtocol {
+        center.addObserver(forName: notification, object: nil, queue: .main) { note in
+            guard let change = note.userInfo?[key] as? NextItemChange else { return }
+            MainActor.assumeIsolated { handle(change) }
+        }
+    }
+}
+
 /// The bookmark toggle's rules, as on the web (`apps/next-web/src/bookmark.ts`).
 enum NextBookmarkChange {
     /// Whether an item's bookmark shows filled: saved, and not put away in the archive.
