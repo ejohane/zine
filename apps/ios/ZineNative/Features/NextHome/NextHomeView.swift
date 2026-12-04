@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 private typealias Ember = ZineNextTokens.Colors
 
@@ -11,17 +12,18 @@ enum NextHomePreference {
 /// Home on the new API ("Spotlight", after `apps/next-web`): blocks of one big card beside three
 /// rows, sides swapping from block to block, with the inbox as a sideways rail after the first.
 /// The filter pills sit at the top with Settings beside them; under them each filter is a page of
-/// its own, side by side, so a swipe moves to the next or previous filter. A page loads when it is
-/// first shown and keeps its cards and scroll position while another is showing.
-/// Read-only for now: a card opens the original.
+/// its own, side by side, so a swipe moves to the next or previous filter.
+///
+/// The selection lives in `NextHomePager`. Only the filter row reads it; the pages never do, and
+/// their inputs stay the same while the pager scrolls, so a drag redraws nothing in the feeds. The
+/// pager reports its offset reduced to a page index, so the selection (and the haptic) changes
+/// once, as the finger crosses the midpoint between two pages. A page loads when it is first
+/// shown or settled on, and its neighbours once it has loaded, never part-way through a drag.
 struct NextHomeView: View {
     /// One store per filter, made up front and loaded lazily.
     @State private var stores: [NextContentFilter: NextHomeStore]
-    /// The filter whose page is showing. It changes when a pill is tapped or a swipe settles on
-    /// another page, never part-way through a drag, so the selection haptic plays once.
-    @State private var selection = NextContentFilter.all
-    /// The page the pager is scrolled to, as it moves.
-    @State private var pagerPosition: NextContentFilter? = .all
+    @State private var pager = NextHomePager()
+    @State private var haptic = NextHomeSelectionHaptic()
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Opens a card on the new bookmark page, with the card it came from; without it a card opens
@@ -49,13 +51,31 @@ struct NextHomeView: View {
         GeometryReader { proxy in
             let layout = NextHomeLayout(pageWidth: proxy.size.width, fold: Self.verticalFold(proxy))
             VStack(spacing: 0) {
-                filterRow(layout)
+                NextHomeFilterRow(
+                    pager: pager, layout: layout, motion: motion, openSettings: openSettings, select: show)
                     .padding(.top, NextHomeLayout.tabsTop)
-                pager(layout)
+                NextHomePagerView(
+                    pager: pager, stores: stores, layout: layout,
+                    // Pages are as wide as the safe area: with a bar at the side (the opened Duo's
+                    // tab bar) the next page would show under it.
+                    clipsSides: proxy.safeAreaInsets.leading > 0 || proxy.safeAreaInsets.trailing > 0,
+                    motion: motion, transition: transition,
+                    open: NextHomeOpen(bookmark: openBookmark, url: openURL),
+                    dragBegan: { haptic.prepare() },
+                    settled: { load(pager.selected, neighbours: true) })
             }
         }
         .background(Ember.canvas)
-        .sensoryFeedback(.selection, trigger: selection)
+        .onAppear {
+            pager.onChange = { [haptic] _ in haptic.play() }
+            haptic.prepare()
+        }
+        .task {
+            load(pager.selected, neighbours: true)
+#if DEBUG
+            await NextHomeDebugDriver.run(select: show)
+#endif
+        }
     }
 
     /// A fold running top to bottom, in this view's coordinates.
@@ -65,26 +85,82 @@ struct NextHomeView: View {
 
     private var motion: Animation? { reduceMotion ? nil : .smooth }
 
-    private func open(_ item: NextCardItem, from source: NextCardSourceID) {
-        if let openBookmark {
-            openBookmark(item, source)
+    /// A tapped pill selects its filter at once (and plays the haptic) and slides the pages to it.
+    private func show(_ filter: NextContentFilter) {
+        pager.select(filter, animated: !reduceMotion)
+        load(filter, neighbours: true)
+    }
+
+    /// Starts a page's first load and, once it has loaded, its neighbours', so the next swipe
+    /// usually lands on cards. Never called part-way through a drag. Not tied to the view's
+    /// lifetime: swiping past a page must not cancel its first load.
+    private func load(_ filter: NextContentFilter, neighbours: Bool) {
+        guard let store = stores[filter] else { return }
+        let pages = pager.pages
+        let others: [NextHomeStore] = neighbours
+            ? pages.firstIndex(of: filter).map { index in
+                [index - 1, index + 1].filter(pages.indices.contains).compactMap { stores[pages[$0]] }
+            } ?? []
+            : []
+        Task {
+            if store.phase == .idle { await store.load() }
+            for other in others where other.phase == .idle {
+                Task { await other.load() }
+            }
+        }
+    }
+}
+
+/// Opens a card: on the new bookmark page when Home has one, otherwise the original. Equal while
+/// the choice is the same, so a new copy of it never redraws a page.
+struct NextHomeOpen: Equatable {
+    let bookmark: ((NextCardItem, NextCardSourceID) -> Void)?
+    let url: OpenURLAction
+
+    func callAsFunction(_ item: NextCardItem, _ source: NextCardSourceID) {
+        if let bookmark {
+            bookmark(item, source)
         } else {
-            openURL(item.url)
+            url(item.url)
         }
     }
 
-    // MARK: Filters
+    static func == (lhs: Self, rhs: Self) -> Bool { (lhs.bookmark == nil) == (rhs.bookmark == nil) }
+}
 
-    /// The pills, scrolling sideways when they do not fit (centred when they do, as on the web),
-    /// and Settings pinned after them.
-    private func filterRow(_ layout: NextHomeLayout) -> some View {
+/// The selection haptic, from UIKit's generator (the path the app's other haptics take), kept
+/// prepared so the tick lands as the selection changes.
+@MainActor
+final class NextHomeSelectionHaptic {
+    private let generator = UISelectionFeedbackGenerator()
+
+    func prepare() { generator.prepare() }
+
+    func play() {
+        generator.selectionChanged()
+        generator.prepare()
+    }
+}
+
+// MARK: Filters
+
+/// The pills, scrolling sideways when they do not fit (centred when they do, as on the web), and
+/// Settings pinned after them. The only part of Home that reads the selection.
+private struct NextHomeFilterRow: View {
+    let pager: NextHomePager
+    let layout: NextHomeLayout
+    let motion: Animation?
+    let openSettings: (() -> Void)?
+    let select: (NextContentFilter) -> Void
+
+    var body: some View {
         let settingsWidth = openSettings == nil ? 0 : NextHomeLayout.tabHeight + layout.margin
-        return HStack(spacing: 0) {
+        HStack(spacing: 0) {
             ScrollViewReader { reader in
                 ScrollView(.horizontal) {
                     HStack(spacing: layout.tabGap) {
-                        ForEach(NextContentFilter.allCases, id: \.self) { filter in
-                            tab(filter).id(filter)
+                        ForEach(pager.pages, id: \.self) { filter in
+                            pill(filter).id(filter)
                         }
                     }
                     .padding(.leading, layout.margin)
@@ -92,8 +168,19 @@ struct NextHomeView: View {
                     .frame(minWidth: max(0, layout.pageWidth - settingsWidth))
                 }
                 .scrollIndicators(.hidden)
-                .onChange(of: selection) { _, filter in
-                    withAnimation(motion) { reader.scrollTo(filter) }
+                // When the pills fit there is nothing to scroll: a finger that moves a little
+                // during a tap must not start a bounce that cancels the tap.
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                .onChange(of: pager.selected) { _, filter in
+                    withAnimation(motion) { reader.scrollTo(filter, anchor: .center) }
+                }
+                // A scroll asked for while the last one is still animating can be dropped (seen in
+                // the Simulator when the selection changed several times in a row), so once the
+                // selection has held for a moment, make sure its pill is in view.
+                .task(id: pager.selected) {
+                    try? await Task.sleep(for: .milliseconds(450))
+                    guard !Task.isCancelled else { return }
+                    withAnimation(motion) { reader.scrollTo(pager.selected, anchor: .center) }
                 }
             }
             if let openSettings {
@@ -104,10 +191,10 @@ struct NextHomeView: View {
         .frame(height: NextHomeLayout.tabHeight)
     }
 
-    private func tab(_ filter: NextContentFilter) -> some View {
-        let selected = selection == filter
+    private func pill(_ filter: NextContentFilter) -> some View {
+        let selected = pager.selected == filter
         return Button {
-            show(filter)
+            select(filter)
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: filter.symbol)
@@ -125,8 +212,9 @@ struct NextHomeView: View {
                         in: .rect(cornerRadius: ZineNextTokens.Radius.bubble))
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(NextHomePillStyle())
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("home-filter-\(filter.rawValue)")
     }
 
     private func settingsButton(_ action: @escaping () -> Void) -> some View {
@@ -143,56 +231,123 @@ struct NextHomeView: View {
         .accessibilityLabel("Settings")
         .accessibilityIdentifier("home-settings-button")
     }
+}
 
-    /// A tapped pill selects its filter at once and slides the pages to it.
-    private func show(_ filter: NextContentFilter) {
-        guard filter != selection else { return }
-        selection = filter
-        withAnimation(motion) { pagerPosition = filter }
+/// A pill dims while pressed, with no system highlight animation to wait for; the selection
+/// haptic plays when the tap selects the filter.
+private struct NextHomePillStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
     }
+}
 
-    // MARK: Pages
+// MARK: Pages
 
-    /// One page per filter, side by side, one page per swipe. A swipe that starts on the inbox
-    /// rail scrolls the rail; the pill row sits above the pages.
-    private func pager(_ layout: NextHomeLayout) -> some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 0) {
-                ForEach(NextContentFilter.allCases, id: \.self) { filter in
-                    if let store = stores[filter] {
-                        NextHomePage(
-                            store: store, layout: layout,
-                            isShown: filter == selection || filter == pagerPosition,
-                            transition: transition, open: open)
-                            .frame(width: layout.pageWidth)
-                            .id(filter)
+/// One page per filter, side by side, following the finger and coming to rest one page per
+/// swipe. A swipe that starts on the inbox rail scrolls the rail; the pill row sits above.
+private struct NextHomePagerView: View {
+    let pager: NextHomePager
+    let stores: [NextContentFilter: NextHomeStore]
+    let layout: NextHomeLayout
+    let clipsSides: Bool
+    let motion: Animation?
+    let transition: Namespace.ID?
+    let open: NextHomeOpen
+    let dragBegan: () -> Void
+    let settled: () -> Void
+
+    var body: some View {
+        ScrollViewReader { reader in
+            ScrollView(.horizontal) {
+                HStack(spacing: 0) {
+                    ForEach(pager.pages, id: \.self) { filter in
+                        if let store = stores[filter] {
+                            NextHomePage(store: store, layout: layout, transition: transition, open: open)
+                                .equatable()
+                                .frame(width: layout.pageWidth)
+                                .id(filter)
+                        }
                     }
                 }
+                .scrollTargetLayout()
             }
-            .scrollTargetLayout()
+            .scrollIndicators(.hidden)
+            // Each page's leading edge is a resting place, one page per swipe. (`.paging` would
+            // rest at multiples of the scroll view's whole width, which a side bar's safe area
+            // makes wider than a page.)
+            .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
+            // Reduced to a page index and width, so the action runs only when the finger crosses
+            // a midpoint (or the width changes), never every frame.
+            .onScrollGeometryChange(for: NextHomePager.Probe.self) { geometry in
+                let width = geometry.containerSize.width - geometry.contentInsets.leading
+                    - geometry.contentInsets.trailing
+                return NextHomePager.Probe(
+                    index: NextHomePager.index(
+                        offset: geometry.contentOffset.x + geometry.contentInsets.leading,
+                        width: width, count: NextContentFilter.allCases.count),
+                    width: width)
+            } action: { _, probe in
+                pager.scrolled(probe)
+            }
+            .onScrollPhaseChange { _, phase in
+                switch phase {
+                case .interacting:
+                    pager.dragBegan()
+                    dragBegan()
+                case .idle:
+                    pager.settled()
+                    settled()
+                default:
+                    break
+                }
+            }
+            .onChange(of: pager.scrollRequest) { _, request in
+                guard let request else { return }
+                if request.animated, let motion {
+                    withAnimation(motion) { reader.scrollTo(request.page, anchor: .leading) }
+                } else {
+                    reader.scrollTo(request.page, anchor: .leading)
+                }
+            }
+            .modifier(NextHomeSideClip(active: clipsSides))
         }
-        .scrollIndicators(.hidden)
-        .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
-        .scrollPosition(id: $pagerPosition)
-        .onScrollPhaseChange { _, phase in
-            // A swipe has settled on a page: its filter becomes the selection.
-            guard phase == .idle, let page = pagerPosition, page != selection else { return }
-            selection = page
+    }
+}
+
+/// Clips the pager at its sides only (a rectangle stretched far above and below), so the pages
+/// still scroll under the bars above and below. A plain clip, not a mask, and only when there is a
+/// side bar to keep the next page out from under.
+private struct NextHomeSideClip: ViewModifier {
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        if active {
+            content.clipShape(SidesOnly())
+        } else {
+            content
         }
-        // Pages are as wide as the safe area: keep the next one from showing under a side bar (the
-        // opened Duo's tab bar) while still drawing under the bars above and below.
-        .mask { Rectangle().ignoresSafeArea(.container, edges: .vertical) }
+    }
+
+    private struct SidesOnly: Shape {
+        func path(in rect: CGRect) -> Path {
+            Path(rect.insetBy(dx: 0, dy: -10_000))
+        }
     }
 }
 
 /// One filter's page of Home: its own vertical scroll, pull to refresh and paging.
-private struct NextHomePage: View {
+/// Equatable on its inputs, none of which change while the pager scrolls, so a drag never redraws
+/// a feed. It does not know whether it is selected; Home loads it.
+private struct NextHomePage: View, Equatable {
     let store: NextHomeStore
     let layout: NextHomeLayout
-    /// The page is on screen or being swiped to; the first time, it loads.
-    let isShown: Bool
     let transition: Namespace.ID?
-    let open: (NextCardItem, NextCardSourceID) -> Void
+    let open: NextHomeOpen
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.store === rhs.store && lhs.layout == rhs.layout && lhs.transition == rhs.transition
+            && lhs.open == rhs.open
+    }
 
     var body: some View {
         ScrollView {
@@ -203,11 +358,6 @@ private struct NextHomePage: View {
         }
         .scrollIndicators(.hidden)
         .refreshable { await store.load() }
-        .onChange(of: isShown, initial: true) { _, shown in
-            // Not tied to the view's lifetime: swiping past a page must not cancel its first load.
-            guard shown, store.phase == .idle else { return }
-            Task { await store.load() }
-        }
     }
 
     @ViewBuilder private func page(_ layout: NextHomeLayout) -> some View {
@@ -254,7 +404,7 @@ private struct NextHomePage: View {
             item: spread.hero,
             size: .large(stage: layout.heroStage(block, rowCount: spread.rows.count)),
             scale: block.heroScale, width: block.heroWidth, transition: transition, page: store.filter,
-            open: open)
+            open: open.callAsFunction)
         if spread.rows.isEmpty {
             hero
         } else if block.twoColumns {
@@ -286,7 +436,7 @@ private struct NextHomePage: View {
                         .padding(.bottom, layout.rowTop)
                 }
                 NextCardView(item: item, size: .row, scale: block.rowScale, width: block.rowsWidth,
-                             transition: transition, page: store.filter, open: open)
+                             transition: transition, page: store.filter, open: open.callAsFunction)
                     .padding(.bottom, index < items.count - 1 ? layout.rowBottom : 0)
             }
         }
@@ -307,7 +457,7 @@ private struct NextHomePage: View {
                     ForEach(store.inboxCards) { item in
                         NextCardView(item: item, size: .tile, scale: scale,
                                      width: NextCardDesign.tileWidth * scale, transition: transition,
-                                     page: store.filter, open: open)
+                                     page: store.filter, open: open.callAsFunction)
                     }
                 }
                 .scrollTargetLayout()

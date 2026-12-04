@@ -206,13 +206,22 @@ New Home (`Features/NextHome`) has no navigation bar over its cards: the filter 
 Articles, Videos, Podcasts, Posts; 48 points tall, 16 apart, centred when they fit and scrolling
 sideways when they do not) are its first row, 8 points under the status bar, and Settings is a
 round 48-point Ember bubble with a gear pinned at the row's trailing end (a light press haptic).
-Pages pushed from Home keep their bars and back buttons. Under the row each filter is its own
-page, side by side: swiping left or right moves one filter at a time (stopping at either end),
-and a tapped pill slides to its page (without animation under Reduce Motion). The selected pill
-follows and scrolls into view, and a selection haptic plays once when the filter changes, from a
-tap or when a swipe settles. Each page (one store per filter) loads when first shown and keeps
-its cards, scroll position, pull to refresh and paging while another is showing; a swipe that
-starts on the pills or the inbox rail scrolls those instead.
+Pages pushed from Home keep their bars and back buttons; the shell's bar is hidden through the
+root chrome's one `barVisibility` (never a second, competing `toolbarVisibility`), so nothing
+sits over the row. Under the row each filter is its own page, side by side, in a scroll view
+that follows the finger and rests one page per swipe (stopping at either end); a tapped pill
+selects at once and slides to its page (without animation under Reduce Motion). The selection
+lives in `NextHomePager` (core, unit-tested): it changes as a swipe crosses the midpoint between
+two pages, a tap's own scroll never feeds back into it, and a fold or unfold keeps it and puts its
+page back in place. Only the pill row reads it; the pages are equatable and never re-render while
+the pager scrolls. The selected pill scrolls into view, and a selection haptic (UIKit's
+`UISelectionFeedbackGenerator`, prepared when a drag begins) plays once per change, from a tap or
+a swipe, never on first load. Each page (one store per filter) loads when first shown, tapped or
+settled on, and its neighbours once it has loaded, never part-way through a drag; it keeps its
+cards, scroll position, pull to refresh and paging while another is showing, and scrolls under
+the tab bar. A swipe that starts on the pills or the inbox rail scrolls those instead. Debug
+builds show it with fixture cards under `-screenshot-next-home-fixture` (optionally
+`-next-home-select <filter>` and `-next-home-swipe <pages>`).
 
 From New Home the page zooms out of the card that was tapped (a full-screen push with the
 system zoom transition; each card is its own source, so an item on both a block and the inbox

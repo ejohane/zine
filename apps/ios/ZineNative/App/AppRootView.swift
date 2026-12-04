@@ -388,14 +388,15 @@ struct AuthenticatedAppView: View {
             .zineTabShellChrome()
             .navigationTitle(selectedRootTitle)
             .navigationBarTitleDisplayMode(.inline)
+            // New Home draws its own top row, and a page in its own stack has the inner bar; the
+            // shell's empty bar would sit above either. One visibility, set in one place, so no
+            // other modifier's `.visible` can compete with it.
             .zineRootNavigationChrome(
                 compactTitle: usesLibraryBrowser ? nil : selectedCompactRootTitle?.title,
                 collapseProgress: selectedCompactRootTitle?.progress ?? 0,
-                collapseState: selectedTitleCollapseState
+                collapseState: selectedTitleCollapseState,
+                barVisibility: isReaderImmersive || showsNextHome ? .hidden : .visible
             )
-            // New Home draws its own top row, and a page in its own stack has the inner bar; the
-            // shell's empty bar would sit above either.
-            .toolbarVisibility(isReaderImmersive || showsNextHome ? .hidden : .visible, for: .navigationBar)
             .onChange(of: isReaderImmersive) { _, immersive in
                 if immersive {
                     libraryVisibilityBeforeReading = libraryVisibility

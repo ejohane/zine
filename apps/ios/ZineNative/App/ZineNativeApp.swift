@@ -114,6 +114,8 @@ struct ZineNativeApp: App {
             ScreenshotDailyThreadView()
         } else if ProcessInfo.processInfo.arguments.contains("-screenshot-inbox-mutations-fixture") {
             ScreenshotInboxMutationShell()
+        } else if ProcessInfo.processInfo.arguments.contains("-screenshot-next-home-fixture") {
+            ScreenshotNextHomeShell()
         } else if ProcessInfo.processInfo.arguments.contains("-screenshot-home-fixtures") {
             ScreenshotHomeTabShell()
         } else if ProcessInfo.processInfo.arguments.contains("-screenshot-fixtures") {

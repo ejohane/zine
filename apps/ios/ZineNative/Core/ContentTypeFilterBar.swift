@@ -169,12 +169,18 @@ private struct ContentTypeFilterChip: View {
 }
 
 extension View {
-    func zineRootNavigationChrome(compactTitle: String?, collapseProgress: CGFloat, collapseState: ListTitleCollapseState? = nil) -> some View {
+    /// `barVisibility` is the root's one navigation-bar visibility. Pass `.hidden` here rather than
+    /// adding another `toolbarVisibility` around this modifier: conflicting values are resolved by
+    /// modifier order (the outer one wins), which is easy to break by reordering.
+    func zineRootNavigationChrome(
+        compactTitle: String?, collapseProgress: CGFloat, collapseState: ListTitleCollapseState? = nil,
+        barVisibility: Visibility = .visible
+    ) -> some View {
         // This belongs to the root navigation entry, not the stack's current
         // depth. Removing its toolbar on push can lose the principal title
         // when SwiftUI restores the TabView after a pop (including swipe-back).
         // Destinations still own their own navigation-bar visibility.
-        toolbarVisibility(.visible, for: .navigationBar)
+        toolbarVisibility(barVisibility, for: .navigationBar)
             .toolbar {
                 if let compactTitle {
                     ToolbarItem(placement: .principal) {
