@@ -171,9 +171,9 @@ bridge. The app locks Clerk 1.3.1, Nuke 13.0.6 and PhoneNumberKit 5.0.4. Imports
 alone do not establish encryption classification or cover transitive code.
 
 On 2026-12-05 Erik answered the compliance question for build 2026120503 (source
-`77454439bb4eab44b81ca13bd08c67183ff41054`) as using standard encryption
-algorithms, and Apple recorded `usesNonExemptEncryption = false` for that build:
-standard algorithms used only in exempt ways. A review of the 89 commits since
+`77454439bb4eab44b81ca13bd08c67183ff41054`), and Apple recorded
+`usesNonExemptEncryption = false` for that build: only the encryption built into
+iOS, used in exempt ways. A review of the 89 commits since
 `498ae188` found no new native libraries, cryptography, package pins or
 entitlement changes. Merging this change is Erik's approval that the answer stands: the app's `Configuration/Info.plist`
 now declares `ITSAppUsesNonExemptEncryption = false`, so App Store Connect no
