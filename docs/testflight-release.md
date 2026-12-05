@@ -169,13 +169,21 @@ testing. This records that build's approval, not permission for future answers.
 A source scan at that SHA finds CryptoKit in auth/OAuth and the Debug Simulator
 bridge. The app locks Clerk 1.3.1, Nuke 13.0.6 and PhoneNumberKit 5.0.4. Imports
 alone do not establish encryption classification or cover transitive code.
-**No `ITSAppUsesNonExemptEncryption` value is added by this change.** A focused
-review of the app and pinned dependencies should determine whether only exempt
-system encryption/authentication/hashing is used. Only after that review and
-approval should a separate change encode `ITSAppUsesNonExemptEncryption=false`
-in the app (and extension as appropriate), documenting scope, dependency pins
-and what changes invalidate that conclusion. Until then, new builds may stop at
-Missing Compliance and require a build-specific review before resume. See
+
+On 2026-12-05 Erik answered the compliance question for build 2026120503 (source
+`77454439bb4eab44b81ca13bd08c67183ff41054`). A review of the 89 commits since
+`498ae188` found no new native libraries, cryptography, package pins or
+entitlement changes. Merging this change is Erik's approval that the answer stands: the app's `Configuration/Info.plist`
+now declares `ITSAppUsesNonExemptEncryption = false`, so App Store Connect no
+longer asks the question and builds go straight to internal testing.
+`scripts/check-ios-app-config.mjs` checks the archived app keeps that value.
+
+This records a standing answer for the app as it is now: only exempt system
+encryption, authentication and hashing (CryptoKit in auth/OAuth, HTTPS through
+the system, and the pinned Clerk, Nuke and PhoneNumberKit). Re-review it, and
+change the key if needed, before adding a native library with its own
+cryptography, custom or proprietary encryption, end-to-end encryption, or
+non-standard protocols. See
 [Apple's export compliance guidance](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance/).
 
 ## Verification
