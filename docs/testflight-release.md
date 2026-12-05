@@ -28,7 +28,10 @@ revocation operation is implemented.
   `83615578-9adf-46d6-9ffd-a6b30d319160`, named Erik Internal, internal,
   public link disabled, automatic distribution (`hasAccessToAllBuilds`) off,
   and exactly one tester: `ejohane@gmail.com`. Every app group must report automatic
-  access disabled; another automatic or unknown-access group blocks upload. Exact
+  access disabled, except an external group with its public link disabled, for
+  which Apple omits that field (external groups only receive a build after an
+  explicit add and Beta App Review). Any other automatic or unknown-access group
+  blocks upload. Exact
   build group membership must remain limited to Erik Internal. Missing or changed
   fields fail closed.
 
