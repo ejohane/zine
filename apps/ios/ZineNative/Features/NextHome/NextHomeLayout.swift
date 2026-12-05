@@ -65,6 +65,10 @@ struct NextHomeLayout: Equatable {
     static let tabHeight: CGFloat = 48
     /// The least room between the Settings button and the tab bar under it, on a Duo's side strip.
     static let settingsAboveTabBar: CGFloat = 12
+    /// The Settings button's top on a Duo's side strip, from the top of the strip: just under the
+    /// status items, where iOS puts a bar item of its own there. Above this the system frosts
+    /// whatever is drawn under the status items (seen in the Simulator, 5 Dec 2026).
+    static let stripSettingsTop: CGFloat = 174
     /// A top safe area at least this tall is a status bar (or Dynamic Island) above Home.
     static let statusBarMin: CGFloat = 24
 
@@ -191,17 +195,18 @@ extension NextHomeLayout {
     }
 
     /// Where the Settings button sits on a Duo with the tab bar in a side strip, in window
-    /// coordinates: in the strip past Home's trailing edge, centred over the tab bar's capsule and
-    /// level with the filter row (`rowMidY`), so it reads as the top bar's right-hand end (Erik,
-    /// 5 Dec 2026). Nil (the button stays at the end of the filter row) unless the tab bar is in
-    /// that strip and narrow enough to be its vertical capsule, with room for the button above it.
+    /// coordinates: in the strip past Home's trailing edge, centred over the tab bar's capsule, at
+    /// the top of the strip just under the status items (Erik, 5 Dec 2026: "the right side
+    /// space"; level with the pills the system frosts it). Nil (the button stays at the end of the
+    /// filter row) unless the tab bar is in that strip and narrow enough to be its vertical
+    /// capsule, with room for the button above it.
     static func stripSettingsCenter(
-        home: CGRect, trailingInset: CGFloat, tabBar: CGRect?, rowMidY: CGFloat
+        home: CGRect, trailingInset: CGFloat, tabBar: CGRect?
     ) -> CGPoint? {
         guard let tabBar, trailingInset >= tabHeight, !tabBar.isEmpty,
               tabBar.minX >= home.maxX - 1, tabBar.width <= trailingInset + 1
         else { return nil }
-        let center = CGPoint(x: tabBar.midX, y: rowMidY)
+        let center = CGPoint(x: tabBar.midX, y: home.minY + stripSettingsTop + tabHeight / 2)
         guard center.y + tabHeight / 2 + settingsAboveTabBar <= tabBar.minY else { return nil }
         return center
     }

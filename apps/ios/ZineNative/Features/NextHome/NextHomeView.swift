@@ -16,9 +16,9 @@ enum NextHomePreference {
 /// without one, the saves in blocks with the inbox as a sideways rail after the first block and
 /// old saves you missed as another after the third.
 /// The filter pills float at the top as glass, with Settings beside them (on a Duo, in the side
-/// strip level with them, above the tab bar) and no bar behind them; under them each filter is a page of its
-/// own, side by side, so a swipe moves to the next or previous filter, and each page scrolls up
-/// under the pills.
+/// strip under the status items, above the tab bar) and no bar behind them; under them each
+/// filter is a page of its own, side by side, so a swipe moves to the next or previous filter,
+/// and each page scrolls up under the pills.
 ///
 /// The selection lives in `NextHomePager`. Only the filter row reads it; the pages never do, and
 /// their inputs stay the same while the pager scrolls, so a drag redraws nothing in the feeds. The
@@ -69,14 +69,12 @@ struct NextHomeView: View {
             let fold = Self.verticalFold(proxy)
             let layout = NextHomeLayout(pageWidth: proxy.size.width, fold: fold)
             // A side strip wide enough for the button (the Duo's, whatever its posture: it reports
-            // no fold there): Settings moves into it, level with the filter row.
+            // no fold there): Settings moves into it, under the status items.
             let sideStrip = proxy.safeAreaInsets.trailing >= NextHomeLayout.tabHeight
             let home = proxy.frame(in: .global)
             let stripSettings = !sideStrip ? nil : NextHomeLayout.stripSettingsCenter(
                 home: home, trailingInset: proxy.safeAreaInsets.trailing,
-                tabBar: Self.fixtureTabBar(proxy) ?? tabBarFrame,
-                rowMidY: home.minY + NextHomeLayout.tabsTop(safeAreaTop: proxy.safeAreaInsets.top)
-                    + NextHomeLayout.tabHeight / 2)
+                tabBar: Self.fixtureTabBar(proxy) ?? tabBarFrame)
             NextHomePagerView(
                 pager: pager, stores: stores.byFilter, layout: layout,
                 // Pages are as wide as the safe area: with a bar at the side (the opened Duo's
@@ -358,7 +356,7 @@ private struct NextHomeSettingsButton: View {
     }
 }
 
-/// Settings on a Duo: in the side strip, level with the filter row and over the tab bar's capsule.
+/// Settings on a Duo: in the side strip under the status items, over the tab bar's capsule.
 /// `center` is in window coordinates, past Home's own trailing edge.
 private struct NextHomeStripSettings: View {
     let center: CGPoint
