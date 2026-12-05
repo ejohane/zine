@@ -191,12 +191,12 @@ describe('the Home page with an edition', () => {
   ]);
   const saves = library(['n0', 's0', 'c1', 'r0', 's1', 'd3', 's2', 's3', 's4', 'm1']);
 
-  test('rails frame the Spotlight sections in the API order, a lead before Just saved', () => {
+  test('Just saved leads, even ahead of a lead collection, then rails frame the rest', () => {
     const page = homePage(editionHome, saves, waiting(many(3, 'i')), 'Home');
     expect(outline(page)).toEqual([
+      'section Just saved 4',
       'rail Inbox i0,i1,i2',
       'section Lead 3',
-      'section Just saved 4',
       'rail Jump back in r0',
       'section Second 4',
       'rail Ones you missed m0,m1,m2',
@@ -382,6 +382,13 @@ describe('the Home page with an edition', () => {
     }
   });
 
+  test('without Just saved the inbox rail leads', () => {
+    const sections = editionHome.sections.filter((s) => s.kind !== 'recent');
+    expect(outline(homePage(edition(sections), saves, waiting(many(3, 'i')), 'Home'))[0]).toBe(
+      'rail Inbox i0,i1,i2'
+    );
+  });
+
   test('no card appears twice, even when sections repeat or the inbox overlaps', () => {
     const sections = [...editionHome.sections];
     sections.splice(3, 0, section('hed-n0', 'collection', 'Repeat', ['n0', 'c1', 'z0']));
@@ -400,8 +407,7 @@ describe('the Home page with an edition', () => {
     expect(new Set(shown).size).toBe(shown.length);
     const keys = page.map((element) => element.key);
     expect(new Set(keys).size).toBe(keys.length);
-    expect(outline(page)[0]).toBe('rail Inbox i0,i1,n1');
-    expect(outline(page)).toContain('section Just saved 4');
+    expect(outline(page).slice(0, 2)).toEqual(['section Just saved 4', 'rail Inbox i0,i1,n1']);
     expect(outline(page).some((line) => line.startsWith('section Repeat'))).toBe(false);
     expect(outline(page)).toContain('section Same id 2');
     expect(shown).toContain('z0');
@@ -420,9 +426,9 @@ describe('the Home page with an edition', () => {
     const again = homePage(editionHome, saves, waiting(many(3, 'i')), 'Home');
     expect(again).toEqual(first);
     expect(first.map((element) => element.key)).toEqual([
+      'recent-recent',
       'inbox',
       'collection-hed-c0',
-      'recent-recent',
       'resume-resume',
       'collection-hed-d0',
       'missed-missed',

@@ -188,6 +188,11 @@ much empty space, one big thing, a short list beside it. It replaces the bento a
   backlog, not in "Everything else", so finishing a shown card moves the next one up in place.
   The open saves after the sections, and pages without an edition, stay blocks of four. Same
   on iOS (`NextHomeFeed.sectionCardLimit`).
+- **Just saved leads Home (5 Dec 2026).** With an edition, Home opens on Just saved, then the
+  inbox rail, then the other sections; a lead collection the API places before Just saved
+  (`leadBeforeRecent`) follows it instead. Sections sit about a sixth closer together than
+  before (`--sp-gap` 60/46/36px; iOS `NextHomeLayout.blockGap`). Erik: "Move just saved section
+  to the top of the home page. And make the sections slightly closer together."
 - **What leads.** Up to four things you have started, those with a picture first, then open saves.
 - **The inbox is a sideways rail** of Tiles after the first block, under "Inbox" and its count.
   Its tiles carry a bookmark in place of the three dots (Erik, 2 Dec 2026): it works as on the

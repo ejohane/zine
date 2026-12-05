@@ -138,9 +138,10 @@ export const elementCards = (element: HomeElement): CardItem[] =>
  *
  * Under "Home", when Home has an edition (at least one `collection` section), the page is (Erik,
  * 3 Dec 2026: sideways lists for the inbox, recently opened and the ones that got away, edited
- * sections in the Spotlight layout between them, biased towards recency): the inbox rail; the
- * first half of the Spotlight sections (every section but `resume` and `missed`, in the API's
- * order); the `resume` rail ("Recently opened"); the rest of the Spotlight sections; the `missed`
+ * sections in the Spotlight layout between them, biased towards recency; 5 Dec 2026: Just saved
+ * at the very top): Just saved (the `recent` section); the inbox rail; the rest of the first half
+ * of the Spotlight sections (every section but `resume` and `missed`, Just saved counted,
+ * otherwise in the API's order); the `resume` rail ("Recently opened"); the rest of the Spotlight sections; the `missed`
  * rail; then "Everything else": the open saves not shown above, in blocks of four. A Spotlight
  * section is one block of at most four cards; its later cards wait as its backlog. Absent rails
  * are left out. Without an edition, and under the format filters, it is the open saves in blocks
@@ -164,17 +165,25 @@ export function homePage(
   const used = new Set<string>();
   const keys = new Set<string>();
   const elements: HomeElement[] = [];
+  const inbox: HomeElement[] = [];
   if (waiting.length >= RAIL_MINIMUM) {
-    elements.push({ type: 'rail', key: 'inbox', rail: 'inbox', title: 'Inbox', cards: waiting });
+    inbox.push({ type: 'rail', key: 'inbox', rail: 'inbox', title: 'Inbox', cards: waiting });
     for (const item of waiting) used.add(item.id);
   }
+  // Just saved leads the page, ahead of an edition's lead collection too, so it is read first.
+  const recent = home.sections.findIndex((s) => s.kind === 'recent');
+  const sources =
+    recent > 0
+      ? [home.sections[recent]!, ...home.sections.filter((_, i) => i !== recent)]
+      : home.sections;
+  let leadsWithJustSaved = false;
   let blockIndex = 0;
   const recentlyOpened: HomeElement[] = [];
   const gotAway: HomeElement[] = [];
   const spotlight: HomeElement[] = [];
   // Cards are claimed in the API's order, so a card the server (wrongly) sent twice stays in the
   // section the API put first; the page then shows each card once.
-  for (const source of home.sections) {
+  for (const source of sources) {
     const seen = new Set<string>();
     const sectionCards = cards(source.cards).filter((item) => {
       if (used.has(item.id) || seen.has(item.id)) return false;
@@ -212,7 +221,8 @@ export function homePage(
         title: title || MISSED_TITLE,
         cards: sectionCards,
       });
-    else
+    else {
+      if (source.kind === 'recent' && spotlight.length === 0) leadsWithJustSaved = true;
       // `recent`, `collection`, and any kind this app does not know yet. Blocks are numbered in
       // page order (rails have none), so sides alternate down the page.
       spotlight.push({
@@ -225,10 +235,14 @@ export function homePage(
           index: blockIndex++,
         })),
       });
+    }
   }
   const firstRun = Math.ceil(spotlight.length / 2);
+  const lead = leadsWithJustSaved ? 1 : 0;
   elements.push(
-    ...spotlight.slice(0, firstRun),
+    ...spotlight.slice(0, lead),
+    ...inbox,
+    ...spotlight.slice(lead, firstRun),
     ...recentlyOpened,
     ...spotlight.slice(firstRun),
     ...gotAway

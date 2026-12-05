@@ -206,10 +206,11 @@ enum NextHomeFeed {
     ///
     /// Under "All", when Home has an edition (at least one `collection` section), the page is
     /// (Erik, 3 Dec 2026: sideways lists for the inbox, recently opened and the ones that got away,
-    /// edited sections in the Spotlight layout between them, biased towards recency):
-    /// the inbox rail; the first half of the Spotlight sections (every section but `resume` and
-    /// `missed`, in the API's order, so Just saved normally leads); the `resume` rail ("Recently
-    /// opened"); the rest of the Spotlight sections; the `missed` rail; then "Everything else":
+    /// edited sections in the Spotlight layout between them, biased towards recency; 5 Dec 2026:
+    /// Just saved at the very top): Just saved (the `recent` section); the inbox rail; the rest of
+    /// the first half of the Spotlight sections (every section but `resume` and `missed`, Just
+    /// saved counted, otherwise in the API's order); the `resume` rail ("Recently opened"); the
+    /// rest of the Spotlight sections; the `missed` rail; then "Everything else":
     /// the open saves not shown above, in blocks of four. Absent rails are simply left out.
     /// Without an edition, and under the format filters, it is the open saves in blocks of four as
     /// before, with the inbox rail after the first block and the missed rail after the third.
@@ -232,9 +233,15 @@ enum NextHomeFeed {
         var recentlyOpened: [NextHomeElement] = []
         var gotAway: [NextHomeElement] = []
         var spotlight: [NextHomeElement] = []
-        // Cards are claimed in the API's order, so a card the server (wrongly) sent twice stays in
-        // the section the API put first; the page then shows each card once.
-        for section in home.sections {
+        var leadsWithJustSaved = false
+        // Just saved leads the page, ahead of an edition's lead collection too, so it is read
+        // first. Otherwise cards are claimed in the API's order, so a card the server (wrongly)
+        // sent twice stays in the section the API put first; the page then shows each card once.
+        var sections = home.sections
+        if let recent = sections.firstIndex(where: { $0.kind == "recent" }) {
+            sections.insert(sections.remove(at: recent), at: 0)
+        }
+        for section in sections {
             // The server never repeats a card across sections; should it, the first one wins.
             var seen = Set<String>()
             let cards = section.cards.compactMap(NextCardItem.init)
@@ -265,10 +272,12 @@ enum NextHomeFeed {
                     defer { blockIndex += 1 }
                     return NextHomeBlock(group: id, spread: spread, index: blockIndex, slot: slot)
                 }
+                if section.kind == "recent", spotlight.isEmpty { leadsWithJustSaved = true }
                 spotlight.append(.section(id: id, title: title, blocks: blocks))
             }
         }
-        var elements: [NextHomeElement] = []
+        let firstRun = (spotlight.count + 1) / 2
+        var elements: [NextHomeElement] = leadsWithJustSaved ? [spotlight[0]] : []
         let waiting = inbox.filter { !used.contains($0.id) }
         if waiting.count >= railMinimum {
             elements.append(.rail(id: "inbox", title: "Inbox", cards: waiting))
@@ -276,8 +285,7 @@ enum NextHomeFeed {
         } else if reservesInbox {
             elements.append(.rail(id: "inbox", title: "Inbox", cards: []))
         }
-        let firstRun = (spotlight.count + 1) / 2
-        elements += spotlight.prefix(firstRun)
+        elements += spotlight.prefix(firstRun).dropFirst(leadsWithJustSaved ? 1 : 0)
         elements += recentlyOpened
         elements += spotlight.dropFirst(firstRun)
         elements += gotAway
