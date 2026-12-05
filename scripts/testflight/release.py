@@ -103,22 +103,37 @@ def collection(path):
     return data
 
 
+def public_link_disabled(attrs):
+    return attrs.get('publicLinkEnabled') is False or all(
+        key in attrs and attrs[key] is None
+        for key in ('publicLinkEnabled', 'publicLink', 'publicLinkId'))
+
+
+def group_excludes_new_builds(attrs):
+    # Apple omits hasAccessToAllBuilds for external groups. An external group only
+    # receives a build after an explicit add and Beta App Review, so it is safe
+    # when it is explicitly external and has no public link. Any other missing
+    # or changed value still fails closed; exact build membership is rechecked
+    # by guard_build_groups before distribution.
+    if attrs.get('hasAccessToAllBuilds') is False:
+        return True
+    return ('hasAccessToAllBuilds' not in attrs or attrs['hasAccessToAllBuilds'] is None) \
+        and attrs.get('isInternalGroup') is False and public_link_disabled(attrs)
+
+
 def guard_audience():
     app = get(f'/v1/apps/{APP}')['data']
     require(app['id'] == APP and app['attributes']['bundleId'] == BUNDLE, 'ASC app mismatch')
     group = get(f'/v1/betaGroups/{GROUP}')['data']
     attrs = group['attributes']
-    public_link_disabled = attrs.get('publicLinkEnabled') is False or all(
-        key in attrs and attrs[key] is None
-        for key in ('publicLinkEnabled', 'publicLink', 'publicLinkId'))
     require(group['id'] == GROUP and attrs['name'] == 'Erik Internal'
             and attrs.get('isInternalGroup') is True
             and attrs.get('hasAccessToAllBuilds') is False
-            and public_link_disabled, 'Internal group settings changed')
+            and public_link_disabled(attrs), 'Internal group settings changed')
     all_groups = collection(f'/v1/apps/{APP}/betaGroups?limit=200')
     require(GROUP in {group['id'] for group in all_groups}, 'Approved group missing from app')
-    require(all(group['attributes'].get('hasAccessToAllBuilds') is False
-                for group in all_groups), 'App has an automatic or unknown-access group; audience review required')
+    require(all(group_excludes_new_builds(group['attributes']) for group in all_groups),
+            'App has an automatic or unknown-access group; audience review required')
     owner = get(f'/v1/betaGroups/{GROUP}/app')['data']
     require(owner['id'] == APP, 'Group belongs to another app')
     testers = collection(f'/v1/betaGroups/{GROUP}/betaTesters?limit=200')

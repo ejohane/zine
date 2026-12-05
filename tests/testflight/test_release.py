@@ -264,8 +264,14 @@ class ReleaseTests(unittest.TestCase):
 
     def test_other_automatic_groups_prevent_upload(self):
         approved = self.audience_response(f'/v1/betaGroups/{r.GROUP}')['data']
-        for automatic in (True, None):
-            other = {'id': 'other-group', 'attributes': {'hasAccessToAllBuilds': automatic}}
+        external = {'isInternalGroup': False, 'publicLinkEnabled': False}
+        for attributes in ({'hasAccessToAllBuilds': True}, {'hasAccessToAllBuilds': None}, {},
+                           {**external, 'hasAccessToAllBuilds': True},
+                           {**external, 'publicLinkEnabled': True},
+                           {**external, 'publicLinkEnabled': None},
+                           {**external, 'isInternalGroup': True},
+                           {**external, 'isInternalGroup': None}):
+            other = {'id': 'other-group', 'attributes': attributes}
             def collection(path):
                 if '/betaGroups?' in path:
                     return [approved, other]
@@ -274,6 +280,19 @@ class ReleaseTests(unittest.TestCase):
                 with self.assertRaisesRegex(r.ReleaseError, 'automatic or unknown'):
                     r.upload_once(self.path, self.m)
                 external.assert_not_called()
+
+    def test_private_external_group_without_automatic_access_is_allowed(self):
+        approved = self.audience_response(f'/v1/betaGroups/{r.GROUP}')['data']
+        tester = [{'attributes': {'email': 'ejohane@gmail.com'}}]
+        for attributes in ({'isInternalGroup': False, 'publicLinkEnabled': False},
+                           {'isInternalGroup': False, 'publicLinkEnabled': False, 'hasAccessToAllBuilds': None},
+                           {'isInternalGroup': False, 'publicLinkEnabled': None, 'publicLink': None,
+                            'publicLinkId': None}):
+            external = {'id': 'external-group', 'attributes': attributes}
+            def collection(path):
+                return [approved, external] if '/betaGroups?' in path else tester
+            with patch.object(r, 'get', side_effect=self.audience_response), patch.object(r, 'collection', side_effect=collection):
+                r.guard_audience()
 
     def test_exact_build_group_scope_is_checked_before_assignment(self):
         self.m['upload'] = 'intent_recorded'
