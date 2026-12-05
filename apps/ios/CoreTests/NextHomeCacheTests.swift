@@ -178,7 +178,9 @@ final class NextHomeCacheTests: XCTestCase {
         let load = Task { await store.load() }
         try await waitUntil { store.phase == .loaded }
         XCTAssertTrue(store.saves.isEmpty, "Shown before the saves answered")
-        XCTAssertEqual(store.elements.first, .rail(id: "inbox", title: "Inbox", cards: []), "The inbox rail's place is kept")
+        XCTAssertEqual(store.elements.first?.id, "recent-recent", "Just saved leads")
+        XCTAssertEqual(store.elements.dropFirst().first, .rail(id: "inbox", title: "Inbox", cards: []),
+                       "The inbox rail's place is kept, under Just saved")
         let shown = ids(store)
         XCTAssertTrue(shown.contains("c0") && shown.contains("n0"))
         let sectionIDs = store.elements.map(\.id)
@@ -246,9 +248,9 @@ final class NextHomeSectionIdentityTests: XCTestCase {
         after.sections[1].cards.removeFirst()
         let old = NextHomeFeed.page(home: before, saves: [], inbox: [], filter: .all)
         let new = NextHomeFeed.page(home: after, saves: [], inbox: [], filter: .all)
-        XCTAssertEqual(old.map(\.id), ["collection-lead", "recent-recent"])
+        XCTAssertEqual(old.map(\.id), ["recent-recent", "collection-lead"], "Just saved leads")
         XCTAssertEqual(new.map(\.id), old.map(\.id))
-        guard case let .section(_, _, blocks) = new[1], case let .section(_, _, oldBlocks) = old[1] else {
+        guard case let .section(_, _, blocks) = new[0], case let .section(_, _, oldBlocks) = old[0] else {
             return XCTFail("Sections expected")
         }
         XCTAssertEqual(oldBlocks.map(\.id), ["recent-recent-0"])
