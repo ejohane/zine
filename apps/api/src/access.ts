@@ -3,7 +3,7 @@ import { z } from 'zod4';
 import { all, ApiError, atomicOwnerWrite, digest, id, now, parseBody, stmt } from './lib';
 import type { AppEnv } from './types';
 import type { MiddlewareHandler } from 'hono';
-import { tokenScopes } from './permissions';
+import { isDelegated, tokenScopes } from './permissions';
 export const tokenInputSchema = z
   .object({
     name: z.string().trim().min(1).max(200),
@@ -14,7 +14,7 @@ export const tokenInputSchema = z
 
 export const accessRoutes = new Hono<AppEnv>();
 const interactive: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (c.get('principal').contributor.startsWith('api-token:'))
+  if (isDelegated(c.get('principal')))
     throw new ApiError(
       403,
       'interactive_login_required',

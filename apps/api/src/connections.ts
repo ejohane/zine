@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { isDelegated } from './permissions';
 import { z } from 'zod4';
 import {
   all,
@@ -155,7 +156,7 @@ export async function googleToken(env: Env, owner: string, force = false): Promi
 }
 export const connectionRoutes = new Hono<AppEnv>();
 connectionRoutes.use('/connections/*', async (c, next) => {
-  if (c.req.method !== 'GET' && c.get('principal').contributor.startsWith('api-token:'))
+  if (c.req.method !== 'GET' && isDelegated(c.get('principal')))
     throw new ApiError(
       403,
       'interactive_login_required',

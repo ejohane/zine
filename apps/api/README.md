@@ -11,7 +11,7 @@ Fresh agent session: start with [AGENTS.md](AGENTS.md), read the
 - Interactive architecture guide: <https://api-next.myzine.app/architecture>
 - Standalone walkthrough: [architecture.html](docs/architecture.html)
 - OpenAPI: <https://api-next.myzine.app/openapi.json>
-- MCP: <https://api-next.myzine.app/mcp>
+- MCP: <https://api-next.myzine.app/mcp> (sign in with Clerk OAuth; see [docs/mcp-oauth.md](docs/mcp-oauth.md))
 - Health and serving deployment ID: <https://api-next.myzine.app/health>
 
 The service owns saved references, personal state, retained metadata and accessible

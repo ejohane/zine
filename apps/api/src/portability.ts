@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod4';
-import { requiredScope } from './permissions';
+import { isDelegated, requiredScope } from './permissions';
 import { all, ApiError, now, stmt } from './lib';
 import type { AppEnv, Env } from './types';
 
@@ -236,7 +236,7 @@ portabilityRoutes.get('/export/:section', async (c) => {
   );
 });
 portabilityRoutes.delete('/account/data', async (c) => {
-  if (c.get('principal').contributor.startsWith('api-token:'))
+  if (isDelegated(c.get('principal')))
     throw new ApiError(
       403,
       'interactive_login_required',
