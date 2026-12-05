@@ -35,5 +35,9 @@ if (![1, 2].every((family) => info.UIDeviceFamily?.includes(family)))
 if ((info['UIRequiresFullScreen~ipad'] ?? info.UIRequiresFullScreen) === true)
   errors.push('Full-screen-only mode must not disable iPad multitasking.');
 
+// Export compliance: only exempt encryption, as Erik answered for build 2026120503 (see docs/testflight-release.md).
+if (info.ITSAppUsesNonExemptEncryption !== false)
+  errors.push('ITSAppUsesNonExemptEncryption must stay false; re-review export compliance before changing it.');
+
 console.log(JSON.stringify({ ok: errors.length === 0, phone, ipad, errors }, null, 2));
 if (errors.length > 0) process.exit(1);
