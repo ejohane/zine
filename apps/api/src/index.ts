@@ -34,6 +34,7 @@ import { inspector } from './inspector';
 import { ProviderError } from './remote';
 import { diagnostic } from './diagnostics';
 import { mcpHandler } from './mcp';
+import { oauthChallenge, protectedResourceMetadata } from './oauth';
 import { openApiDocument } from './openapi';
 import { apiReference } from './docs';
 import { clientImages, imageProxy, RAW_IMAGES_HEADER } from './image-proxy';
@@ -118,6 +119,22 @@ app.use('/v1/*', async (c, next) => {
     return response;
   }
   await next();
+});
+// MCP clients discover Clerk OAuth here (RFC 9728), then sign in; see src/oauth.ts.
+for (const path of [
+  '/.well-known/oauth-protected-resource',
+  '/.well-known/oauth-protected-resource/mcp',
+])
+  app.get(path, (c) => {
+    const metadata = protectedResourceMetadata(c.env);
+    if (!metadata) throw new ApiError(404, 'not_found', 'Route not found');
+    c.header('Access-Control-Allow-Origin', '*');
+    return c.json(metadata);
+  });
+app.use('/mcp', async (c, next) => {
+  await next();
+  const challenge = c.res.status === 401 ? oauthChallenge(c.env) : null;
+  if (challenge) c.res.headers.set('WWW-Authenticate', challenge);
 });
 app.use('/mcp', authenticate);
 app.use('/mcp', accountRequestUsage);

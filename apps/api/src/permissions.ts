@@ -14,6 +14,11 @@ export const tokenScopes = [
 ] as const;
 export type TokenScope = (typeof tokenScopes)[number];
 
+/** API tokens and OAuth grants carry scopes; only interactive sessions do not. */
+export function isDelegated(principal: { scopes?: string[] }): boolean {
+  return principal.scopes !== undefined;
+}
+
 export function requiredScope(method: string, path: string): TokenScope | null | 'unsupported' {
   const read = method === 'GET' || method === 'HEAD';
   // Existing interactive-only guards retain authority over credential/account operations.

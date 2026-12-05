@@ -171,6 +171,7 @@ async function writeConfigs(n: Names, databaseId: string) {
       AUTH_AUDIENCE: '',
       AUTH_AUTHORIZED_PARTIES: n.origin,
       ALLOWED_ORIGINS: n.origin,
+      MCP_RESOURCE: `${n.origin}/mcp`,
       EMBEDDING_MODEL: 'unconfigured',
     },
     d1_databases: [
