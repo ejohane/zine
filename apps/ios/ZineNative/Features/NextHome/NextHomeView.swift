@@ -485,8 +485,8 @@ private struct NextHomePillStyle: ButtonStyle {
 /// Reports the frame (in window coordinates) of the tab bar Home sits in, so a Duo can put
 /// Settings in the side strip with it. SwiftUI's `TabView` places its bar in the Duo's side strip
 /// itself and says nothing about where; UIKit's tab bar controller behind it does. There the
-/// `UITabBar` spans the whole strip, top to bottom, and the capsule drawn in it is a subview, so
-/// the capsule's frame is reported instead. Read on layout only (a turn, a fold, the strip
+/// `UITabBar` spans the whole strip, top to bottom, and the capsule is drawn elsewhere in the
+/// window over it, so the capsule's frame is reported instead. Read on layout only (a turn, a fold, the strip
 /// appearing), never while scrolling; nil without a visible tab bar.
 private struct NextHomeTabBarReader: UIViewRepresentable {
     @Binding var frame: CGRect?
@@ -527,25 +527,29 @@ private struct NextHomeTabBarReader: UIViewRepresentable {
             }
         }
 
-        /// The bar's visible capsule when the bar itself is taller than it (a side strip): the
-        /// largest shown view inside the bar that is upright, no wider than the bar and shorter
-        /// than it. Nil when there is none (a bar along the bottom is its own capsule).
-        private static func capsule(in bar: UITabBar) -> CGRect? {
-            guard bar.bounds.height > bar.bounds.width else { return nil }
+        /// The bar's visible capsule when the bar itself spans a side strip: the largest shown view
+        /// in the window that lies within the bar's frame (a few points of slack), upright and
+        /// shorter than the bar. The Duo draws it in the window's floating bar host, apart from the
+        /// `UITabBar`, so the search is window-wide and names no private class. Nil when there is
+        /// none (a bar along the bottom is its own capsule).
+        private static func capsule(for bar: CGRect, in window: UIWindow) -> CGRect? {
+            guard bar.height > bar.width else { return nil }
+            let slack: CGFloat = 8
             var best: CGRect?
-            var queue = bar.subviews.map { ($0, 1) }
+            var queue: [(UIView, Int)] = [(window, 0)]
             while !queue.isEmpty {
                 let (view, depth) = queue.removeFirst()
                 guard !view.isHidden, view.alpha > 0.01 else { continue }
-                let frame = view.convert(view.bounds, to: bar)
-                if frame.height >= frame.width * 1.5, frame.width >= 24,
-                   frame.width <= bar.bounds.width + 1, frame.height < bar.bounds.height - 1,
+                let frame = view.convert(view.bounds, to: nil)
+                if frame.minX >= bar.minX - slack, frame.maxX <= bar.maxX + slack,
+                   frame.minY >= bar.minY - slack, frame.maxY <= bar.maxY + slack,
+                   frame.width >= 24, frame.height >= frame.width * 1.5, frame.height < bar.height - 1,
                    frame.width * frame.height > (best.map { $0.width * $0.height } ?? 0) {
                     best = frame
                 }
-                if depth < 4 { queue += view.subviews.map { ($0, depth + 1) } }
+                if depth < 40 { queue += view.subviews.map { ($0, depth + 1) } }
             }
-            return best.map { bar.convert($0, to: nil) }
+            return best
         }
 
         private static func tabBarFrame(in window: UIWindow) -> CGRect? {
@@ -555,7 +559,8 @@ private struct NextHomeTabBarReader: UIViewRepresentable {
                 if let tabs = controller as? UITabBarController {
                     let bar = tabs.tabBar
                     guard bar.window != nil, !bar.isHidden, bar.alpha > 0.01 else { return nil }
-                    return capsule(in: bar) ?? bar.convert(bar.bounds, to: nil)
+                    let frame = bar.convert(bar.bounds, to: nil)
+                    return capsule(for: frame, in: window) ?? frame
                 }
                 queue += controller.children
                 if let presented = controller.presentedViewController { queue.append(presented) }

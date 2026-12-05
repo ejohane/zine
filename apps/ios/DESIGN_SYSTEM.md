@@ -215,8 +215,9 @@ hidden (its band read as a bar) and a full-width blur and canvas wash fades the 
 Settings is a round 48-point glass button with a gear at the row's trailing end (a light press
 haptic); on an iPhone Duo with the tab bar in the side strip (whatever its posture) it moves into
 that strip, level with the pills and centred over the tab bar's capsule, so it reads as the top
-bar's right-hand end (`NextHomeLayout.stripSettingsCenter`; Home reads the capsule, which on the
-Duo is a subview of a `UITabBar` spanning the whole strip), and otherwise stays in the row. Pages pushed from Home keep their bars and back buttons; the shell's bar is hidden
+bar's right-hand end (`NextHomeLayout.stripSettingsCenter`; Home reads the capsule, which the Duo
+draws over a `UITabBar` spanning the whole strip), and otherwise stays in the row. Pages pushed
+from Home keep their bars and back buttons; the shell's bar is hidden
 through the root chrome's one `barVisibility` (never a second, competing `toolbarVisibility`), so
 nothing sits over the row. Under the row each filter is its own page, side by side, in a scroll view
 that follows the finger and rests one page per swipe (stopping at either end); a tapped pill
