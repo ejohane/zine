@@ -3,6 +3,7 @@ import type { MiddlewareHandler } from 'hono';
 import { ApiError, digest, now, ownerGeneration, stmt } from './lib';
 import type { AppEnv } from './types';
 import { tokenScopes } from './permissions';
+import { isOAuthAccessToken, verifyOAuthAccessToken } from './oauth';
 
 /** What the native app's Clerk session tokens are recorded as. */
 export const nativeAppContributor = 'native-app';
@@ -71,6 +72,20 @@ export const authenticate: MiddlewareHandler<AppEnv> = async (c, next) => {
         c.env.OPERATION_EPOCH?.owner === row.owner_id
           ? c.env.OPERATION_EPOCH
           : { owner: row.owner_id, generation: row.generation },
+    };
+    await next();
+    return;
+  }
+  if (isOAuthAccessToken(token)) {
+    // MCP clients (Claude, ChatGPT) sign in through Clerk OAuth; see src/oauth.ts.
+    const principal = await verifyOAuthAccessToken(token, c.env);
+    c.set('principal', principal);
+    c.env = {
+      ...c.env,
+      OPERATION_EPOCH:
+        c.env.OPERATION_EPOCH?.owner === principal.userId
+          ? c.env.OPERATION_EPOCH
+          : { owner: principal.userId, generation: await ownerGeneration(c.env, principal.userId) },
     };
     await next();
     return;

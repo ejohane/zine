@@ -19,6 +19,10 @@ export interface Env {
   /** "true" lets Clerk session tokens with no `azp` (the native iOS app's) through. */
   AUTH_ALLOW_NATIVE_SESSIONS?: string;
   CLERK_PUBLISHABLE_KEY?: string;
+  /** Canonical MCP resource (…/mcp). Set to let MCP clients sign in with Clerk OAuth. */
+  MCP_RESOURCE?: string;
+  /** Clerk backend key; only needed to verify opaque (oat_) OAuth access tokens. */
+  CLERK_SECRET_KEY?: string;
   ALLOWED_ORIGINS: string;
   EMBEDDING_MODEL: string;
   CREDENTIAL_KEY?: string;

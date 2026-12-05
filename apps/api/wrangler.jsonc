@@ -13,6 +13,9 @@
     "ENVIRONMENT": "production",
     "AUTH_ISSUER": "https://clerk.myzine.app",
     "CLERK_PUBLISHABLE_KEY": "pk_live_Y2xlcmsubXl6aW5lLmFwcCQ",
+    // MCP clients sign in with Clerk OAuth for this resource. Opaque tokens also need the
+    // CLERK_SECRET_KEY secret; see src/oauth.ts.
+    "MCP_RESOURCE": "https://api-next.myzine.app/mcp",
     "AUTH_AUDIENCE": "",
     "AUTH_AUTHORIZED_PARTIES": "https://api-next.myzine.app",
     // The native iOS app's Clerk tokens carry no azp; see sessionContributor in src/auth.ts.
