@@ -63,7 +63,7 @@ struct NextHomeLayout: Equatable {
     var pillTrailing: CGFloat { pageWidth > 520 ? 22 : 18 }
     /// The filter row's height: the pills and the Settings button beside them.
     static let tabHeight: CGFloat = 48
-    /// Between the Settings button and the tab bar under it, on an opened Duo's side strip.
+    /// The least room between the Settings button and the tab bar under it, on a Duo's side strip.
     static let settingsAboveTabBar: CGFloat = 12
     /// A top safe area at least this tall is a status bar (or Dynamic Island) above Home.
     static let statusBarMin: CGFloat = 24
@@ -190,18 +190,19 @@ extension NextHomeLayout {
         return division.minX...division.maxX
     }
 
-    /// Where the Settings button sits on an opened Duo, in window coordinates: in the side strip
-    /// past Home's trailing edge, centred over the tab bar and just above it. Nil (the button stays
-    /// at the end of the filter row) unless the tab bar is in that strip, narrow enough to be its
-    /// vertical capsule and low enough that the button stays clear of the status items at the top
-    /// of the strip.
-    static func stripSettingsCenter(home: CGRect, trailingInset: CGFloat, tabBar: CGRect?) -> CGPoint? {
+    /// Where the Settings button sits on a Duo with the tab bar in a side strip, in window
+    /// coordinates: in the strip past Home's trailing edge, centred over the tab bar's capsule and
+    /// level with the filter row (`rowMidY`), so it reads as the top bar's right-hand end (Erik,
+    /// 5 Dec 2026). Nil (the button stays at the end of the filter row) unless the tab bar is in
+    /// that strip and narrow enough to be its vertical capsule, with room for the button above it.
+    static func stripSettingsCenter(
+        home: CGRect, trailingInset: CGFloat, tabBar: CGRect?, rowMidY: CGFloat
+    ) -> CGPoint? {
         guard let tabBar, trailingInset >= tabHeight, !tabBar.isEmpty,
               tabBar.minX >= home.maxX - 1, tabBar.width <= trailingInset + 1
         else { return nil }
-        let center = CGPoint(x: tabBar.midX, y: tabBar.minY - settingsAboveTabBar - tabHeight / 2)
-        // The status items take the top of the strip: below its upper 40%, or not at all.
-        guard center.y - tabHeight / 2 >= home.minY + home.height * 0.4 else { return nil }
+        let center = CGPoint(x: tabBar.midX, y: rowMidY)
+        guard center.y + tabHeight / 2 + settingsAboveTabBar <= tabBar.minY else { return nil }
         return center
     }
 }

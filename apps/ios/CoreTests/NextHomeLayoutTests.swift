@@ -35,22 +35,32 @@ final class NextHomeLayoutTests: XCTestCase {
         XCTAssertEqual(wide.contentTop(safeAreaTop: 0), 24 + 48 + 28)
     }
 
-    /// On an opened Duo Settings sits in the side strip, centred over the tab bar's capsule and
-    /// just above it; anywhere the tab bar is not a capsule in that strip, it stays in the row.
-    func testSettingsGoesAboveATabBarInTheSideStrip() {
-        let home = CGRect(x: 0, y: 0, width: 870, height: 680)
-        let capsule = CGRect(x: 892, y: 470, width: 52, height: 180)
-        let center = NextHomeLayout.stripSettingsCenter(home: home, trailingInset: 96, tabBar: capsule)
-        XCTAssertEqual(center, CGPoint(x: 918, y: 470 - 12 - 24))
+    /// On a Duo Settings sits in the side strip, centred over the tab bar's capsule and level
+    /// with the filter row; anywhere the tab bar is not a capsule in that strip, it stays in the row.
+    func testSettingsGoesInTheSideStripLevelWithTheRow() {
+        // The Duo in the Simulator: Home 382 wide, an 84-point strip, the capsule low in it.
+        let home = CGRect(x: 0, y: 0, width: 382, height: 644)
+        let capsule = CGRect(x: 394, y: 392, width: 48, height: 262)
+        let row: CGFloat = 24 + 24
+        let center = NextHomeLayout.stripSettingsCenter(
+            home: home, trailingInset: 84, tabBar: capsule, rowMidY: row)
+        XCTAssertEqual(center, CGPoint(x: 418, y: 48))
         // A phone on its side: the tab bar is along the bottom, inside Home's width.
         XCTAssertNil(NextHomeLayout.stripSettingsCenter(
-            home: home, trailingInset: 62, tabBar: CGRect(x: 250, y: 620, width: 400, height: 60)))
-        // A bar filling the whole strip leaves no room clear of the status items.
+            home: home, trailingInset: 62, tabBar: CGRect(x: 250, y: 620, width: 400, height: 60),
+            rowMidY: row))
+        // A bar filling the strip, or a capsule reaching up to the row, leaves no room.
         XCTAssertNil(NextHomeLayout.stripSettingsCenter(
-            home: home, trailingInset: 96, tabBar: CGRect(x: 870, y: 0, width: 96, height: 680)))
+            home: home, trailingInset: 84, tabBar: CGRect(x: 382, y: 0, width: 84, height: 644),
+            rowMidY: row))
+        XCTAssertNil(NextHomeLayout.stripSettingsCenter(
+            home: home, trailingInset: 84, tabBar: CGRect(x: 394, y: 70, width: 48, height: 500),
+            rowMidY: row))
         // No strip, or no tab bar.
-        XCTAssertNil(NextHomeLayout.stripSettingsCenter(home: home, trailingInset: 0, tabBar: capsule))
-        XCTAssertNil(NextHomeLayout.stripSettingsCenter(home: home, trailingInset: 96, tabBar: nil))
+        XCTAssertNil(NextHomeLayout.stripSettingsCenter(
+            home: home, trailingInset: 0, tabBar: capsule, rowMidY: row))
+        XCTAssertNil(NextHomeLayout.stripSettingsCenter(
+            home: home, trailingInset: 84, tabBar: nil, rowMidY: row))
     }
 
     func testTabletWidthsKeepTwoColumnsAndSwapSides() {

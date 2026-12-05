@@ -15,8 +15,8 @@ enum NextHomePreference {
 /// that got away, the edited sections as headed blocks between them, then "Everything else";
 /// without one, the saves in blocks with the inbox as a sideways rail after the first block and
 /// old saves you missed as another after the third.
-/// The filter pills float at the top as glass, with Settings beside them (on an opened Duo, in the
-/// side strip above the tab bar) and no bar behind them; under them each filter is a page of its
+/// The filter pills float at the top as glass, with Settings beside them (on a Duo, in the side
+/// strip level with them, above the tab bar) and no bar behind them; under them each filter is a page of its
 /// own, side by side, so a swipe moves to the next or previous filter, and each page scrolls up
 /// under the pills.
 ///
@@ -68,10 +68,15 @@ struct NextHomeView: View {
         GeometryReader { proxy in
             let fold = Self.verticalFold(proxy)
             let layout = NextHomeLayout(pageWidth: proxy.size.width, fold: fold)
-            // On an opened Duo, Settings moves to the side strip, above the tab bar.
-            let stripSettings = fold == nil ? nil : NextHomeLayout.stripSettingsCenter(
-                home: proxy.frame(in: .global), trailingInset: proxy.safeAreaInsets.trailing,
-                tabBar: Self.fixtureTabBar(proxy) ?? tabBarFrame)
+            // A side strip wide enough for the button (the Duo's, whatever its posture: it reports
+            // no fold there): Settings moves into it, level with the filter row.
+            let sideStrip = proxy.safeAreaInsets.trailing >= NextHomeLayout.tabHeight
+            let home = proxy.frame(in: .global)
+            let stripSettings = !sideStrip ? nil : NextHomeLayout.stripSettingsCenter(
+                home: home, trailingInset: proxy.safeAreaInsets.trailing,
+                tabBar: Self.fixtureTabBar(proxy) ?? tabBarFrame,
+                rowMidY: home.minY + NextHomeLayout.tabsTop(safeAreaTop: proxy.safeAreaInsets.top)
+                    + NextHomeLayout.tabHeight / 2)
             NextHomePagerView(
                 pager: pager, stores: stores.byFilter, layout: layout,
                 // Pages are as wide as the safe area: with a bar at the side (the opened Duo's
@@ -99,8 +104,8 @@ struct NextHomeView: View {
                 }
             }
             .background {
-                // Only an opened Duo needs to know where the tab bar is.
-                if fold != nil { NextHomeTabBarReader(frame: $tabBarFrame) }
+                // Only a side strip needs to know where the tab bar is.
+                if sideStrip { NextHomeTabBarReader(frame: $tabBarFrame) }
             }
         }
         .background(Ember.canvas)
@@ -182,8 +187,7 @@ struct NextHomeView: View {
         return NextHomeLayout.verticalFold(division: proxy.zineDivision)
     }
 
-    /// `-shell-side-strip-fixture` (with `-shell-vertical-fold`): a stand-in for an opened Duo's
-    /// tab bar capsule at the bottom of the trailing safe area, so the Simulator shows where
+    /// `-shell-side-strip-fixture` (a phone on its side): a stand-in for a Duo's tab bar capsule at the bottom of the trailing safe area, so the Simulator shows where
     /// Settings goes on the strip. Nil in Release and without the argument.
     private static func fixtureTabBar(_ proxy: GeometryProxy) -> CGRect? {
 #if DEBUG
@@ -254,7 +258,7 @@ final class NextHomeSelectionHaptic {
 // MARK: Filters
 
 /// The pills, scrolling sideways when they do not fit (centred when they do, as on the web), and
-/// Settings pinned after them (unless an opened Duo has it in the side strip). Each is its own
+/// Settings pinned after them (unless a Duo has it in the side strip). Each is its own
 /// piece of glass floating over the pages, with no bar behind them. The only part of Home that
 /// reads the selection.
 private struct NextHomeFilterRow: View {
@@ -334,7 +338,7 @@ private struct NextHomeFilterRow: View {
     }
 }
 
-/// The round Settings button: at the end of the filter row, or in an opened Duo's side strip.
+/// The round Settings button: at the end of the filter row, or in a Duo's side strip.
 private struct NextHomeSettingsButton: View {
     let action: () -> Void
 
@@ -354,8 +358,8 @@ private struct NextHomeSettingsButton: View {
     }
 }
 
-/// Settings on an opened Duo: in the side strip, just above the tab bar's capsule. `center` is in
-/// window coordinates, past Home's own trailing edge.
+/// Settings on a Duo: in the side strip, level with the filter row and over the tab bar's capsule.
+/// `center` is in window coordinates, past Home's own trailing edge.
 private struct NextHomeStripSettings: View {
     let center: CGPoint
     let action: () -> Void
@@ -478,10 +482,12 @@ private struct NextHomePillStyle: ButtonStyle {
     }
 }
 
-/// Reports the frame (in window coordinates) of the tab bar Home sits in, so an opened Duo can put
-/// Settings above it. SwiftUI's `TabView` places its bar in the Duo's side strip itself and says
-/// nothing about where; UIKit's tab bar controller behind it does. Read on layout only (a turn, a
-/// fold, the strip appearing), never while scrolling; nil without a visible tab bar.
+/// Reports the frame (in window coordinates) of the tab bar Home sits in, so a Duo can put
+/// Settings in the side strip with it. SwiftUI's `TabView` places its bar in the Duo's side strip
+/// itself and says nothing about where; UIKit's tab bar controller behind it does. There the
+/// `UITabBar` spans the whole strip, top to bottom, and the capsule drawn in it is a subview, so
+/// the capsule's frame is reported instead. Read on layout only (a turn, a fold, the strip
+/// appearing), never while scrolling; nil without a visible tab bar.
 private struct NextHomeTabBarReader: UIViewRepresentable {
     @Binding var frame: CGRect?
 
@@ -521,6 +527,27 @@ private struct NextHomeTabBarReader: UIViewRepresentable {
             }
         }
 
+        /// The bar's visible capsule when the bar itself is taller than it (a side strip): the
+        /// largest shown view inside the bar that is upright, no wider than the bar and shorter
+        /// than it. Nil when there is none (a bar along the bottom is its own capsule).
+        private static func capsule(in bar: UITabBar) -> CGRect? {
+            guard bar.bounds.height > bar.bounds.width else { return nil }
+            var best: CGRect?
+            var queue = bar.subviews.map { ($0, 1) }
+            while !queue.isEmpty {
+                let (view, depth) = queue.removeFirst()
+                guard !view.isHidden, view.alpha > 0.01 else { continue }
+                let frame = view.convert(view.bounds, to: bar)
+                if frame.height >= frame.width * 1.5, frame.width >= 24,
+                   frame.width <= bar.bounds.width + 1, frame.height < bar.bounds.height - 1,
+                   frame.width * frame.height > (best.map { $0.width * $0.height } ?? 0) {
+                    best = frame
+                }
+                if depth < 4 { queue += view.subviews.map { ($0, depth + 1) } }
+            }
+            return best.map { bar.convert($0, to: nil) }
+        }
+
         private static func tabBarFrame(in window: UIWindow) -> CGRect? {
             var queue = window.rootViewController.map { [$0] } ?? []
             while !queue.isEmpty {
@@ -528,7 +555,7 @@ private struct NextHomeTabBarReader: UIViewRepresentable {
                 if let tabs = controller as? UITabBarController {
                     let bar = tabs.tabBar
                     guard bar.window != nil, !bar.isHidden, bar.alpha > 0.01 else { return nil }
-                    return bar.convert(bar.bounds, to: nil)
+                    return capsule(in: bar) ?? bar.convert(bar.bounds, to: nil)
                 }
                 queue += controller.children
                 if let presented = controller.presentedViewController { queue.append(presented) }
