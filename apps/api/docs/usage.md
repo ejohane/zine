@@ -192,7 +192,8 @@ show, the collection is omitted and the following collections move up; a new
 edition is needed to refill it. Deleting a save removes every collection that
 lists it from the stored edition, backlog included, because a collection's
 title can reflect that save's material. With `leadBeforeRecent` the first
-collection is placed before Just saved.
+collection is placed before Just saved. Since 5 Dec 2026 the Home clients
+(apps/ios and apps/next-web) still show Just saved first on the page.
 
 The last section, `kind: "missed"` (id `missed`, title "The ones that got away"),
 is a horizontal rail of older saves. A card qualifies when it meets the usual

@@ -54,15 +54,15 @@ final class NextHomePageTests: XCTestCase {
         ["n0", "s0", "c1", "r0", "s1", "d3", "s2", "s3", "s4", "m1"].map { item($0) }
     }
 
-    /// Inbox, the first half of the Spotlight sections, Recently opened, the rest, the ones that got
-    /// away, then everything else. Spotlight sections keep the API's order, a lead collection the
-    /// server put before Just saved included.
-    func testRailsFrameTheSpotlightSectionsInTheAPIsOrder() {
+    /// Just saved, the inbox, the rest of the first half of the Spotlight sections, Recently
+    /// opened, the rest, the ones that got away, then everything else. Just saved leads even when
+    /// the server put a lead collection before it; the other sections keep the API's order.
+    func testJustSavedLeadsThenRailsFrameTheSpotlightSections() {
         let page = NextHomeFeed.page(home: editionHome, saves: saves, inbox: cards(ids(3, "i")), filter: .all)
         XCTAssertEqual(outline(page), [
+            "section Just saved [4]",
             "rail Inbox [\"i0\", \"i1\", \"i2\"]",
             "section Lead [3]",
-            "section Just saved [4]",
             "rail Jump back in [\"r0\"]",
             "section Second [4]",
             "rail Ones you missed [\"m0\", \"m1\", \"m2\"]",
@@ -132,14 +132,15 @@ final class NextHomePageTests: XCTestCase {
         XCTAssertEqual(after.flatMap(\.cards).map(\.id), ["d0", "d2", "d3", "d4", "s0"])
     }
 
-    func testInboxRailLeadsThePage() {
+    func testInboxRailFollowsJustSavedOrLeadsWithoutIt() {
         let inbox = cards(ids(4, "i"))
         let withRecent = NextHomeFeed.page(home: editionHome, saves: [], inbox: inbox, filter: .all)
-        XCTAssertEqual(withRecent.firstIndex { $0.id == "inbox" }, 0)
+        XCTAssertEqual(withRecent.first?.id, "recent-recent")
+        XCTAssertEqual(withRecent.firstIndex { $0.id == "inbox" }, 1)
         var sections = editionHome.sections
         sections.remove(at: 2)
         let without = NextHomeFeed.page(home: home(sections), saves: [], inbox: inbox, filter: .all)
-        XCTAssertEqual(without.firstIndex { $0.id == "inbox" }, 0, "First without Just saved too")
+        XCTAssertEqual(without.firstIndex { $0.id == "inbox" }, 0, "First without Just saved")
         let few = NextHomeFeed.page(home: editionHome, saves: [], inbox: cards(ids(2, "i")), filter: .all)
         XCTAssertNil(few.firstIndex { $0.id == "inbox" }, "Fewer than three waiting is no rail")
     }
@@ -202,7 +203,7 @@ final class NextHomePageTests: XCTestCase {
         let again = NextHomeFeed.page(home: editionHome, saves: saves, inbox: cards(ids(3, "i")), filter: .all)
         XCTAssertEqual(first, again)
         XCTAssertEqual(first.map(\.id), [
-            "inbox", "collection-hed-c0", "recent-recent", "resume-resume", "collection-hed-d0",
+            "recent-recent", "inbox", "collection-hed-c0", "resume-resume", "collection-hed-d0",
             "missed-missed", "tail-0", "tail-1",
         ])
     }

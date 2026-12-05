@@ -194,8 +194,10 @@
 }
 
 /* ----- Home: one big card beside three rows ----- */
+/* Between Home's sections; tightened by about a sixth (Erik, 2026-12-05). Keep in step with
+   `NextHomeLayout.blockGap` in apps/ios. */
 .sp-home {
-  --sp-gap: 72px;
+  --sp-gap: 60px;
   display: flex;
   flex-direction: column;
   gap: var(--sp-gap);
@@ -563,7 +565,7 @@
     gap: 28px;
   }
   .sp-home {
-    --sp-gap: 56px;
+    --sp-gap: 46px;
   }
 }
 @container (max-width: 540px) {
@@ -597,7 +599,7 @@
     --page-right: max(16px, env(safe-area-inset-right));
   }
   .sp-home {
-    --sp-gap: 44px;
+    --sp-gap: 36px;
   }
   .sp-rows > * {
     padding: 20px 0 6px;
