@@ -15,6 +15,7 @@ import { indexItem } from './semantic';
 import { diagnostic } from './diagnostics';
 import { scheduledOperations } from './operations';
 import { scheduledWebhooks } from './events';
+import { importBudgetScope, scheduleImports, syncImport } from './imports';
 import { contentIdentity, personalContentIdentity } from './identity';
 import { addRelationship, relationshipSchema } from './relationships';
 import { reconcileVerifiedIdentity } from './reconciliation';
@@ -425,6 +426,11 @@ export async function runJob(env: Env, jobId: string) {
   ).first<JobRow>();
   if (!job) return { claimed: false };
   let scope: string | null = null;
+  // Library imports poll as 'sync' jobs naming the import (src/imports.ts).
+  const importId =
+    job.kind === 'sync'
+      ? (JSON.parse(job.payload_json) as { importId?: string }).importId
+      : undefined;
   try {
     await retainFeedMetadata(env, job);
     const metadataOnly =
@@ -451,7 +457,8 @@ export async function runJob(env: Env, jobId: string) {
       (await hasYouTubeApi(env, job.owner_id))
     )
       scope = 'provider:youtube:api';
-    if (job.kind === 'sync') {
+    if (importId) scope = await importBudgetScope(env, job.owner_id, importId);
+    else if (job.kind === 'sync') {
       const route = await stmt(
         env.DB,
         'SELECT so.platform,r.url,r.kind FROM subscriptions s JOIN sources so ON so.id=s.source_id JOIN source_routes r ON r.id=s.route_id WHERE s.id=? AND s.owner_id=?',
@@ -502,6 +509,7 @@ export async function runJob(env: Env, jobId: string) {
     else if (job.kind === 'enrich' && JSON.parse(job.payload_json).stage === 'published-transcript')
       await transcriptJob(env, job);
     else if (job.kind === 'enrich') await enrich(env, job);
+    else if (importId) await syncImport(env, importId, job.owner_id);
     else if (job.kind === 'sync')
       await syncSubscription(
         env,
@@ -595,7 +603,17 @@ export async function runJob(env: Env, jobId: string) {
         job.owner_id,
         job.item_id
       ).run();
-    if (job.kind === 'sync' && !cancelled)
+    if (importId && !cancelled)
+      await stmt(
+        env.DB,
+        'UPDATE library_imports SET last_error_code=?,next_poll_at=?,updated_at=? WHERE id=? AND owner_id=?',
+        code,
+        new Date(Date.now() + Math.max(delay, 900) * 1000).toISOString(),
+        now(),
+        importId,
+        job.owner_id
+      ).run();
+    else if (job.kind === 'sync' && !cancelled)
       await stmt(
         env.DB,
         'UPDATE subscriptions SET last_error_code=?,next_poll_at=?,updated_at=? WHERE id=? AND owner_id=?',
@@ -809,6 +827,7 @@ async function maintenance(env: Env) {
   await backfillVideoChannels(env);
   await scheduleYouTubeRetrofit(env);
   await scheduleSubscriptions(env);
+  await scheduleImports(env);
   await scheduleUnderstanding(env);
   await scheduleIndexes(env);
   await stmt(env.DB, 'DELETE FROM search_sessions WHERE expires_at<?', now()).run();

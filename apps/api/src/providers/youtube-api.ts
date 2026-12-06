@@ -67,6 +67,9 @@ export function descriptionChapters(description: string) {
     ];
   });
 }
+export function youtubePlaylistEntry(value: Record<string, unknown>): FeedEntry | null {
+  return member(value as Obj);
+}
 function member(value: Obj): FeedEntry | null {
   const snippet = object(value.snippet),
     details = object(value.contentDetails);
