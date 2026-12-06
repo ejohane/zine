@@ -27,6 +27,10 @@ struct NextBookmarkView: View {
     /// so it lays out only the hero and the placeholder rows; set a frame later, so the rest of a
     /// page already known (a reopen, kept siblings) is not built in the same frame as the hero.
     @State private var drawsRest = false
+#if DEBUG
+    /// `-next-bookmark-scroll <points>`: where the page scrolls to once open, for screenshots.
+    @State private var debugPosition = ScrollPosition()
+#endif
 
     /// `item` shows at once; `isPreview` marks it as only what a Home card knew (see
     /// `NextItem(preview:)`). `cache` keeps items and lists between visits, so a page opened again
@@ -81,6 +85,14 @@ struct NextBookmarkView: View {
                 page(width: proxy.size.width, topInset: proxy.safeAreaInsets.top, palette: palette)
             }
             .scrollIndicators(.hidden)
+#if DEBUG
+            .scrollPosition($debugPosition)
+            .task {
+                guard let points = NextHomeDebugDriver.argument("-next-bookmark-scroll").flatMap(Double.init) else { return }
+                try? await Task.sleep(for: .seconds(2.5))
+                debugPosition.scrollTo(y: points)
+            }
+#endif
             .refreshable { await store.load() }
             // The artwork runs up under the status and navigation bars.
             .ignoresSafeArea(.container, edges: .top)

@@ -147,6 +147,19 @@ enum NextPerfFixture {
                 ["name": "Apollo 11", "kind": "event"],
             ]
             content["topics"] = ["History", "Engineering", "Design", "Cities"]
+            if entry.type == "article" {
+                // As the single-item read: the article's opening paragraphs.
+                content["preview"] = """
+                \(entry.title). It began, as these things often do, with a small observation that \
+                would not go away: the night bus ran on time only when nobody was watching it.
+
+                Over the following months the question grew into a map of the whole city, drawn \
+                by hand on the back of old timetables, and then into something else entirely.
+
+                What follows is an account of that map, the people who helped draw it, and what \
+                it says about how we pay attention to the places we pass through every day.
+                """
+            }
             content["source"] = ["name": entry.creator, "url": "https://example.com/\(entry.creator)"]
         }
         var item: [String: Any] = [

@@ -47,6 +47,14 @@ struct ScreenshotNextHomeShell: View {
             .zineRootNavigationChrome(compactTitle: nil, collapseProgress: 0, barVisibility: .hidden)
             .navigationDestination(for: NextBookmarkRoute.self) { page($0) }
         }
+        .task {
+            // `-next-bookmark-open <item id>`: opens that item's bookmark page at launch, for
+            // screenshots (`-next-bookmark-scroll <points>` then scrolls it).
+            guard let id = NextHomeDebugDriver.argument("-next-bookmark-open") else { return }
+            try? await Task.sleep(for: .seconds(1))
+            let route = NextBookmarkRoute(id: id)
+            if pushesOnHomeStack { homePath.append(route) } else { path.append(route) }
+        }
     }
 
     private func open(_ item: NextCardItem, from source: NextCardSourceID) {
@@ -297,6 +305,12 @@ final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
 /// a tap and a swipe without UI automation. Does nothing without its arguments.
 enum NextHomeDebugDriver {
     static let opensThenGoesBack = ProcessInfo.processInfo.arguments.contains("-next-home-open-then-back")
+
+    /// The launch argument after `name`, if any.
+    static func argument(_ name: String) -> String? {
+        let arguments = ProcessInfo.processInfo.arguments
+        return arguments.firstIndex(of: name).flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
+    }
     /// Home's task runs again each time Home reappears; the drive happens once.
     @MainActor private static var started = false
 
