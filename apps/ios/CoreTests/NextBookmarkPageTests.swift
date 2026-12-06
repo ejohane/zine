@@ -29,11 +29,12 @@ final class NextBookmarkPageTests: XCTestCase {
 
     // MARK: Meta line
 
-    func testMetaLineGivesKindLengthAndPublishedDate() {
+    func testMetaLineGivesLengthAndSource() {
         let page = page(video())
         XCTAssertEqual(page.title, "Rust in 100 seconds")
         XCTAssertNil(page.left)
-        XCTAssertEqual(page.meta, ["Video", "1 hr", "Published 1 Jun 2025"])
+        XCTAssertEqual(page.meta, ["1 hr", "YouTube"])
+        XCTAssertEqual(page.published, "1 Jun 2025")
         XCTAssertEqual(page.actionLabel, "Open in YouTube")
         XCTAssertEqual(page.sourceMark, .asset("YouTubeLogo"))
         XCTAssertEqual(page.host, "youtube.com")
@@ -42,7 +43,7 @@ final class NextBookmarkPageTests: XCTestCase {
     func testSomethingStartedShowsWhatIsLeftInsteadOfItsLength() {
         let started = video(progress: #"{"position":1500,"unit":"seconds"}"#)
         XCTAssertEqual(page(started).left, "35 min")
-        XCTAssertEqual(page(started).meta, ["Video", "Published 1 Jun 2025"])
+        XCTAssertEqual(page(started).meta, ["YouTube"])
         // At least a minute is left, and nothing once it is finished.
         XCTAssertEqual(page(video(progress: #"{"position":3599,"unit":"seconds"}"#)).left, "1 min")
         XCTAssertNil(page(started, finished: true).left)
@@ -52,7 +53,7 @@ final class NextBookmarkPageTests: XCTestCase {
     func testTitleFallsBackToTheHost() {
         let untitled = item(#"{"id":"a","status":"saved","archived":false,"progress":{},"content":{"url":"https://www.example.com/x","type":"article"}}"#)
         XCTAssertEqual(page(untitled).title, "example.com")
-        XCTAssertEqual(page(untitled).meta, ["Article"])
+        XCTAssertEqual(page(untitled).meta, ["example.com"])
         XCTAssertEqual(page(untitled).actionLabel, "Open example.com")
         XCTAssertEqual(page(untitled).sourceMark, .symbol("safari.fill"))
     }
@@ -78,7 +79,7 @@ final class NextBookmarkPageTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(page(arrived).meta, ["Video", "1 hr", "Published 1 Jun 2025"])
+        XCTAssertEqual(page(arrived).meta, ["1 hr", "YouTube"])
     }
 
     // MARK: Sections
@@ -140,26 +141,27 @@ final class NextBookmarkPageTests: XCTestCase {
         let full = video(extra: #","summary":"Short.","description":"A tour.\nReplit https://replit.com\nZed https://zed.dev","topics":["Rust"],"entities":[{"name":"Ada","kind":"person"}]"#)
         let page = page(full, count: 2)
         XCTAssertEqual(page.sideSections, [.siblings])
-        XCTAssertEqual(page.bandSections, [.people, .links, .glance, .topics, .notes])
+        XCTAssertEqual(page.bandSections, [.people, .links, .glance, .topics, .information, .notes])
     }
 
     func testMoreFromBecomesCardsInTheBandWhenChaptersTakeTheSide() {
         let chaptered = video(extra: chapterList)
         XCTAssertEqual(page(chaptered, count: 2).sideSections, [.chapters])
-        XCTAssertEqual(page(chaptered, count: 2).bandSections, [.siblingCards, .notes])
-        XCTAssertEqual(page(chaptered, count: 0).bandSections, [.notes])
-        XCTAssertEqual(page(video(extra: chapterList + linked), count: 2).bandSections, [.siblingCards, .links, .notes])
+        XCTAssertEqual(page(chaptered, count: 2).bandSections, [.siblingCards, .information, .notes])
+        XCTAssertEqual(page(chaptered, count: 0).bandSections, [.information, .notes])
+        XCTAssertEqual(
+            page(video(extra: chapterList + linked), count: 2).bandSections, [.siblingCards, .links, .information, .notes])
     }
 
     func testWithNoListTheGlanceAndTopicsMoveBesideTheHeroAndTheLinksStayBelow() {
         let lone = video(extra: #","summary":"Short.","description":"A tour.","topics":["Rust"]"#)
         let page = page(lone, count: 0)
         XCTAssertEqual(page.sideSections, [.glance, .topics])
-        XCTAssertEqual(page.bandSections, [.notes])
+        XCTAssertEqual(page.bandSections, [.information, .notes])
         XCTAssertEqual(self.page(video(), count: 0).sideSections, [])
         let linkedOnly = self.page(video(extra: linked), count: 0)
         XCTAssertEqual(linkedOnly.sideSections, [])
-        XCTAssertEqual(linkedOnly.bandSections, [.links, .notes])
+        XCTAssertEqual(linkedOnly.bandSections, [.links, .information, .notes])
     }
 
     /// Links from the description are in the band, never in the list beside the hero, whatever
@@ -324,14 +326,110 @@ final class NextBookmarkPageTests: XCTestCase {
 
     // MARK: Title size
 
-    func testHeroTypeIsOneModestSizeWithTheCreatorSmaller() {
-        // The ramp's reading size for the title, its body size for the creator, at every width.
-        XCTAssertEqual(NextBookmarkTitleScale.titleSize, 17)
-        XCTAssertEqual(NextBookmarkTitleScale.creatorSize, 15)
+    func testHeroTitleIsBigAndBoldWithTheCreatorSmaller() {
+        // Type carries the hierarchy: a big title, the creator well under it, at every width.
+        XCTAssertEqual(NextBookmarkTitleScale.titleSize, 24)
+        XCTAssertEqual(NextBookmarkTitleScale.creatorSize, 17)
+        XCTAssertEqual(NextBookmarkTitleScale.headlineSize, 17)
         XCTAssertLessThan(NextBookmarkTitleScale.creatorSize, NextBookmarkTitleScale.titleSize)
-        XCTAssertEqual(NextBookmarkTitleScale.creatorAvatarSize, 26)
+        XCTAssertEqual(NextBookmarkTitleScale.creatorAvatarSize, 28)
         // The title token is 21pt with -0.63pt tracking (-0.03em); at 17pt that is -0.51pt.
         XCTAssertEqual(NextBookmarkTitleScale.tracking(base: 21, baseTracking: -0.63, size: 17), -0.51, accuracy: 0.0001)
         XCTAssertEqual(NextBookmarkTitleScale.tracking(base: 0, baseTracking: -0.63, size: 17), 0)
+    }
+
+    // MARK: By kind
+
+    private func podcast(extra: String = "") -> NextItem {
+        item(#"""
+        {"id":"e1","status":"saved","archived":false,"savedAt":"2026-11-23T10:00:00Z","progress":{},
+         "content":{"url":"https://open.spotify.com/episode/1","platform":"spotify","type":"podcast_episode",
+           "title":"Jensen's testimony","creator":"The Vergecast","durationSeconds":6300,
+           "publishedAt":"2026-12-01T12:00:00Z"\#(extra)}}
+        """#)
+    }
+
+    private func article(extra: String = "") -> NextItem {
+        item(#"""
+        {"id":"a1","status":"saved","archived":false,"progress":{},
+         "content":{"url":"https://www.example.com/story","platform":"web","type":"article","title":"A story",
+           "creator":"Ann Writer"\#(extra)}}
+        """#)
+    }
+
+    private func post(extra: String = "") -> NextItem {
+        item(#"""
+        {"id":"p1","status":"saved","archived":false,"progress":{},
+         "content":{"url":"https://x.com/ada/status/1","platform":"x","type":"post","title":"Ada",
+           "creator":"Ada","description":"Shipping today: https://zed.dev and more"\#(extra)}}
+        """#)
+    }
+
+    func testAPodcastListsTheShowsEpisodesBesideItsHeroAndItsDescriptionBelow() {
+        let described = podcast(extra: #","description":"This week we talk chips.\n\nGuest https://example.com","summary":"Chips.","entities":[{"name":"David Pierce","kind":"person"}]"#)
+        let page = page(described, count: 4)
+        XCTAssertEqual(page.meta, ["1 hr 45 min", "Spotify"])
+        XCTAssertEqual(page.sideList, .siblings)
+        XCTAssertEqual(page.siblingsHeading, "Episodes")
+        XCTAssertEqual(page.mentionsHeading, "Hosts & Guests")
+        XCTAssertEqual(page.bandSections, [.people, .glance, .about, .information, .notes])
+        XCTAssertNotNil(page.aboutText)
+        // Without other episodes, its chapters take the side.
+        let chaptered = podcast(extra: chapterList)
+        XCTAssertEqual(self.page(chaptered, count: 0).sideList, .chapters)
+        XCTAssertEqual(self.page(chaptered, count: 2).bandSections, [.chapters, .information, .notes])
+    }
+
+    func testAShowsNewEpisodesComeFirstThenSavedThenFinished() {
+        XCTAssertEqual(NextBookmarkPage.groupTitle(.feed, kind: .podcast), "New")
+        XCTAssertEqual(NextBookmarkPage.groupTitle(.saved, kind: .podcast), "Saved")
+        let saved = [podcast(extra: "")].map { var item = $0; item.id = "s"; item.content.url = "https://e/s"; return item }
+        var fresh = podcast(extra: "")
+        fresh.id = "f"
+        fresh.content.url = "https://e/f"
+        let layout = NextBookmarkLayout(
+            item: podcast(), isFinished: false, siblingsLoaded: true, saved: saved, feed: [fresh], finished: [],
+            now: now)
+        XCTAssertEqual(layout.everything.map(\.key), [.feed, .saved])
+        XCTAssertEqual(layout.everything.first?.rows.first?.when, "2d ago")
+        XCTAssertEqual(layout.everything.first?.rows.first?.length, "1 hr 45 min")
+    }
+
+    func testAnArticleShowsItsReadingTimeAndOpensBesideItsHero() {
+        let read = article(extra: #","readMinutes":12,"preview":"First paragraph.\n\nSecond.","summary":"Gist.","topics":["Craft"]"#)
+        let page = page(read, count: 2)
+        XCTAssertEqual(page.meta, ["12 min read", "example.com"])
+        XCTAssertEqual(page.sideList, .opening)
+        XCTAssertEqual(page.sideSections, [.opening])
+        XCTAssertEqual(page.opening, "First paragraph.\n\nSecond.")
+        XCTAssertEqual(page.bandSections, [.siblingCards, .topics, .information, .notes])
+        XCTAssertTrue(page.information.contains(NextBookmarkFact(label: "Reading time", value: "12 min")))
+        XCTAssertTrue(page.information.contains(NextBookmarkFact(label: "Author", value: "Ann Writer")))
+        // Without its text: the summary and topics beside the hero instead.
+        let bare = self.page(article(extra: #","summary":"Gist.","topics":["Craft"]"#), count: 0)
+        XCTAssertEqual(bare.meta, ["example.com"])
+        XCTAssertEqual(bare.sideSections, [.topics])
+        XCTAssertEqual(bare.heroDescription?.short, "Gist.")
+    }
+
+    func testAPostIsTitledByItsWordsAndDrawnBesideItsHeroWithItsLinks() {
+        let page = page(post(), count: 3)
+        XCTAssertEqual(page.title, "Shipping today: https://zed.dev and more")
+        XCTAssertEqual(page.meta, ["X"])
+        XCTAssertEqual(page.sideSections, [.post, .postLinks])
+        XCTAssertEqual(page.bandSections, [.siblingCards, .information, .notes])
+        XCTAssertEqual(page.information.first, NextBookmarkFact(label: "Source", value: "X"))
+        let posts = [NextPost(id: "1", text: "See https://zed.dev/ and @ada, https://x.com/ada/status/2", pictures: [])]
+        XCTAssertEqual(NextBookmarkPage.postLinks(posts).map(\.host), ["zed.dev"])
+    }
+
+    func testEpisodesSayHowRecentTheyAre() {
+        XCTAssertEqual(NextBookmarkText.agoLabel("2026-12-03T08:00:00Z", now: now, timeZone: .gmt), "Today")
+        XCTAssertEqual(NextBookmarkText.agoLabel("2026-12-01T08:00:00Z", now: now, timeZone: .gmt), "2d ago")
+        XCTAssertEqual(NextBookmarkText.agoLabel("2026-11-20T08:00:00Z", now: now, timeZone: .gmt), "20 Nov")
+        XCTAssertEqual(NextBookmarkText.sourceName(platform: "", url: "https://twitter.com/a"), "X")
+        XCTAssertEqual(NextBookmarkText.sourceName(platform: "web", url: "https://www.example.com/x"), "example.com")
+        XCTAssertEqual(NextBookmarkText.readLabel(12), "12 min read")
+        XCTAssertNil(NextBookmarkText.readLabel(nil))
     }
 }

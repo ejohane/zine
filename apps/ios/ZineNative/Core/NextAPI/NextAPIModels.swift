@@ -71,9 +71,9 @@ struct NextContent: Decodable, Hashable, Sendable {
     var description: String?
     var summary: String?
     var durationSeconds: Double?
-    /// Home cards only: the opening text of the article or post.
+    /// Home cards: the opening text of the article or post. The single-item read: an article's opening paragraphs.
     var preview: String?
-    /// Home cards only: reading time for a fully retained article.
+    /// Home cards and the single-item read: reading time for a fully retained article.
     var readMinutes: Int?
     /// Home cards only: how many of the author's posts the thread holds.
     var threadPosts: Int?

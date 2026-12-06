@@ -8,6 +8,8 @@ struct NextBookmarkPostView: View {
     let context: Bool
     let palette: NextBookmarkPalette
     let metrics: NextBookmarkMetrics
+    /// How much narrower than the column the post is drawn (its card's padding).
+    var inset: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -32,7 +34,7 @@ struct NextBookmarkPostView: View {
             if !post.pictures.isEmpty {
                 NextBookmarkPostPictures(
                     pictures: Array(post.pictures.prefix(4)), maxHeight: context ? 260 : 560,
-                    width: max(0, metrics.columnWidth - (context ? 20 : 0)), palette: palette)
+                    width: max(0, metrics.columnWidth - inset - (context ? 20 : 0)), palette: palette)
             }
             if post.headline != nil, !context {
                 Text("These are its opening lines. The rest is on X.")

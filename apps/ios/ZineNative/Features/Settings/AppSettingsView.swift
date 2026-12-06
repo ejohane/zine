@@ -54,7 +54,7 @@ struct AppSettingsView: View {
     @AppStorage(PodcastPlayer.preferenceKey) private var podcastPlayer = PodcastPlayer.overcast.rawValue
     @AppStorage(NextHomePreference.key) private var usesNextHome = false
     @AppStorage(NextBookmarkPreference.key) private var usesNextBookmark = false
-    @AppStorage(NextBookmarkPreference.pageColourKey) private var usesNextBookmarkColour = false
+    @AppStorage(NextBookmarkPreference.pageColourKey) private var usesNextBookmarkColour = NextBookmarkPreference.pageColourDefault
 
     init(
         client: APIClient,

@@ -1,106 +1,93 @@
 import SwiftUI
 
-// The hero: the left column on a wide page, the top of a narrow one. Artwork, a centred title with
-// the creator (and their picture) under it, one muted line of facts, one row of buttons, then a two-line description
-// that opens in place. A post shows its own stack, left-aligned, instead of artwork and title.
+// The hero: the left column on a wide page, the top of a narrow one, as an album or show page.
+// The item's artwork bleeds in from the page's edges and fades into the page colour (the colour
+// is read from the same picture), drifting slower than the page as it scrolls and stretching when
+// pulled down. Over its faded foot: a big bold centred title, the creator with their picture, one
+// muted line of facts ("1 hr 45 min · YouTube", "12 min read · example.com"), one row of buttons
+// (Bookmark, the Open pill, Complete), then a two-line description that opens in place.
 
 struct NextBookmarkHero: View {
     let item: NextItem
     let page: NextBookmarkPage
-    let posts: [NextPost]
     let store: NextBookmarkStore
     let palette: NextBookmarkPalette
     let metrics: NextBookmarkMetrics
+    /// The status and navigation bars' height: the artwork runs under them, the words never do.
+    let topInset: CGFloat
     @Binding var expanded: NextBookmarkExpanded
 
     @Environment(\.openURL) private var openURL
 
     var body: some View {
+        let artwork = NextBookmarkView.artworkURL(of: item)
         VStack(alignment: .center, spacing: 0) {
-            if page.kind == .post {
-                VStack(alignment: .leading, spacing: 22) {
-                    ForEach(posts) { post in
-                        NextBookmarkPostView(
-                            post: post, context: post.id != posts.last?.id, palette: palette, metrics: metrics)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 4)
-                .padding(.bottom, 24)
+            if let artwork {
+                let size = metrics.artworkSize(kind: page.kind)
+                // Laid out at the hero's width; on the opened Duo the picture runs on into the
+                // gap beside the list, where it fades.
+                NextBookmarkBleedArtwork(
+                    url: artwork, size: size, fadesTrailing: metrics.twoColumns, palette: palette)
+                    .frame(width: metrics.heroWidth, height: size.height, alignment: .topLeading)
             } else {
-                artwork
+                Color.clear.frame(height: topInset + 20)
+            }
+            VStack(alignment: .center, spacing: 0) {
                 titleBlock
-                    .padding(.bottom, 20)
+                    .padding(.bottom, 22)
+                actions
+                if let failure = store.failure {
+                    NextBookmarkAlert(text: failure, palette: palette)
+                        .padding(.top, 16)
+                } else if let notice = store.notice {
+                    Text(notice)
+                        .font(.system(size: 13))
+                        .foregroundStyle(palette.muted)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 12)
+                }
+                if let description = page.heroDescription {
+                    NextBookmarkHeroDescription(description: description, palette: palette, expanded: $expanded.about)
+                        .padding(.top, 22)
+                }
             }
-            actions
-            if let failure = store.failure {
-                NextBookmarkAlert(text: failure, palette: palette)
-                    .padding(.top, 16)
-            } else if let notice = store.notice {
-                Text(notice)
-                    .font(.system(size: 13))
-                    .foregroundStyle(palette.muted)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 12)
-            }
-            if let description = page.heroDescription {
-                NextBookmarkHeroDescription(description: description, palette: palette, expanded: $expanded.about)
-                    .padding(.top, 20)
-            }
+            .padding(.leading, metrics.leading)
+            .padding(.trailing, metrics.twoColumns ? metrics.columnGap / 2 : metrics.trailing)
+            // The words rise into the artwork's faded foot, as the references' titles do.
+            .padding(.top, artwork == nil ? 0 : -metrics.artworkOverlap)
         }
         .frame(maxWidth: .infinity)
-    }
-
-    // MARK: Artwork
-
-    @ViewBuilder private var artwork: some View {
-        if let url = NextBookmarkView.https(item.content.thumbnail) {
-            let size = artworkSize
-            NextBookmarkArtwork(url: url, size: size, palette: palette)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 4)
-                .padding(.bottom, 24)
-        }
-    }
-
-    /// 16:9 across the column for video and articles; a square for podcasts, smaller than the
-    /// column so the title stays near the top of the screen.
-    private var artworkSize: CGSize {
-        let column = metrics.columnWidth
-        if page.kind == .podcast {
-            let side = min(column, metrics.isPhone ? 300 : 380)
-            return CGSize(width: side, height: side)
-        }
-        return CGSize(width: column, height: column * 9 / 16)
     }
 
     // MARK: Title, creator and facts
 
     private var titleBlock: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 8) {
             Text(page.title)
                 .font(.system(size: metrics.titleSize, weight: metrics.titleWeight))
                 .tracking(metrics.titleTracking)
                 .foregroundStyle(palette.ink)
                 .multilineTextAlignment(.center)
+                .lineLimit(page.kind == .post ? 4 : 5)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             if let creator = page.creator {
                 creatorLine(creator)
             }
-            metaLine
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(palette.muted)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 4)
+            if !page.meta.isEmpty || page.left != nil {
+                metaLine
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(palette.muted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .frame(maxWidth: .infinity)
     }
 
-    /// The creator's name, smaller and lighter than the title, with their picture to its left
-    /// when there is one; the pair is centred under the title.
+    /// The creator's name under the title, regular weight, with their picture to its left when
+    /// there is one; the pair is centred under the title.
     private func creatorLine(_ creator: String) -> some View {
         HStack(spacing: 8) {
             if let avatar = NextBookmarkView.https(item.content.creatorImageUrl) {
@@ -112,9 +99,11 @@ struct NextBookmarkHero: View {
                 .font(.system(size: NextBookmarkTitleScale.creatorSize, weight: .regular))
                 .foregroundStyle(palette.ink)
                 .multilineTextAlignment(.center)
+                .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
     }
 
     private var metaLine: Text {
@@ -126,11 +115,11 @@ struct NextBookmarkHero: View {
 
     // MARK: Buttons
 
-    /// Bookmark, the wide Open pill, finished: one centred row, as the references' Play row.
+    /// Bookmark, the wide Open pill, Complete: one centred row, as the references' Play row.
     private var actions: some View {
         let bookmarked = store.isBookmarked
         let finished = store.isFinished
-        return HStack(spacing: metrics.isPhone ? 12 : 16) {
+        return HStack(spacing: metrics.isPhone ? 14 : 18) {
             NextBookmarkRoundButton(
                 symbol: bookmarked ? "bookmark.fill" : "bookmark", pressed: bookmarked, haptic: .medium,
                 palette: palette
@@ -146,11 +135,11 @@ struct NextBookmarkHero: View {
                 HStack(spacing: 9) {
                     sourceMark
                     Text(NextBookmarkPage.openTitle)
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(size: 17, weight: .bold))
                         .lineLimit(1)
                 }
                 .padding(.horizontal, 22)
-                .frame(maxWidth: 260, minHeight: 52)
+                .frame(maxWidth: 240, minHeight: 54)
                 .foregroundStyle(palette.canvas)
                 .background(palette.ink, in: .capsule)
                 .contentShape(.capsule)
@@ -182,64 +171,75 @@ struct NextBookmarkHero: View {
     }
 }
 
-/// The item's picture. On a neutral page: a clean rounded picture with a hairline edge. On a
-/// tinted page there is no edge at all: the picture feathers out into the page colour on every
-/// side, over a faint glow, so it sits in the page rather than on it. Both are static masks and
-/// gradients, drawn once.
-struct NextBookmarkArtwork: View {
+/// The item's artwork, edge to edge: no box and no rounded corners. It fades into the page colour
+/// at its foot (and at its right edge beside the opened Duo's list), with a faint shade under the
+/// bars at its top so their buttons read. As the page scrolls it drifts at about half the page's
+/// speed (parallax), and pulled down past the top it stretches from its foot. All of it is a
+/// static mask and a render-time effect: no state changes while scrolling.
+struct NextBookmarkBleedArtwork: View {
     let url: URL
     let size: CGSize
+    let fadesTrailing: Bool
     let palette: NextBookmarkPalette
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// How much slower than the page the picture moves as it scrolls away.
+    static let drift: CGFloat = 0.45
+
     var body: some View {
+        let height = size.height
+        let moves = !reduceMotion
+        let drift = Self.drift
         // From Home, the card's picture is in memory: it stands in, in the first frame of the
         // zoom, until this larger size is decoded (`CachedRemoteImage`).
-        let picture = CachedRemoteImage(url: url, targetSize: size, perfName: "bookmark.hero.picture") {
+        CachedRemoteImage(url: url, targetSize: size, perfName: "bookmark.hero.picture") {
             palette.bubble
         }
-            .frame(width: size.width, height: size.height)
-            .clipped()
-        Group {
-            if palette.isTinted {
-                picture
-                    .mask { feather }
-                    .background {
-                        RadialGradient(
-                            colors: [palette.glow, .clear], center: .center, startRadius: 0,
-                            endRadius: max(size.width, size.height) * 0.75)
-                            .frame(width: size.width * 1.4, height: size.height * 1.4)
-                    }
-            } else {
-                picture
-                    .clipShape(.rect(cornerRadius: ZineNextTokens.Radius.media))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: ZineNextTokens.Radius.media)
-                            .strokeBorder(palette.line, lineWidth: ZineNextTokens.Size.rule)
-                    }
-            }
+        .frame(width: size.width, height: size.height)
+        .clipped()
+        .overlay(alignment: .top) {
+            LinearGradient(colors: [.black.opacity(0.28), .clear], startPoint: .top, endPoint: .bottom)
+                .frame(height: min(140, height * 0.3))
+        }
+        .mask { fade }
+        .visualEffect { content, proxy in
+            let y = proxy.frame(in: .scrollView(axis: .vertical)).minY
+            let pulled = max(0, y)
+            return content
+                .scaleEffect(moves && pulled > 0 ? 1 + pulled / max(height, 1) : 1, anchor: .bottom)
+                .offset(y: moves && y < 0 ? -y * drift : 0)
         }
         .accessibilityHidden(true)
     }
 
-    /// Opaque in the middle, clear at the edges: a horizontal fade masked by a vertical one.
-    private var feather: some View {
-        let edge = min(size.width, size.height) * 0.16
-        return fade(edge / max(size.width, 1), startPoint: .leading, endPoint: .trailing)
-            .mask { fade(edge / max(size.height, 1), startPoint: .top, endPoint: .bottom) }
-    }
-
-    private func fade(_ fraction: CGFloat, startPoint: UnitPoint, endPoint: UnitPoint) -> LinearGradient {
-        let f = min(0.45, max(0, fraction))
-        return LinearGradient(
+    /// Opaque over the top of the picture, clear at its foot; on the opened Duo also clear at its
+    /// right edge, so it melts into the page beside the list.
+    private var fade: some View {
+        let down = LinearGradient(
             stops: [
-                .init(color: .clear, location: 0), .init(color: .black, location: f),
-                .init(color: .black, location: 1 - f), .init(color: .clear, location: 1),
+                .init(color: .black, location: 0), .init(color: .black, location: 0.5),
+                .init(color: .black.opacity(0.55), location: 0.74), .init(color: .clear, location: 1),
             ],
-            startPoint: startPoint, endPoint: endPoint)
+            startPoint: .top, endPoint: .bottom)
+        return Group {
+            if fadesTrailing {
+                down.mask {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black, location: 0), .init(color: .black, location: 0.62),
+                            .init(color: .clear, location: 1),
+                        ],
+                        startPoint: .leading, endPoint: .trailing)
+                }
+            } else {
+                down
+            }
+        }
     }
 }
 
-/// The description: two muted lines. Cut short, a bold MORE ends the second line over a fade;
+/// The description: two lines in the page ink, a little softer than the title. Cut short, a bold MORE ends the second line over a fade;
 /// when they fit but a fuller description exists, MORE sits on its own line under them, never
 /// over the words. Open, the whole text with LESS under it. MORE and LESS are the label size
 /// (13pt), bold; their 44-point targets come from padding, not type.
@@ -314,7 +314,7 @@ struct NextBookmarkHeroDescription: View {
         Text(text)
             .font(.system(size: Self.size))
             .lineSpacing(Self.spacing)
-            .foregroundStyle(palette.muted)
+            .foregroundStyle(palette.ink.opacity(palette.isTinted ? 0.9 : 0.85))
             .multilineTextAlignment(.leading)
             .lineLimit(lines)
             .fixedSize(horizontal: false, vertical: true)

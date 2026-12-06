@@ -99,6 +99,35 @@ enum NextBookmarkText {
 
     private static let services = ["youtube": "YouTube", "spotify": "Spotify", "x": "X", "substack": "Substack"]
 
+    /// Where an item lives, for the hero's facts: the service's name ("YouTube"), else the site's
+    /// host ("example.com"), else nothing.
+    static func sourceName(platform: String, url: String) -> String? {
+        if let service = services[platform] { return service }
+        let host = hostOf(url)
+        if host == "x.com" || host == "twitter.com" { return "X" }
+        if host == "youtube.com" || host == "youtu.be" || host.hasSuffix(".youtube.com") { return "YouTube" }
+        if host.hasSuffix("spotify.com") { return "Spotify" }
+        return host.isEmpty ? nil : host
+    }
+
+    /// How long ago, as a show's episode list says it: "Today", "2d ago" within the week, else
+    /// the day ("23 Nov").
+    static func agoLabel(_ iso: String?, now: Date = Date(), timeZone: TimeZone = .current) -> String? {
+        guard let iso, let date = parseDate(iso, timeZone: timeZone) else { return nil }
+        let calendar = NextBookmarkFormatters.calendar(timeZone)
+        let days = calendar.dateComponents(
+            [.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
+        if days <= 0 { return date > now ? dayLabel(iso, now: now, timeZone: timeZone) : "Today" }
+        if days < 7 { return "\(days)d ago" }
+        return dayLabel(iso, now: now, timeZone: timeZone)
+    }
+
+    /// "12 min read".
+    static func readLabel(_ minutes: Int?) -> String? {
+        guard let minutes, minutes > 0 else { return nil }
+        return "\(minutes) min read"
+    }
+
     /// What the main button says: "Open in YouTube" for a service with a name, "Open example.com"
     /// for any other site.
     static func actionLabel(platform: String, url: String) -> String {
