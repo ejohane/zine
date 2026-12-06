@@ -135,11 +135,11 @@ struct NextBookmarkHero: View {
                 HStack(spacing: 9) {
                     sourceMark
                     Text(NextBookmarkPage.openTitle)
-                        .font(.system(size: 17, weight: .bold))
+                        .font(.system(size: 16, weight: .semibold))
                         .lineLimit(1)
                 }
-                .padding(.horizontal, 22)
-                .frame(maxWidth: 240, minHeight: 54)
+                .padding(.horizontal, 20)
+                .frame(maxWidth: 216, minHeight: 48)
                 .foregroundStyle(palette.canvas)
                 .background(palette.ink, in: .capsule)
                 .contentShape(.capsule)
@@ -267,7 +267,7 @@ struct NextBookmarkHeroDescription: View {
     @State private var fullHeight: CGFloat = 0
 
     private static let size = ZineNextTokens.TypeScale.body.size
-    private static let spacing: CGFloat = 8
+    private static let spacing: CGFloat = 3
 
     /// The two lines cut the text short on screen.
     private var isCut: Bool { fullHeight > shownHeight + 1 }
@@ -329,7 +329,7 @@ struct NextBookmarkHeroDescription: View {
         Text(text)
             .font(.system(size: Self.size))
             .lineSpacing(Self.spacing)
-            .foregroundStyle(palette.ink.opacity(palette.isTinted ? 0.9 : 0.85))
+            .foregroundStyle(palette.muted)
             .multilineTextAlignment(.leading)
             .lineLimit(lines)
             .fixedSize(horizontal: false, vertical: true)

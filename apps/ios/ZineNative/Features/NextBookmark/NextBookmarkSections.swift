@@ -811,14 +811,14 @@ struct NextBookmarkNotes: View {
 
 // MARK: - Small parts
 
+/// A section's heading: 19pt semibold at the system's spacing, a step under the title token's
+/// tight bold, as Music and Podcasts head their sections.
 struct NextBookmarkHeading: View {
     let text: String
 
     var body: some View {
-        let style = ZineNextTokens.TypeScale.title
         Text(text)
-            .font(.system(size: style.size, weight: style.weight))
-            .tracking(style.tracking)
+            .font(.system(size: 19, weight: .semibold))
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
     }
@@ -845,7 +845,7 @@ struct NextBookmarkRule: View {
     let palette: NextBookmarkPalette
 
     var body: some View {
-        Rectangle().fill(palette.line).frame(height: ZineNextTokens.Size.rule)
+        Rectangle().fill(palette.line.opacity(0.65)).frame(height: ZineNextTokens.Size.rule)
     }
 }
 
@@ -884,13 +884,14 @@ struct NextBookmarkAvatar: View {
     }
 }
 
-/// A round button: filled when pressed (ink with the page colour inside), a soft fill otherwise,
-/// or an outline for the rows of "More from".
+/// A round button: a soft tinted circle, a shade brighter with a heavier (or filled) symbol when
+/// pressed, so only the Open pill beside it is solid (Erik, 6 Dec 2026); or an outline for the
+/// rows of "More from".
 struct NextBookmarkRoundButton: View {
     let symbol: String
     var pressed = false
     var outlined = false
-    var size: CGFloat = 52
+    var size: CGFloat = 47
     var haptic: UIImpactFeedbackGenerator.FeedbackStyle = .light
     let palette: NextBookmarkPalette
     let action: () -> Void
@@ -900,14 +901,14 @@ struct NextBookmarkRoundButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(pressed ? palette.canvas : palette.ink)
+                .font(.system(size: 17, weight: pressed ? .bold : .medium))
+                .foregroundStyle(palette.ink)
                 .frame(width: size, height: size)
                 .background {
                     if outlined {
                         Circle().strokeBorder(palette.outline, lineWidth: 1)
                     } else {
-                        Circle().fill(pressed ? palette.ink : palette.bubble)
+                        Circle().fill(pressed ? palette.ink.opacity(0.24) : palette.bubble)
                     }
                 }
                 .contentShape(.circle)
