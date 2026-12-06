@@ -27,6 +27,9 @@ struct NextBookmarkView: View {
     /// so it lays out only the hero and the placeholder rows; set a frame later, so the rest of a
     /// page already known (a reopen, kept siblings) is not built in the same frame as the hero.
     @State private var drawsRest = false
+    /// Whether the artwork has scrolled out from under the bars: only then does the system's
+    /// soft scroll edge come back, so words never run bare under the clock and the buttons.
+    @State private var pastArtwork = false
 #if DEBUG
     /// `-next-bookmark-scroll <points>`: where the page scrolls to once open, for screenshots.
     @State private var debugPosition = ScrollPosition()
@@ -96,7 +99,12 @@ struct NextBookmarkView: View {
             .refreshable { await store.load() }
             // The artwork runs up under the status and navigation bars.
             .ignoresSafeArea(.container, edges: .top)
-            .modifier(NextBookmarkNoTopEdgeEffect())
+            .modifier(NextBookmarkTopEdgeEffect(hidden: !pastArtwork))
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentOffset.y + geometry.contentInsets.top > 160
+            } action: { _, past in
+                pastArtwork = past
+            }
         }
         .background(palette.canvas.ignoresSafeArea())
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -425,12 +433,14 @@ struct NextBookmarkMetrics {
     var artworkOverlap: CGFloat { twoColumns ? 72 : 60 }
 }
 
-/// No system scroll edge at the top: the artwork runs under the bars, which take their shade from
-/// it (`NextBookmarkBleedArtwork`), not from a soft band of their own.
-private struct NextBookmarkNoTopEdgeEffect: ViewModifier {
+/// The system's soft scroll edge at the top (iOS 26), hidden while the artwork runs under the bars
+/// and back once the words would: no band of our own over the picture (Erik, 6 Dec 2026).
+private struct NextBookmarkTopEdgeEffect: ViewModifier {
+    let hidden: Bool
+
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
-            content.scrollEdgeEffectHidden(true, for: .top)
+            content.scrollEdgeEffectHidden(hidden, for: .top)
         } else {
             content
         }
