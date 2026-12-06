@@ -569,9 +569,8 @@ struct NextBookmarkBand: View {
                             NextBookmarkAvatar(url: picture, size: side, palette: palette)
                         } else {
                             Text(mention.initials)
-                                .font(.system(size: side * 0.36, weight: .bold))
-                                .tracking(-side * 0.01)
-                                .foregroundStyle(palette.ink)
+                                .font(.system(size: side * 0.3, weight: .medium))
+                                .foregroundStyle(palette.ink.opacity(0.85))
                                 .minimumScaleFactor(0.5)
                                 .lineLimit(1)
                                 .frame(width: side, height: side)

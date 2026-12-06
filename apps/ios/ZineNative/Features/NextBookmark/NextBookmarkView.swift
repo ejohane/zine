@@ -101,13 +101,15 @@ struct NextBookmarkView: View {
             .ignoresSafeArea(.container, edges: .top)
             .modifier(NextBookmarkTopEdgeEffect(hidden: !pastArtwork))
             .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentOffset.y + geometry.contentInsets.top > 160
+                // As soon as the page moves: the list beside the hero on the opened Duo, and a tall
+                // square cover's title, reach the bars long before the picture has gone.
+                geometry.contentOffset.y + geometry.contentInsets.top > 8
             } action: { _, past in
                 pastArtwork = past
             }
         }
         .background(palette.canvas.ignoresSafeArea())
-        .toolbarBackground(.hidden, for: .navigationBar)
+        .modifier(NextBookmarkBarBackground())
         .foregroundStyle(palette.ink)
         .environment(\.colorScheme, palette.isTinted ? .dark : systemScheme)
         .toolbarColorScheme(palette.isTinted ? .dark : nil, for: .navigationBar)
@@ -431,6 +433,19 @@ struct NextBookmarkMetrics {
 
     /// How far the title rises into the artwork's faded foot.
     var artworkOverlap: CGFloat { twoColumns ? 72 : 60 }
+}
+
+/// Before iOS 26 the bar's own background is hidden so the artwork runs under it. On iOS 26 the
+/// bar is already clear, and hiding its background would shrink the soft scroll edge to the
+/// status bar, leaving words bare between the back and share buttons.
+private struct NextBookmarkBarBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+        } else {
+            content.toolbarBackground(.hidden, for: .navigationBar)
+        }
+    }
 }
 
 /// The system's soft scroll edge at the top (iOS 26), hidden while the artwork runs under the bars
