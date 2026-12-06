@@ -15,7 +15,7 @@ import {
   saveSchema,
   updateProgress,
 } from './items';
-import { getHome, homeDraftSchema, homePublishSchema, publishHome } from './home';
+import { getHome, homeDraftSchema, homePublishSchema, publishHome, withReadingFacts } from './home';
 import { personalRoutes } from './personal';
 import { relationshipRoutes } from './relationships';
 import { reconciliationRoutes } from './reconciliation';
@@ -281,12 +281,16 @@ app.get('/v1/items/:itemId', async (c) => {
     )
   )
     throw new ApiError(422, 'invalid_include', 'Unsupported include field');
-  return c.json(
-    await clientImages(
-      c,
-      await getItem(c.env, c.get('principal').userId, c.req.param('itemId'), include)
-    )
+  // The article is always read, for its reading time and opening text (`withReadingFacts`);
+  // it is returned only when asked for.
+  const keepArticle = include.includes('article');
+  const item = await getItem(
+    c.env,
+    c.get('principal').userId,
+    c.req.param('itemId'),
+    keepArticle ? include : [...include, 'article']
   );
+  return c.json(await clientImages(c, withReadingFacts(item, keepArticle)));
 });
 app.patch('/v1/items/:itemId', async (c) =>
   c.json(

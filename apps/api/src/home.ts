@@ -102,6 +102,35 @@ export function openingText(text: string, limit = 700) {
   return kept.join('\n\n') || undefined;
 }
 
+/** How much opening text the bookmark page shows beside an article's hero. */
+export const PAGE_PREVIEW_LIMIT = 1200;
+
+/**
+ * The single-item read's reading facts, as the Home card names them: `content.readMinutes` for
+ * a fully retained article, and `content.preview`, its opening paragraphs, for any retained
+ * article text. The article itself stays out unless it was asked for (`keepArticle`).
+ */
+export function withReadingFacts<T extends { content: Record<string, unknown> }>(
+  item: T,
+  keepArticle: boolean
+): T {
+  const { article, ...rest } = item.content;
+  const retained = article as { text?: string; coverage?: string } | undefined;
+  const readMinutes = readingMinutes(item.content.type, retained);
+  const preview =
+    item.content.type === 'article' && retained?.text
+      ? openingText(retained.text, PAGE_PREVIEW_LIMIT)
+      : undefined;
+  return {
+    ...item,
+    content: {
+      ...(keepArticle && article !== undefined ? item.content : rest),
+      ...(preview ? { preview } : {}),
+      ...(readMinutes ? { readMinutes } : {}),
+    },
+  };
+}
+
 function threadParts(thread: Thread | undefined) {
   const posts = thread?.posts ?? [];
   const selected = posts.find((post) => post.id === thread?.selectedId) ?? posts[0];

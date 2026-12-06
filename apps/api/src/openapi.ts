@@ -55,6 +55,10 @@ const item = z.object({
       description: z.string().optional(),
       summary: z.string().optional(),
       durationSeconds: z.number().optional(),
+      /** Single-item read only: the opening paragraphs of a retained article. */
+      preview: z.string().optional(),
+      /** Single-item read only: minutes to read a fully retained article. */
+      readMinutes: z.number().int().positive().optional(),
     })
     .passthrough(),
   context: z.array(context),

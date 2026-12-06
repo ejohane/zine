@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { homeCard, openingText } from '../src/home';
+import { homeCard, openingText, PAGE_PREVIEW_LIMIT, withReadingFacts } from '../src/home';
 
 type Item = Parameters<typeof homeCard>[0];
 const item = (content: Record<string, unknown>, fields: Record<string, unknown> = {}) =>
@@ -109,5 +109,37 @@ describe('homeCard', () => {
     const wire = JSON.parse(JSON.stringify(plain)).content;
     expect(wire).not.toHaveProperty('description');
     expect(wire).not.toHaveProperty('publishedAt');
+  });
+});
+
+describe('withReadingFacts', () => {
+  const text = Array.from({ length: 5 }, () => 'word '.repeat(100).trim()).join('\n\n');
+  const single = (content: Record<string, unknown>) =>
+    ({ id: 'itm_1', content: { id: 'cnt_1', type: 'article', ...content } }) as {
+      id: string;
+      content: Record<string, unknown>;
+    };
+
+  it('adds reading time and opening text, and drops the article unless asked for', () => {
+    const item = withReadingFacts(single({ article: { text, coverage: 'complete' } }), false);
+    expect(item.content.readMinutes).toBe(3);
+    expect(item.content.preview).toBeTruthy();
+    expect((item.content.preview as string).length).toBeLessThanOrEqual(PAGE_PREVIEW_LIMIT);
+    expect(item.content).not.toHaveProperty('article');
+    const kept = withReadingFacts(single({ article: { text, coverage: 'complete' } }), true);
+    expect(kept.content).toHaveProperty('article');
+    expect(kept.content.readMinutes).toBe(3);
+  });
+
+  it('gives opening text but no reading time for partial text, and nothing without text', () => {
+    const partial = withReadingFacts(
+      single({ article: { text: 'Short.', coverage: 'partial' } }),
+      false
+    );
+    expect(partial.content.preview).toBe('Short.');
+    expect(partial.content.readMinutes).toBeUndefined();
+    const video = withReadingFacts(single({ type: 'video', summary: 'A summary.' }), false);
+    expect(video.content).not.toHaveProperty('preview');
+    expect(video.content).not.toHaveProperty('readMinutes');
   });
 });
