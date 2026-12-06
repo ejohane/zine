@@ -27,6 +27,7 @@ import { queue, scheduled, dispatchOutbox } from './jobs';
 import { memberRoutes } from './members';
 import { portabilityRoutes } from './portability';
 import { connectionRoutes } from './connections';
+import { importRoutes } from './imports';
 import { accessRoutes } from './access';
 import { operationsRoutes } from './operations';
 import { eventRoutes } from './events';
@@ -331,6 +332,7 @@ app.route('/v1', accessRoutes);
 app.route('/v1', operationsRoutes);
 app.route('/v1', eventRoutes);
 app.route('/v1', connectionRoutes);
+app.route('/v1', importRoutes);
 app.route('/v1', portabilityRoutes);
 app.route('/v1', memberRoutes);
 app.notFound((c) =>
