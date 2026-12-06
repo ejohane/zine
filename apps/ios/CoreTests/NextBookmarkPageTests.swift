@@ -191,7 +191,7 @@ final class NextBookmarkPageTests: XCTestCase {
             NextBookmarkMention(name: "Rust", initials: "R", role: "Programming language"),
             NextBookmarkMention(name: "Plain", initials: "P", role: "Mentioned"),
         ])
-        XCTAssertEqual(page.mentionsHeading, "People and things mentioned")
+        XCTAssertEqual(page.mentionsHeading, "People & Mentions")
         let ada = NextEntity(name: "Ada", kind: "person")
         XCTAssertEqual(NextBookmarkPage.role(ada, creator: "Ada", kind: .video), "Creator")
         XCTAssertEqual(NextBookmarkPage.role(ada, creator: "Ada", kind: .article), "Author")

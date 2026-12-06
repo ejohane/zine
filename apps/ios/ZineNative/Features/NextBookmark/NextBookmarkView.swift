@@ -27,6 +27,9 @@ struct NextBookmarkView: View {
     /// so it lays out only the hero and the placeholder rows; set a frame later, so the rest of a
     /// page already known (a reopen, kept siblings) is not built in the same frame as the hero.
     @State private var drawsRest = false
+    /// Whether the page has scrolled far enough that words pass under the bars: the bars then
+    /// get a shade of the page colour behind them (only the crossing changes state).
+    @State private var underBars = false
 #if DEBUG
     /// `-next-bookmark-scroll <points>`: where the page scrolls to once open, for screenshots.
     @State private var debugPosition = ScrollPosition()
@@ -97,6 +100,28 @@ struct NextBookmarkView: View {
             // The artwork runs up under the status and navigation bars.
             .ignoresSafeArea(.container, edges: .top)
             .modifier(NextBookmarkNoTopEdgeEffect())
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentOffset.y + geometry.contentInsets.top > 160
+            } action: { _, past in
+                underBars = past
+            }
+            .overlay(alignment: .top) {
+                // The page colour behind the bars once the artwork has scrolled away, so the
+                // list and the band never run through the clock or the buttons.
+                LinearGradient(
+                    stops: [
+                        .init(color: palette.canvas, location: 0),
+                        .init(color: palette.canvas, location: 0.72),
+                        .init(color: palette.canvas.opacity(0), location: 1),
+                    ],
+                    startPoint: .top, endPoint: .bottom)
+                    .frame(height: proxy.safeAreaInsets.top + 18)
+                    .ignoresSafeArea(.container, edges: .top)
+                    .opacity(underBars ? 1 : 0)
+                    .animation(.easeOut(duration: 0.2), value: underBars)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
         }
         .background(palette.canvas.ignoresSafeArea())
         .toolbarBackground(.hidden, for: .navigationBar)

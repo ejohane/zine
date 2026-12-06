@@ -539,9 +539,17 @@ struct NextBookmarkBand: View {
             .padding(.trailing, metrics.trailing)
     }
 
-    private func carousel(spacing: CGFloat, @ViewBuilder _ content: () -> some View) -> some View {
+    /// `lazy`: cards load as they scroll in. People are few, and an eager row sizes each circle's
+    /// name and role in full (a lazy one cut the role under a two-line name).
+    private func carousel(
+        spacing: CGFloat, lazy: Bool = true, @ViewBuilder _ content: () -> some View
+    ) -> some View {
         ScrollView(.horizontal) {
-            LazyHStack(alignment: .top, spacing: spacing) { content() }
+            if lazy {
+                LazyHStack(alignment: .top, spacing: spacing) { content() }
+            } else {
+                HStack(alignment: .top, spacing: spacing) { content() }
+            }
         }
         .scrollIndicators(.hidden)
         .contentMargins(.leading, metrics.leading, for: .scrollContent)
@@ -554,7 +562,7 @@ struct NextBookmarkBand: View {
         let side: CGFloat = metrics.isPhone ? 96 : 128
         return VStack(alignment: .leading, spacing: 16) {
             margined(NextBookmarkHeading(text: page.mentionsHeading))
-            carousel(spacing: metrics.isPhone ? 16 : 24) {
+            carousel(spacing: metrics.isPhone ? 16 : 24, lazy: false) {
                 ForEach(Array(page.mentions.enumerated()), id: \.offset) { _, mention in
                     VStack(spacing: 10) {
                         // Only the item's creator has a picture in the data; the rest keep initials.
@@ -576,10 +584,12 @@ struct NextBookmarkBand: View {
                                 .font(.system(size: 15, weight: .medium))
                                 .foregroundStyle(palette.ink)
                                 .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
                             Text(mention.role)
                                 .font(.system(size: 13))
                                 .foregroundStyle(palette.muted)
                                 .lineLimit(1)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
