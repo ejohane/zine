@@ -172,8 +172,8 @@ struct NextBookmarkHero: View {
 }
 
 /// The item's artwork, edge to edge: no box and no rounded corners. It fades into the page colour
-/// at its foot (and at its right edge beside the opened Duo's list), with a faint shade under the
-/// bars at its top so their buttons read. As the page scrolls it drifts at about half the page's
+/// at its foot (and at its right edge beside the opened Duo's list); nothing shades its top (Erik,
+/// 6 Dec 2026). As the page scrolls it drifts at about half the page's
 /// speed (parallax), and pulled down past the top it stretches from its foot. All of it is a
 /// static mask and a render-time effect: no state changes while scrolling.
 struct NextBookmarkBleedArtwork: View {
@@ -183,16 +183,16 @@ struct NextBookmarkBleedArtwork: View {
     let palette: NextBookmarkPalette
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The share of the cover's height taken by black bars at each edge (YouTube's 4:3
-    /// thumbnails of 16:9 videos): the picture is enlarged until they fall outside its frame.
-    @State private var bars: Double
+    /// Whether the cover has black bars baked in (YouTube's 4:3 thumbnails of 16:9 videos), and
+    /// its shape: the picture is enlarged just enough that they fall outside its frame.
+    @State private var cover: NextBookmarkLetterboxReader.Cover
 
     init(url: URL, size: CGSize, fadesTrailing: Bool, palette: NextBookmarkPalette) {
         self.url = url
         self.size = size
         self.fadesTrailing = fadesTrailing
         self.palette = palette
-        _bars = State(initialValue: NextBookmarkLetterboxReader.cached(url) ?? 0)
+        _cover = State(initialValue: NextBookmarkLetterboxReader.cached(url) ?? .plain)
     }
 
     /// How much slower than the page the picture moves as it scrolls away.
@@ -209,15 +209,13 @@ struct NextBookmarkBleedArtwork: View {
         }
         .frame(width: size.width, height: size.height)
         // Crops baked-in bars off: the picture grows until they are outside the frame.
-        .scaleEffect(bars > 0 ? 1 / (1 - 2 * min(0.3, bars + 0.02)) : 1)
+        .scaleEffect(NextBookmarkLetterbox.zoom(
+            bars: cover.bars, pictureAspect: cover.aspect,
+            frameAspect: Double(size.width / max(size.height, 1))))
         .clipped()
         .task(id: url) {
-            let found = await NextBookmarkLetterboxReader.bars(for: url)
-            if found != bars { bars = found }
-        }
-        .overlay(alignment: .top) {
-            LinearGradient(colors: [.black.opacity(0.28), .clear], startPoint: .top, endPoint: .bottom)
-                .frame(height: min(140, height * 0.3))
+            let found = await NextBookmarkLetterboxReader.cover(for: url)
+            if found != cover { cover = found }
         }
         .mask { fade }
         .visualEffect { content, proxy in

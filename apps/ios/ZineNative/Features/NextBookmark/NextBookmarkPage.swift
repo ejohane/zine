@@ -576,4 +576,16 @@ enum NextBookmarkLetterbox {
         guard bar >= 2, bar * 3 <= side else { return 0 }
         return Double(bar) / Double(side)
     }
+
+    /// How much to enlarge a cover, already filling its frame (aspect fill), so its bars fall
+    /// outside it: only as much as the frame's own crop leaves short. A 4:3 cover with 16:9 inside
+    /// in a 16:9 frame loses the bars to the fill alone, so it is barely enlarged; a taller frame
+    /// needs more. 1 when there are no bars. Aspects are width over height.
+    static func zoom(bars: Double, pictureAspect: Double, frameAspect: Double, margin: Double = 0.02) -> Double {
+        guard bars > 0, pictureAspect > 0, frameAspect > 0 else { return 1 }
+        // The share of the picture's height the fill keeps in the frame.
+        let shown = min(1, pictureAspect / frameAspect)
+        let allowed = 1 - 2 * min(0.3, bars + margin)
+        return max(1, shown / allowed)
+    }
 }

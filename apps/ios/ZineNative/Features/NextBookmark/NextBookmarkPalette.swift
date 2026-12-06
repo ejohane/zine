@@ -183,22 +183,34 @@ enum NextBookmarkTintReader {
     }
 }
 
-/// Reads, once per cover, whether it carries black bars (`NextBookmarkLetterbox`), off the main
-/// thread from a small decode, and keeps the answer for the session.
+/// Reads, once per cover, whether it carries black bars (`NextBookmarkLetterbox`) and its shape,
+/// off the main thread from a small decode, and keeps the answer for the session.
 enum NextBookmarkLetterboxReader {
-    private static let known = OSAllocatedUnfairLock(initialState: [URL: Double]())
+    struct Cover: Equatable, Sendable {
+        /// The share of the height each bar takes; 0 for none.
+        var bars: Double
+        /// Width over height.
+        var aspect: Double
 
-    static func cached(_ url: URL) -> Double? { known.withLock { $0[url] } }
+        static let plain = Cover(bars: 0, aspect: 1)
+    }
 
-    static func bars(for url: URL) async -> Double {
+    private static let known = OSAllocatedUnfairLock(initialState: [URL: Cover]())
+
+    static func cached(_ url: URL) -> Cover? { known.withLock { $0[url] } }
+
+    static func cover(for url: URL) async -> Cover {
         if let value = cached(url) { return value }
-        let value = await Task.detached(priority: .userInitiated) { () -> Double in
+        let value = await Task.detached(priority: .userInitiated) { () -> Cover in
             var request = ImageRequest(url: url, priority: .high)
             request.thumbnail = ImageRequest.ThumbnailOptions(maxPixelSize: 96)
             guard let image = try? await AppImagePipeline.shared.image(for: request),
+                  image.size.height > 0,
                   let rgba = NextBookmarkTintReader.rgba(of: image)
-            else { return 0 }
-            return NextBookmarkLetterbox.barFraction(rgba: rgba)
+            else { return .plain }
+            return Cover(
+                bars: NextBookmarkLetterbox.barFraction(rgba: rgba),
+                aspect: Double(image.size.width / image.size.height))
         }.value
         known.withLock { $0[url] = value }
         return value

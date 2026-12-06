@@ -454,4 +454,16 @@ final class NextBookmarkPageTests: XCTestCase {
         XCTAssertEqual(NextBookmarkLetterbox.barFraction(rgba: boxed(top: 14, bottom: 14)), 0)
         XCTAssertEqual(NextBookmarkLetterbox.barFraction(rgba: []), 0)
     }
+
+    func testABarredCoverIsEnlargedOnlyAsFarAsItsFrameNeeds() {
+        let wide = 16.0 / 9, old = 4.0 / 3
+        // A 4:3 cover with 16:9 inside, in a 16:9 frame: the fill already cuts the bars, so only
+        // the margin is added.
+        XCTAssertEqual(NextBookmarkLetterbox.zoom(bars: 0.125, pictureAspect: old, frameAspect: wide), 0.75 / 0.71, accuracy: 1e-9)
+        // In a square frame the fill cuts nothing from top and bottom.
+        XCTAssertEqual(NextBookmarkLetterbox.zoom(bars: 0.125, pictureAspect: old, frameAspect: 1), 1 / 0.71, accuracy: 1e-9)
+        // No bars, or a frame so wide the fill cuts far past them: no zoom.
+        XCTAssertEqual(NextBookmarkLetterbox.zoom(bars: 0, pictureAspect: old, frameAspect: 1), 1)
+        XCTAssertEqual(NextBookmarkLetterbox.zoom(bars: 0.125, pictureAspect: old, frameAspect: 3), 1)
+    }
 }
