@@ -55,10 +55,10 @@ struct NextBookmarkView: View {
         return NextBookmarkText.kindOf(content.type) == .post ? https(content.creatorImageUrl) : nil
     }
 
-    /// The page takes its colour from the artwork it shows; without artwork, from the creator's
-    /// avatar.
+    /// The page takes its colour from the creator's avatar, so every save from one creator has
+    /// the same colour (Erik, 6 Dec 2026); from the artwork only when there is no avatar.
     static func tintSource(of item: NextItem?) -> URL? {
-        artworkURL(of: item) ?? https(item?.content.creatorImageUrl)
+        https(item?.content.creatorImageUrl) ?? artworkURL(of: item)
     }
 
     /// The page colour counts only while the page itself is on; a page opened some other way

@@ -432,4 +432,26 @@ final class NextBookmarkPageTests: XCTestCase {
         XCTAssertEqual(NextBookmarkText.readLabel(12), "12 min read")
         XCTAssertNil(NextBookmarkText.readLabel(nil))
     }
+
+    // MARK: Letterbox
+
+    /// A 32×32 picture: `bar` black rows at the top and bottom around a coloured middle.
+    private func boxed(top: Int, bottom: Int) -> [UInt8] {
+        var pixels: [UInt8] = []
+        for row in 0..<32 {
+            let black = row < top || row >= 32 - bottom
+            for _ in 0..<32 { pixels += black ? [8, 8, 8, 255] : [200, 120, 40, 255] }
+        }
+        return pixels
+    }
+
+    func testBlackBarsBakedIntoACoverAreFoundSoTheHeroCanCropThem() {
+        XCTAssertEqual(NextBookmarkLetterbox.barFraction(rgba: boxed(top: 4, bottom: 4)), 0.125)
+        XCTAssertEqual(NextBookmarkLetterbox.barFraction(rgba: boxed(top: 4, bottom: 3)), 3.0 / 32)
+        // One edge only, a hairline, or a mostly dark picture are not bars.
+        XCTAssertEqual(NextBookmarkLetterbox.barFraction(rgba: boxed(top: 6, bottom: 0)), 0)
+        XCTAssertEqual(NextBookmarkLetterbox.barFraction(rgba: boxed(top: 1, bottom: 1)), 0)
+        XCTAssertEqual(NextBookmarkLetterbox.barFraction(rgba: boxed(top: 14, bottom: 14)), 0)
+        XCTAssertEqual(NextBookmarkLetterbox.barFraction(rgba: []), 0)
+    }
 }

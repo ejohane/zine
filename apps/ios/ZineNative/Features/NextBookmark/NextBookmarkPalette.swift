@@ -182,3 +182,25 @@ enum NextBookmarkTintReader {
         return drew ? NextBookmarkPixels.unpremultiplied(pixels) : nil
     }
 }
+
+/// Reads, once per cover, whether it carries black bars (`NextBookmarkLetterbox`), off the main
+/// thread from a small decode, and keeps the answer for the session.
+enum NextBookmarkLetterboxReader {
+    private static let known = OSAllocatedUnfairLock(initialState: [URL: Double]())
+
+    static func cached(_ url: URL) -> Double? { known.withLock { $0[url] } }
+
+    static func bars(for url: URL) async -> Double {
+        if let value = cached(url) { return value }
+        let value = await Task.detached(priority: .userInitiated) { () -> Double in
+            var request = ImageRequest(url: url, priority: .high)
+            request.thumbnail = ImageRequest.ThumbnailOptions(maxPixelSize: 96)
+            guard let image = try? await AppImagePipeline.shared.image(for: request),
+                  let rgba = NextBookmarkTintReader.rgba(of: image)
+            else { return 0 }
+            return NextBookmarkLetterbox.barFraction(rgba: rgba)
+        }.value
+        known.withLock { $0[url] = value }
+        return value
+    }
+}

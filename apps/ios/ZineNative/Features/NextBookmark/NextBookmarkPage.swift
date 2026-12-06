@@ -549,3 +549,31 @@ enum NextBookmarkPixels {
         return out
     }
 }
+
+/// Black bars baked into a cover (YouTube's 4:3 thumbnails of 16:9 videos), found from the cover
+/// drawn into a small square of straight-alpha RGBA, so the hero can crop them off.
+enum NextBookmarkLetterbox {
+    /// The brightest a channel may be for a row to count as bar.
+    static let darkest: UInt8 = 28
+
+    /// The share of the picture's height taken by the bar at the top, and the same at the bottom:
+    /// the smaller of the two runs of near-black rows, 0 when either edge has none or the bars
+    /// would be most of the picture (a dark picture, not bars).
+    static func barFraction(rgba: [UInt8], side: Int = NextBookmarkPixels.side) -> Double {
+        guard side > 0, rgba.count >= side * side * 4 else { return 0 }
+        func isBar(_ row: Int) -> Bool {
+            let start = row * side * 4
+            for i in stride(from: start, to: start + side * 4, by: 4) {
+                if rgba[i] > darkest || rgba[i + 1] > darkest || rgba[i + 2] > darkest { return false }
+            }
+            return true
+        }
+        var top = 0
+        while top < side, isBar(top) { top += 1 }
+        var bottom = 0
+        while bottom < side, isBar(side - 1 - bottom) { bottom += 1 }
+        let bar = min(top, bottom)
+        guard bar >= 2, bar * 3 <= side else { return 0 }
+        return Double(bar) / Double(side)
+    }
+}

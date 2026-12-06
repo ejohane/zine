@@ -183,6 +183,17 @@ struct NextBookmarkBleedArtwork: View {
     let palette: NextBookmarkPalette
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The share of the cover's height taken by black bars at each edge (YouTube's 4:3
+    /// thumbnails of 16:9 videos): the picture is enlarged until they fall outside its frame.
+    @State private var bars: Double
+
+    init(url: URL, size: CGSize, fadesTrailing: Bool, palette: NextBookmarkPalette) {
+        self.url = url
+        self.size = size
+        self.fadesTrailing = fadesTrailing
+        self.palette = palette
+        _bars = State(initialValue: NextBookmarkLetterboxReader.cached(url) ?? 0)
+    }
 
     /// How much slower than the page the picture moves as it scrolls away.
     static let drift: CGFloat = 0.45
@@ -197,7 +208,13 @@ struct NextBookmarkBleedArtwork: View {
             palette.bubble
         }
         .frame(width: size.width, height: size.height)
+        // Crops baked-in bars off: the picture grows until they are outside the frame.
+        .scaleEffect(bars > 0 ? 1 / (1 - 2 * min(0.3, bars + 0.02)) : 1)
         .clipped()
+        .task(id: url) {
+            let found = await NextBookmarkLetterboxReader.bars(for: url)
+            if found != bars { bars = found }
+        }
         .overlay(alignment: .top) {
             LinearGradient(colors: [.black.opacity(0.28), .clear], startPoint: .top, endPoint: .bottom)
                 .frame(height: min(140, height * 0.3))
