@@ -69,7 +69,7 @@ struct NextBookmarkHero: View {
                 .tracking(metrics.titleTracking)
                 .foregroundStyle(palette.ink)
                 .multilineTextAlignment(.center)
-                .lineLimit(page.kind == .post ? 4 : 5)
+                .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             if let creator = page.creator {

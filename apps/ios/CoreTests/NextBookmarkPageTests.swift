@@ -328,7 +328,7 @@ final class NextBookmarkPageTests: XCTestCase {
 
     func testHeroTitleIsBigAndBoldWithTheCreatorSmaller() {
         // Type carries the hierarchy: a big title, the creator well under it, at every width.
-        XCTAssertEqual(NextBookmarkTitleScale.titleSize, 24)
+        XCTAssertEqual(NextBookmarkTitleScale.titleSize, 20)
         XCTAssertEqual(NextBookmarkTitleScale.creatorSize, 17)
         XCTAssertEqual(NextBookmarkTitleScale.headlineSize, 17)
         XCTAssertLessThan(NextBookmarkTitleScale.creatorSize, NextBookmarkTitleScale.titleSize)

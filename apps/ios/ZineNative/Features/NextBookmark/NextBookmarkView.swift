@@ -386,15 +386,13 @@ struct NextBookmarkMetrics {
     var leading: CGFloat { isPhone ? 16 : 24 }
     var trailing: CGFloat { width <= 760 ? (isPhone ? 16 : 24) : 48 }
     var columnGap: CGFloat { width <= 760 ? 40 : 56 }
-    /// The title token's weight and em tracking, at `NextBookmarkTitleScale.titleSize` (the
-    /// ramp's reading size, 17pt) at every width.
+    /// The title token, whose em tracking a post's headline keeps.
     static let titleStyle = ZineNextTokens.TypeScale.title
-    var titleWeight: Font.Weight { Self.titleStyle.weight }
+    /// The item's title: semibold at `NextBookmarkTitleScale.titleSize` with the system's own
+    /// spacing at every width, lighter than the title token's tight bold.
+    var titleWeight: Font.Weight { .semibold }
     var titleSize: CGFloat { NextBookmarkTitleScale.titleSize }
-    var titleTracking: CGFloat {
-        NextBookmarkTitleScale.tracking(
-            base: Self.titleStyle.size, baseTracking: Self.titleStyle.tracking, size: titleSize)
-    }
+    var titleTracking: CGFloat { 0 }
     /// A long-form post's headline, inside the post's card beside the hero.
     var headlineSize: CGFloat { NextBookmarkTitleScale.headlineSize }
     var headlineTracking: CGFloat {

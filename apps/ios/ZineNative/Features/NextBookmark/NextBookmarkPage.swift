@@ -471,8 +471,9 @@ struct NextBookmarkMention: Equatable, Sendable {
 /// the title token's bold with its -0.03em tracking; the creator under it at 17pt, regular, with
 /// their picture to its left. A post's headline inside its card stays at the reading size.
 enum NextBookmarkTitleScale {
-    /// The item's title.
-    static let titleSize: CGFloat = 24
+    /// The item's title: a step under the old 24pt bold, semibold at the system's own spacing,
+    /// as Music and Podcasts set theirs (Erik, 6 Dec 2026: the page read heavy).
+    static let titleSize: CGFloat = 20
     /// A post's headline inside its card (`ZineNextTokens.TypeScale.reading`).
     static let headlineSize: CGFloat = 17
     /// The creator's name under the title.

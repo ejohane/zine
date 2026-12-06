@@ -116,7 +116,7 @@ struct NextBookmarkSiblingRow: View {
                     }
                     VStack(alignment: .leading, spacing: 3) {
                         Text(row.label)
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.system(size: 16, weight: .regular))
                             .foregroundStyle(palette.ink)
                             .lineLimit(row.kind == .post ? 3 : 2)
                             .multilineTextAlignment(.leading)
@@ -172,8 +172,7 @@ struct NextBookmarkEpisodeRow: View {
                             .foregroundStyle(palette.muted)
                     }
                     Text(row.label)
-                        .font(.system(size: 17, weight: .bold))
-                        .tracking(-0.2)
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(palette.ink)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
@@ -196,8 +195,8 @@ struct NextBookmarkEpisodeRow: View {
                     if let url = URL(string: sibling.content.url) { openURL(url) }
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "play.fill").font(.system(size: 12, weight: .bold))
-                        Text(row.length ?? "Play").font(.system(size: 15, weight: .bold)).monospacedDigit()
+                        Image(systemName: "play.fill").font(.system(size: 11, weight: .medium))
+                        Text(row.length ?? "Play").font(.system(size: 14, weight: .medium)).monospacedDigit()
                     }
                     .foregroundStyle(palette.ink)
                     .padding(.horizontal, 14)
@@ -294,17 +293,17 @@ struct NextBookmarkChapters: View {
                         item.content.url, platform: item.content.platform ?? "", seconds: chapter.startSeconds)
                     let row = HStack(alignment: .center, spacing: 12) {
                         Text(chapter.title)
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.system(size: 16, weight: .regular))
                             .foregroundStyle(palette.ink)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         HStack(spacing: 5) {
                             if href != nil {
-                                Image(systemName: "play.fill").font(.system(size: 10, weight: .bold))
+                                Image(systemName: "play.fill").font(.system(size: 9, weight: .medium))
                             }
                             Text(NextBookmarkText.chapterStamp(chapter.startSeconds))
-                                .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                                .font(.system(size: 13, weight: .medium).monospacedDigit())
                         }
                         .foregroundStyle(palette.ink)
                         .padding(.horizontal, 12)
@@ -407,7 +406,7 @@ struct NextBookmarkLinks: View {
                         HStack(alignment: .center, spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(link.label)
-                                    .font(.system(size: 16, weight: .semibold))
+                                    .font(.system(size: 16, weight: .regular))
                                     .foregroundStyle(palette.ink)
                                     .lineLimit(2)
                                     .multilineTextAlignment(.leading)
