@@ -85,9 +85,11 @@ struct NextBookmarkView: View {
         let palette = palette
         GeometryReader { proxy in
             ScrollView {
-                page(width: proxy.size.width, topInset: proxy.safeAreaInsets.top, palette: palette)
+                page(width: proxy.size.width, insets: proxy.safeAreaInsets, palette: palette)
             }
             .scrollIndicators(.hidden)
+            // The artwork draws on past the page's sides, under the system's controls.
+            .scrollClipDisabled()
 #if DEBUG
             .scrollPosition($debugPosition)
             .task {
@@ -151,8 +153,9 @@ struct NextBookmarkView: View {
 #endif
     }
 
-    @ViewBuilder private func page(width: CGFloat, topInset: CGFloat, palette: NextBookmarkPalette) -> some View {
-        let metrics = NextBookmarkMetrics(width: width, topInset: topInset)
+    @ViewBuilder private func page(width: CGFloat, insets: EdgeInsets, palette: NextBookmarkPalette) -> some View {
+        let metrics = NextBookmarkMetrics(
+            width: width, topInset: insets.top, bleedLeading: insets.leading, bleedTrailing: insets.trailing)
         switch store.phase {
         case .gone:
             message("This save is no longer in your Zine.", palette: palette, metrics: metrics)
@@ -390,6 +393,10 @@ struct NextBookmarkMetrics {
     let width: CGFloat
     /// The status and navigation bars' height, which the artwork runs under.
     var topInset: CGFloat = 0
+    /// The safe area beside the page (the system's controls at an iPad window's side): the
+    /// artwork runs on under it, as Podcasts' does; the words keep to the page.
+    var bleedLeading: CGFloat = 0
+    var bleedTrailing: CGFloat = 0
 
     var twoColumns: Bool { width >= 588 }
     var isPhone: Bool { width < 588 }
@@ -427,8 +434,10 @@ struct NextBookmarkMetrics {
         let across = twoColumns ? heroWidth + columnGap / 2 : width
         let wide = across * 9 / 16 + (twoColumns ? 0 : topInset / 2)
         let tall = square ? across : wide
+        // Drawn on past the page's sides under the system's controls; shaped by the page's width.
+        let drawn = across + bleedLeading + (twoColumns ? 0 : bleedTrailing)
         // Never so tall that the title falls off a landscape screen.
-        return CGSize(width: across, height: min(tall, twoColumns ? 560 : 520))
+        return CGSize(width: drawn, height: min(tall, twoColumns ? 560 : 520))
     }
 
     /// How far the title rises into the artwork's faded foot.

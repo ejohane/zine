@@ -24,11 +24,15 @@ struct NextBookmarkHero: View {
         VStack(alignment: .center, spacing: 0) {
             if let artwork {
                 let size = metrics.artworkSize(kind: page.kind)
-                // Laid out at the hero's width; on the opened Duo the picture runs on into the
-                // gap beside the list, where it fades.
+                let foot = NextBookmarkBleedArtwork.foot(for: size)
+                // Laid out at the hero's width; it runs on past the page's sides into the space
+                // under the system's controls, and on the opened Duo into the gap beside the
+                // list, where it fades. Its blurred foot lies under the title.
                 NextBookmarkBleedArtwork(
-                    url: artwork, size: size, fadesTrailing: metrics.twoColumns, palette: palette)
-                    .frame(width: metrics.heroWidth, height: size.height, alignment: .topLeading)
+                    url: artwork, size: size, foot: foot, fadesTrailing: metrics.twoColumns, palette: palette)
+                    .frame(width: size.width, height: size.height + foot, alignment: .topLeading)
+                    .offset(x: -metrics.bleedLeading)
+                    .frame(width: metrics.heroWidth, height: size.height + foot, alignment: .topLeading)
             } else {
                 Color.clear.frame(height: topInset + 20)
             }
@@ -55,7 +59,9 @@ struct NextBookmarkHero: View {
             .padding(.leading, metrics.leading)
             .padding(.trailing, metrics.twoColumns ? metrics.columnGap / 2 : metrics.trailing)
             // The words rise into the artwork's faded foot, as the references' titles do.
-            .padding(.top, artwork == nil ? 0 : -metrics.artworkOverlap)
+            .padding(.top, artwork.map { _ in
+                -(metrics.artworkOverlap + NextBookmarkBleedArtwork.foot(for: metrics.artworkSize(kind: page.kind)))
+            } ?? 0)
         }
         .frame(maxWidth: .infinity)
     }
@@ -171,14 +177,18 @@ struct NextBookmarkHero: View {
     }
 }
 
-/// The item's artwork, edge to edge: no box and no rounded corners. It fades into the page colour
-/// at its foot (and at its right edge beside the opened Duo's list); nothing shades its top (Erik,
-/// 6 Dec 2026). As the page scrolls it drifts at about half the page's
-/// speed (parallax), and pulled down past the top it stretches from its foot. All of it is a
-/// static mask and a render-time effect: no state changes while scrolling.
+/// The item's artwork, edge to edge: no box, no rounded corners and no hard edge anywhere. Its foot
+/// dissolves into a blurred continuation of itself (the picture and its mirror image under it,
+/// softened), which then fades into the page colour, as Podcasts does (Erik, 7 Dec 2026); on the
+/// opened Duo it also melts away at its right edge beside the list. Nothing shades its top. As the
+/// page scrolls it drifts at about half the page's speed (parallax), and pulled down past the top
+/// it stretches from its foot. All of it is a static mask and a render-time effect: no state
+/// changes while scrolling.
 struct NextBookmarkBleedArtwork: View {
     let url: URL
+    /// The picture's own frame; the blurred foot runs `foot` points further down.
     let size: CGSize
+    let foot: CGFloat
     let fadesTrailing: Bool
     let palette: NextBookmarkPalette
 
@@ -187,9 +197,10 @@ struct NextBookmarkBleedArtwork: View {
     /// its shape: the picture is enlarged just enough that they fall outside its frame.
     @State private var cover: NextBookmarkLetterboxReader.Cover
 
-    init(url: URL, size: CGSize, fadesTrailing: Bool, palette: NextBookmarkPalette) {
+    init(url: URL, size: CGSize, foot: CGFloat, fadesTrailing: Bool, palette: NextBookmarkPalette) {
         self.url = url
         self.size = size
+        self.foot = foot
         self.fadesTrailing = fadesTrailing
         self.palette = palette
         _cover = State(initialValue: NextBookmarkLetterboxReader.cached(url) ?? .plain)
@@ -197,44 +208,88 @@ struct NextBookmarkBleedArtwork: View {
 
     /// How much slower than the page the picture moves as it scrolls away.
     static let drift: CGFloat = 0.45
+    /// The blur of the continuation, in points.
+    static let softness: CGFloat = 28
+
+    /// How far the blurred continuation runs below the picture.
+    static func foot(for size: CGSize) -> CGFloat {
+        (min(200, size.height * 0.45)).rounded()
+    }
 
     var body: some View {
         let height = size.height
+        let full = height + foot
         let moves = !reduceMotion
         let drift = Self.drift
-        // From Home, the card's picture is in memory: it stands in, in the first frame of the
-        // zoom, until this larger size is decoded (`CachedRemoteImage`).
-        CachedRemoteImage(url: url, targetSize: size, perfName: "bookmark.hero.picture") {
-            palette.bubble
+        let zoom = NextBookmarkLetterbox.zoom(
+            bars: cover.bars, pictureAspect: cover.aspect, frameAspect: Double(size.width / max(height, 1)))
+        // Wider than the frame by the blur's reach each side, so the softened edges fall outside.
+        let reach = Self.softness * 2
+        let soft = CGSize(width: size.width + reach * 2, height: height)
+        ZStack(alignment: .top) {
+            VStack(spacing: 0) {
+                blurSource(size: soft, zoom: zoom)
+                blurSource(size: soft, zoom: zoom).scaleEffect(x: 1, y: -1)
+            }
+            .blur(radius: Self.softness)
+            .frame(width: size.width, height: full, alignment: .top)
+
+            // From Home, the card's picture is in memory: it stands in, in the first frame of the
+            // zoom, until this larger size is decoded (`CachedRemoteImage`).
+            CachedRemoteImage(url: url, targetSize: size, perfName: "bookmark.hero.picture") {
+                palette.bubble
+            }
+            .frame(width: size.width, height: height)
+            // Crops baked-in bars off: the picture grows until they are outside the frame.
+            .scaleEffect(zoom)
+            .clipped()
+            .mask {
+                LinearGradient(
+                    stops: [
+                        .init(color: .black, location: 0), .init(color: .black, location: 0.58),
+                        .init(color: .clear, location: 1),
+                    ],
+                    startPoint: .top, endPoint: .bottom)
+            }
         }
-        .frame(width: size.width, height: size.height)
-        // Crops baked-in bars off: the picture grows until they are outside the frame.
-        .scaleEffect(NextBookmarkLetterbox.zoom(
-            bars: cover.bars, pictureAspect: cover.aspect,
-            frameAspect: Double(size.width / max(size.height, 1))))
+        .frame(width: size.width, height: full, alignment: .top)
         .clipped()
         .task(id: url) {
             let found = await NextBookmarkLetterboxReader.cover(for: url)
             if found != cover { cover = found }
         }
-        .mask { fade }
+        .mask { fade(pictureShare: height / max(full, 1)) }
         .visualEffect { content, proxy in
             let y = proxy.frame(in: .scrollView(axis: .vertical)).minY
             let pulled = max(0, y)
             return content
-                .scaleEffect(moves && pulled > 0 ? 1 + pulled / max(height, 1) : 1, anchor: .bottom)
+                .scaleEffect(moves && pulled > 0 ? 1 + pulled / max(full, 1) : 1, anchor: .bottom)
                 .offset(y: moves && y < 0 ? -y * drift : 0)
         }
         .accessibilityHidden(true)
     }
 
-    /// Opaque over the top of the picture, clear at its foot; on the opened Duo also clear at its
-    /// right edge, so it melts into the page beside the list.
-    private var fade: some View {
+    /// A small decode of the picture for the blur, drawn large: softness costs no detail.
+    private func blurSource(size: CGSize, zoom: Double) -> some View {
+        let across: CGFloat = 72
+        return CachedRemoteImage(
+            url: url, targetSize: CGSize(width: across, height: (across * size.height / max(size.width, 1)).rounded())
+        ) {
+            palette.bubble
+        }
+        .frame(width: size.width, height: size.height)
+        .scaleEffect(zoom)
+        .clipped()
+    }
+
+    /// Opaque over the picture, clear at the end of its blurred foot; on the opened Duo also
+    /// clear at its right edge, so it melts into the page beside the list.
+    private func fade(pictureShare: CGFloat) -> some View {
         let down = LinearGradient(
             stops: [
-                .init(color: .black, location: 0), .init(color: .black, location: 0.5),
-                .init(color: .black.opacity(0.55), location: 0.74), .init(color: .clear, location: 1),
+                .init(color: .black, location: 0), .init(color: .black, location: pictureShare * 0.8),
+                .init(color: .black.opacity(0.6), location: pictureShare + (1 - pictureShare) * 0.35),
+                .init(color: .clear, location: 1),
             ],
             startPoint: .top, endPoint: .bottom)
         return Group {
