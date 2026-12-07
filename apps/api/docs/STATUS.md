@@ -10,7 +10,7 @@ for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run d
   membership. New MCP tools `zine_home_candidates` and `zine_home_edition` (preview by default,
   publish needs `expectedEditionId`) and the `daily_home_edition` prompt. Guidance for any library
   size: `src/home-guidance.ts`, explained in `docs/home-editions.md`.
-- Preview and publish now reject titles over 60 characters, with emoji, or with em/en dashes;
+- Preview and publish now reject titles over 90 characters, with emoji, or with em/en dashes;
   stored editions still read. No migration.
 - Covered by `test/home.test.ts` (candidates, title rule) and `test/mcp.test.ts` (prompt, tools,
   warnings, 409 on a stale publish). Not verified: a real agent run against production.

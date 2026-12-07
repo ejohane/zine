@@ -44,7 +44,7 @@ export const homeDraftSchema = z
   }, `An edition can contain at most ${HOME_EDITION_IDS} unique item ids`);
 
 /** The longest collection title a new edition may carry. */
-export const HOME_TITLE_LENGTH = 60;
+export const HOME_TITLE_LENGTH = 90;
 /** Why a collection title is not plain enough for a new edition, or undefined when it is. */
 export function homeTitleProblem(title: string) {
   if (title.trim().length > HOME_TITLE_LENGTH)

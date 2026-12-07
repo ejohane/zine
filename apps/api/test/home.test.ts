@@ -748,7 +748,7 @@ describe('personal Home editorial', () => {
     });
 
     // Titles must be plain to preview or publish; stored editions keep reading.
-    for (const title of ['Deep work \u2014 notes', 'Rockets \u{1F680}', 'x'.repeat(61)]) {
+    for (const title of ['Deep work \u2014 notes', 'Rockets \u{1F680}', 'x'.repeat(91)]) {
       const draft = {
         leadBeforeRecent: false,
         collections: [{ title, itemIds: window.slice(0, 2) }],

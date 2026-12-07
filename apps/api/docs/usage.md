@@ -231,7 +231,7 @@ saved, unarchived, unfinished and a Home format when it is published.
 Publication uses a conditional atomic write; a 409 means to rebuild using
 current state. Preview and model failures leave the published edition intact.
 
-Collection titles in a preview or publish must be plain: at most 60
+Collection titles in a preview or publish must be plain: at most 90
 characters, no emoji, no em or en dashes (a 422 names the title). Editions
 stored before this rule still read.
 

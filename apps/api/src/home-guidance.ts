@@ -67,9 +67,10 @@ Do not publish when nothing changed since the current edition was generated: no 
 nothing shown was finished or archived. Republishing the same edition only resets its date.
 
 ## Titles
-- Plain and descriptive, 6 words or fewer. Say what the saves are about.
+- Plain and descriptive, one line of about 5 to 12 words. Say what the saves are about,
+  for example "Writing to think, and why it resists outsourcing".
 - No clickbait, no questions to the reader, no emoji, no em or en dashes, no private jargon.
-  The server rejects emoji, dashes and titles over 60 characters.
+  The server rejects emoji, dashes and titles over 90 characters.
 
 ## Never
 - Invent saves, titles of saves or facts about them. Use only the ids the candidates return.
