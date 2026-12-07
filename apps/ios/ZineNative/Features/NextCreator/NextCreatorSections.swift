@@ -81,6 +81,7 @@ struct NextCreatorRowView: View {
     let metrics: NextBookmarkMetrics
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.recordNextOpen) private var recordOpen
 
     private var videoSize: CGSize {
         let width: CGFloat = metrics.isPhone ? 128 : 132
@@ -194,7 +195,10 @@ struct NextCreatorRowView: View {
             }
             HStack(spacing: 12) {
                 Button {
-                    if let url = URL(string: row.item.content.url) { openURL(url) }
+                    if let url = URL(string: row.item.content.url) {
+                        recordOpen(row.item)
+                        openURL(url)
+                    }
                 } label: {
                     HStack(spacing: 7) {
                         Image(systemName: "play.fill").font(.system(size: 11, weight: .medium))
@@ -269,12 +273,14 @@ struct NextCreatorRowActions: View {
     let store: NextCreatorStore
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.recordNextOpen) private var recordOpen
 
     var body: some View {
         let item = row.item
         let url = URL(string: item.content.url)
         if let url {
             Button {
+                recordOpen(item)
                 openURL(url)
             } label: {
                 Label(

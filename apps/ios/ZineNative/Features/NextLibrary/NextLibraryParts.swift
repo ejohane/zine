@@ -263,12 +263,14 @@ struct NextLibraryRowMenu: View {
     let cache: NextItemCache?
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.recordNextOpen) private var recordOpen
 
     var body: some View {
         let url = URL(string: item.content.url)
         Menu {
             if let url {
                 Button {
+                    recordOpen(item)
                     openURL(url)
                 } label: {
                     Label(

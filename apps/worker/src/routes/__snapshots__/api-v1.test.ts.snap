@@ -121,6 +121,8 @@ exports[`apiV1Routes > preserves the mounted HTTP route contract 1`] = `
   "POST /api/v1/bookmarks/:id/opened",
   "POST /api/v1/bookmarks/:id/tag-suggestions/:suggestionId",
   "POST /api/v1/bookmarks/:id/tag-suggestions/:suggestionId",
+  "POST /api/v1/bookmarks/opened-by-url",
+  "POST /api/v1/bookmarks/opened-by-url",
   "POST /api/v1/bookmarks/preview",
   "POST /api/v1/bookmarks/preview",
   "POST /api/v1/editorial/editions",

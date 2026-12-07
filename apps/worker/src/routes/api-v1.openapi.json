@@ -550,6 +550,68 @@
         }
       }
     },
+    "/api/v1/bookmarks/opened-by-url": {
+      "post": {
+        "tags": ["Reading"],
+        "operationId": "markBookmarkOpenedByUrl",
+        "summary": "Record that a bookmark was opened, by its link",
+        "description": "For clients that know an item by its link rather than its bookmark id (Zine Next screens). Matches the user's item whose canonical URL is one of `urls`, preferring a bookmarked one, records the open as markBookmarkOpened does and returns the bookmark.",
+        "security": [{ "bearerAuth": [] }],
+        "x-required-scopes": ["bookmarks:write"],
+        "x-api-status": "current",
+        "parameters": [
+          {
+            "name": "X-Zine-Interaction-Id",
+            "in": "header",
+            "required": false,
+            "description": "Stable identity for one observed open; reuse on retry.",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 128 }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["urls"],
+                "properties": {
+                  "urls": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 8,
+                    "items": { "type": "string", "minLength": 1, "maxLength": 2048 }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Open event recorded when applicable, with the bookmark it matched.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/MarkOpenedResponse" },
+                    {
+                      "type": "object",
+                      "required": ["item"],
+                      "properties": { "item": { "$ref": "#/components/schemas/Item" } }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
     "/api/v1/bookmarks/{id}/opened": {
       "post": {
         "tags": ["Reading"],

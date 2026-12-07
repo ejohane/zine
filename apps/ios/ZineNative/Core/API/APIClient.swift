@@ -688,6 +688,19 @@ struct APIClient {
         let _: EmptyResponse = try await send(request)
     }
 
+    /// Records an open for the bookmark at one of these links and returns it: for screens that
+    /// know an item by its link rather than its bookmark id (the new bookmark, creator and Library
+    /// pages). A 404 means no bookmark of this account has any of these links.
+    func markOpened(urls: [String], interactionID: String = UUID().uuidString) async throws -> Bookmark {
+        var request = URLRequest(url: baseURL.appending(path: "/api/v1/bookmarks/opened-by-url"))
+        request.httpMethod = "POST"
+        request.setValue(interactionID, forHTTPHeaderField: "X-Zine-Interaction-Id")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(["urls": urls])
+        let response: BookmarkResponse = try await send(request)
+        return await bookmarkState.overlay(response.item)
+    }
+
     func getArticleContent(id: String) async throws -> ArticleContentResponse {
         let url = baseURL.appending(path: "/api/v1/bookmarks/\(id)/article-content")
         return try await articleContentRequests.response(
