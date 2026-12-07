@@ -22,7 +22,7 @@ enum NextAPIError: Error, Equatable, LocalizedError {
 
 /// The format filters Home offers, as the new API names content types.
 enum NextContentFilter: String, CaseIterable, Hashable, Sendable {
-    case all, articles, videos, podcasts, posts
+    case all, videos, podcasts, articles, posts
 
     var types: [String] {
         switch self {

@@ -146,7 +146,7 @@ struct NextLibraryView: View {
 
 // MARK: Filters
 
-/// Home's filter pills (All, Articles, Videos, Podcasts, Posts) as floating glass, scrolling
+/// Home's filter pills (All, Videos, Podcasts, Articles, Posts) as floating glass, scrolling
 /// sideways when they do not fit, with the search circle pinned after them.
 private struct NextLibraryFilterRow: View {
     let filter: NextContentFilter

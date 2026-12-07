@@ -403,7 +403,7 @@ enum NextHomeDebugDriver {
         }
         NextPerfFrames.window("pager.swipes")
 
-        for filter in [NextContentFilter.articles, .videos, .podcasts, .posts, .all] {
+        for filter in [NextContentFilter.videos, .podcasts, .articles, .posts, .all] {
             select(filter)
             await pause(1.5)
         }

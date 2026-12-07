@@ -2,7 +2,7 @@ import SwiftUI
 
 private typealias Ember = ZineNextTokens.Colors
 
-/// One of Home's floating filter pills (All, Articles, Videos, Podcasts, Posts): a piece of glass,
+/// One of Home's floating filter pills (All, Videos, Podcasts, Articles, Posts): a piece of glass,
 /// ink-tinted when selected. Shared by Home's filter row and the Library page's.
 struct NextFilterPill: View {
     let filter: NextContentFilter
