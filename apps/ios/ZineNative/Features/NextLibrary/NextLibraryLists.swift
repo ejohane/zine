@@ -221,7 +221,7 @@ struct NextLibraryCreatorsView: View {
             }
         }
         .task(id: sort) { await load() }
-        .onChange(of: sort) { _, _ in ActionRowHaptics.play(style: .light) }
+        .onChange(of: sort) { _, _ in ActionRowHaptics.play(style: .heavy) }
     }
 
     private func load() async {

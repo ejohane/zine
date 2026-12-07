@@ -101,7 +101,7 @@ struct OnboardingNewsletterSubscriptionsView: View {
             hasLoaded = true
         }
         .alert("Couldn’t update Gmail", isPresented: messageBinding) {
-            Button("OK", role: .cancel) { store.dismissMessage() }
+            Button("OK", role: .cancel) { ActionRowHaptics.play(); store.dismissMessage() }
         } message: {
             Text(store.actionMessage ?? "Please try again.")
         }
@@ -230,7 +230,7 @@ struct OnboardingNewsletterSubscriptionsView: View {
             .frame(minHeight: 66)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.zineHaptic)
         .disabled(store.pendingFeedIDs.contains(feed.id))
         .accessibilityLabel(isAdded ? "Hide \(feed.displayName)" : "Add \(feed.displayName)")
         .accessibilityValue(isAdded ? "Added" : "Not added")
@@ -301,7 +301,7 @@ struct OnboardingNewsletterSubscriptionsView: View {
             RoundedRectangle(cornerRadius: 14)
                 .strokeBorder(isConnected ? ZineTheme.brandAccent : ZineTheme.border, lineWidth: 1)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.zineHaptic)
         .disabled(!hasLoaded || store.isUpdatingConnection || store.isSyncing
                   || !store.pendingFeedIDs.isEmpty || (isConnected && !feeds.isEmpty && addedCount == 0))
         .opacity(!hasLoaded || store.isUpdatingConnection || store.isSyncing

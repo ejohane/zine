@@ -5,7 +5,7 @@ struct PodcastOpenControl: View {
     let publisherURL: URL
     let destinations: [String: PodcastDestination]?
     let onOpen: () -> Void
-    var hapticStyle: UIImpactFeedbackGenerator.FeedbackStyle = .light
+    var hapticStyle: UIImpactFeedbackGenerator.FeedbackStyle = .heavy
 
     @AppStorage(PodcastPlayer.preferenceKey) private var preference = PodcastPlayer.overcast.rawValue
     @Environment(\.openURL) private var openURL

@@ -114,7 +114,7 @@ private struct PeopleDailyOverviewView: View {
                                     authors: section.authorKeys.compactMap { authorsByKey[$0] }
                                 )
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.zineHaptic)
 
                             Divider()
                                 .padding(.leading, 58)
@@ -124,7 +124,7 @@ private struct PeopleDailyOverviewView: View {
                             NavigationLink(value: PeopleDailyRoute.section(response.more.id)) {
                                 DailyMoreConversationsRow(count: moreCount)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.zineHaptic)
                         }
                     }
                     .padding(.horizontal, 18)
@@ -182,7 +182,7 @@ private struct PeopleDailyCoverageNotice: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.zineHaptic)
 
             if showsDetails {
                 Text(response.coverage.message)
@@ -381,7 +381,7 @@ struct DailyFeedReviewView: View {
                             .foregroundStyle(ZineTheme.secondaryText)
                     }
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Done") { dismiss() }
+                        Button("Done") { ActionRowHaptics.play(); dismiss() }
                     }
                 }
                 .navigationDestination(for: DailyAuthorRoute.self) { route in
@@ -473,7 +473,7 @@ private struct DailyOverviewView: View {
                                     authors: section.authorKeys.compactMap { authorsByKey[$0] }
                                 )
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.zineHaptic)
 
                             Divider()
                                 .padding(.leading, 58)
@@ -483,7 +483,7 @@ private struct DailyOverviewView: View {
                             NavigationLink(value: DailySectionRoute.more) {
                                 DailyMoreConversationsRow(count: moreConversationCount)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.zineHaptic)
                         }
                     }
                     .padding(.horizontal, 18)
@@ -755,7 +755,7 @@ private struct DailyCoverageNotice: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.zineHaptic)
 
             if showsDetails {
                 Text(response.coverage.message)
@@ -876,6 +876,7 @@ private struct DailyThreadUnitCard: View {
 
             if posts.count > 3 {
                 Button {
+                    ActionRowHaptics.play()
                     withAnimation(.easeInOut(duration: 0.2)) { isExpanded.toggle() }
                 } label: {
                     HStack(spacing: 6) {
@@ -1046,7 +1047,7 @@ private struct DailyThreadPostRow: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.zineHaptic)
     }
 
     private var sourceName: String? {
@@ -1158,11 +1159,12 @@ private struct DailyConversationCard: View {
                         Spacer(minLength: 0)
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.zineHaptic)
             }
 
             if posts.count > 2 {
                 Button(isExpanded ? "Show less" : "Show all \(posts.count) posts") {
+                    ActionRowHaptics.play()
                     withAnimation(.easeInOut(duration: 0.2)) { isExpanded.toggle() }
                 }
                 .font(.caption.weight(.semibold))
@@ -1270,7 +1272,7 @@ struct DailyFeedPostCard: View {
             NavigationLink(
                 value: DailyAuthorRoute(author: post.author, date: authorDestinationDate)
             ) { authorIdentity }
-                .buttonStyle(.plain)
+                .buttonStyle(.zineHaptic)
         } else {
             authorIdentity
         }
@@ -1436,7 +1438,7 @@ private struct DailyPostLinkView: View {
                 .padding(9)
                 .background(ZineTheme.surface, in: RoundedRectangle(cornerRadius: 11))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.zineHaptic)
         }
     }
 

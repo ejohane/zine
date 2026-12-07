@@ -269,6 +269,7 @@ struct NextLibraryRowMenu: View {
         Menu {
             if let url {
                 Button {
+                    ActionRowHaptics.play()
                     openURL(url)
                 } label: {
                     Label(
@@ -304,6 +305,7 @@ struct NextLibraryRowMenu: View {
                 .frame(width: 44, height: 44)
                 .contentShape(.rect)
         }
+        .buttonStyle(ActionRowHapticButtonStyle())
         .accessibilityLabel("More for \(item.content.title ?? "this item")")
     }
 
@@ -313,6 +315,7 @@ struct NextLibraryRowMenu: View {
     ) -> some View {
         let change = NextItemChange(id: item.id, isOpenSave: openSave, isWaitingInInbox: false)
         return Button {
+            ActionRowHaptics.play()
             Task { await NextLibraryActions.run(change, cache: cache, work) }
         } label: {
             Label(title, systemImage: symbol)

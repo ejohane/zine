@@ -164,6 +164,7 @@ struct HomeView: View {
                 Text(error)
             } actions: {
                 Button("Try again") {
+                    ActionRowHaptics.play()
                     Task { await store.reload() }
                 }
             }

@@ -333,7 +333,8 @@ private struct NextLibraryPageContent: View {
             .frame(minHeight: 44)
             .contentShape(.rect)
         }
-        .onChange(of: store.sort) { _, _ in ActionRowHaptics.play(style: .light) }
+        .buttonStyle(ActionRowHapticButtonStyle())
+        .onChange(of: store.sort) { _, _ in ActionRowHaptics.play(style: .heavy) }
         .accessibilityLabel("Order, \(store.sort.title)")
     }
 

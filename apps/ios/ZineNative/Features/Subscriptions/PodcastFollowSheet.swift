@@ -28,7 +28,7 @@ struct PodcastFollowSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel") { ActionRowHaptics.play(); dismiss() }
                 }
             }
         }
@@ -88,6 +88,7 @@ struct PodcastFollowSheet: View {
 
             Section {
                 Button {
+                    ActionRowHaptics.play()
                     Task { await follow() }
                 } label: {
                     HStack {
@@ -133,6 +134,7 @@ struct PodcastFollowSheet: View {
                     description: Text(errorMessage ?? "Paste the publisher's public RSS feed to continue.")
                 )
                 Button("Try again") {
+                    ActionRowHaptics.play()
                     Task { await loadPreview(manualFeedURL: manualFeedURL.isEmpty ? nil : manualFeedURL) }
                 }
                 .accessibilityIdentifier("podcast-follow-retry")
@@ -146,6 +148,7 @@ struct PodcastFollowSheet: View {
                     .autocorrectionDisabled()
                     .accessibilityIdentifier("podcast-rss-field")
                 Button("Preview feed") {
+                    ActionRowHaptics.play()
                     Task { await loadPreview(manualFeedURL: manualFeedURL) }
                 }
                 .disabled(manualFeedURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

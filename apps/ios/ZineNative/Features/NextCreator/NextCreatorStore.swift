@@ -280,7 +280,7 @@ final class NextCreatorStore {
     private func rollBack(to record: NextCreatorRecord, _ message: String) {
         setRecord(record)
         failure = message
-        ActionRowHaptics.play(style: .light)
+        ActionRowHaptics.play(style: .heavy)
     }
 
     // MARK: Row actions

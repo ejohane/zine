@@ -26,9 +26,9 @@ struct AddBookmarkSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     if store == nil {
-                        Button("Cancel") { dismiss() }
+                        Button("Cancel") { ActionRowHaptics.play(); dismiss() }
                     } else {
-                        Button("Back") { store = nil }
+                        Button("Back") { ActionRowHaptics.play(); store = nil }
                     }
                 }
             }
@@ -60,10 +60,13 @@ struct AddBookmarkSheet: View {
                 Text("Paste a public link to an episode, video, article, or post.")
             }
 
-            Button("Preview Bookmark", action: preview)
-                .frame(maxWidth: .infinity)
-                .disabled(urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityIdentifier("add-bookmark-preview")
+            Button("Preview Bookmark") {
+                ActionRowHaptics.play()
+                preview()
+            }
+            .frame(maxWidth: .infinity)
+            .disabled(urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .accessibilityIdentifier("add-bookmark-preview")
         }
         .scrollContentBackground(.hidden)
     }
@@ -101,6 +104,7 @@ private struct AddBookmarkFlow: View {
                         AddBookmarkPreview(preview: preview)
 
                         Button {
+                            ActionRowHaptics.play()
                             Task {
                                 guard await store.save() else { return }
                                 onSaved()
@@ -133,7 +137,7 @@ private struct AddBookmarkFlow: View {
             } description: {
                 Text("The bookmark is saved to Zine.")
             } actions: {
-                Button("Done") { dismiss() }
+                Button("Done") { ActionRowHaptics.play(); dismiss() }
                     .buttonStyle(.borderedProminent)
             }
             .accessibilityIdentifier("add-bookmark-saved")

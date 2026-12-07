@@ -61,7 +61,10 @@ struct NextCardView: View {
     }
 
     var body: some View {
-        Button { open(item, sourceID) } label: {
+        Button {
+            ActionRowHaptics.play()
+            open(item, sourceID)
+        } label: {
             content
                 .frame(width: width, height: height, alignment: .topLeading)
                 .contentShape(.rect)
