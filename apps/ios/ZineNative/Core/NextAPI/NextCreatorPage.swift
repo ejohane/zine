@@ -137,10 +137,13 @@ struct NextCreatorPage: Sendable {
         }
     }
 
-    /// Everything of theirs you saved: open, finished and archived saves.
+    /// Everything of theirs you saved: open, finished and archived saves. From the total less the
+    /// inbox, since `finished` and `archived` overlap (a finished save can be archived); the sum
+    /// only for a record without a total.
     var savedTotal: Int {
         let counts = record.counts
-        return max(counts.saved + counts.finished + counts.archived, counts.total - counts.inbox)
+        if counts.total > 0 { return max(0, counts.total - counts.inbox) }
+        return counts.saved + counts.finished + counts.archived
     }
 
     /// "38 saved · 12 finished · 3 new"; X: "17 saved posts · 4 threads".
