@@ -3,6 +3,18 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Daily Home editions from any agent (2026-12-07)
+
+- New `GET /v1/home/candidates` (`library:read`): compact open saves from a window (default 120
+  days, 250 rows, no R2 reads), each row's place on Home, and the current edition's full
+  membership. New MCP tools `zine_home_candidates` and `zine_home_edition` (preview by default,
+  publish needs `expectedEditionId`) and the `daily_home_edition` prompt. Guidance for any library
+  size: `src/home-guidance.ts`, explained in `docs/home-editions.md`.
+- Preview and publish now reject titles over 60 characters, with emoji, or with em/en dashes;
+  stored editions still read. No migration.
+- Covered by `test/home.test.ts` (candidates, title rule) and `test/mcp.test.ts` (prompt, tools,
+  warnings, 409 on a stale publish). Not verified: a real agent run against production.
+
 ## Home cards carry the bookmark hero fields (2026-12-04, not yet released)
 
 - Each `GET /v1/home` card adds `status`, `archived`, `content.description`,

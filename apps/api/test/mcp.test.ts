@@ -93,4 +93,77 @@ describe('MCP adapter through the official client and Worker HTTP transport', ()
       expect(denied.structuredContent, path).toBeUndefined();
     }
   });
+  it('builds a Home edition: candidates with guidance, preview with warnings, guarded publish', async () => {
+    const prompts = await client.listPrompts();
+    expect(prompts.prompts.map(({ name }) => name)).toContain('daily_home_edition');
+    const prompt = await client.getPrompt({ name: 'daily_home_edition' });
+    expect(JSON.stringify(prompt.messages)).toContain('zine_home_candidates');
+    const ids: string[] = [];
+    for (let index = 0; index < 9; index++) {
+      const saved = await client.callTool({
+        name: 'zine_save',
+        arguments: { url: `https://example.com/mcp-home-${index}` },
+      });
+      ids.push((saved.structuredContent as { result: { item: { id: string } } }).result.item.id);
+    }
+    const candidates = await client.callTool({ name: 'zine_home_candidates', arguments: {} });
+    expect(candidates.isError).toBe(false);
+    const listed = candidates.structuredContent as {
+      guidance: string;
+      result: { edition: null; items: { id: string }[] };
+    };
+    expect(listed.guidance).toContain('# Daily Home edition');
+    expect(listed.result.edition).toBeNull();
+    expect(listed.result.items.map(({ id }) => id)).toEqual(expect.arrayContaining(ids));
+    // The five newest show in Just saved; the four oldest make a collection.
+    const draft = {
+      leadBeforeRecent: false,
+      collections: [{ title: 'Older saves', itemIds: ids.slice(0, 4) }],
+    };
+    const preview = await client.callTool({ name: 'zine_home_edition', arguments: { draft } });
+    expect(preview.isError).toBe(false);
+    const previewed = preview.structuredContent as {
+      mode: string;
+      warnings: string[];
+      sections: { kind: string; title: string; cards: { id: string }[] }[];
+    };
+    expect(previewed.mode).toBe('preview');
+    expect(previewed.sections.find(({ kind }) => kind === 'collection')?.cards).toHaveLength(4);
+    expect(previewed.warnings).toEqual([
+      '"Older saves" leads with a card that has no image.',
+      '"Older saves" shows only one format (article).',
+    ]);
+    const unguarded = await client.callTool({
+      name: 'zine_home_edition',
+      arguments: { mode: 'publish', draft },
+    });
+    expect(unguarded.isError).toBe(true);
+    const dashed = await client.callTool({
+      name: 'zine_home_edition',
+      arguments: {
+        mode: 'publish',
+        expectedEditionId: null,
+        draft: { ...draft, collections: [{ ...draft.collections[0], title: 'Old \u2014 saves' }] },
+      },
+    });
+    expect(dashed.isError).toBe(true);
+    const published = await client.callTool({
+      name: 'zine_home_edition',
+      arguments: { mode: 'publish', draft, expectedEditionId: null },
+    });
+    expect(published.isError).toBe(false);
+    const { editionId } = (published.structuredContent as { published: { editionId: string } })
+      .published;
+    expect(editionId).toMatch(/^hed_/);
+    const stale = await client.callTool({
+      name: 'zine_home_edition',
+      arguments: { mode: 'publish', draft, expectedEditionId: null },
+    });
+    expect(stale.isError).toBe(true);
+    expect((stale.structuredContent as { status: number }).status).toBe(409);
+    const again = await client.callTool({ name: 'zine_home_candidates', arguments: { days: 30 } });
+    expect(
+      (again.structuredContent as { result: { edition: { id: string } } }).result.edition.id
+    ).toBe(editionId);
+  });
 });
