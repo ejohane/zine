@@ -932,6 +932,39 @@ export const itemsRouter = router({
     }),
 
   /**
+   * Record an open for the user's item at one of these URLs. Zine Next items carry their own ids;
+   * the native app sends the item's link and the links it was saved from, so opens made from the
+   * new screens still reach Jump Back In and its widget. A save wins over other states.
+   */
+  markOpenedByUrl: protectedProcedure
+    .input(
+      z.object({
+        urls: z.array(z.string().min(1).max(2048)).min(1).max(8),
+        interactionId: z.string().min(1).max(128).optional(),
+      })
+    )
+    .mutation(async ({ input, ctx }) => {
+      const [match] = await ctx.db
+        .select({ id: userItems.id })
+        .from(userItems)
+        .innerJoin(items, eq(items.id, userItems.itemId))
+        .where(and(eq(userItems.userId, ctx.userId), inArray(items.canonicalUrl, input.urls)))
+        .orderBy(
+          desc(sql`${userItems.state}=${UserItemState.BOOKMARKED}`),
+          desc(userItems.updatedAt)
+        )
+        .limit(1);
+      if (!match) throw new TRPCError({ code: 'NOT_FOUND', message: 'Item not found' });
+      const result = await markOwnedItemOpened(ctx.db, {
+        userId: ctx.userId,
+        userItemId: match.id,
+        interactionId: input.interactionId,
+      });
+      if (!result) throw new TRPCError({ code: 'NOT_FOUND', message: 'Item not found' });
+      return { ...result, id: match.id };
+    }),
+
+  /**
    * Update playback/reading progress for an item.
    */
   updateProgress: protectedProcedure

@@ -20,6 +20,7 @@ struct NextBookmarkHero: View {
     var client: NextAPIClient? = nil
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.recordNextOpen) private var recordOpen
 
     var body: some View {
         let artwork = NextBookmarkView.artworkURL(of: item)
@@ -140,7 +141,7 @@ struct NextBookmarkHero: View {
         let finished = store.isFinished
         return HStack(spacing: metrics.isPhone ? 14 : 18) {
             NextBookmarkRoundButton(
-                symbol: bookmarked ? "bookmark.fill" : "bookmark", pressed: bookmarked, haptic: .medium,
+                symbol: bookmarked ? "bookmark.fill" : "bookmark", pressed: bookmarked, haptic: .heavy,
                 palette: palette
             ) {
                 store.setBookmarked(!bookmarked)
@@ -150,6 +151,7 @@ struct NextBookmarkHero: View {
 
             Button {
                 guard let url = URL(string: item.content.url) else { return }
+                recordOpen(item)
                 if page.kind == .article {
                     InAppBrowser.open(url, reader: true)
                 } else {
@@ -173,7 +175,7 @@ struct NextBookmarkHero: View {
             .accessibilityLabel(page.actionLabel)
             .accessibilityIdentifier("next-bookmark-open")
 
-            NextBookmarkRoundButton(symbol: "checkmark", pressed: finished, haptic: .medium, palette: palette) {
+            NextBookmarkRoundButton(symbol: "checkmark", pressed: finished, haptic: .heavy, palette: palette) {
                 store.setFinished(!finished)
             }
             .disabled(!store.canFinish)

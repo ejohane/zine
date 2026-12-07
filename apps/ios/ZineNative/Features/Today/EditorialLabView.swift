@@ -27,7 +27,7 @@ struct EditorialLabView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button("Done") { ActionRowHaptics.play(); dismiss() }
                 }
             }
         }
@@ -56,6 +56,7 @@ struct EditorialLabView: View {
             Menu {
                 ForEach(store.experiments) { option in
                     Button {
+                        ActionRowHaptics.play()
                         store.selectExperiment(option.id)
                     } label: {
                         if option.id == experiment.id {
@@ -82,7 +83,7 @@ struct EditorialLabView: View {
                 }
                 .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.zineHaptic)
         }
     }
 
@@ -168,10 +169,11 @@ struct EditorialLabView: View {
                             )
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.zineHaptic)
             }
 
             Button {
+                ActionRowHaptics.play()
                 Task {
                     guard let preview = await store.loadSelectedPreview() else { return }
                     onPreview(preview)
@@ -208,6 +210,7 @@ struct EditorialLabView: View {
             HStack(spacing: 8) {
                 ForEach(EditorialExperimentPreference.allCases) { option in
                     Button(option.title) {
+                        ActionRowHaptics.play()
                         store.setPreference(option)
                     }
                     .buttonStyle(.bordered)
@@ -231,6 +234,7 @@ struct EditorialLabView: View {
             .accessibilityLabel("Experiment decision notes")
 
             Button {
+                ActionRowHaptics.play()
                 Task { _ = await store.submitDecision() }
             } label: {
                 HStack {

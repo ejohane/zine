@@ -70,6 +70,7 @@ struct InboxView: View {
         }
         .alert("Couldn’t update inbox", isPresented: actionErrorBinding) {
             Button("OK", role: .cancel) {
+                ActionRowHaptics.play()
                 store.dismissActionError()
             }
         } message: {
@@ -88,6 +89,7 @@ struct InboxView: View {
                 Text(error)
             } actions: {
                 Button("Try again") {
+                    ActionRowHaptics.play()
                     Task { await store.reload(query: query) }
                 }
             }
@@ -102,12 +104,14 @@ struct InboxView: View {
                 NavigationLink(value: bookmark) {
                     BookmarkRow(bookmark: bookmark)
                 }
+                .strongTapHaptic()
                 .listRowInsets(EdgeInsets(top: 6, leading: 18, bottom: 6, trailing: 14))
                 .listRowBackground(ZineTheme.canvas)
                 .listRowSeparator(.hidden)
                 .matchedTransitionSource(id: bookmark.id, in: bookmarkTransition)
                 .swipeActions(edge: .leading, allowsFullSwipe: true) {
                     Button {
+                        ActionRowHaptics.play()
                         Task { await store.bookmark(bookmark) }
                     } label: {
                         Label("Bookmark", systemImage: "bookmark.fill")
@@ -117,6 +121,7 @@ struct InboxView: View {
                 }
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                     Button(role: .destructive) {
+                        ActionRowHaptics.play()
                         Task { await store.archive(bookmark) }
                     } label: {
                         Label("Archive", systemImage: "archivebox.fill")
@@ -173,6 +178,8 @@ struct InboxView: View {
                     : "line.3.horizontal.decrease.circle"
             )
         }
+        .strongHaptic(on: provider)
+        .strongHaptic(on: contentType)
         .accessibilityLabel("Filter inbox")
     }
 

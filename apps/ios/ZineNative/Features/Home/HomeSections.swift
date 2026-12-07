@@ -80,7 +80,7 @@ struct HomeNavigationLink<Label: View>: View {
                 NavigationLink(value: route, label: label)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.zineHaptic)
         .matchedTransitionSource(id: route.sourceID, in: transitionNamespace)
     }
 }
@@ -326,7 +326,7 @@ private struct HomeSectionHeader: View {
                     }
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.zineHaptic)
             .accessibilityLabel("View all \(title)")
 
             if let subtitle {

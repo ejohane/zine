@@ -158,6 +158,7 @@ struct NextBookmarkEpisodeRow: View {
     let palette: NextBookmarkPalette
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.recordNextOpen) private var recordOpen
 
     var body: some View {
         let sibling = row.item
@@ -192,7 +193,10 @@ struct NextBookmarkEpisodeRow: View {
             .buttonStyle(.nextBookmark)
             HStack(spacing: 12) {
                 Button {
-                    if let url = URL(string: sibling.content.url) { openURL(url) }
+                    if let url = URL(string: sibling.content.url) {
+                        recordOpen(sibling)
+                        openURL(url)
+                    }
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "play.fill").font(.system(size: 11, weight: .medium))
@@ -226,6 +230,7 @@ struct NextBookmarkRowMenu: View {
     let palette: NextBookmarkPalette
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.recordNextOpen) private var recordOpen
 
     var body: some View {
         let name = sibling.content.title ?? "this"
@@ -233,6 +238,8 @@ struct NextBookmarkRowMenu: View {
         Menu {
             if let url {
                 Button {
+                    ActionRowHaptics.play()
+                    recordOpen(sibling)
                     openURL(url)
                 } label: {
                     Label(
@@ -243,6 +250,7 @@ struct NextBookmarkRowMenu: View {
             switch key {
             case .feed:
                 Button {
+                    ActionRowHaptics.play()
                     Task { await store.saveSibling(id: sibling.id) }
                 } label: {
                     Label("Save", systemImage: "bookmark")
@@ -250,6 +258,7 @@ struct NextBookmarkRowMenu: View {
                 .disabled(store.isWorking)
             case .saved:
                 Button {
+                    ActionRowHaptics.play()
                     Task { await store.finishSibling(id: sibling.id) }
                 } label: {
                     Label("Mark as finished", systemImage: "checkmark")
@@ -270,6 +279,7 @@ struct NextBookmarkRowMenu: View {
                 .frame(width: 44, height: 44)
                 .contentShape(.rect)
         }
+        .buttonStyle(ActionRowHapticButtonStyle())
         .accessibilityLabel("More for \(name)")
     }
 }
@@ -281,6 +291,7 @@ struct NextBookmarkChapters: View {
     let palette: NextBookmarkPalette
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.recordNextOpen) private var recordOpen
 
     private static let stampWidth: CGFloat = 60
 
@@ -314,7 +325,10 @@ struct NextBookmarkChapters: View {
                     .frame(minHeight: 50)
                     .overlay(alignment: .bottom) { NextBookmarkRule(palette: palette) }
                     if let href, let url = URL(string: href) {
-                        Button { openURL(url) } label: { row.contentShape(.rect) }
+                        Button {
+                            recordOpen(item)
+                            openURL(url)
+                        } label: { row.contentShape(.rect) }
                             .buttonStyle(.nextBookmark)
                             .accessibilityLabel("\(chapter.title), at \(NextBookmarkText.chapterStamp(chapter.startSeconds))")
                     } else {
@@ -334,6 +348,7 @@ struct NextBookmarkOpening: View {
     let palette: NextBookmarkPalette
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.recordNextOpen) private var recordOpen
 
     var body: some View {
         if let opening = page.opening {
@@ -349,7 +364,10 @@ struct NextBookmarkOpening: View {
                             startPoint: .top, endPoint: .bottom)
                     }
                 NextBookmarkWideButton(symbol: "book", title: "Continue reading", palette: palette) {
-                    if let url = URL(string: item.content.url) { openURL(url) }
+                    if let url = URL(string: item.content.url) {
+                        recordOpen(item)
+                        openURL(url)
+                    }
                 }
                 .accessibilityLabel("Continue reading on \(page.source ?? page.host)")
             }
@@ -891,7 +909,7 @@ struct NextBookmarkRoundButton: View {
     var pressed = false
     var outlined = false
     var size: CGFloat = 47
-    var haptic: UIImpactFeedbackGenerator.FeedbackStyle = .light
+    var haptic: UIImpactFeedbackGenerator.FeedbackStyle = .heavy
     let palette: NextBookmarkPalette
     let action: () -> Void
 

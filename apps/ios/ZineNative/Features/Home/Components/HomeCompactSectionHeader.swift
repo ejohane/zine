@@ -22,7 +22,7 @@ struct HomeCompactSectionHeader: View {
                 headerLabel
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.zineHaptic)
         .accessibilityLabel(route == nil ? title : "View all \(title)")
     }
 

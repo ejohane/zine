@@ -79,6 +79,7 @@ struct AppSettingsView: View {
             titleVisibility: .visible
         ) {
             Button("Sign Out", role: .destructive) {
+                ActionRowHaptics.play()
                 Task {
                     await store.signOut {
                         try await clerk.auth.signOut()
@@ -87,13 +88,14 @@ struct AppSettingsView: View {
                 }
             }
             Button("Cancel", role: .cancel) {
+                ActionRowHaptics.play()
                 store.cancelSignOut()
             }
         } message: {
             Text("You’ll need to sign in again to sync your library and sources on this device.")
         }
         .alert("Couldn’t sign out", isPresented: signOutErrorBinding) {
-            Button("OK", role: .cancel) { store.dismissSignOutError() }
+            Button("OK", role: .cancel) { ActionRowHaptics.play(); store.dismissSignOutError() }
         } message: {
             Text(store.signOutError ?? "Please try again.")
         }
@@ -120,6 +122,7 @@ struct AppSettingsView: View {
                                 Text(player.title).tag(player.rawValue)
                             }
                         }
+                        .strongHaptic(on: podcastPlayer)
                         .accessibilityIdentifier("settings-podcast-player")
                         Text("Used for episodes from followed feeds. Original podcast share links keep opening in their original app.")
                             .font(.caption)
@@ -130,6 +133,7 @@ struct AppSettingsView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Toggle("New Home (preview)", isOn: $usesNextHome)
                             .tint(ZineTheme.brandAccent)
+                            .strongHaptic(on: usesNextHome)
                             .accessibilityIdentifier("settings-next-home")
                         Text("Home from the new Zine service, as on the web. Read-only for now: a card opens the original.")
                             .font(.caption)
@@ -166,6 +170,7 @@ struct AppSettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             Toggle("New bookmark page (preview)", isOn: $usesNextBookmark)
                 .tint(ZineTheme.brandAccent)
+                .strongHaptic(on: usesNextBookmark)
                 .accessibilityIdentifier("settings-next-bookmark")
             Text("Opens saves on the bookmark page from the new Zine service, as on the web. Anything the new service doesn’t have yet opens the current page.")
                 .font(.caption)
@@ -173,6 +178,7 @@ struct AppSettingsView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Toggle("Page colour from the creator's picture", isOn: $usesNextBookmarkColour)
                     .tint(ZineTheme.brandAccent)
+                    .strongHaptic(on: usesNextBookmarkColour)
                     .accessibilityIdentifier("settings-next-bookmark-colour")
                 Text("Colours the bookmark page from the creator’s picture, always dark. Off, the page follows your light or dark appearance.")
                     .font(.caption)
@@ -254,7 +260,7 @@ struct AppSettingsView: View {
                 }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.zineHaptic)
         .accessibilityIdentifier("settings-sources")
     }
 
@@ -309,7 +315,7 @@ struct AppSettingsView: View {
                 }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.zineHaptic)
         .accessibilityIdentifier("settings-appearance")
     }
 
@@ -357,7 +363,7 @@ struct AppSettingsView: View {
                     .stroke(Color.red.opacity(0.34), lineWidth: 1)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.zineHaptic)
         .foregroundStyle(Color.red)
         .disabled(store.isSigningOut)
         .accessibilityIdentifier("settings-sign-out")
@@ -383,7 +389,7 @@ struct AppSettingsView: View {
             .frame(maxWidth: .infinity)
             .background(ZineTheme.surface, in: .rect(cornerRadius: 18))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.zineHaptic)
         .accessibilityIdentifier("settings-replay-sources")
     }
 
@@ -506,7 +512,7 @@ struct AppearanceSettingsView: View {
                                 )
                         }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.zineHaptic)
                 }
 
                 NavigationLink {
@@ -522,7 +528,7 @@ struct AppearanceSettingsView: View {
                     .padding(16)
                     .background(ZineTheme.surface, in: .rect(cornerRadius: 18))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.zineHaptic)
                 .accessibilityIdentifier("settings-widget-backgrounds")
             }
             .padding(18)

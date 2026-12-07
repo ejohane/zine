@@ -66,6 +66,7 @@ private struct LegacyEditorialTodayView: View {
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
+                            ActionRowHaptics.play()
                             isShowingDailyFeedReview = true
                         } label: {
                             Image(systemName: "person.2.fill")
@@ -74,6 +75,7 @@ private struct LegacyEditorialTodayView: View {
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
+                            ActionRowHaptics.play()
                             isShowingLab = true
                         } label: {
                             Image(systemName: "flask")
@@ -116,6 +118,7 @@ private struct LegacyEditorialTodayView: View {
         }
         .alert("Couldn’t update Today", isPresented: actionErrorBinding) {
             Button("OK", role: .cancel) {
+                ActionRowHaptics.play()
                 store.dismissActionError()
             }
         } message: {
@@ -134,6 +137,7 @@ private struct LegacyEditorialTodayView: View {
                 Text(error)
             } actions: {
                 Button("Try again") {
+                    ActionRowHaptics.play()
                     Task { await store.reload() }
                 }
             }
@@ -212,6 +216,7 @@ private struct LegacyEditorialTodayView: View {
             }
             Spacer()
             Button("Live Today") {
+                ActionRowHaptics.play()
                 store.returnToLiveEdition()
             }
             .font(.caption.weight(.semibold))
@@ -269,6 +274,7 @@ private struct LegacyEditorialTodayView: View {
             )
         } actions: {
             Button("Check again") {
+                ActionRowHaptics.play()
                 Task { await store.reload() }
             }
         }
@@ -453,7 +459,7 @@ private struct EditorialExternalSourceView: View {
                     }
                 }
                 .font(.subheadline.weight(.semibold))
-                .buttonStyle(.plain)
+                .buttonStyle(.zineHaptic)
             }
         }
     }

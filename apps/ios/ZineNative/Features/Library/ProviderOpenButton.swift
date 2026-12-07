@@ -241,7 +241,7 @@ struct ProviderOpenButton: View {
         destination: URL,
         onOpen: @escaping () -> Void = {},
         onActivate: (() -> Void)? = nil,
-        hapticStyle: UIImpactFeedbackGenerator.FeedbackStyle = .light
+        hapticStyle: UIImpactFeedbackGenerator.FeedbackStyle = .heavy
     ) {
         self.provider = provider
         self.destination = destination

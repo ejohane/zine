@@ -235,7 +235,7 @@ private struct TodayCoverStory: View {
             .background(alignment: .bottom) { Divider() }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.zineHaptic)
         .accessibilityLabel("Cover story: \(story.title)")
     }
 
@@ -322,7 +322,7 @@ private struct TodayStoryCard: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.zineHaptic)
         .accessibilityLabel(story.title)
     }
 
@@ -403,7 +403,7 @@ private struct TodayRecommendationCard: View {
                         .foregroundStyle(ZineTheme.tertiaryText)
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.zineHaptic)
             .simultaneousGesture(TapGesture().onEnded {
                 onFeedback(.opened)
             })
@@ -416,7 +416,10 @@ private struct TodayRecommendationCard: View {
                     Label("Saved", systemImage: "bookmark.fill")
                         .foregroundStyle(ZineTheme.brandAccent)
                 } else if source != nil {
-                    Button(action: onSave) {
+                    Button {
+                        ActionRowHaptics.play()
+                        onSave()
+                    } label: {
                         Label("Save", systemImage: "bookmark")
                     }
                     .buttonStyle(.borderless)
@@ -426,21 +429,25 @@ private struct TodayRecommendationCard: View {
 
                 Menu {
                     Button {
+                        ActionRowHaptics.play()
                         onFeedback(.moreLikeThis)
                     } label: {
                         Label("More like this", systemImage: "hand.thumbsup")
                     }
                     Button {
+                        ActionRowHaptics.play()
                         onFeedback(.lessLikeThis)
                     } label: {
                         Label("Less like this", systemImage: "hand.thumbsdown")
                     }
                     Button {
+                        ActionRowHaptics.play()
                         onFeedback(.alreadyKnew)
                     } label: {
                         Label("Already knew this", systemImage: "checkmark")
                     }
                     Button(role: .destructive) {
+                        ActionRowHaptics.play()
                         onFeedback(.dismissed)
                     } label: {
                         Label("Dismiss", systemImage: "xmark")

@@ -263,12 +263,15 @@ struct NextLibraryRowMenu: View {
     let cache: NextItemCache?
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.recordNextOpen) private var recordOpen
 
     var body: some View {
         let url = URL(string: item.content.url)
         Menu {
             if let url {
                 Button {
+                    ActionRowHaptics.play()
+                    recordOpen(item)
                     openURL(url)
                 } label: {
                     Label(
@@ -304,6 +307,7 @@ struct NextLibraryRowMenu: View {
                 .frame(width: 44, height: 44)
                 .contentShape(.rect)
         }
+        .buttonStyle(ActionRowHapticButtonStyle())
         .accessibilityLabel("More for \(item.content.title ?? "this item")")
     }
 
@@ -313,6 +317,7 @@ struct NextLibraryRowMenu: View {
     ) -> some View {
         let change = NextItemChange(id: item.id, isOpenSave: openSave, isWaitingInInbox: false)
         return Button {
+            ActionRowHaptics.play()
             Task { await NextLibraryActions.run(change, cache: cache, work) }
         } label: {
             Label(title, systemImage: symbol)

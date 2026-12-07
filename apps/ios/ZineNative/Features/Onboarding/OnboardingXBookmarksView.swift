@@ -77,7 +77,7 @@ struct OnboardingXBookmarksView: View {
             hasLoaded = true
         }
         .alert("Couldn’t update X bookmarks", isPresented: messageBinding) {
-            Button("OK", role: .cancel) { store.dismissMessage() }
+            Button("OK", role: .cancel) { ActionRowHaptics.play(); store.dismissMessage() }
         } message: {
             Text(store.actionMessage ?? "Please try again.")
         }
@@ -199,7 +199,7 @@ struct OnboardingXBookmarksView: View {
             RoundedRectangle(cornerRadius: 14)
                 .strokeBorder(isConnected ? ZineTheme.brandAccent : ZineTheme.border, lineWidth: 1)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.zineHaptic)
         .disabled(!hasLoaded || store.isUpdatingConnection)
         .opacity(!hasLoaded || store.isUpdatingConnection ? 0.55 : 1)
         .accessibilityIdentifier(isConnected ? "onboarding-x-done" : "onboarding-x-connect")

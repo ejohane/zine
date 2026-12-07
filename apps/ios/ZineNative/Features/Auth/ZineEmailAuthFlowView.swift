@@ -139,11 +139,11 @@ struct ZineEmailAuthFlowView: View {
             if errorMessage == nil {
                 ProgressView().frame(maxWidth: .infinity)
             } else {
-                primaryButton("Try again") { await start() }
+                primaryButton("Try again") { ActionRowHaptics.play(); await start() }
             }
         case .password:
             passwordField("Password", contentType: .password)
-            primaryButton("Sign in") { await submitPassword() }
+            primaryButton("Sign in") { ActionRowHaptics.play(); await submitPassword() }
             Button("Forgot password?") { Task { await startPasswordReset() } }
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(ZineTheme.inlineLink)
@@ -163,7 +163,7 @@ struct ZineEmailAuthFlowView: View {
                 .modifier(AuthInputStyle())
                 .padding(.top, 12)
             if legalConsentIsEnabled { legalConsent }
-            primaryButton("Create account") { await createAccount() }
+            primaryButton("Create account") { ActionRowHaptics.play(); await createAccount() }
         case .emailCode, .resetCode, .secondFactor:
             labeledField(
                 isBackupCode ? "Backup code" : "Verification code",
@@ -186,7 +186,7 @@ struct ZineEmailAuthFlowView: View {
                         .frame(maxWidth: .infinity, minHeight: 48)
                 }
                 if supportedSecondFactors.count > 1 {
-                    Button("Use another method") { step = .secondFactorOptions }
+                    Button("Use another method") { ActionRowHaptics.play(); step = .secondFactorOptions }
                         .font(.system(size: 15))
                         .foregroundStyle(ZineTheme.inlineLink)
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -195,6 +195,7 @@ struct ZineEmailAuthFlowView: View {
         case .secondFactorOptions:
             ForEach(Array(supportedSecondFactors.enumerated()), id: \.offset) { _, factor in
                 Button(secondFactorLabel(factor.strategy)) {
+                    ActionRowHaptics.play()
                     Task { await selectSecondFactor(factor.strategy) }
                 }
                 .font(.system(size: 17, weight: .semibold))
@@ -214,10 +215,10 @@ struct ZineEmailAuthFlowView: View {
                 .focused($focusedField, equals: .confirmation)
                 .modifier(AuthInputStyle())
                 .padding(.top, 12)
-            primaryButton("Save new password") { await saveNewPassword() }
+            primaryButton("Save new password") { ActionRowHaptics.play(); await saveNewPassword() }
         case .additionalDetails:
             additionalDetailsFields
-            primaryButton("Continue") { await saveAdditionalDetails() }
+            primaryButton("Continue") { ActionRowHaptics.play(); await saveAdditionalDetails() }
         }
     }
 
@@ -250,7 +251,10 @@ struct ZineEmailAuthFlowView: View {
     }
 
     private func primaryButton(_ title: String, action: @escaping () async -> Void) -> some View {
-        Button { Task { await action() } } label: {
+        Button {
+            ActionRowHaptics.play()
+            Task { await action() }
+        } label: {
             HStack {
                 if isWorking { ProgressView().tint(ZineTheme.onAccent) }
                 Text(title)

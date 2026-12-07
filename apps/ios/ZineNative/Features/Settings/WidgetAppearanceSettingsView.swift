@@ -27,6 +27,7 @@ struct WidgetAppearanceSettingsView: View {
                 .onDelete { colors.remove(atOffsets: $0) }
 
                 Button {
+                    ActionRowHaptics.play()
                     colors.append(WidgetSavedColor(id: UUID().uuidString, name: "Color \(colors.count + 1)",
                                                    hex: ZineTheme.Role.brandAccent.lightHex))
                 } label: {
@@ -54,7 +55,10 @@ struct WidgetAppearanceSettingsView: View {
         .zineScreenChrome()
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save", action: save)
+                Button("Save") {
+                    ActionRowHaptics.play()
+                    save()
+                }
                     .disabled(colors == original || colors.contains { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
                     .accessibilityIdentifier("widget-save-colors")
             }

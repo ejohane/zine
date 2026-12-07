@@ -31,6 +31,7 @@ const {
   mockUnbookmark,
   mockSetTags,
   mockMarkOpened,
+  mockMarkOpenedByUrl,
   mockUpdateProgress,
   mockGetArticleContent,
   mockGetArticleBodyStatus,
@@ -122,6 +123,7 @@ const {
   mockUnbookmark: vi.fn(),
   mockSetTags: vi.fn(),
   mockMarkOpened: vi.fn(),
+  mockMarkOpenedByUrl: vi.fn(),
   mockUpdateProgress: vi.fn(),
   mockGetArticleContent: vi.fn(),
   mockGetArticleBodyStatus: vi.fn(),
@@ -681,6 +683,7 @@ describe('apiV1Routes', () => {
         subscriptionSettings: mockGetItemSubscriptionSettings,
         setTags: mockSetTags,
         markOpened: mockMarkOpened,
+        markOpenedByUrl: mockMarkOpenedByUrl,
         updateProgress: mockUpdateProgress,
         getArticleContent: mockGetArticleContent,
         listTags: mockListTags,
@@ -805,6 +808,7 @@ describe('apiV1Routes', () => {
     expect(body.paths).toHaveProperty('/api/v1/bookmarks/{id}/subscription-settings');
     expect(body.paths).toHaveProperty('/api/v1/bookmarks/{id}/tags');
     expect(body.paths).toHaveProperty('/api/v1/bookmarks/{id}/opened');
+    expect(body.paths).toHaveProperty('/api/v1/bookmarks/opened-by-url');
     expect(body.paths).toHaveProperty('/api/v1/bookmarks/{id}/progress');
     expect(body.paths).toHaveProperty('/api/v1/bookmarks/{id}/article-content');
     expect(body.paths).toHaveProperty('/api/v1/tags');
@@ -2906,6 +2910,62 @@ describe('apiV1Routes', () => {
       updated: true,
       lastOpenedAt: '2026-01-02T00:00:00.000Z',
     });
+  });
+
+  it('records an open by link and returns the matched bookmark', async () => {
+    mockMarkOpenedByUrl.mockResolvedValue({
+      success: true,
+      updated: true,
+      lastOpenedAt: '2026-01-02T00:00:00.000Z',
+      id: 'ui_1',
+    });
+    mockGetItem.mockResolvedValue({ id: 'ui_1', title: 'Opened video' });
+    const app = createTestApp();
+
+    const res = await app.fetch(
+      new Request('http://localhost/api/v1/bookmarks/opened-by-url', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${READ_WRITE_TOKEN}`,
+          'Content-Type': 'application/json',
+          'X-Zine-Interaction-Id': 'open-1',
+        },
+        body: JSON.stringify({ urls: ['https://www.youtube.com/watch?v=abcdefghijk'] }),
+      }),
+      createMockEnv()
+    );
+
+    expect(res.status).toBe(200);
+    expect(mockMarkOpenedByUrl).toHaveBeenCalledWith({
+      urls: ['https://www.youtube.com/watch?v=abcdefghijk'],
+      interactionId: 'open-1',
+    });
+    expect(mockGetItem).toHaveBeenCalledWith({ id: 'ui_1' });
+    expect((await res.json()) as JsonBody).toMatchObject({
+      success: true,
+      updated: true,
+      lastOpenedAt: '2026-01-02T00:00:00.000Z',
+      item: { id: 'ui_1', title: 'Opened video' },
+    });
+  });
+
+  it('rejects an open by link without links', async () => {
+    const app = createTestApp();
+
+    const res = await app.fetch(
+      new Request('http://localhost/api/v1/bookmarks/opened-by-url', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${READ_WRITE_TOKEN}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ urls: [] }),
+      }),
+      createMockEnv()
+    );
+
+    expect(res.status).toBe(400);
+    expect(mockMarkOpenedByUrl).not.toHaveBeenCalled();
   });
 
   it('returns null lastOpenedAt when mark opened does not update the item', async () => {

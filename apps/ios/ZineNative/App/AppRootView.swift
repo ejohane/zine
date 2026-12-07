@@ -71,7 +71,7 @@ struct AppRootView: View {
                 WidgetAppearanceSettingsView()
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { showsWidgetAppearance = false }
+                            Button("Done") { ActionRowHaptics.play(); showsWidgetAppearance = false }
                         }
                     }
             }
@@ -274,6 +274,7 @@ struct AuthenticatedAppView: View {
         .environment(\.nativeCommandSession, commandSession)
         .environment(\.nextAPIClient, nextClient)
         .environment(\.nextItemCache, nextItemCache)
+        .environment(\.recordNextOpen, NextOpenRecorder { recordNextOpen($0) })
         .environment(\.articleReaderImmersion, ArticleReaderImmersionAction { id, immersive in
             if immersive { immersiveReaders.insert(id) } else { immersiveReaders.remove(id) }
         })
@@ -437,7 +438,10 @@ struct AuthenticatedAppView: View {
                 // New Home has its own Settings button at the end of its filter row.
                 if selectedTab == .home && navigationPath.isEmpty && !usesNextHome {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button(action: openSettings) {
+                        Button {
+                            ActionRowHaptics.play()
+                            openSettings()
+                        } label: {
                             Image(systemName: "gearshape")
                                 .font(.system(size: 20, weight: .medium))
                                 .foregroundStyle(ZineTheme.primaryText)
@@ -605,6 +609,8 @@ struct AuthenticatedAppView: View {
         Binding(
             get: { selectedTab },
             set: { newTab in
+                // Only the tab bar writes through this binding, so every tab tap is felt.
+                ActionRowHaptics.play()
                 if newTab == selectedTab {
                     handleTabReselection(newTab)
                 } else {
@@ -999,6 +1005,39 @@ struct AuthenticatedAppView: View {
         }
     }
 
+    /// An open on the new screens: recorded with the previous app's API by link, then shown in
+    /// Jump Back In and its widget at once, as `handleExternalOpen` does for the older page. The
+    /// open usually sends Zine to the background (YouTube, Spotify, X, Podcasts), so the request
+    /// runs under a background task. Items that only exist in Zine Next (a 404) are not recorded.
+    private func recordNextOpen(_ item: NextItem) {
+        let urls = NextOpenRecorder.urls(for: item)
+        guard !urls.isEmpty else { return }
+        let openedAt = Date()
+        let interactionID = UUID().uuidString
+        let background = BackgroundTaskAssertion(name: "Record open")
+        Task {
+            defer { background.end() }
+            for attempt in 0..<2 {
+                do {
+                    let bookmark = try await client.markOpened(urls: urls, interactionID: interactionID)
+                    if bookmark.state == "BOOKMARKED", !bookmark.isFinished {
+                        externalOpenEvent = ExternalBookmarkOpenEvent(
+                            bookmark: bookmark, openedAt: openedAt, change: .promote)
+                    }
+                    homeRevision += 1
+                    return
+                } catch is CancellationError {
+                    return
+                } catch let APIError.server(status, _, _) where status == 404 {
+                    return
+                } catch {
+                    guard attempt == 0 else { return }
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+            }
+        }
+    }
+
     private func handleHomeItemExternalOpen(_ item: HomeItem) {
         Task {
             await persistHomeItemExternalOpen(item)
@@ -1107,5 +1146,24 @@ final class AuthenticatedAppSession {
         homeStore = HomeStore(client: client, cache: HomeCache(userID: userID, baseDirectory: baseDirectory))
         commandSession = NativeCommandSession(client: client)
         offlineLibrarySynchronizer = OfflineLibrarySynchronizer(client: client, libraryCache: libraryCache)
+    }
+}
+
+/// Keeps the app running for a short request after it moves to the background, as an open in
+/// YouTube or Spotify does. Ends once, from either the work or the system's expiry.
+@MainActor
+private final class BackgroundTaskAssertion {
+    private var identifier = UIBackgroundTaskIdentifier.invalid
+
+    init(name: String) {
+        identifier = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            MainActor.assumeIsolated { self?.end() }
+        }
+    }
+
+    func end() {
+        guard identifier != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(identifier)
+        identifier = .invalid
     }
 }
