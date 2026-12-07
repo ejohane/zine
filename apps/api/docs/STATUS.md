@@ -3,6 +3,24 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Creators and library counts (2026-12-07, not yet released)
+
+- Why: the native Library and creator pages (`docs/design/creator-library/SPEC.md`, "API
+  additions") need a creator record and shelf counts. Branch `api-creators`; nothing deployed,
+  no migration.
+- `GET /v1/creators` and `GET /v1/library` (`src/library.ts`, scope `library:read`). Creators are
+  grouped by `SHOWN_CREATOR_NAME` (now shared with the `creator` filter in `src/query.ts`), so
+  `GET /v1/items?creator=<name>` returns the same items. One per-item statement for grouping and
+  counts; then, for the page's creators only, one contributions statement, one subscription
+  statement and one creator-record read. Sorting and cursors (`recent`, `count`, `name`) run over
+  the grouped rows; cursors carry the sort key and name and are bound to the query.
+- Decisions: dismissed items are not part of any creator or count. `byType` counts saved items and
+  ignores `type`. With `type`, `collections` counts collections holding a matching item.
+  `imageUrl` is the newest item's creator image through that item's image proxy.
+- Added to `openapi.ts`, `docs/usage.md`, the thin client (`creators`, `library`) and CLI
+  (`creators`, `library`). Tests in `test/creators-library.test.ts`.
+- Not verified: a deployed Worker; timing on a full library copy (`local:dev`).
+
 ## Home cards carry the bookmark hero fields (2026-12-04, not yet released)
 
 - Each `GET /v1/home` card adds `status`, `archived`, `content.description`,

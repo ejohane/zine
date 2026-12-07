@@ -43,7 +43,8 @@ the accepted save intact. Keyword search can retrieve explicit context while ric
 extraction is pending; semantic visibility also depends on the derived index.
 
 `previewSave({ url, sharedText })` returns a read-only link preview and the existing
-item, if any; `tags()` lists the owner's tags with counts.
+item, if any; `tags()` lists the owner's tags with counts; `creators({ sort, name, types })`
+lists creators with counts and `library(types)` returns the Library page counts.
 
 The helper retries reads, search, save previews and saves with a stable idempotency key. A retry
 inside one save call reuses the same key. Across process restarts, supply the

@@ -195,6 +195,45 @@ const schemaSources: Record<string, z.ZodType> = {
       })
       .nullable(),
   }),
+  CreatorList: z.object({
+    creators: z.array(
+      z.object({
+        name: z.string(),
+        platform: nullableString,
+        kind: z.enum(['channel', 'show', 'publication', 'account']).nullable(),
+        url: nullableString,
+        imageUrl: nullableString,
+        types: z.record(z.string(), z.number().int()),
+        counts: z.object({
+          total: z.number().int(),
+          saved: z.number().int(),
+          inProgress: z.number().int(),
+          finished: z.number().int(),
+          inbox: z.number().int(),
+          archived: z.number().int(),
+        }),
+        latestAt: nullableString,
+        followable: z.boolean(),
+        subscription: z
+          .object({ id: z.string(), sourceId: z.string(), createdAt: z.string() })
+          .nullable(),
+      })
+    ),
+    nextCursor: nullableString,
+  }),
+  Library: z.object({
+    counts: z.object({
+      saved: z.number().int(),
+      inProgress: z.number().int(),
+      finished: z.number().int(),
+      archived: z.number().int(),
+      inbox: z.number().int(),
+      creators: z.number().int(),
+      tags: z.number().int(),
+      collections: z.number().int(),
+    }),
+    byType: z.record(z.string(), z.number().int()),
+  }),
   TagList: z.object({
     tags: z.array(z.object({ name: z.string(), count: z.number().int().positive() })),
   }),
@@ -746,6 +785,20 @@ op(
   undefined,
   'TagList'
 );
+const creators = op(
+  'get',
+  `${p}/creators`,
+  'List the creators of saved and inbox items, grouped by the creator name each item shows (the `creator` filter of /v1/items), with counts, image and subscription',
+  undefined,
+  'CreatorList'
+);
+const library = op(
+  'get',
+  `${p}/library`,
+  'Library counts: open saves, in progress, finished, archived, inbox, creators, tags and collections, plus saved items by type',
+  undefined,
+  'Library'
+);
 const browse = op(
   'get',
   `${p}/items`,
@@ -1165,6 +1218,27 @@ op(
 const pageParams = [
   { name: 'limit', schema: { type: 'integer', minimum: 1, maximum: 100, default: 50 } },
   { name: 'cursor', schema: { type: 'string' } },
+];
+const typeParam = {
+  name: 'type',
+  schema: { type: 'string' },
+  description: 'Comma-separated content types; any value matches.',
+};
+creators.query = [
+  ...pageParams,
+  {
+    name: 'sort',
+    schema: { type: 'string', enum: ['recent', 'count', 'name'], default: 'recent' },
+  },
+  {
+    name: 'name',
+    schema: { type: 'string', maxLength: 300 },
+    description: 'Exact creator display name; returns that creator or none.',
+  },
+  typeParam,
+];
+library.query = [
+  { ...typeParam, description: 'Comma-separated content types; narrows every count.' },
 ];
 browse.query = [
   ...pageParams,

@@ -22,6 +22,7 @@ import { reconciliationRoutes } from './reconciliation';
 import { enrichmentRoutes } from './enrichment';
 import { filterSchema, listItems, listTags, material, searchItems, searchSchema } from './query';
 import { savePreview, savePreviewSchema } from './save-preview';
+import { creatorQuerySchema, libraryOverview, libraryQuerySchema, listCreators } from './library';
 import { subscriptionRoutes } from './subscriptions';
 import { queue, scheduled, dispatchOutbox } from './jobs';
 import { memberRoutes } from './members';
@@ -207,6 +208,36 @@ app.post('/v1/saves/preview', async (c) =>
   )
 );
 app.get('/v1/tags', async (c) => c.json(await listTags(c.env, c.get('principal').userId)));
+// The Library and creator pages (`src/library.ts`). A creator's image is the creator image
+// of one of their items, so it goes through that item's image proxy like item JSON does.
+app.get('/v1/creators', async (c) => {
+  const q = c.req.query();
+  const query = creatorQuerySchema.parse({
+    limit: q.limit,
+    cursor: q.cursor,
+    sort: q.sort,
+    name: q.name,
+    types: q.type,
+  });
+  return c.json(
+    await listCreators(c.env, c.get('principal').userId, query, async (itemId, stored) => {
+      const { content } = await clientImages(c, {
+        id: itemId,
+        content: { creatorImageUrl: stored },
+      });
+      return content.creatorImageUrl;
+    })
+  );
+});
+app.get('/v1/library', async (c) =>
+  c.json(
+    await libraryOverview(
+      c.env,
+      c.get('principal').userId,
+      libraryQuerySchema.parse({ types: c.req.query('type') }).types
+    )
+  )
+);
 app.get('/v1/home', async (c) =>
   c.json(await clientImages(c, await getHome(c.env, c.get('principal').userId)))
 );

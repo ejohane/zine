@@ -52,6 +52,49 @@ shown creator name matches exactly (one name, not a list); pair it with `platfor
 `GET /v1/tags` lists the distinct tags on non-deleted items with their counts,
 `{ "tags": [{ "name": "design", "count": 12 }] }`, most used first, then by name.
 
+`GET /v1/creators` lists the creators of the owner's saves and inbox items (dismissed items are
+left out), grouped by the creator name each item shows the owner, owner corrections first. That
+is the name the `creator` filter matches, so `GET /v1/items?creator=<name>` (with
+`status=received` for the inbox) lists exactly a creator's items. Query: `limit` (1-100,
+default 50), `cursor`, `sort` (`recent`, the newest save or arrival, default; `count`, most
+items; `name`, case-insensitive), `name` (exact; returns that creator or none) and `type`
+(comma-separated content types). Each creator:
+
+```json
+{
+  "name": "Channel",
+  "platform": "youtube",
+  "kind": "channel",
+  "url": "https://www.youtube.com/channel/UC...",
+  "imageUrl": "https://api-next.myzine.app/v1/img/items/itm_.../creator?v=1a2b3c4d",
+  "types": { "video": 3 },
+  "counts": { "total": 3, "saved": 1, "inProgress": 1, "finished": 1, "inbox": 1, "archived": 1 },
+  "latestAt": "2026-02-20T00:00:00.000Z",
+  "followable": true,
+  "subscription": {
+    "id": "sub_...",
+    "sourceId": "src_...",
+    "createdAt": "2026-01-05T00:00:00.000Z"
+  }
+}
+```
+
+`platform` is the platform most of their items come from; `kind` follows it (`channel` for
+YouTube, `show` for Spotify and podcast episodes, `account` for X, `publication` for articles).
+`url` and `imageUrl` come from their newest item that has one: `url` from the creator, else the
+source, else the shared creator record; `imageUrl` is the item's creator image through the image
+proxy. Counts: `saved` open saves (not archived, not finished), `inProgress` open saves with a
+position, `finished` saves with a completion (archived or not), `archived`, `inbox` and `total`
+(all of them). `subscription` is an active subscription that delivered one of their items;
+`followable` is true for YouTube, Spotify and Substack and for creators a feed route delivered,
+never for X.
+
+`GET /v1/library` returns the Library page counts with the same rules, `{ "counts": { "saved",
+"inProgress", "finished", "archived", "inbox", "creators", "tags", "collections" }, "byType": {
+"video": 12 } }`. `type` (comma-separated) narrows every count: tags on items of that type,
+collections holding one. `byType` counts saved items (open, finished or archived) per type and
+ignores `type`, so filter pills can show every number.
+
 Search uses `POST /v1/items/search`:
 
 ```json

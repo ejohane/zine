@@ -30,6 +30,8 @@ Verification login: secretsctl run zine.test -- bun run scripts/zine.ts <command
 save URL [--context TEXT] [--tag TAG] [--collection ID] [--key KEY]
 preview URL [--shared-text TEXT]
 tags
+creators [--sort recent|count|name] [--name NAME] [--type TYPE]
+library [--type TYPE]
 get ITEM_ID [--include transcript,article,thread]
 list [--type TYPE] [--tag TAG] [--status saved|received|dismissed] [--archived true|false]
 search QUERY [--match keyword|semantic|hybrid] [--tag TAG] [--type TYPE]
@@ -66,6 +68,13 @@ try {
     };
   } else if (command === 'tags') {
     path = '/v1/tags';
+  } else if (command === 'creators' || command === 'library') {
+    const query = new URLSearchParams();
+    for (const name of command === 'creators'
+      ? ['sort', 'name', 'type', 'limit', 'cursor']
+      : ['type'])
+      if (flag(name)) query.set(name, flag(name)!);
+    path = `/v1/${command}${query.size ? `?${query}` : ''}`;
   } else if (command === 'get') {
     if (!/^itm_[a-f0-9]+$/.test(positional[0] ?? ''))
       throw new Error('A personal item ID is required');

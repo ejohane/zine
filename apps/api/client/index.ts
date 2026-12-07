@@ -1,6 +1,7 @@
 import type { z } from 'zod4';
 import type { getItem, saveSchema } from '../src/items';
 import type { SavePreview, savePreviewSchema } from '../src/save-preview';
+import type { CreatorQuery, libraryOverview, listCreators } from '../src/library';
 import type { filterSchema, listItems, searchItems, searchSchema } from '../src/query';
 import type { subscribeSchema } from '../src/subscriptions';
 
@@ -16,6 +17,9 @@ export type { SavePreview };
 export interface TagList {
   tags: { name: string; count: number }[];
 }
+export type CreatorPage = Awaited<ReturnType<typeof listCreators>>;
+export type Creator = CreatorPage['creators'][number];
+export type LibraryOverview = Awaited<ReturnType<typeof libraryOverview>>;
 export type ItemPage = Awaited<ReturnType<typeof listItems>>;
 export type SearchInput = z.input<typeof searchSchema>;
 export type SearchResults = Awaited<ReturnType<typeof searchItems>>;
@@ -164,6 +168,25 @@ export class ZineClient {
   }
   tags() {
     return this.request<TagList>('GET', '/v1/tags');
+  }
+  /** Creators grouped by the shown creator name; `name` finds one exactly. */
+  creators(
+    options: Partial<Pick<CreatorQuery, 'limit' | 'cursor' | 'sort' | 'name' | 'types'>> = {}
+  ) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(options))
+      if (value !== undefined)
+        query.set(
+          key === 'types' ? 'type' : key,
+          Array.isArray(value) ? value.join(',') : String(value)
+        );
+    return this.request<CreatorPage>('GET', `/v1/creators${query.size ? `?${query}` : ''}`);
+  }
+  library(types?: string[]) {
+    return this.request<LibraryOverview>(
+      'GET',
+      `/v1/library${types?.length ? `?type=${encodeURIComponent(types.join(','))}` : ''}`
+    );
   }
   item(id: string, include: string[] = []) {
     return this.request<Item>(

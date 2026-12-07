@@ -44,6 +44,8 @@ export function requiredScope(method: string, path: string): TokenScope | null |
   // A preview fetches on the owner's behalf for an impending save, so it needs save capability.
   if (path === '/v1/saves/preview' && method === 'POST') return 'library:write';
   if (path === '/v1/tags') return read ? 'library:read' : 'unsupported';
+  if (path === '/v1/creators' || path === '/v1/library')
+    return read ? 'library:read' : 'unsupported';
   return 'unsupported';
 }
 
