@@ -118,6 +118,32 @@ app.use(
   })
 );
 
+// Service description (unauthenticated)
+
+/**
+ * GET /
+ *
+ * Plain description of the host so URL-categorization services and people who land on the
+ * API root see what it is instead of a bare 404.
+ */
+app.get('/', (c) => {
+  c.header('Cache-Control', 'public, max-age=3600');
+  return c.html(`<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Zine API</title>
+    <meta name="description" content="API service for Zine, a personal reader for articles, videos, podcasts, and newsletters." />
+    <meta name="robots" content="noindex" />
+  </head>
+  <body>
+    <h1>Zine API</h1>
+    <p>This host serves the API for <a href="https://myzine.app/about/">Zine</a>, a personal reader for articles, videos, podcasts, and newsletters.</p>
+  </body>
+</html>
+`);
+});
+
 // Health Check (unauthenticated)
 
 /**
