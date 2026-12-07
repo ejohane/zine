@@ -3,6 +3,8 @@ import { z } from 'zod4';
 import { saveSchema, patchItemSchema, progressSchema } from './items';
 import { searchSchema } from './query';
 import { contributionSchema } from './enrichment';
+import { homeDraftInputSchema, homeDraftWarnings, type HomeDraft } from './home';
+import { DAILY_HOME_EDITION_GUIDANCE } from './home-guidance';
 
 type CallApi = (path: string, method?: string, body?: unknown, key?: string) => Promise<Response>;
 export function mcpHandler(callApi: CallApi) {
@@ -139,6 +141,113 @@ export function mcpHandler(callApi: CallApi) {
         annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       },
       async ({ method, path, body, idempotencyKey }) => result(path, method, body, idempotencyKey)
+    );
+    server.registerTool(
+      'zine_home_candidates',
+      {
+        description:
+          "Read what the next Home edition can be built from: the reader's open saves from the last `days` (newest first) as compact rows, where each sits on Home today, and the current edition's full membership and id. The result starts with the daily edition guidance; follow it before calling zine_home_edition.",
+        inputSchema: z.object({
+          days: z.number().int().min(7).max(730).optional(),
+          limit: z.number().int().min(1).max(400).optional(),
+        }),
+        annotations: read,
+      },
+      async ({ days, limit }) => {
+        const query = new URLSearchParams();
+        if (days !== undefined) query.set('days', String(days));
+        if (limit !== undefined) query.set('limit', String(limit));
+        const response = await result(`/v1/home/candidates${query.size ? `?${query}` : ''}`);
+        if (response.isError || !response.structuredContent) return response;
+        const structuredContent = {
+          ...response.structuredContent,
+          guidance: DAILY_HOME_EDITION_GUIDANCE,
+        };
+        return {
+          isError: false,
+          content: [
+            { type: 'text' as const, text: DAILY_HOME_EDITION_GUIDANCE },
+            { type: 'text' as const, text: JSON.stringify(response.structuredContent) },
+          ],
+          structuredContent,
+        };
+      }
+    );
+    server.registerTool(
+      'zine_home_edition',
+      {
+        description:
+          'Preview or publish the reader\'s Home edition: themed collections of their own open saves, in order (each collection shows its first four; the rest wait as its backlog). mode "preview" (the default) saves nothing and returns how Home would look plus editorial warnings. mode "publish" replaces the current edition only if it is still expectedEditionId (the id zine_home_candidates returned, or null when there is none); a conflict means Home changed, so read candidates again. Read zine_home_candidates and its guidance first.',
+        inputSchema: z.object({
+          mode: z.enum(['preview', 'publish']).default('preview'),
+          draft: homeDraftInputSchema,
+          expectedEditionId: z.string().nullable().optional(),
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+      },
+      async ({ mode, draft, expectedEditionId }) => {
+        if (mode === 'publish' && expectedEditionId === undefined)
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text' as const,
+                text: 'Publishing needs expectedEditionId: the edition id zine_home_candidates returned, or null when it returned none.',
+              },
+            ],
+          };
+        const preview = await result('/v1/home/preview', 'POST', draft);
+        if (preview.isError || !preview.structuredContent) return preview;
+        const home = preview.structuredContent.result as Parameters<typeof homeDraftWarnings>[1];
+        const warnings = homeDraftWarnings(draft as HomeDraft, home);
+        const sections = home.sections.map((section) => ({
+          kind: section.kind,
+          title: section.title,
+          cards: section.cards.map((card) => ({
+            id: card.id,
+            title: card.content.title ?? null,
+            type: card.content.type,
+            hasImage: !!card.content.thumbnail,
+          })),
+          ...(section.backlog !== undefined ? { backlog: section.backlog } : {}),
+        }));
+        let published: unknown;
+        if (mode === 'publish') {
+          const response = await result('/v1/home/edition', 'PUT', {
+            draft,
+            expectedEditionId: expectedEditionId ?? null,
+          });
+          if (response.isError || !response.structuredContent) return response;
+          published = response.structuredContent.result;
+        }
+        const structuredContent = {
+          mode,
+          ...(published ? { published } : {}),
+          warnings,
+          sections,
+        };
+        return {
+          isError: false,
+          content: [{ type: 'text' as const, text: JSON.stringify(structuredContent) }],
+          structuredContent,
+        };
+      }
+    );
+    server.registerPrompt(
+      'daily_home_edition',
+      {
+        title: "Build today's Home edition",
+        description:
+          "Build and publish the reader's daily Home edition from their own saves, following Zine's edition guidance.",
+      },
+      () => ({
+        messages: [
+          {
+            role: 'user' as const,
+            content: { type: 'text' as const, text: DAILY_HOME_EDITION_GUIDANCE },
+          },
+        ],
+      })
     );
     return server;
   });

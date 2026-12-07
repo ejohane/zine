@@ -159,6 +159,39 @@ Raw subprocess output is intentionally not stored; local failures identify the
 stage. Reproduce only safe local build checks for detailed diagnosis; never
 reproduce an upload command to obtain logs.
 
+## Nightly release
+
+Erik asked (2026-12-06) for an unattended nightly build to Erik Internal whenever
+main has iOS changes the newest build lacks. `scripts/testflight-nightly` does that
+through the same release command; it adds no upload or signing path of its own.
+
+```sh
+scripts/testflight-nightly install    # launchd job app.zine.testflight-nightly, 00:00 local time
+scripts/testflight-nightly check      # what the next run would do; changes nothing
+scripts/testflight-nightly run        # run it now, by hand
+scripts/testflight-nightly uninstall
+```
+
+- It runs from a dedicated detached checkout at
+  `~/Library/Application Support/Zine/TestFlight-nightly/checkout`, updated to
+  `origin/main` each night, so it never touches `~/dev/zine`'s working tree and always
+  uses main's copy of the tooling.
+- "New" means `apps/ios` differs between `origin/main` and the source SHA of the
+  newest manifest in state `ready`. No difference: it logs and exits, nothing else.
+- It first resumes an earlier release left unresolved (for example Apple still
+  processing), then plans and publishes with the planned SHA and a review note
+  listing the commit range. If main moves before publish starts it plans again (three tries).
+- Environment: Homebrew Ruby on `PATH`, `DEVELOPER_DIR` pointing at
+  `/Applications/Xcode-27.2.app` (override with `ZINE_TF_XCODE`), and
+  `~/.app-store/zine-asc.env` (override with `ZINE_ASC_ENV_FILE`), which must also
+  export the three `ZINE_TF_*_PROFILE_UUID` values.
+- Outcomes: a macOS notification on success, on "uploaded but Apple still
+  processing" and on failure (with the log path); none when nothing is new. Every
+  run writes `logs/<date>.log` and `last-run.json` in the nightly directory.
+- The Mac must be awake and logged in with the login keychain unlocked. launchd runs
+  a missed midnight job when the Mac next wakes; it is skipped if the Mac is off.
+  The job wraps itself in `caffeinate` so the Mac stays awake while it builds.
+
 ## Encryption classification
 
 On 2026-10-17 Erik explicitly approved **“None of the algorithms mentioned

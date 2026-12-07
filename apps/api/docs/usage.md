@@ -274,6 +274,26 @@ saved, unarchived, unfinished and a Home format when it is published.
 Publication uses a conditional atomic write; a 409 means to rebuild using
 current state. Preview and model failures leave the published edition intact.
 
+Collection titles in a preview or publish must be plain: at most 90
+characters, no emoji, no em or en dashes (a 422 names the title). Editions
+stored before this rule still read.
+
+`GET /v1/home/candidates?days=120&limit=250` (`library:read`) is what an
+editor builds the next edition from in one read: compact rows (title, type,
+creator, dates, tags, a short `about`, `hasImage`, `started`) for the open
+saves from the last `days`, newest first, plus every id the current edition
+still holds; each row's place on Home (`live`: `recentlyOpened` or
+`justSaved`; `edition`: collection index and whether it is in that
+collection's shown four); the current edition's full membership and id
+(`dropped` counts ids no longer open); and `eligible`, the count of open
+Home saves. No article or thread text is read.
+
+Agents use the MCP tools `zine_home_candidates` and `zine_home_edition`
+(`mode` `preview`, the default, or `publish` with `expectedEditionId`) and
+the `daily_home_edition` prompt. The editorial guidance they follow, written
+for any library size, lives in `src/home-guidance.ts`; see
+[home-editions.md](home-editions.md).
+
 From `apps/api`, the `scripts/home-preview.ts` command supports three modes:
 
 - `candidates` checks recent saves and hybrid search and prints only counts.

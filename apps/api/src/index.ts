@@ -15,7 +15,15 @@ import {
   saveSchema,
   updateProgress,
 } from './items';
-import { getHome, homeDraftSchema, homePublishSchema, publishHome, withReadingFacts } from './home';
+import {
+  getHome,
+  homeCandidates,
+  homeCandidatesQuerySchema,
+  homeDraftInputSchema,
+  homePublishSchema,
+  publishHome,
+  withReadingFacts,
+} from './home';
 import { personalRoutes } from './personal';
 import { relationshipRoutes } from './relationships';
 import { reconciliationRoutes } from './reconciliation';
@@ -245,7 +253,20 @@ app.post('/v1/home/preview', async (c) =>
   c.json(
     await clientImages(
       c,
-      await getHome(c.env, c.get('principal').userId, await parseBody(c.req.raw, homeDraftSchema))
+      await getHome(
+        c.env,
+        c.get('principal').userId,
+        await parseBody(c.req.raw, homeDraftInputSchema)
+      )
+    )
+  )
+);
+app.get('/v1/home/candidates', async (c) =>
+  c.json(
+    await homeCandidates(
+      c.env,
+      c.get('principal').userId,
+      homeCandidatesQuerySchema.parse(c.req.query())
     )
   )
 );

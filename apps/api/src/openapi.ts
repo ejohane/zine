@@ -6,7 +6,7 @@ import { eventSchema, webhookSchema, webhookInputSchema, webhookPatchSchema } fr
 import { googleCredentialSchema } from './connections';
 import { saveSchema, patchItemSchema, progressSchema } from './items';
 import { savePreviewSchema } from './save-preview';
-import { homeDraftSchema, homePublishSchema } from './home';
+import { homeDraftInputSchema, homePublishSchema } from './home';
 import { searchSchema } from './query';
 import {
   contextSchema,
@@ -242,7 +242,49 @@ const schemaSources: Record<string, z.ZodType> = {
   ItemPatchResult: z.object({ id: z.string(), status: z.string(), archived: z.boolean() }),
   ItemList: z.object({ items: z.array(item), nextCursor: nullableString }),
   SearchInput: searchSchema,
-  HomeDraft: homeDraftSchema,
+  HomeDraft: homeDraftInputSchema,
+  HomeCandidates: z.object({
+    at: z.string(),
+    window: z.object({
+      days: z.number().int(),
+      since: z.string(),
+      limit: z.number().int(),
+      truncated: z.boolean(),
+    }),
+    eligible: z.number().int().min(0),
+    edition: z
+      .object({
+        id: z.string(),
+        generatedAt: z.string(),
+        leadBeforeRecent: z.boolean(),
+        collections: z.array(
+          z.object({
+            title: z.string(),
+            itemIds: z.array(z.string()),
+            dropped: z.number().int().min(0),
+          })
+        ),
+      })
+      .nullable(),
+    items: z.array(
+      z.object({
+        id: z.string(),
+        title: z.string().nullable(),
+        type: z.string(),
+        platform: z.string(),
+        creator: z.string().nullable(),
+        savedAt: z.string().nullable(),
+        publishedAt: z.string().nullable(),
+        hasImage: z.boolean(),
+        started: z.boolean(),
+        durationSeconds: z.number().optional(),
+        tags: z.array(z.string()),
+        about: z.string().optional(),
+        live: z.enum(['recentlyOpened', 'justSaved']).optional(),
+        edition: z.object({ collection: z.number().int(), shown: z.boolean() }).optional(),
+      })
+    ),
+  }),
   HomePublishInput: homePublishSchema,
   HomePublished: z.object({ editionId: z.string(), generatedAt: z.string() }),
   Home: z.object({
@@ -669,6 +711,29 @@ op(
   'Preview a draft against live personal item state',
   'HomeDraft',
   'Home'
+);
+Object.assign(
+  op(
+    'get',
+    `${p}/home/candidates`,
+    'Compact eligible saves, their place on Home and the current edition, for building the next edition',
+    undefined,
+    'HomeCandidates'
+  ),
+  {
+    query: [
+      {
+        name: 'days',
+        schema: { type: 'integer', minimum: 7, maximum: 730, default: 120 },
+        description: 'How far back saves are read',
+      },
+      {
+        name: 'limit',
+        schema: { type: 'integer', minimum: 1, maximum: 400, default: 250 },
+        description: 'Most saves read from the window, newest first',
+      },
+    ],
+  } satisfies Partial<Operation>
 );
 op(
   'put',
