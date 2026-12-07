@@ -22,7 +22,6 @@ struct SearchCreatorRoute: Hashable {
 struct ZineTabNavigationActions {
     var home: ((HomeNavigationRoute) -> Void)?
     var homeSection: ((HomeSectionRoute) -> Void)?
-    var homeLabCollection: ((HomeLabCollectionRoute) -> Void)?
     var bookmark: ((Bookmark) -> Void)?
     var settings: ((SettingsRoute) -> Void)?
     var creator: ((SearchCreatorRoute) -> Void)?
@@ -116,7 +115,6 @@ struct AuthenticatedAppView: View {
 
     private enum AppTab: Hashable {
         case home
-        case homeLab
         case library
         case inbox
         case search
@@ -157,13 +155,11 @@ struct AuthenticatedAppView: View {
     @State private var searchTabReselection = 0
     @State private var selectedTab = AppTab.home
     @State private var navigationPath = NavigationPath()
-    @State private var homeLabTabReselection = 0
     @State private var homeTabReselection = 0
     @State private var inboxTabReselection = 0
     @State private var inboxTitleCollapseState = ListTitleCollapseState()
     @State private var libraryTabReselection = 0
     @State private var homeTitleCollapseState = ListTitleCollapseState()
-    @State private var homeLabTitleCollapseState = ListTitleCollapseState()
     @State private var libraryTitleCollapseState = ListTitleCollapseState()
     @State private var searchTitleCollapseState = ListTitleCollapseState()
     @State private var homeRevision = 0
@@ -354,21 +350,6 @@ struct AuthenticatedAppView: View {
                     }
                     .tint(ZineTheme.brandAccent)
                     }
-                }
-
-                Tab("Home Lab", systemImage: "flask", value: AppTab.homeLab) {
-                    HomeView(
-                        client: client, store: homeStore, density: .compact,
-                        title: "Home Lab", usesComposition: true,
-                        onContentChanged: markBookmarkContentChanged,
-                        onExternalOpen: handleExternalOpen,
-                        onHomeItemExternalOpen: handleHomeItemExternalOpen,
-                        tabReselection: homeLabTabReselection,
-                        transitionNamespace: navigationTransition,
-                        registersNavigationDestinations: false,
-                        titleCollapseState: homeLabTitleCollapseState
-                    )
-                    .tint(ZineTheme.brandAccent)
                 }
 
                 Tab(value: AppTab.search) {
@@ -572,8 +553,8 @@ struct AuthenticatedAppView: View {
                 widgetOpenError = "This bookmark couldn’t be opened. Check your connection and try again in Zine."
             }
         }
-        // With new Home on, the older Home's reload (still read by the Inbox tab, Home Lab and the
-        // Jump Back In widget) and the offline library sync wait a few seconds at launch and on
+        // With new Home on, the older Home's reload (still read by the Inbox tab and the Jump
+        // Back In widget) and the offline library sync wait a few seconds at launch and on
         // return to the foreground, so they do not compete with new Home's own requests and first
         // frames. Deferred, never dropped: a newer revision restarts the wait.
         .task(id: homeRevision) {
@@ -711,10 +692,6 @@ struct AuthenticatedAppView: View {
                 homeSectionDestination(for: route)
                     .zinePushedDestinationChrome()
             }
-            .navigationDestination(for: HomeLabCollectionRoute.self) { route in
-                HomeLabCollectionView(route: route, store: homeStore, transitionNamespace: navigationTransition)
-                    .zinePushedDestinationChrome()
-            }
             .navigationDestination(for: Bookmark.self) { bookmark in
                 bookmarkDestination(for: bookmark)
                     .navigationTransition(
@@ -788,7 +765,7 @@ struct AuthenticatedAppView: View {
 
     private var selectedRootTitle: String {
         switch selectedTab {
-        case .home, .homeLab, .library, .inbox:
+        case .home, .library, .inbox:
             ""
         case .search:
             ""
@@ -797,7 +774,6 @@ struct AuthenticatedAppView: View {
 
     private var selectedTitleCollapseState: ListTitleCollapseState? {
         switch selectedTab {
-        case .homeLab: homeLabTitleCollapseState
         case .home: homeTitleCollapseState
         case .inbox: inboxTitleCollapseState
         case .library: libraryTitleCollapseState
@@ -807,8 +783,6 @@ struct AuthenticatedAppView: View {
 
     private var selectedCompactRootTitle: (title: String, progress: CGFloat)? {
         switch selectedTab {
-        case .homeLab:
-            ("Home Lab", 0)
         case .home:
             // New Home's bar is hidden, with or without a page in its own stack.
             usesNextHome ? nil : ("Home", 0)
@@ -831,7 +805,6 @@ struct AuthenticatedAppView: View {
                     push(route)
                 }
             },
-            homeLabCollection: { push($0) },
             bookmark: { bookmark in
                 if selectedTab == .library || selectedTab == .search {
                     librarySelection = bookmark
@@ -847,8 +820,6 @@ struct AuthenticatedAppView: View {
 
     private func handleTabReselection(_ tab: AppTab) {
         switch tab {
-        case .homeLab:
-            homeLabTabReselection += 1
         case .home:
             if usesNextHome && !nextHomePath.isEmpty {
                 nextHomePath = NavigationPath()

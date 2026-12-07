@@ -243,7 +243,7 @@ back button and the page's bar items (iOS 27.1's vertical bar, beside the tab ba
 rows push in the same stack; re-selecting Home returns to its cards, and switching tabs keeps the
 page. The page hides no bars, and Zine draws no back control of its own. Its title uses the `title` type token
 (21pt) up to 760 points wide and the web's 26-to-30 step beyond (24pt); a post's headline stays
-at 21pt. Home is the first tab: Home, Library, Home Lab, Search, Inbox.
+at 21pt. Home is the first tab: Home, Library, Search, Inbox.
 
 ## Verification
 
@@ -263,25 +263,6 @@ white labels chosen by WCAG contrast. Custom-background cards inherit that
 surface and foreground. Native settings retain the standard semantic app roles;
 Clear/Tinted widget appearances defer to system rendering. Core widget color
 tests cover contrast across a sampled sRGB cube and stable saved-color identities.
-
-## Agent-composed Home
-
-Home Lab uses `HomeView` with one persisted composition of real account-owned items.
-Each section is a custom collection scoped to this page, not a permanent Library
-collection. Publishing replaces the entire arrangement. Missing or empty
-arrangements show a Home Lab empty state, without inserting regular Home sections.
-Named collection headings open the current collection in a native list.
-The seven card types are featured, landscape, cover, compact, tile, row and grid;
-containers are single, horizontal, two-column and vertical. Implementations live
-in `ZineNative/Features/Home/Components` and the existing Home view files.
-`HomeComposedSectionView` reuses these actual cards and Home navigation routes.
-
-Agents select item IDs, card types, container types and short section headings.
-All titles, covers, authors, excerpts and metadata come from real items. Do not
-use editorial story blocks or generate prose to fill the Home screen. The page
-title, sans-serif typography, 16pt gutters, 18pt section spacing, neutral card
-surfaces, Dynamic Type and interaction behavior remain owned by native Home.
-See [the composition contract](../../docs/home-composition.md).
 
 ## Adaptive reading and browsing
 

@@ -8,8 +8,6 @@ import { McpHome, createHomeSchema } from './home';
 import type { DailyEdition, PublishEditorialEdition } from '@zine/editorial-schema';
 import { homeBundle } from './home.fixture';
 import type { Bindings } from '../../../apps/worker/src/types';
-import { eq } from 'drizzle-orm';
-import { HomeCompositionSchema } from '../../../packages/shared/src/home-composition';
 import { createDb } from '../../../apps/worker/src/db';
 import { buildArticleBodyArtifact } from '../../../apps/worker/src/article-body/artifact';
 import { putArticleBodyArtifact } from '../../../apps/worker/src/article-body/storage';
@@ -26,7 +24,6 @@ import {
   tags,
   userItemTags,
   creators,
-  collections,
 } from '../../../apps/worker/src/db/schema';
 import { LIBRARY_UI_URI, ARTWORK_ORIGINS } from './ui';
 
@@ -701,7 +698,7 @@ describe('official MCP transport and discovery', () => {
     const list = (await (await rpc('tools/list')).json()) as {
       result: { tools: Array<{ name: string; _meta: unknown }> };
     };
-    expect(list.result.tools).toHaveLength(17);
+    expect(list.result.tools).toHaveLength(12);
     expect(list.result.tools.find((t) => t.name === 'show_saved')).toHaveProperty(
       '_meta.ui.resourceUri',
       LIBRARY_UI_URI
@@ -731,93 +728,6 @@ describe('official MCP transport and discovery', () => {
     expect(await metadata.json()).toMatchObject({
       resource: cfg.MCP_RESOURCE,
       authorization_servers: [cfg.MCP_OAUTH_ISSUER],
-    });
-  });
-  it('previews, replaces and clears custom Home Lab collections through the authenticated MCP tools', async () => {
-    fetchMock.activate();
-    fetchMock.disableNetConnect();
-    fetchMock
-      .get('https://identity.example')
-      .intercept({ path: '/composition-jwks' })
-      .reply(200, JSON.stringify({ keys: [jwk] }))
-      .persist();
-    const compositionBindings = {
-      ...bindings,
-      MCP_OAUTH_JWKS_URL: 'https://identity.example/composition-jwks',
-    };
-    const signed = await token();
-    const readOnly = await token({ scope: 'bookmarks:read' });
-    const bob = await token({ sub: 'user_bob' });
-    const call = async (name: string, args: unknown = {}, auth = signed) => {
-      const response = await rpc(
-        'tools/call',
-        { name, arguments: args },
-        auth,
-        compositionBindings
-      );
-      const body = (await response.json()) as {
-        result: { isError?: boolean; structuredContent?: { data: Record<string, unknown> } };
-      };
-      return body.result;
-    };
-    const original = {
-      version: 1,
-      sections: [
-        {
-          id: 'reads',
-          title: 'Read this weekend',
-          card: 'landscape',
-          layout: 'horizontal',
-          itemIds: ['a-public'],
-        },
-        {
-          id: 'ideas',
-          title: 'Ideas to revisit',
-          card: 'row',
-          layout: 'vertical',
-          itemIds: ['a-public'],
-        },
-      ],
-    };
-    expect((await call('get_home_candidates')).structuredContent?.data).toHaveProperty('items');
-    expect(
-      (await call('create_home_composition', { composition: original })).structuredContent?.data
-    ).toMatchObject({ valid: true });
-    expect((await call('get_home_composition')).structuredContent?.data).toMatchObject({
-      composition: null,
-    });
-    expect(
-      (await call('publish_home_composition', { composition: original }, readOnly)).isError
-    ).toBe(true);
-    expect(
-      (await call('publish_home_composition', { composition: original })).structuredContent?.data
-    ).toMatchObject({ published: true, verified: true });
-    const replacement = {
-      version: 1,
-      sections: [
-        {
-          id: 'new',
-          title: 'New arrangement',
-          card: 'grid',
-          layout: 'two_column',
-          itemIds: ['a-public'],
-        },
-      ],
-    };
-    await call('publish_home_composition', { composition: replacement });
-    expect((await call('get_home_composition')).structuredContent?.data).toMatchObject({
-      composition: replacement,
-    });
-    expect((await call('get_home_composition', {}, bob)).structuredContent?.data).toMatchObject({
-      composition: null,
-    });
-    expect(
-      (await call('publish_home_composition', { composition: { version: 1, sections: [] } }))
-        .structuredContent?.data
-    ).toMatchObject({ published: true, verified: true });
-    expect((await call('get_home_composition')).structuredContent?.data).toMatchObject({
-      composition: { version: 1, sections: [] },
-      compositionItems: [],
     });
   });
   type HomeToolResponse = {
@@ -869,8 +779,6 @@ describe('official MCP transport and discovery', () => {
     expect((await call('start_home_edition', run)).result.structuredContent.data.created).toBe(
       false
     );
-    const catalog = await call('get_home_components', {});
-    expect(catalog.result.structuredContent.data).toHaveProperty('version', 1);
     const input = {
       edition: fixture.edition,
       snapshot: fixture.snapshot,
@@ -1142,141 +1050,5 @@ describe('official MCP transport and discovery', () => {
       arguments: { url: 'https://example.com', userId: 'user_bob' },
     });
     expect(await invalid.json()).toHaveProperty('result.isError', true);
-  });
-});
-
-describe('native Home card composition', () => {
-  it('replaces the whole page and clears it without creating Library collections or deleting items', async () => {
-    const home = new McpHome(bindings, 'user_alice');
-    const first = HomeCompositionSchema.parse({
-      version: 1,
-      sections: [
-        {
-          id: 'old',
-          title: 'Old collection',
-          card: 'row',
-          layout: 'vertical',
-          itemIds: ['a-public'],
-        },
-      ],
-    });
-    const next = HomeCompositionSchema.parse({
-      version: 1,
-      sections: [
-        {
-          id: 'new',
-          title: 'New collection',
-          card: 'grid',
-          layout: 'two_column',
-          itemIds: ['a-public'],
-        },
-      ],
-    });
-    await home.publishComposition({ composition: first });
-    const preview = await home.prepareComposition({ composition: next });
-    expect(preview.valid).toBe(true);
-    expect((await home.composition()).composition).toEqual(first);
-    await home.publishComposition({ composition: next });
-    expect((await new McpHome(bindings, 'user_alice').composition()).composition).toEqual(next);
-    await home.publishComposition({ composition: { version: 1, sections: [] } });
-    expect(await home.composition()).toEqual({
-      composition: { version: 1, sections: [] },
-      compositionItems: [],
-    });
-    expect((await home.candidates()).items.map((i) => i.id)).toEqual(['a-public']);
-    expect(await db.select().from(collections)).toEqual([]);
-  });
-  const composition = {
-    version: 1,
-    sections: [
-      { id: 'lead', layout: 'single', card: 'featured', itemIds: ['a-public'] },
-      {
-        id: 'shelf',
-        title: 'Saved reads',
-        layout: 'horizontal',
-        card: 'landscape',
-        itemIds: ['a-public'],
-      },
-    ],
-  };
-  it('resolves real metadata, previews without writing, publishes and isolates accounts', async () => {
-    const alice = new McpHome(bindings, 'user_alice');
-    const bob = new McpHome(bindings, 'user_bob');
-    const parsed = HomeCompositionSchema.parse(composition);
-    expect((await alice.candidates()).items.map((i) => i.id)).toEqual(['a-public']);
-    const draft = await alice.prepareComposition({ composition: parsed });
-    expect(draft.valid).toBe(true);
-    expect(draft.compositionItems[0]).toMatchObject({
-      id: 'a-public',
-      title: 'public',
-      canonicalUrl: 'https://example.com/public',
-    });
-    expect((await alice.composition()).composition).toBeNull();
-    expect(await alice.publishComposition({ composition: parsed })).toMatchObject({
-      published: true,
-      verified: true,
-      composition: parsed,
-    });
-    expect((await bob.composition()).composition).toBeNull();
-    expect(await bob.publishComposition({ composition: parsed })).toMatchObject({
-      published: false,
-      unavailableItemIds: ['a-public'],
-    });
-    await db.update(userItems).set({ isFinished: true }).where(eq(userItems.id, 'a-public'));
-    expect((await alice.composition()).compositionItems).toEqual([]);
-  });
-  it.each([
-    { ...composition, paragraphs: ['Generated prose'] },
-    { version: 1, sections: [{ ...composition.sections[1], card: 'grid' }] },
-    { version: 1, sections: [{ ...composition.sections[1], layout: 'two_column' }] },
-    { version: 2, sections: composition.sections },
-    { version: 1, sections: [{ ...composition.sections[0], title: 'Paragraph\nMore text' }] },
-    { version: 1, sections: [{ ...composition.sections[0], layout: 'horizontal' }] },
-    { version: 1, sections: [{ ...composition.sections[1], itemIds: ['a-public', 'a-public'] }] },
-    { version: 1, sections: [{ ...composition.sections[1], css: 'red' }] },
-  ])('rejects prose, arbitrary styling and incoherent arrangements', (input) => {
-    expect(HomeCompositionSchema.safeParse(input).success).toBe(false);
-  });
-  it('keeps the featured article action tied to real article content', async () => {
-    await db.update(items).set({ contentType: 'PODCAST' }).where(eq(items.id, 'public'));
-    const result = await new McpHome(bindings, 'user_alice').publishComposition({
-      composition: HomeCompositionSchema.parse(composition),
-    });
-    expect(result).toMatchObject({ published: false, incompatibleItemIds: ['a-public'] });
-  });
-  it('falls back on malformed or future stored compositions', async () => {
-    const home = new McpHome(bindings, 'user_alice');
-    for (const data of ['invalid json', JSON.stringify({ version: 2, sections: [] })]) {
-      await bindings.ARTICLE_CONTENT.put('home-compositions/user_alice/current.json', data);
-      expect(await home.composition()).toEqual({ composition: null, compositionItems: [] });
-    }
-  });
-  it('resolves the maximum manifest without exceeding D1 binding limits', async () => {
-    const composition = HomeCompositionSchema.parse({
-      version: 1,
-      sections: Array.from({ length: 5 }, (_, section) => ({
-        id: `section-${section}`,
-        layout: 'horizontal',
-        card: 'landscape',
-        itemIds: Array.from({ length: 20 }, (_, item) => `missing-${section}-${item}`),
-      })),
-    });
-    const result = await new McpHome(bindings, 'user_alice').prepareComposition({ composition });
-    expect(result.unavailableItemIds).toHaveLength(100);
-    expect(result.valid).toBe(false);
-  });
-  it('hides archived, inaccessible and another account’s items at publication', async () => {
-    await db.update(userItems).set({ state: 'ARCHIVED' }).where(eq(userItems.id, 'a-public'));
-    const home = new McpHome(bindings, 'user_alice');
-    const parsed = HomeCompositionSchema.parse({
-      version: 1,
-      sections: [
-        { id: 'rows', layout: 'vertical', card: 'row', itemIds: ['a-public', 'a-mail', 'b-bob'] },
-      ],
-    });
-    expect(await home.publishComposition({ composition: parsed })).toMatchObject({
-      published: false,
-      unavailableItemIds: ['a-public', 'a-mail', 'b-bob'],
-    });
   });
 });

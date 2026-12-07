@@ -42,7 +42,6 @@ struct ScreenshotArticleReaderView: View {
                         }
                         .toolbarVisibility(isImmersive ? .hidden : .visible, for: .tabBar)
                     }
-                    Tab("Home Lab", systemImage: "flask", value: "homeLab") { Text("Home Lab") }
                     Tab("Search", systemImage: "magnifyingglass", value: "search") { Text("Search") }
                     Tab("Inbox", systemImage: "tray", value: "inbox") { Text("Inbox") }
                 }
