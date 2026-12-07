@@ -141,7 +141,12 @@ struct NextBookmarkHero: View {
             .accessibilityIdentifier("next-bookmark-toggle")
 
             Button {
-                if let url = URL(string: item.content.url) { openURL(url) }
+                guard let url = URL(string: item.content.url) else { return }
+                if page.kind == .article {
+                    InAppBrowser.open(url, reader: true)
+                } else {
+                    openURL(url)
+                }
             } label: {
                 HStack(spacing: 9) {
                     sourceMark
