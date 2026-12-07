@@ -97,6 +97,21 @@ extension NextAPIClient {
         try await change("PATCH", Self.itemPath(id), body: patch)
     }
 
+    /// `POST /v1/items/{id}/opened`: the owner opened the item where it lives. The API keeps the
+    /// latest open per item (`OpenRecorded`).
+    func recordOpen(itemID: String) async throws {
+        try await change("POST", Self.itemPath(itemID, "/opened"))
+    }
+
+    /// `GET /v1/items/opened`: open items (saved or in the inbox, not archived, not finished),
+    /// most recently opened first (`OpenedItemList`). The home screen widget shows these.
+    func recentlyOpened(limit: Int = 6) async throws -> [NextItem] {
+        // One item this build cannot read is dropped rather than emptying the widget.
+        struct Page: Decodable { var items: NextLossyArray<NextItem> }
+        let page: Page = try await get("/v1/items/opened", query: [URLQueryItem(name: "limit", value: String(limit))])
+        return page.items.values
+    }
+
     /// Saves an item from the inbox (`{"status":"saved"}`).
     func setStatusSaved(itemID: String) async throws {
         try await patchItem(id: itemID, .save)

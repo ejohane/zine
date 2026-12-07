@@ -241,6 +241,8 @@ const schemaSources: Record<string, z.ZodType> = {
   ItemPatch: patchItemSchema,
   ItemPatchResult: z.object({ id: z.string(), status: z.string(), archived: z.boolean() }),
   ItemList: z.object({ items: z.array(item), nextCursor: nullableString }),
+  OpenedItemList: z.object({ items: z.array(item.extend({ openedAt: z.string() })) }),
+  OpenRecorded: z.object({ itemId: z.string(), openedAt: z.string() }),
   SearchInput: searchSchema,
   HomeDraft: homeDraftInputSchema,
   HomeCandidates: z.object({
@@ -883,6 +885,20 @@ op(
   'SearchInput',
   'SearchResult'
 );
+const opened = op(
+  'get',
+  `${p}/items/opened`,
+  'Recently opened open items (saved or in the inbox, not archived or finished), newest open first',
+  undefined,
+  'OpenedItemList'
+);
+op(
+  'post',
+  `${p}/items/{itemId}/opened`,
+  'Record that the owner opened the item where it lives; the latest open is kept',
+  undefined,
+  'OpenRecorded'
+);
 op(
   'get',
   `${p}/items/{itemId}`,
@@ -1306,6 +1322,12 @@ creators.query = [
     description: 'Exact creator display name; returns that creator or none.',
   },
   typeParam,
+];
+opened.query = [
+  {
+    name: 'limit',
+    schema: { type: 'integer', minimum: 1, maximum: 50, default: 20 },
+  },
 ];
 library.query = [
   { ...typeParam, description: 'Comma-separated content types; narrows every count.' },

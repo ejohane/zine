@@ -3,6 +3,7 @@ import { cors } from 'hono/cors';
 import { z } from 'zod4';
 import { authenticate } from './auth';
 import { authorizeScopes } from './permissions';
+import { recentlyOpened, recordOpen } from './opens';
 import { accountRequestUsage, UsageLimitError } from './usage';
 import { ApiError, canonicalItemId, id, parseBody } from './lib';
 import {
@@ -323,6 +324,16 @@ app.post('/v1/items/search', async (c) =>
       await searchItems(c.env, c.get('principal').userId, await parseBody(c.req.raw, searchSchema))
     )
   )
+);
+// Before `/v1/items/:itemId`, which would otherwise read "opened" as an id.
+app.get('/v1/items/opened', async (c) => {
+  const limit = z.coerce.number().int().min(1).max(50).default(20).parse(c.req.query('limit'));
+  return c.json(
+    await clientImages(c, await recentlyOpened(c.env, c.get('principal').userId, limit))
+  );
+});
+app.post('/v1/items/:itemId/opened', async (c) =>
+  c.json(await recordOpen(c.env, c.get('principal').userId, c.req.param('itemId')))
 );
 app.get('/v1/items/:itemId', async (c) => {
   const include = c.req.query('include')?.split(',') ?? [];

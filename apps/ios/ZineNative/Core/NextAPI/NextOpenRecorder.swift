@@ -27,6 +27,26 @@ struct NextOpenRecorder {
     }
 }
 
+extension JumpBackInWidgetItem {
+    /// A recently opened item as the home screen widget draws it. Its id is the `/v1` item id
+    /// (`itm_...`), which a widget tap opens on the new bookmark page.
+    init(next item: NextItem) {
+        let type: ContentType = switch item.content.type {
+        case "video": .video
+        case "podcast", "podcast_episode": .podcast
+        case "post", "thread": .post
+        case "book": .book
+        default: .article
+        }
+        self.init(
+            id: item.id, title: item.content.title ?? item.content.url, creator: item.creatorName ?? "",
+            symbol: type.systemImage, artworkURL: item.content.thumbnail.flatMap(URL.init(string:)))
+    }
+
+    /// Whether the id is a `/v1` item's rather than a previous-app bookmark's.
+    static func isNextItemID(_ id: String) -> Bool { id.hasPrefix("itm_") }
+}
+
 private struct NextOpenRecorderKey: EnvironmentKey {
     static let defaultValue = NextOpenRecorder.none
 }

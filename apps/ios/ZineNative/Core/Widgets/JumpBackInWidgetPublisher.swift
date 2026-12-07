@@ -39,16 +39,24 @@ final class JumpBackInWidgetPublisher {
     }
 
     func publish(_ items: [HomeItem], scope: JumpBackInWidgetScope) async {
+        await publish(widgetItems: items.map { item in
+            JumpBackInWidgetItem(id: item.id, title: item.title, creator: item.creator,
+                symbol: item.contentType.systemImage, artworkURL: item.thumbnailUrl)
+        }, scope: scope)
+    }
+
+    /// Publishes the first six items, keeping artwork already fetched for the same picture.
+    func publish(widgetItems items: [JumpBackInWidgetItem], scope: JumpBackInWidgetScope) async {
         guard activeScope == scope else { return }
         revision += 1
         let requestRevision = revision
         let previous = storage.load()
         var snapshot = JumpBackInWidgetSnapshot(scope: scope, items: items.prefix(6).map { item in
-            let cached = previous?.scope == scope ? previous?.items.first {
-                $0.id == item.id && $0.artworkURL == item.thumbnailUrl
+            var item = item
+            item.artwork = previous?.scope == scope ? previous?.items.first {
+                $0.id == item.id && $0.artworkURL == item.artworkURL
             }?.artwork : nil
-            return JumpBackInWidgetItem(id: item.id, title: item.title, creator: item.creator,
-                symbol: item.contentType.systemImage, artworkURL: item.thumbnailUrl, artwork: cached)
+            return item
         })
         // Publish filtering/order immediately, before any artwork request can suspend.
         saveIfChanged(snapshot)

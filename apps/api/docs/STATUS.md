@@ -3,6 +3,20 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Opens and recently opened (2026-12-07)
+
+- Why: the iOS home screen widget showed the previous app's Jump Back In, which never saw opens of
+  items saved through the new screens (the previous app still has them as inbox arrivals).
+- Migration `0031_item_opens.sql`: `item_opens(item_id,owner_id,opened_at)`, latest open per item.
+  `POST /v1/items/{itemId}/opened` records one (`src/opens.ts`); `GET /v1/items/opened?limit=`
+  lists open items (saved or received, not archived, not finished) newest open first, each with
+  `openedAt`. Item deletion and account erasure remove the rows.
+- `src/legacy-sync.ts` copies the previous app's 50 latest `last_opened_at` per run through the
+  import receipts (`copyLegacyOpens`), keeping a newer open made here.
+- iOS records opens from every open on the new screens and, with new Home on, publishes the widget
+  from `GET /v1/items/opened`; widget taps on `itm_` ids open the new bookmark page.
+- Tests: `test/opens.test.ts`, a case in `test/legacy-sync.test.ts`, OpenAPI coverage.
+
 ## Creators and library counts (2026-12-07, not yet released)
 
 - Why: the native Library and creator pages (`docs/design/creator-library/SPEC.md`, "API

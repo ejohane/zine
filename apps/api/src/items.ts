@@ -752,6 +752,7 @@ async function deleteCanonicalItem(env: Env, owner: string, itemId: string) {
         'progress',
         'annotations',
         'save_occurrences',
+        'item_opens',
       ].map((table) => stmt(env.DB, `DELETE FROM ${table} WHERE item_id=?`, itemId)),
       stmt(
         env.DB,

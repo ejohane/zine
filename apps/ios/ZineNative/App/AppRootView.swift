@@ -163,6 +163,7 @@ struct AuthenticatedAppView: View {
     @State private var libraryTitleCollapseState = ListTitleCollapseState()
     @State private var searchTitleCollapseState = ListTitleCollapseState()
     @State private var homeRevision = 0
+    @State private var nextWidgetRevision = 0
     @State private var libraryRevision = 0
     @State private var offlineSyncRevision = 0
     @State private var externalOpenEvent: ExternalBookmarkOpenEvent?
@@ -526,9 +527,19 @@ struct AuthenticatedAppView: View {
             markBookmarkContentChanged()
         }
         .task(id: homeStore.widgetItems) {
-            guard let items = homeStore.widgetItems else { return }
+            guard !usesNextHome, let items = homeStore.widgetItems else { return }
             let scope = JumpBackInWidgetScope(userID: userID, apiBaseURL: configuration.apiBaseURL)
             await JumpBackInWidgetPublisher.shared.publish(items, scope: scope)
+        }
+        // New Home's widget feed: on launch, when new Home is switched on or off, and on each
+        // return to the foreground (opens made elsewhere, such as the web app).
+        .task(id: NextWidgetRefresh(usesNextHome: usesNextHome, revision: nextWidgetRevision)) {
+            if usesNextHome {
+                await publishNextWidget()
+            } else if let items = homeStore.widgetItems {
+                let scope = JumpBackInWidgetScope(userID: userID, apiBaseURL: configuration.apiBaseURL)
+                await JumpBackInWidgetPublisher.shared.publish(items, scope: scope)
+            }
         }
         .task(id: pendingWidgetURL) {
             guard let url = pendingWidgetURL else { return }
@@ -542,6 +553,15 @@ struct AuthenticatedAppView: View {
             guard let link = JumpBackInWidgetLink(url: url) else { return }
             guard link.scope == JumpBackInWidgetScope(userID: userID, apiBaseURL: configuration.apiBaseURL) else {
                 widgetOpenError = "Open this bookmark with the Zine account that added the widget."
+                return
+            }
+            if JumpBackInWidgetItem.isNextItemID(link.bookmarkID) {
+                // From new Home's feed: the new bookmark page, on Home's own stack.
+                navigationPath = NavigationPath()
+                nextHomePath = NavigationPath()
+                selectedTab = .home
+                let route = NextBookmarkRoute(id: link.bookmarkID)
+                if usesNextHome { nextHomePath.append(route) } else { navigationPath.append(route) }
                 return
             }
             do {
@@ -590,6 +610,7 @@ struct AuthenticatedAppView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
+                nextWidgetRevision += 1
                 homeRevision += 1
                 libraryRevision += 1
                 offlineSyncRevision += 1
@@ -1005,18 +1026,31 @@ struct AuthenticatedAppView: View {
         }
     }
 
-    /// An open on the new screens: recorded with the previous app's API by link, then shown in
-    /// Jump Back In and its widget at once, as `handleExternalOpen` does for the older page. The
-    /// open usually sends Zine to the background (YouTube, Spotify, X, Podcasts), so the request
-    /// runs under a background task. Items that only exist in Zine Next (a 404) are not recorded.
+    /// An open on the new screens. It is recorded with the new API, whose "recently opened" the
+    /// home screen widget shows while new Home is on, and the widget is republished at once. It is
+    /// also sent to the previous app's API by link, for its Jump Back In when new Home is off. The
+    /// open usually sends Zine to the background (YouTube, Spotify, X, Podcasts), so the requests
+    /// run under a background task.
     private func recordNextOpen(_ item: NextItem) {
         let urls = NextOpenRecorder.urls(for: item)
-        guard !urls.isEmpty else { return }
         let openedAt = Date()
         let interactionID = UUID().uuidString
         let background = BackgroundTaskAssertion(name: "Record open")
         Task {
             defer { background.end() }
+            for attempt in 0..<2 {
+                do {
+                    try await nextClient.recordOpen(itemID: item.id)
+                    await publishNextWidget()
+                    break
+                } catch is CancellationError {
+                    return
+                } catch {
+                    guard attempt == 0 else { break }
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+            }
+            guard !urls.isEmpty else { return }
             for attempt in 0..<2 {
                 do {
                     let bookmark = try await client.markOpened(urls: urls, interactionID: interactionID)
@@ -1029,6 +1063,7 @@ struct AuthenticatedAppView: View {
                 } catch is CancellationError {
                     return
                 } catch let APIError.server(status, _, _) where status == 404 {
+                    // Only in Zine Next; the new API above already has the open.
                     return
                 } catch {
                     guard attempt == 0 else { return }
@@ -1036,6 +1071,15 @@ struct AuthenticatedAppView: View {
                 }
             }
         }
+    }
+
+    /// With new Home on, the widget shows the new API's recently opened items; the older Home's
+    /// Jump Back In only knows opens of items the previous app has as saves.
+    private func publishNextWidget() async {
+        guard usesNextHome, let items = try? await nextClient.recentlyOpened(limit: 6) else { return }
+        let scope = JumpBackInWidgetScope(userID: userID, apiBaseURL: configuration.apiBaseURL)
+        await JumpBackInWidgetPublisher.shared.publish(
+            widgetItems: items.map(JumpBackInWidgetItem.init(next:)), scope: scope)
     }
 
     private func handleHomeItemExternalOpen(_ item: HomeItem) {
@@ -1166,4 +1210,9 @@ private final class BackgroundTaskAssertion {
         UIApplication.shared.endBackgroundTask(identifier)
         identifier = .invalid
     }
+}
+
+private struct NextWidgetRefresh: Equatable {
+    let usesNextHome: Bool
+    let revision: Int
 }

@@ -37,4 +37,32 @@ final class NextOpenRecorderTests: XCTestCase {
         }
         XCTAssertEqual(NextOpenRecorder.urls(for: many).count, 8)
     }
+
+    func testDrawsARecentlyOpenedItemForTheWidget() throws {
+        let video = try item(#"""
+        {"id":"itm_abc","status":"saved","archived":false,"savedAt":null,
+         "progress":{"position":null,"unit":null,"completedAt":null},
+         "content":{"url":"https://www.youtube.com/watch?v=abcdefghijk","type":"video","platform":"youtube",
+                    "title":"A talk","creator":{"name":"Someone"},"thumbnail":"https://i.ytimg.com/vi/x/hq.jpg"}}
+        """#)
+        let widget = JumpBackInWidgetItem(next: video)
+        XCTAssertEqual(widget.id, "itm_abc")
+        XCTAssertEqual(widget.title, "A talk")
+        XCTAssertEqual(widget.creator, "Someone")
+        XCTAssertEqual(widget.symbol, ContentType.video.systemImage)
+        XCTAssertEqual(widget.artworkURL, URL(string: "https://i.ytimg.com/vi/x/hq.jpg"))
+        XCTAssertTrue(JumpBackInWidgetItem.isNextItemID(widget.id))
+        XCTAssertFalse(JumpBackInWidgetItem.isNextItemID("01HZX5B3C0ZJ8K"))
+
+        let episode = try item(#"""
+        {"id":"itm_ep","status":"received","archived":false,"savedAt":null,
+         "progress":{"position":null,"unit":null,"completedAt":null},
+         "content":{"url":"https://open.spotify.com/episode/1","type":"podcast_episode"}}
+        """#)
+        let untitled = JumpBackInWidgetItem(next: episode)
+        XCTAssertEqual(untitled.symbol, ContentType.podcast.systemImage)
+        XCTAssertEqual(untitled.title, "https://open.spotify.com/episode/1")
+        XCTAssertEqual(untitled.creator, "")
+        XCTAssertNil(untitled.artworkURL)
+    }
 }
