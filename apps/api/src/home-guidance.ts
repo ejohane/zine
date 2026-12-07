@@ -12,8 +12,9 @@ the edition is the part you choose. Build one that helps this reader pick what t
 listen to next from what they saved themselves.
 
 ## Steps
-1. Call zine_home_candidates. It returns the open saves from the last 120 days (newest first),
-   where each sits on Home today, and the current edition's full membership.
+1. Call zine_home_candidates. It returns the open saves from the last 120 days (newest first)
+   as compact rows (see its columns), where each sits on Home today, and the current edition's
+   full membership. Ask for includeAbout only when titles alone cannot place saves in themes.
 2. Decide whether to publish at all (see "When to skip").
 3. Build the draft by the rules below, then call zine_home_edition with mode "preview".
 4. Read the warnings and the rendered sections. Fix what you can.
@@ -57,7 +58,7 @@ Never pad a collection to reach a size; a smaller honest edition beats a padded 
 - Continuity: keep yesterday's collections whose themes still hold, with the same title, so the
   reader recognises them. Add new saves to them.
 - Freshness: when the pool allows, at least half of the cards shown in collections' first four
-  should differ from yesterday's (edition.shown in the candidates).
+  should differ from yesterday's (the edition column's shown flag).
 - Retire a collection when nothing new has joined its theme in 30 days or fewer than 4 of its
   saves remain open.
 - Add at most 3 new collections a day, and only when recent saves support them.

@@ -3,8 +3,60 @@ import { z } from 'zod4';
 import { saveSchema, patchItemSchema, progressSchema } from './items';
 import { searchSchema } from './query';
 import { contributionSchema } from './enrichment';
+import type { homeCandidates } from './home';
 import { homeDraftInputSchema, homeDraftWarnings, type HomeDraft } from './home';
 import { DAILY_HOME_EDITION_GUIDANCE } from './home-guidance';
+
+type HomeCandidates = Awaited<ReturnType<typeof homeCandidates>>;
+const CANDIDATE_COLUMNS = [
+  'id',
+  'type',
+  'savedOn',
+  'hasImage',
+  'started',
+  'live',
+  'edition',
+  'title',
+  'creator',
+  'tags',
+  'about',
+] as const;
+const CANDIDATE_TITLE = 120;
+
+/**
+ * Candidates as one row per save, so a 250-save library fits an agent's single read: `live` is
+ * recentlyOpened or justSaved, `edition` is [collection index, shown in its top four], titles
+ * are cut to one line and creators to their name. `about` is empty unless asked for.
+ */
+function compactCandidates({ items, ...rest }: HomeCandidates) {
+  const name = (creator: unknown) =>
+    typeof creator === 'string'
+      ? creator
+      : creator && typeof creator === 'object' && 'name' in creator
+        ? String(creator.name)
+        : null;
+  const line = (text: unknown) => {
+    const flat = typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '';
+    return flat.length > CANDIDATE_TITLE ? `${flat.slice(0, CANDIDATE_TITLE - 1)}…` : flat;
+  };
+  return {
+    ...rest,
+    columns: CANDIDATE_COLUMNS,
+    rows: items.map((item) => [
+      item.id,
+      item.type,
+      item.savedAt?.slice(0, 10) ?? null,
+      item.hasImage,
+      item.started,
+      item.live ?? null,
+      item.edition ? [item.edition.collection, item.edition.shown] : null,
+      line(item.title),
+      name(item.creator),
+      item.tags,
+      item.about ?? null,
+    ]),
+  };
+}
 
 type CallApi = (path: string, method?: string, body?: unknown, key?: string) => Promise<Response>;
 export function mcpHandler(callApi: CallApi) {
@@ -146,29 +198,28 @@ export function mcpHandler(callApi: CallApi) {
       'zine_home_candidates',
       {
         description:
-          "Read what the next Home edition can be built from: the reader's open saves from the last `days` (newest first) as compact rows, where each sits on Home today, and the current edition's full membership and id. The result starts with the daily edition guidance; follow it before calling zine_home_edition.",
+          "Read what the next Home edition can be built from: the reader's open saves from the last `days` (newest first), where each sits on Home today, and the current edition's full membership and id. Saves come as compact rows (see `columns`); set includeAbout for a short summary per save. The result starts with the daily edition guidance; follow it before calling zine_home_edition.",
         inputSchema: z.object({
           days: z.number().int().min(7).max(730).optional(),
           limit: z.number().int().min(1).max(400).optional(),
+          includeAbout: z.boolean().optional(),
         }),
         annotations: read,
       },
-      async ({ days, limit }) => {
+      async ({ days, limit, includeAbout }) => {
         const query = new URLSearchParams();
         if (days !== undefined) query.set('days', String(days));
         if (limit !== undefined) query.set('limit', String(limit));
+        if (includeAbout) query.set('include', 'about');
         const response = await result(`/v1/home/candidates${query.size ? `?${query}` : ''}`);
         if (response.isError || !response.structuredContent) return response;
         const structuredContent = {
-          ...response.structuredContent,
           guidance: DAILY_HOME_EDITION_GUIDANCE,
+          ...compactCandidates(response.structuredContent.result as HomeCandidates),
         };
         return {
           isError: false,
-          content: [
-            { type: 'text' as const, text: DAILY_HOME_EDITION_GUIDANCE },
-            { type: 'text' as const, text: JSON.stringify(response.structuredContent) },
-          ],
+          content: [{ type: 'text' as const, text: JSON.stringify(structuredContent) }],
           structuredContent,
         };
       }
