@@ -58,6 +58,57 @@ describe('web host', () => {
     expect(env.API!.fetch).not.toHaveBeenCalled();
   });
 
+  test('serves the About page at the root to signed-out visitors', async () => {
+    const env = environment();
+    vi.mocked(env.ASSETS.fetch).mockImplementation(
+      async (request) =>
+        new Response(new URL(request.url).pathname === '/about/' ? 'about page' : 'app shell')
+    );
+    for (const cookie of [undefined, '__client_uat=0', '__client_uat_GlmVF9-F=0; other=1']) {
+      const response = await worker.fetch(
+        new Request('https://myzine.app/', { headers: cookie ? { cookie } : {} }),
+        env
+      );
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe('about page');
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(response.headers.get('vary')).toContain('Cookie');
+    }
+  });
+
+  test.each(['__client_uat=1796175350', 'a=b; __client_uat_GlmVF9-F=1796175350'])(
+    'keeps the app shell at the root for signed-in visitors (%s)',
+    async (cookie) => {
+      const env = environment();
+      const response = await worker.fetch(
+        new Request('https://myzine.app/', { headers: { cookie } }),
+        env
+      );
+      expect(await response.text()).toBe('app shell');
+    }
+  );
+
+  test('serves a real robots.txt that points to the sitemap', async () => {
+    const env = environment();
+    const response = await worker.fetch(new Request('https://myzine.app/robots.txt'), env);
+    expect(response.headers.get('content-type')).toContain('text/plain');
+    const body = await response.text();
+    expect(body).toContain('User-agent: *');
+    expect(body).toContain('Sitemap: https://myzine.app/sitemap.xml');
+    expect(env.ASSETS.fetch).not.toHaveBeenCalled();
+  });
+
+  test('serves a sitemap of the public pages', async () => {
+    const env = environment();
+    const response = await worker.fetch(new Request('https://myzine.app/sitemap.xml'), env);
+    expect(response.headers.get('content-type')).toContain('application/xml');
+    const body = await response.text();
+    for (const path of ['/', '/about/', '/privacy/', '/terms/']) {
+      expect(body).toContain(`<loc>https://myzine.app${path}</loc>`);
+    }
+    expect(env.ASSETS.fetch).not.toHaveBeenCalled();
+  });
+
   test('preserves API auth and idempotency without forwarding cookies', async () => {
     const env = environment();
     const response = await worker.fetch(
