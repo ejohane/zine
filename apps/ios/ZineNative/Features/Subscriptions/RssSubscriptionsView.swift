@@ -168,7 +168,7 @@ struct RssSubscriptionsView: View {
         .searchable(text: $searchText, prompt: "Search feeds")
         .task { await store.reload() }
         .alert("RSS", isPresented: messageBinding) {
-            Button("OK", role: .cancel) { store.dismissMessage() }
+            Button("OK", role: .cancel) { ActionRowHaptics.play(); store.dismissMessage() }
         } message: {
             Text(store.actionMessage ?? "Please try again.")
         }
@@ -208,6 +208,7 @@ struct RssSubscriptionsView: View {
                         ProgressView()
                     } else {
                         Button("Add") {
+                            ActionRowHaptics.play()
                             Task {
                                 if await store.add(url: feedURL) { feedURL = "" }
                             }
@@ -292,6 +293,7 @@ struct RssSubscriptionsView: View {
                         }
                     }
                     Button {
+                        ActionRowHaptics.play()
                         Task { await store.setAutoBookmark(feed, enabled: !feed.autoBookmark) }
                     } label: {
                         Label(
@@ -300,6 +302,7 @@ struct RssSubscriptionsView: View {
                         )
                     }
                     Button("Remove", systemImage: "trash", role: .destructive) {
+                        ActionRowHaptics.play()
                         pendingRemoval = feed
                     }
                 } label: {

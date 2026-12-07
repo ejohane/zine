@@ -239,11 +239,11 @@ struct NextHomeOpen: Equatable {
 }
 
 /// The filter-change haptic, from UIKit's generator (the path the app's other haptics take), kept
-/// prepared so it lands as the selection changes. A light impact rather than the selection tick:
-/// the tick is the faintest haptic there is and was not felt on the phone.
+/// prepared so it lands as the selection changes. The app's strong impact rather than the selection
+/// tick: the tick is the faintest haptic there is and was not felt on the phone.
 @MainActor
 final class NextHomeSelectionHaptic {
-    private let generator = UIImpactFeedbackGenerator(style: .light)
+    private let generator = UIImpactFeedbackGenerator(style: .heavy)
 
     func prepare() { generator.prepare() }
 
@@ -852,7 +852,7 @@ private struct NextHomePage: View, Equatable {
                     .padding(.horizontal, 18)
                     .frame(height: 44)
                     .background(Ember.bubble, in: .capsule)
-                    .buttonStyle(.plain)
+                    .buttonStyle(.zineHaptic)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 240)

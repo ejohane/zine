@@ -144,7 +144,7 @@ struct NextBookmarkView: View {
 #if DEBUG
         // `-next-perf-drive`: the toggles, as their buttons flip them.
         .onReceive(NotificationCenter.default.publisher(for: NextHomeDebugDriver.toggleNotification)) { note in
-            ActionRowHaptics.play(style: .medium)
+            ActionRowHaptics.play(style: .heavy)
             if note.object as? String == "finished" {
                 store.setFinished(!store.isFinished)
             } else {
@@ -261,6 +261,7 @@ struct NextBookmarkView: View {
                 .accessibilityIdentifier("next-bookmark-share")
                 Menu {
                     Button {
+                        ActionRowHaptics.play()
                         recordOpen(item)
                         openURL(url)
                     } label: {
@@ -268,7 +269,7 @@ struct NextBookmarkView: View {
                     }
                     if NextBookmarkPage.canArchive(status: item.status, isBookmarked: store.isBookmarked) {
                         Button {
-                            ActionRowHaptics.play(style: .medium)
+                            ActionRowHaptics.play(style: .heavy)
                             store.setBookmarked(false)
                         } label: {
                             Label("Archive", systemImage: "archivebox")

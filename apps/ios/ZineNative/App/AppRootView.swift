@@ -71,7 +71,7 @@ struct AppRootView: View {
                 WidgetAppearanceSettingsView()
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { showsWidgetAppearance = false }
+                            Button("Done") { ActionRowHaptics.play(); showsWidgetAppearance = false }
                         }
                     }
             }
@@ -438,7 +438,10 @@ struct AuthenticatedAppView: View {
                 // New Home has its own Settings button at the end of its filter row.
                 if selectedTab == .home && navigationPath.isEmpty && !usesNextHome {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button(action: openSettings) {
+                        Button {
+                            ActionRowHaptics.play()
+                            openSettings()
+                        } label: {
                             Image(systemName: "gearshape")
                                 .font(.system(size: 20, weight: .medium))
                                 .foregroundStyle(ZineTheme.primaryText)
@@ -606,6 +609,8 @@ struct AuthenticatedAppView: View {
         Binding(
             get: { selectedTab },
             set: { newTab in
+                // Only the tab bar writes through this binding, so every tab tap is felt.
+                ActionRowHaptics.play()
                 if newTab == selectedTab {
                     handleTabReselection(newTab)
                 } else {

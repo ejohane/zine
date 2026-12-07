@@ -79,7 +79,10 @@ struct ChooseSourcesView: View {
                 .padding(.bottom, 24)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                Button(action: onContinue) {
+                Button {
+                    ActionRowHaptics.play()
+                    onContinue()
+                } label: {
                     Text("Continue to Home")
                         .font(.system(.body, design: .rounded, weight: .semibold))
                         .foregroundStyle(ZineTheme.onAccent)
@@ -87,7 +90,7 @@ struct ChooseSourcesView: View {
                         .frame(height: 52)
                 }
                 .background(ZineTheme.brandAccent, in: .rect(cornerRadius: 14))
-                .buttonStyle(.plain)
+                .buttonStyle(.zineHaptic)
                 .accessibilityIdentifier("onboarding-continue-home")
                 .frame(maxWidth: 440)
                 .padding(.horizontal, 25)
@@ -116,7 +119,7 @@ struct ChooseSourcesView: View {
                 NavigationLink(value: source) {
                     sourceRow(source)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.zineHaptic)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(rowAccessibilityLabel(for: source))
                 .accessibilityHint(sourceHint(for: source))

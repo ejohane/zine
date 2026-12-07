@@ -178,6 +178,7 @@ struct CreatorView: View {
                         .tint(artworkPalette.secondaryText)
                 } else if rssDiscovery == nil {
                     Button("Retry subscription check") {
+                        ActionRowHaptics.play()
                         Task { await loadRssSubscription() }
                     }
                     .accessibilityIdentifier("creator-retry-rss-check")
@@ -194,7 +195,7 @@ struct CreatorView: View {
                         .foregroundStyle(artworkPalette.actionForeground)
                         .background(artworkPalette.actionBackground, in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.zineHaptic)
                     .disabled(isCheckingRssSubscription || isSubscribingToRss)
                     .accessibilityIdentifier("creator-subscribe-rss")
                 }
@@ -212,7 +213,7 @@ struct CreatorView: View {
                     .foregroundStyle(artworkPalette.actionForeground)
                     .background(artworkPalette.actionBackground, in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.zineHaptic)
                 .padding(.top, 8)
             }
 
@@ -291,7 +292,7 @@ struct CreatorView: View {
                     .tag(ContentSection.latest)
             }
             .pickerStyle(.segmented)
-            .sensoryFeedback(.selection, trigger: selectedSection)
+            .strongHaptic(on: selectedSection)
 
             switch renderedSection {
             case .bookmarked:
@@ -431,7 +432,7 @@ struct CreatorView: View {
                     )
                         .padding(.vertical, 8)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.zineHaptic)
                 .task {
                     if isCompleted {
                         await store.loadMoreCompletedIfNeeded(current: bookmark)
@@ -476,7 +477,7 @@ struct CreatorView: View {
                             )
                                 .padding(.vertical, 8)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.zineHaptic)
 
                         if item.id != store.latestContent.last?.id {
                             Rectangle().fill(artworkPalette.divider).frame(height: 1).padding(.leading, 106)

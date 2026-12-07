@@ -105,7 +105,7 @@ struct OnboardingProviderSubscriptionsView: View {
             hasLoaded = true
         }
         .alert("Couldn’t update \(provider.providerTitle)", isPresented: actionErrorBinding) {
-            Button("OK", role: .cancel) { store.dismissActionError() }
+            Button("OK", role: .cancel) { ActionRowHaptics.play(); store.dismissActionError() }
         } message: {
             Text(store.actionErrorMessage ?? "Please try again.")
         }
@@ -116,6 +116,7 @@ struct OnboardingProviderSubscriptionsView: View {
             presenting: pendingRemoval
         ) { item in
             Button("Remove Subscription", role: .destructive) {
+                ActionRowHaptics.play()
                 Task { await store.remove(item) }
             }
             Button("Cancel", role: .cancel) {}
@@ -262,7 +263,7 @@ struct OnboardingProviderSubscriptionsView: View {
             .frame(minHeight: 66)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.zineHaptic)
         .disabled(store.pendingItemIDs.contains(item.channelId))
         .accessibilityLabel(item.isSubscribed ? "Remove \(item.name)" : "Add \(item.name)")
         .accessibilityValue(item.isSubscribed ? "Added" : "Not added")
@@ -333,7 +334,7 @@ struct OnboardingProviderSubscriptionsView: View {
         }
         .background(isConnected ? ZineTheme.brandAccent : providerColor,
                     in: .rect(cornerRadius: 14))
-        .buttonStyle(.plain)
+        .buttonStyle(.zineHaptic)
         .disabled(!hasLoaded || store.isUpdatingConnection || !store.pendingItemIDs.isEmpty
                   || (isConnected && addedCount == 0))
         .opacity(!hasLoaded || store.isUpdatingConnection || !store.pendingItemIDs.isEmpty

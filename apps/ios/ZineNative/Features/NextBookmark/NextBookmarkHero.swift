@@ -141,7 +141,7 @@ struct NextBookmarkHero: View {
         let finished = store.isFinished
         return HStack(spacing: metrics.isPhone ? 14 : 18) {
             NextBookmarkRoundButton(
-                symbol: bookmarked ? "bookmark.fill" : "bookmark", pressed: bookmarked, haptic: .medium,
+                symbol: bookmarked ? "bookmark.fill" : "bookmark", pressed: bookmarked, haptic: .heavy,
                 palette: palette
             ) {
                 store.setBookmarked(!bookmarked)
@@ -175,7 +175,7 @@ struct NextBookmarkHero: View {
             .accessibilityLabel(page.actionLabel)
             .accessibilityIdentifier("next-bookmark-open")
 
-            NextBookmarkRoundButton(symbol: "checkmark", pressed: finished, haptic: .medium, palette: palette) {
+            NextBookmarkRoundButton(symbol: "checkmark", pressed: finished, haptic: .heavy, palette: palette) {
                 store.setFinished(!finished)
             }
             .disabled(!store.canFinish)

@@ -238,6 +238,7 @@ struct NextBookmarkRowMenu: View {
         Menu {
             if let url {
                 Button {
+                    ActionRowHaptics.play()
                     recordOpen(sibling)
                     openURL(url)
                 } label: {
@@ -249,6 +250,7 @@ struct NextBookmarkRowMenu: View {
             switch key {
             case .feed:
                 Button {
+                    ActionRowHaptics.play()
                     Task { await store.saveSibling(id: sibling.id) }
                 } label: {
                     Label("Save", systemImage: "bookmark")
@@ -256,6 +258,7 @@ struct NextBookmarkRowMenu: View {
                 .disabled(store.isWorking)
             case .saved:
                 Button {
+                    ActionRowHaptics.play()
                     Task { await store.finishSibling(id: sibling.id) }
                 } label: {
                     Label("Mark as finished", systemImage: "checkmark")
@@ -276,6 +279,7 @@ struct NextBookmarkRowMenu: View {
                 .frame(width: 44, height: 44)
                 .contentShape(.rect)
         }
+        .buttonStyle(ActionRowHapticButtonStyle())
         .accessibilityLabel("More for \(name)")
     }
 }
@@ -905,7 +909,7 @@ struct NextBookmarkRoundButton: View {
     var pressed = false
     var outlined = false
     var size: CGFloat = 47
-    var haptic: UIImpactFeedbackGenerator.FeedbackStyle = .light
+    var haptic: UIImpactFeedbackGenerator.FeedbackStyle = .heavy
     let palette: NextBookmarkPalette
     let action: () -> Void
 

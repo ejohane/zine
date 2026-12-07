@@ -111,7 +111,7 @@ struct NextCreatorHero: View {
         switch side {
         case let .follow(following):
             NextBookmarkRoundButton(
-                symbol: following ? "checkmark" : "plus", pressed: false, haptic: .medium, palette: palette
+                symbol: following ? "checkmark" : "plus", pressed: false, haptic: .heavy, palette: palette
             ) {
                 Task { await store.toggleFollow() }
             }
@@ -141,6 +141,7 @@ struct NextCreatorHero: View {
                     .background(palette.bubble, in: .circle)
                     .contentShape(.circle)
             }
+            .buttonStyle(ActionRowHapticButtonStyle())
             .accessibilityLabel("More")
             .accessibilityIdentifier("next-creator-more")
         }
@@ -229,6 +230,7 @@ struct NextCreatorMenuItems: View {
     var body: some View {
         if let url = record.url.flatMap(URL.init(string:)) {
             Button {
+                ActionRowHaptics.play()
                 openURL(url)
             } label: {
                 Label(page.kind == .account ? "Open on X" : "Open profile", systemImage: "arrow.up.right")
@@ -238,13 +240,14 @@ struct NextCreatorMenuItems: View {
             }
         }
         Button {
+            ActionRowHaptics.play()
             searching = true
         } label: {
             Label("Search saves", systemImage: "magnifyingglass")
         }
         if page.canFollow {
             Button {
-                ActionRowHaptics.play(style: .medium)
+                ActionRowHaptics.play(style: .heavy)
                 Task { await store.toggleFollow() }
             } label: {
                 if page.isFollowing {

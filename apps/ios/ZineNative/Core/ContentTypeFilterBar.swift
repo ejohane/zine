@@ -83,7 +83,7 @@ struct ContentTypeFilterBar: View {
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(background)
-        .sensoryFeedback(.selection, trigger: selection)
+        .strongHaptic(on: selection)
         .accessibilityLabel("Content format filters")
     }
 

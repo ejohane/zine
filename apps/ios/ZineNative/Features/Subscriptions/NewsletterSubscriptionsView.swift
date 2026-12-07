@@ -177,7 +177,7 @@ struct NewsletterSubscriptionsView: View {
         .searchable(text: $searchText, prompt: "Search newsletters")
         .task { await store.reload() }
         .alert("Couldn’t update newsletters", isPresented: messageBinding) {
-            Button("OK", role: .cancel) { store.dismissMessage() }
+            Button("OK", role: .cancel) { ActionRowHaptics.play(); store.dismissMessage() }
         } message: {
             Text(store.actionMessage ?? "Please try again.")
         }
@@ -188,6 +188,7 @@ struct NewsletterSubscriptionsView: View {
             presenting: pendingUnsubscribe
         ) { feed in
             Button("Unsubscribe", role: .destructive) {
+                ActionRowHaptics.play()
                 Task { await store.unsubscribe(feed) }
             }
             Button("Cancel", role: .cancel) {}
@@ -264,6 +265,7 @@ struct NewsletterSubscriptionsView: View {
                 HStack { ProgressView(); Text("Updating connection…").foregroundStyle(ZineTheme.secondaryText) }
             } else if store.response?.connection?.isActive == true {
                 Button {
+                    ActionRowHaptics.play()
                     Task { await store.sync() }
                 } label: {
                     Label(store.isSyncing ? "Syncing…" : "Sync Newsletters", systemImage: "arrow.clockwise")
@@ -271,10 +273,12 @@ struct NewsletterSubscriptionsView: View {
                 .disabled(store.isSyncing)
 
                 Button("Disconnect Gmail", role: .destructive) {
+                    ActionRowHaptics.play()
                     showsDisconnectConfirmation = true
                 }
             } else {
                 Button {
+                    ActionRowHaptics.play()
                     Task { await store.connect() }
                 } label: {
                     Label(
@@ -338,6 +342,7 @@ struct NewsletterSubscriptionsView: View {
                         }
                     }
                     Button {
+                        ActionRowHaptics.play()
                         Task { await store.setAutoBookmark(feed, enabled: !feed.autoBookmark) }
                     } label: {
                         Label(
@@ -346,6 +351,7 @@ struct NewsletterSubscriptionsView: View {
                         )
                     }
                     Button("Unsubscribe", systemImage: "envelope.badge", role: .destructive) {
+                        ActionRowHaptics.play()
                         pendingUnsubscribe = feed
                     }
                 } label: {

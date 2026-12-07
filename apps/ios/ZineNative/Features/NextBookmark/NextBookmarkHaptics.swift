@@ -1,11 +1,10 @@
 import SwiftUI
 import UIKit
 
-/// The bookmark page's button style: the plain look (a press dims the label a little) plus a tap of
-/// feedback as the finger goes down. Light for ordinary presses, firmer for the bookmark and
-/// finished toggles. A disabled button gives none.
+/// The bookmark page's button style: the plain look (a press dims the label a little) plus the
+/// app's strong haptic as the finger goes down. A disabled button gives none.
 struct NextBookmarkButtonStyle: ButtonStyle {
-    var haptic: UIImpactFeedbackGenerator.FeedbackStyle = .light
+    var haptic: UIImpactFeedbackGenerator.FeedbackStyle = ActionRowHaptics.strong
 
     @Environment(\.isEnabled) private var isEnabled
 
@@ -20,6 +19,6 @@ struct NextBookmarkButtonStyle: ButtonStyle {
 }
 
 extension ButtonStyle where Self == NextBookmarkButtonStyle {
-    /// Plain-looking, with light feedback on press.
+    /// Plain-looking, with the strong haptic on press.
     static var nextBookmark: NextBookmarkButtonStyle { NextBookmarkButtonStyle() }
 }

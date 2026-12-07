@@ -127,6 +127,7 @@ struct NextCreatorRowView: View {
                 .frame(width: 44, height: 44)
                 .contentShape(.rect)
         }
+        .buttonStyle(ActionRowHapticButtonStyle())
         .accessibilityLabel("More for \(row.title)")
     }
 
@@ -280,6 +281,7 @@ struct NextCreatorRowActions: View {
         let url = URL(string: item.content.url)
         if let url {
             Button {
+                ActionRowHaptics.play()
                 recordOpen(item)
                 openURL(url)
             } label: {
@@ -291,33 +293,33 @@ struct NextCreatorRowActions: View {
         switch row.group {
         case .feed:
             Button {
-                ActionRowHaptics.play(style: .medium)
+                ActionRowHaptics.play(style: .heavy)
                 Task { await store.save(item) }
             } label: {
                 Label("Save", systemImage: "bookmark")
             }
         case .saved:
             Button {
-                ActionRowHaptics.play(style: .medium)
+                ActionRowHaptics.play(style: .heavy)
                 Task { await store.setFinished(item, true) }
             } label: {
                 Label("Mark as finished", systemImage: "checkmark")
             }
             Button {
-                ActionRowHaptics.play(style: .medium)
+                ActionRowHaptics.play(style: .heavy)
                 Task { await store.archive(item) }
             } label: {
                 Label("Archive", systemImage: "archivebox")
             }
         case .finished:
             Button {
-                ActionRowHaptics.play(style: .medium)
+                ActionRowHaptics.play(style: .heavy)
                 Task { await store.setFinished(item, false) }
             } label: {
                 Label("Mark as not finished", systemImage: "arrow.uturn.backward")
             }
             Button {
-                ActionRowHaptics.play(style: .medium)
+                ActionRowHaptics.play(style: .heavy)
                 Task { await store.archive(item) }
             } label: {
                 Label("Archive", systemImage: "archivebox")
