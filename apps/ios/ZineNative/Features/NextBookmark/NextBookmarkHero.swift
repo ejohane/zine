@@ -20,6 +20,7 @@ struct NextBookmarkHero: View {
     var client: NextAPIClient? = nil
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.recordNextOpen) private var recordOpen
 
     var body: some View {
         let artwork = NextBookmarkView.artworkURL(of: item)
@@ -150,6 +151,7 @@ struct NextBookmarkHero: View {
 
             Button {
                 guard let url = URL(string: item.content.url) else { return }
+                recordOpen(item)
                 if page.kind == .article {
                     InAppBrowser.open(url, reader: true)
                 } else {

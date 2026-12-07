@@ -235,3 +235,62 @@ describe.each(['REST', 'tRPC'])('%s item read contracts with D1', (api) => {
     });
   });
 });
+
+describe('opening a bookmark by its link with D1', () => {
+  const writeToken = 'zine_pat_write_contract';
+
+  beforeEach(async () => {
+    await db.insert(apiTokens).values({
+      id: 'write-token',
+      userId: 'reader',
+      name: 'Write contract',
+      tokenHash: await hashApiToken(writeToken),
+      tokenPrefix: 'zine_pat_writ',
+      scopesJson: JSON.stringify(['bookmarks:read', 'bookmarks:write']),
+      createdAt: Date.now(),
+    });
+  });
+
+  function openByUrl(urls: string[]) {
+    return app.request(
+      '/api/v1/bookmarks/opened-by-url',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${writeToken}`,
+          'Content-Type': 'application/json',
+          'X-Zine-Interaction-Id': `open-${urls.join(',')}`,
+        },
+        body: JSON.stringify({ urls }),
+      },
+      bindings
+    );
+  }
+
+  it('records the open on the owner’s matching item and moves it into recently opened', async () => {
+    const response = await openByUrl([
+      'https://www.youtube.com/watch?v=unknownvide',
+      'https://open.substack.com/pub/example/p/article',
+    ]);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      updated: boolean;
+      lastOpenedAt: string;
+      item: { id: string; lastOpenedAt: string };
+    };
+    expect(body).toMatchObject({ updated: true, item: { id: 'c' } });
+    expect(body.item.lastOpenedAt).toBe(body.lastOpenedAt);
+
+    const opened = await app.request(
+      '/api/v1/bookmarks/opened',
+      { headers: { Authorization: `Bearer ${token}` } },
+      bindings
+    );
+    const page = (await opened.json()) as Page;
+    expect(page.items.map((item) => item.id)[0]).toBe('c');
+  });
+
+  it('answers 404 for a link the owner has not saved', async () => {
+    expect((await openByUrl(['https://example.com/nowhere'])).status).toBe(404);
+  });
+});

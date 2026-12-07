@@ -16,6 +16,7 @@ struct NextBookmarkView: View {
     @Environment(\.colorScheme) private var systemScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
+    @Environment(\.recordNextOpen) private var recordOpen
 
     @State private var tint: NextPageTint.Color?
     @State private var thread: (id: String, posts: [NextPost])?
@@ -261,6 +262,7 @@ struct NextBookmarkView: View {
                 Menu {
                     Button {
                         ActionRowHaptics.play()
+                        recordOpen(item)
                         openURL(url)
                     } label: {
                         Label("Open original", systemImage: "safari")

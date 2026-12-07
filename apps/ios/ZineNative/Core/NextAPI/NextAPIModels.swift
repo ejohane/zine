@@ -297,6 +297,9 @@ struct NextOccurrence: Codable, Hashable, Sendable {
     var route: String
     var subscriptionId: String?
     var createdAt: String?
+    /// The link this arrival was saved from. For items brought over from the previous app it is
+    /// that app's link for the item, which is how an open here is matched to its bookmark there.
+    var inputUrl: String? = nil
 }
 
 /// What the server knows it has enriched. Only the field names are kept: enough to know whether
