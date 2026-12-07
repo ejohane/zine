@@ -346,6 +346,9 @@ struct NextBookmarkHeroDescription: View {
                                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
                                 .accessibilityHidden(true)
                         }
+                        // The cut line fades out ahead of MORE: the words themselves go clear, with no
+                        // backing of their own, so over the cover's blurred foot no box shows.
+                        .mask { cutFade }
                         .overlay(alignment: .bottomTrailing) {
                             if isCut { inlineMore }
                         }
@@ -362,22 +365,27 @@ struct NextBookmarkHeroDescription: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// MORE at the end of the cut second line, over a fade into the page colour.
+    /// MORE at the end of the cut second line.
     private var inlineMore: some View {
         toggle(NextBookmarkPage.moreLabel, accessibility: "Show the full description", alignment: .bottomTrailing)
-            .background(alignment: .bottomTrailing) {
-                // Fades the cut line into the page colour ahead of MORE.
+    }
+
+    /// Opaque, except when cut short: then the second line fades to clear ahead of MORE.
+    @ViewBuilder private var cutFade: some View {
+        if isCut {
+            VStack(spacing: 0) {
+                Color.black
                 HStack(spacing: 0) {
-                    LinearGradient(
-                        colors: [palette.canvas.opacity(0), palette.canvas],
-                        startPoint: .leading, endPoint: .trailing)
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
                         .frame(width: 44)
-                    palette.canvas
+                    Color.clear.frame(width: 56)
                 }
-                .frame(height: Self.size * 1.3)
-                .padding(.leading, -44)
-                .accessibilityHidden(true)
+                .frame(height: Self.size * 1.3 + Self.spacing)
             }
+        } else {
+            Color.black
+        }
     }
 
     private func words(_ text: String, lines: Int? = nil) -> some View {
