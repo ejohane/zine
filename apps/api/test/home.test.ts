@@ -740,7 +740,13 @@ describe('personal Home editorial', () => {
     expect(listedIds).toEqual([...fresh, ...window]);
     const first = listed.items.find(({ id }) => id === window[0])!;
     expect(first).toMatchObject({ title: 'A considered title', tags: ['design'], started: false });
-    expect(first.about!.length).toBeLessThanOrEqual(240);
+    expect(first).not.toHaveProperty('about');
+    const withAbout = (await call(token, '/home/candidates?include=about')).body as unknown as {
+      items: { id: string; about?: string }[];
+    };
+    const about = withAbout.items.find(({ id }) => id === window[0])!.about!;
+    expect(about).toContain('What it covers.');
+    expect(about.length).toBeLessThanOrEqual(240);
     expect(listed.items.find(({ id }) => id === fresh[0])?.live).toBe('justSaved');
     expect(listed.items.find(({ id }) => id === window[7])).toMatchObject({
       live: 'recentlyOpened',

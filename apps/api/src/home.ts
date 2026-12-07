@@ -663,6 +663,8 @@ export const homeCandidatesQuerySchema = z
   .object({
     days: z.coerce.number().int().min(7).max(730).default(MISSED_AFTER_DAYS),
     limit: z.coerce.number().int().min(1).max(400).default(250),
+    /** `about` adds each row's short summary; off by default to keep the read small. */
+    include: z.enum(['about']).optional(),
   })
   .strict();
 const ABOUT_LIMIT = 240;
@@ -677,7 +679,7 @@ const ABOUT_LIMIT = 240;
 export async function homeCandidates(
   env: Env,
   owner: string,
-  { days, limit }: z.infer<typeof homeCandidatesQuerySchema>,
+  { days, limit, include }: z.infer<typeof homeCandidatesQuerySchema>,
   at: Date = new Date()
 ) {
   const since = new Date(at.getTime() - days * 86_400_000).toISOString();
@@ -740,9 +742,12 @@ export async function homeCandidates(
     .sort((a, b) => (b.savedAt ?? '').localeCompare(a.savedAt ?? '') || (a.id < b.id ? 1 : -1))
     .map((card) => {
       const { content } = card;
-      const about = [content.summary, content.description].find(
-        (text): text is string => typeof text === 'string' && !!text.trim()
-      );
+      const about =
+        include === 'about'
+          ? [content.summary, content.description].find(
+              (text): text is string => typeof text === 'string' && !!text.trim()
+            )
+          : undefined;
       const opening = about ? openingText(about, ABOUT_LIMIT) : undefined;
       return {
         id: card.id,

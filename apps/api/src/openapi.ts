@@ -732,6 +732,11 @@ Object.assign(
         schema: { type: 'integer', minimum: 1, maximum: 400, default: 250 },
         description: 'Most saves read from the window, newest first',
       },
+      {
+        name: 'include',
+        schema: { type: 'string', enum: ['about'] },
+        description: "`about` adds each row's short summary (off by default)",
+      },
     ],
   } satisfies Partial<Operation>
 );

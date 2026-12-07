@@ -110,11 +110,17 @@ describe('MCP adapter through the official client and Worker HTTP transport', ()
     expect(candidates.isError).toBe(false);
     const listed = candidates.structuredContent as {
       guidance: string;
-      result: { edition: null; items: { id: string }[] };
+      edition: null;
+      columns: string[];
+      rows: unknown[][];
     };
     expect(listed.guidance).toContain('# Daily Home edition');
-    expect(listed.result.edition).toBeNull();
-    expect(listed.result.items.map(({ id }) => id)).toEqual(expect.arrayContaining(ids));
+    expect(listed.edition).toBeNull();
+    expect(listed.columns.slice(0, 3)).toEqual(['id', 'type', 'savedOn']);
+    expect(listed.rows.map((row) => row[0])).toEqual(expect.arrayContaining(ids));
+    const newest = listed.rows.find((row) => row[0] === ids[8])!;
+    expect(newest[listed.columns.indexOf('live')]).toBe('justSaved');
+    expect(newest[listed.columns.indexOf('about')]).toBeNull();
     // The five newest show in Just saved; the four oldest make a collection.
     const draft = {
       leadBeforeRecent: false,
@@ -162,8 +168,6 @@ describe('MCP adapter through the official client and Worker HTTP transport', ()
     expect(stale.isError).toBe(true);
     expect((stale.structuredContent as { status: number }).status).toBe(409);
     const again = await client.callTool({ name: 'zine_home_candidates', arguments: { days: 30 } });
-    expect(
-      (again.structuredContent as { result: { edition: { id: string } } }).result.edition.id
-    ).toBe(editionId);
+    expect((again.structuredContent as { edition: { id: string } }).edition.id).toBe(editionId);
   });
 });

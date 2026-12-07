@@ -286,7 +286,9 @@ still holds; each row's place on Home (`live`: `recentlyOpened` or
 `justSaved`; `edition`: collection index and whether it is in that
 collection's shown four); the current edition's full membership and id
 (`dropped` counts ids no longer open); and `eligible`, the count of open
-Home saves. No article or thread text is read.
+Home saves. No article or thread text is read. Add `include=about` for a
+short summary per row; it is off by default to keep the read small. The MCP
+tool returns the same read as one compact row per save (`columns`, `rows`).
 
 Agents use the MCP tools `zine_home_candidates` and `zine_home_edition`
 (`mode` `preview`, the default, or `publish` with `expectedEditionId`) and
