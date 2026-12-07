@@ -126,6 +126,8 @@ struct ZineNativeApp: App {
             ScreenshotInboxMutationShell()
         } else if ScreenshotAppShellView.isActive {
             ScreenshotAppShellView()
+        } else if NextLibraryFixtureServer.isActive {
+            ScreenshotNextLibraryShell()
         } else if ProcessInfo.processInfo.arguments.contains("-screenshot-next-home-fixture") {
             ScreenshotNextHomeShell()
         } else if ProcessInfo.processInfo.arguments.contains("-screenshot-home-fixtures") {

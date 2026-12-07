@@ -186,7 +186,7 @@ struct NextBookmarkView: View {
         let posts = posts(for: item, kind: page.kind)
         let hero = NextBookmarkHero(
             item: item, page: page, store: store, palette: palette, metrics: metrics, topInset: metrics.topInset,
-            expanded: $expanded)
+            expanded: $expanded, client: client)
         let detailed = store.hasDetail && drawsRest
         let side = Group {
             if detailed {

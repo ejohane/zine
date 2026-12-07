@@ -16,6 +16,8 @@ struct NextBookmarkHero: View {
     /// The status and navigation bars' height: the artwork runs under them, the words never do.
     let topInset: CGFloat
     @Binding var expanded: NextBookmarkExpanded
+    /// Opens the creator page from the creator line.
+    var client: NextAPIClient? = nil
 
     @Environment(\.openURL) private var openURL
 
@@ -93,8 +95,19 @@ struct NextBookmarkHero: View {
     }
 
     /// The creator's name under the title, regular weight, with their picture to its left when
-    /// there is one; the pair is centred under the title.
-    private func creatorLine(_ creator: String) -> some View {
+    /// there is one; the pair is centred under the title. It opens the creator page.
+    @ViewBuilder private func creatorLine(_ creator: String) -> some View {
+        if let name = item.creatorName {
+            NextCreatorLink(name: name, imageURL: item.content.creatorImageUrl, client: client) {
+                creatorLabel(creator)
+            }
+            .accessibilityIdentifier("next-bookmark-creator")
+        } else {
+            creatorLabel(creator)
+        }
+    }
+
+    private func creatorLabel(_ creator: String) -> some View {
         HStack(spacing: 8) {
             if let avatar = NextBookmarkView.https(item.content.creatorImageUrl) {
                 NextBookmarkAvatar(

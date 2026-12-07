@@ -36,10 +36,11 @@ enum AppImagePipeline {
         configuration.makeImageEncoder = { _ in ImageEncoders.Default(compressionQuality: 0.85) }
 #if DEBUG
         // The fixtures serve their pictures from the same in-process stub as their API.
-        if NextHomeFixtureServer.servesImages {
+        if NextHomeFixtureServer.servesImages || NextLibraryFixtureServer.isActive {
             let session = URLSessionConfiguration.default
             session.urlCache = nil
-            session.protocolClasses = [NextHomeFixtureServer.self] + (session.protocolClasses ?? [])
+            session.protocolClasses = [NextHomeFixtureServer.self, NextLibraryFixtureServer.self]
+                + (session.protocolClasses ?? [])
             configuration.dataLoader = DataLoader(configuration: session)
         }
 #endif

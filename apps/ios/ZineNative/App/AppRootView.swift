@@ -252,6 +252,13 @@ struct AuthenticatedAppView: View {
         selectedTab == .home && usesNextHome
     }
 
+    /// The Library tab shows the Library page on the new API, under the same preference as new
+    /// Home. Like new Home it draws its own top row and keeps its own stack, so the shell's bar is
+    /// hidden over it.
+    private var showsNextLibrary: Bool {
+        selectedTab == .library && usesNextHome
+    }
+
     /// Waits a moment while new Home is on screen, so legacy work starts after new Home's own
     /// requests; at once otherwise. False when the wait was cancelled (a newer revision took over).
     private func deferredBehindNextHome() async -> Bool {
@@ -330,6 +337,9 @@ struct AuthenticatedAppView: View {
                 }
 
                 Tab("Library", systemImage: "books.vertical", value: AppTab.library) {
+                    if usesNextHome {
+                        nextLibrary
+                    } else {
                     libraryBrowser {
                         LibraryView(
                             client: client,
@@ -343,6 +353,7 @@ struct AuthenticatedAppView: View {
                         )
                     }
                     .tint(ZineTheme.brandAccent)
+                    }
                 }
 
                 Tab("Home Lab", systemImage: "flask", value: AppTab.homeLab) {
@@ -415,7 +426,7 @@ struct AuthenticatedAppView: View {
                 compactTitle: usesLibraryBrowser ? nil : selectedCompactRootTitle?.title,
                 collapseProgress: selectedCompactRootTitle?.progress ?? 0,
                 collapseState: selectedTitleCollapseState,
-                barVisibility: isReaderImmersive || showsNextHome ? .hidden : .visible
+                barVisibility: isReaderImmersive || showsNextHome || showsNextLibrary ? .hidden : .visible
             )
             .onChange(of: isReaderImmersive) { _, immersive in
                 if immersive {
@@ -642,6 +653,16 @@ struct AuthenticatedAppView: View {
         }
     }
 
+    /// The Library page on the new API, in its own stack inside the tab (as new Home). Creator
+    /// pages, shelves and bookmark pages opened from it are pushed on this stack.
+    private var nextLibrary: some View {
+        NavigationStack {
+            NextLibraryView(client: nextClient, cache: nextItemCache)
+                .toolbarVisibility(.hidden, for: .navigationBar)
+                .transform { shellDestinations($0) }
+        }
+    }
+
     /// Every pushed page. Declared on the tab view for the shell's path and again inside new Home's
     /// own stack for its path: a stack nested in the Home tab hides the tab view's declarations.
     private func shellDestinations<Content: View>(_ content: Content) -> some View {
@@ -794,7 +815,7 @@ struct AuthenticatedAppView: View {
         case .inbox:
             ("Inbox", 0)
         case .library:
-            ("Library", 0)
+            usesNextHome ? nil : ("Library", 0)
         case .search:
             ("Search", 0)
         }
