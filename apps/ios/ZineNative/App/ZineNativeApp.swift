@@ -63,6 +63,7 @@ struct ZineNativeApp: App {
     var body: some Scene {
         WindowGroup {
             rootView
+                .environment(\.openURL, InAppBrowser.openURLAction)
                 .preferredColorScheme(appearance.colorScheme)
                 .zineAppTheme()
         }
