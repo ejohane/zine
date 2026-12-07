@@ -70,7 +70,7 @@ it.each(['initialize', 'tools/call'])(
                   capabilities: {},
                   clientInfo: { name: 'fixture-agent', version: '1' },
                 }
-              : { name: 'get_home_components', arguments: {} },
+              : { name: 'get_home_edition', arguments: {} },
         })
       ).rejects.toThrow('Unauthorized');
       expect(redirect?.origin).toBe(issuer);

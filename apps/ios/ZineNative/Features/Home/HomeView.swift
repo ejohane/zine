@@ -47,7 +47,6 @@ struct HomeView: View {
     let store: HomeStore
     var density: HomeLayoutDensity = .standard
     var title = "Home"
-    var usesComposition = false
     let onContentChanged: () -> Void
     let onExternalOpen: (Bookmark) -> Void
     let onHomeItemExternalOpen: (HomeItem) -> Void
@@ -69,7 +68,6 @@ struct HomeView: View {
         store: HomeStore,
         density: HomeLayoutDensity = .standard,
         title: String = "Home",
-        usesComposition: Bool = false,
         onContentChanged: @escaping () -> Void,
         onExternalOpen: @escaping (Bookmark) -> Void,
         onHomeItemExternalOpen: @escaping (HomeItem) -> Void,
@@ -84,7 +82,6 @@ struct HomeView: View {
         self.store = store
         self.density = density
         self.title = title
-        self.usesComposition = usesComposition
         self.onContentChanged = onContentChanged
         self.onExternalOpen = onExternalOpen
         self.onHomeItemExternalOpen = onHomeItemExternalOpen
@@ -130,10 +127,6 @@ struct HomeView: View {
                     }
                     .zinePushedDestinationChrome()
                 }
-                .navigationDestination(for: HomeLabCollectionRoute.self) { route in
-                    HomeLabCollectionView(route: route, store: store, transitionNamespace: bookmarkTransition)
-                        .zinePushedDestinationChrome()
-                }
         } else {
             screen
         }
@@ -162,9 +155,9 @@ struct HomeView: View {
 
     @ViewBuilder
     private var content: some View {
-        if store.isLoading && (dashboardSections.isEmpty && composedSections.isEmpty) {
+        if store.isLoading && dashboardSections.isEmpty {
             ZineLoadingView(label: "Loading \(title)…")
-        } else if let error = store.errorMessage, (dashboardSections.isEmpty && composedSections.isEmpty) {
+        } else if let error = store.errorMessage, dashboardSections.isEmpty {
             ContentUnavailableView {
                 Label("\(title) unavailable", systemImage: "exclamationmark.triangle")
             } description: {
@@ -174,16 +167,14 @@ struct HomeView: View {
                     Task { await store.reload() }
                 }
             }
-        } else if (dashboardSections.isEmpty && composedSections.isEmpty) {
+        } else if dashboardSections.isEmpty {
             ScrollView {
                 ObservedListTitle(title: title, state: titleCollapseState)
                     .padding(.horizontal, 18)
                 ContentUnavailableView(
-                    usesComposition ? (store.hasHomeComposition ? "Your Home Lab is empty" : "Build your Home Lab") : "Nothing to pick up yet",
+                    "Nothing to pick up yet",
                     systemImage: "sparkles.rectangle.stack",
-                    description: Text(usesComposition
-                        ? (store.hasHomeComposition ? "Your saved items stay in Library. An agent can update your collections whenever you’re ready." : "An agent can organize your saved items into collections here.")
-                        : "New inbox items and saved content will appear here.")
+                    description: Text("New inbox items and saved content will appear here.")
                 )
             }
             .background(ZineTheme.canvas)
@@ -203,16 +194,9 @@ struct HomeView: View {
                 ObservedListTitle(title: title, state: titleCollapseState)
                     .padding(.horizontal, 18)
 
-                if !composedSections.isEmpty {
-                    ForEach(composedSections) { section in
-                        HomeComposedSectionView(resolved: section,
-                                                transitionNamespace: bookmarkTransition, client: client)
-                    }
-                } else {
-                    ForEach(dashboardSections) { section in
-                        HomeDashboardSectionView(section: section, density: density,
-                                                 transitionNamespace: bookmarkTransition, client: client)
-                    }
+                ForEach(dashboardSections) { section in
+                    HomeDashboardSectionView(section: section, density: density,
+                                             transitionNamespace: bookmarkTransition, client: client)
                 }
             }
             .environment(\.homeTabReselection, tabReselection)
@@ -232,11 +216,8 @@ struct HomeView: View {
         }
     }
 
-
-    private var composedSections: [HomeComposedSection] { usesComposition ? store.composedSections : [] }
-
     private var dashboardSections: [HomeDashboardSection] {
-        usesComposition ? [] : density.visibleSections(from: store.sections)
+        density.visibleSections(from: store.sections)
     }
 
     private func destination(for route: HomeNavigationRoute) -> some View {

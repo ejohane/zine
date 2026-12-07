@@ -90,20 +90,3 @@ Publication updates the shared editorial feed, not a separate tab-only store.
 It does not promote A/B experiments, replace the ordinary Home tab, or create an
 automation. Display currently uses Markdown in chat; the card rail remains the
 saved-library component. No additional OAuth scopes or secrets are introduced.
-
-## Native Home Lab composition
-
-Home Lab composes existing native Home cards and real items, independently of
-editorial editions. No generated stories, briefings or filler paragraphs.
-
-| Tool                       | Purpose                                                 |
-| -------------------------- | ------------------------------------------------------- |
-| `get_home_components`      | Seven real card types and four native layout containers |
-| `get_home_candidates`      | Up to 100 eligible recent inbox/library items           |
-| `get_home_composition`     | Current arrangement and fresh real item metadata        |
-| `create_home_composition`  | Read-only validation and resolved card preview          |
-| `publish_home_composition` | Revalidate and replace the linked account's arrangement |
-
-Only publishing requires `bookmarks:write`; other composition tools require
-`bookmarks:read`. Missing/unavailable compositions fall back to normal Home.
-See [Native Home composition](../../docs/home-composition.md) for the contract.
