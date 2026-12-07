@@ -25,6 +25,7 @@ Opened from: the creator line on the bookmark page (name + avatar), creator rows
 rails in Library, and long-press/context menus that already name a creator.
 
 Hero
+
 - Cover: the creator's avatar (`imageUrl`), enlarged, blurred, bleeding to the edges
   and tinting the page (`NextPageTint` from the avatar, as the bookmark page tints from
   its artwork). The sharp avatar sits on top: round for channels and accounts
@@ -46,12 +47,14 @@ List (right column on the open Duo; below the hero otherwise). Heading by type:
 Videos, Episodes, Articles, Posts (mixed creators: "Saved items"). Groups in this
 order, empty ones hidden, the same ordering rules as "More from this creator" on the
 bookmark page (`NextBookmarkSiblings`):
+
 1. New: in the Inbox from this creator (`status=received`, not archived), orange dot.
 2. Saved: open saves, newest first, started ones show progress.
 3. Finished.
-Show about 6-8 rows, then a "Show all N" pill that pages through the rest.
+   Show about 6-8 rows, then a "Show all N" pill that pages through the rest.
 
 Row per type
+
 - YouTube / video: 16:9 thumbnail (progress bar when started), title regular, meta
   "18 min · Today" / "9 min left · Saved 28 Nov", trailing more (···) menu.
 - Podcast episode: date line, title (medium), two-line description, play pill with
@@ -59,19 +62,20 @@ Row per type
 - Article: title, two-line preview/description, "8 min read · Saved 3 Dec", square
   thumbnail on the right only when the item has one.
 - X post: the post text (3 lines), "Thread · 12 posts · 4 Dec" or "Post · 1 Dec".
-Tapping a row opens the bookmark page. The more menu reuses the bookmark actions
-(save/unsave, finish, archive, share).
+  Tapping a row opens the bookmark page. The more menu reuses the bookmark actions
+  (save/unsave, finish, archive, share).
 
 Below the split, full width: Topics (chips aggregated from the items' `topics`), an
 Information grid (Platform, Following since, In your library, Time saved), and
 "More on <top topic> in your library" (other creators sharing that topic).
 
 Data
+
 - Creator record: `GET /v1/creators?name=<exact display name>` (see API below).
 - Items: `GET /v1/items?creator=<name>&status=received&archived=false`,
   `...&status=saved&completed=false`, `...&status=saved&completed=true`.
 - Follow: `POST /v1/sources/resolve {url}` → `POST /v1/subscriptions {sourceId,
-  routeId, autoSave:false, ...}`. Unfollow: `DELETE /v1/subscriptions/{id}`. Only
+routeId, autoSave:false, ...}`. Unfollow: `DELETE /v1/subscriptions/{id}`. Only
   offer Follow when `followable` is true. Optimistic, with a haptic, rolled back on error.
 
 ## Library page
@@ -98,6 +102,7 @@ to Next Home (`NextHomePreference`). The legacy `LibraryView` stays for the old 
 - Search uses `POST /v1/items/search` (hybrid).
 
 Data
+
 - Counts: `GET /v1/library` (see API below).
 - Lists: `GET /v1/items` with `status`, `archived`, `completed`, `type`, `tag`.
 - Collections: `GET /v1/collections`, `GET /v1/collections/{id}/items`.
@@ -106,6 +111,7 @@ Data
 ## API additions (apps/api)
 
 `GET /v1/creators` (scope `library:read`)
+
 - Query: `limit` (1-100, default 50), `cursor`, `sort` (`recent` default, `count`,
   `name`), `name` (exact display name, returns 0 or 1 creator), `type` (content types,
   comma separated, like `/v1/items`).
@@ -128,6 +134,7 @@ Data
   ```
 
 `GET /v1/library` (scope `library:read`)
+
 - Query: `type` (optional, comma separated) narrows every count.
 - Response: `{ counts: { saved, inProgress, finished, archived, inbox, creators,
-  tags, collections }, byType: { [contentType]: number } }`.
+tags, collections }, byType: { [contentType]: number } }`.
