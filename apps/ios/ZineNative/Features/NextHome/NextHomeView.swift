@@ -577,13 +577,11 @@ private struct NextHomePagerView: View {
             // Reduced to a page index and width, so the action runs only when the finger crosses
             // a midpoint (or the width changes), never every frame.
             .onScrollGeometryChange(for: NextHomePager.Probe.self) { geometry in
-                let width = geometry.containerSize.width - geometry.contentInsets.leading
-                    - geometry.contentInsets.trailing
-                return NextHomePager.Probe(
-                    index: NextHomePager.index(
-                        offset: geometry.contentOffset.x + geometry.contentInsets.leading,
-                        width: width, count: NextContentFilter.allCases.count),
-                    width: width)
+                pager.probe(
+                    offset: geometry.contentOffset.x + geometry.contentInsets.leading,
+                    pageWidth: layout.pageWidth,
+                    visibleWidth: geometry.containerSize.width - geometry.contentInsets.leading
+                        - geometry.contentInsets.trailing)
             } action: { _, probe in
                 pager.scrolled(probe)
             }

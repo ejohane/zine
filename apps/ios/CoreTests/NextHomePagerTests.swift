@@ -196,4 +196,33 @@ final class NextHomePagerTests: XCTestCase {
         XCTAssertNil(pager.scrollRequest, "The first measurement is not a resize")
         XCTAssertEqual(NextHomePager(selected: nil).selected, .all)
     }
+
+    /// The closed Duo: pages as wide as the safe area beside the side strip, and a scroll view that
+    /// reports the strip both outside its container and as a trailing inset, so its visible width
+    /// is about four fifths of a page. Swiping a page at a time must land on each page in turn
+    /// (it used to read the third page as the fourth: Videos showing, Podcasts selected).
+    func testPagesAreReadAgainstTheirOwnWidthBesideASideStrip() {
+        let (pager, reported) = makePager()
+        let page: CGFloat = 452, strip: CGFloat = 92
+        let visible = page - strip
+        pager.scrolled(pager.probe(offset: 0, pageWidth: page, visibleWidth: visible))
+        var expected: [NextContentFilter] = []
+        for index in 1..<pager.pages.count {
+            pager.dragBegan()
+            for step in 0...40 {
+                let offset = (CGFloat(index - 1) + CGFloat(step) / 40) * page
+                let probe = pager.probe(offset: offset, pageWidth: page, visibleWidth: visible)
+                if probe != pager.probe { pager.scrolled(probe) }
+            }
+            pager.settled()
+            XCTAssertEqual(pager.selected, pager.pages[index], "Swipe \(index) rests on its own page")
+            expected.append(pager.pages[index])
+        }
+        XCTAssertEqual(reported(), expected, "One change per swipe, none past the page")
+        XCTAssertEqual(pager.probe(offset: 0, pageWidth: page, visibleWidth: 0).width, 0, "Off screen has no width")
+    }
+
+    func testTheTabsRunAllVideosPodcastsArticlesPosts() {
+        XCTAssertEqual(NextContentFilter.allCases, [.all, .videos, .podcasts, .articles, .posts])
+    }
 }
