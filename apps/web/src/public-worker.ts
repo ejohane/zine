@@ -78,7 +78,9 @@ export async function publicWorkerFetch(request: Request, env: PublicWorkerEnv):
     ['GET', 'HEAD'].includes(request.method) &&
     !hasClerkSession(request)
   ) {
-    const about = await env.ASSETS.fetch(new Request(new URL('/about/', url), request));
+    const about = await env.ASSETS.fetch(
+      new Request(new URL('/about/', url), { method: request.method, headers: request.headers })
+    );
     const headers = new Headers(about.headers);
     headers.set('Cache-Control', 'no-store');
     headers.append('Vary', 'Cookie');
