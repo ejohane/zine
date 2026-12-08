@@ -4,7 +4,7 @@ import Testing
 
 struct SettingsTests {
     @Test func exposesSourcesAsThePrimarySettingsDestination() {
-        #expect(SettingsRoute.allCases == [.sources, .appearance])
+        #expect(SettingsRoute.allCases == [.sources, .imports, .appearance])
     }
 
     @MainActor

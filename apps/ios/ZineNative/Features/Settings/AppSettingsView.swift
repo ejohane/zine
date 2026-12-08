@@ -5,6 +5,7 @@ import SwiftUI
 
 enum SettingsRoute: CaseIterable, Hashable {
     case sources
+    case imports
     case appearance
 }
 
@@ -115,6 +116,7 @@ struct AppSettingsView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     settingsSectionTitle("Your Zine")
                     sourcesCard
+                    importsCard
                     appearanceCard
                     VStack(alignment: .leading, spacing: 10) {
                         Picker("Default podcast app", selection: $podcastPlayer) {
@@ -298,6 +300,50 @@ struct AppSettingsView: View {
         .overlay {
             RoundedRectangle(cornerRadius: 22)
                 .stroke(ZineTheme.border.opacity(0.75), lineWidth: 1)
+        }
+    }
+
+    private var importsCard: some View {
+        Group {
+            if let navigate = navigation.settings {
+                Button {
+                    navigate(.imports)
+                } label: {
+                    importsCardLabel
+                }
+            } else {
+                NavigationLink(value: SettingsRoute.imports) {
+                    importsCardLabel
+                }
+            }
+        }
+        .buttonStyle(.zineHaptic)
+        .accessibilityIdentifier("settings-imports")
+    }
+
+    private var importsCardLabel: some View {
+        HStack(spacing: 14) {
+            SettingsIconTile(systemImage: "tray.and.arrow.down.fill", isPrimary: false)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Imports")
+                    .font(.system(.headline, design: .rounded, weight: .bold))
+                    .foregroundStyle(ZineTheme.primaryText)
+                Text("Saves from Spotify, YouTube and X")
+                    .font(.system(.subheadline, design: .rounded))
+                    .foregroundStyle(ZineTheme.secondaryText)
+            }
+
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(ZineTheme.tertiaryText)
+        }
+        .padding(16)
+        .background(ZineTheme.surface, in: .rect(cornerRadius: 18))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18)
+                .stroke(ZineTheme.border.opacity(0.65), lineWidth: 1)
         }
     }
 

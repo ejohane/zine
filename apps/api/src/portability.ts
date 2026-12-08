@@ -162,6 +162,7 @@ export async function eraseAccountData(env: Env, owner: string) {
       'item_relationships',
       'item_aliases',
       'reconciliation_events',
+      'library_imports',
       'connections',
       'jobs',
       'idempotency',

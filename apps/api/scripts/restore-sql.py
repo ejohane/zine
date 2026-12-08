@@ -58,6 +58,9 @@ with output.open('w', encoding='utf-8') as out:
             if table == 'subscriptions':
                 values['status'] = 'unsubscribed'
                 values['sync_lease_token'] = values['sync_lease_until'] = None
+            if table == 'library_imports':
+                values['status'] = 'paused'
+                values['sync_lease_token'] = values['sync_lease_until'] = None
             if table == 'jobs':
                 if values['status'] in ('pending', 'running'):
                     values['status'] = 'cancelled'

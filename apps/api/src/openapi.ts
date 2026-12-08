@@ -3,7 +3,8 @@ import { tokenInputSchema } from './access';
 import { tokenScopes } from './permissions';
 import { alertSchema } from './operations';
 import { eventSchema, webhookSchema, webhookInputSchema, webhookPatchSchema } from './events';
-import { googleCredentialSchema } from './connections';
+import { authorizationCodeSchema, googleCredentialSchema } from './connections';
+import { importSettingsSchema } from './imports';
 import { saveSchema, patchItemSchema, progressSchema } from './items';
 import { savePreviewSchema } from './save-preview';
 import { homeDraftInputSchema, homePublishSchema } from './home';
@@ -18,6 +19,18 @@ import { contributionSchema, fieldValueSchemas } from './enrichment';
 import { subscribeSchema, subscriptionFiltersSchema } from './subscriptions';
 import { relationshipSchema, relationshipUpdateSchema } from './relationships';
 import { reconciliationSchema } from './reconciliation';
+const importSchema = z.object({
+  id: z.string(),
+  provider: z.enum(['spotify', 'youtube', 'x']),
+  target: z.string(),
+  status: z.enum(['active', 'paused', 'reauthorization_required']),
+  backfill: z.enum(['none', 'pending', 'done']),
+  importedCount: z.number().int(),
+  lastSuccessAt: z.string().nullable(),
+  lastErrorCode: z.string().nullable(),
+  nextPollAt: z.string(),
+  createdAt: z.string(),
+});
 
 type Json = Record<string, unknown>;
 const nullableString = z.string().nullable();
@@ -545,10 +558,21 @@ const schemaSources: Record<string, z.ZodType> = {
   }),
   GoogleCredentialInput: googleCredentialSchema,
   ConnectionResult: z.object({ provider: z.literal('google'), status: z.literal('active') }),
+  AuthorizationCodeInput: authorizationCodeSchema,
+  ConnectionGrantResult: z.object({
+    provider: z.enum(['google', 'spotify', 'x']),
+    status: z.literal('active'),
+    scopes: z.array(z.string()),
+  }),
+  ImportSettingsInput: importSettingsSchema,
+  ImportResult: z.object({ import: importSchema, playlistCreated: z.boolean().optional() }),
+  ImportList: z.object({ imports: z.array(importSchema) }),
+  ImportSyncQueued: z.object({ queued: z.boolean() }),
   ConnectionList: z.object({
     connections: z.array(
       z.object({
-        provider: z.literal('google'),
+        provider: z.enum(['google', 'spotify', 'x']),
+        scopes: z.string().nullable(),
         status: z.enum(['active', 'reauthorization_required']),
         createdAt: z.string(),
         updatedAt: z.string(),
@@ -1269,9 +1293,46 @@ op(
   'ConnectionResult'
 );
 op(
+  'post',
+  `${p}/connections/{provider}/authorization-code`,
+  'Exchange a PKCE authorization code from the app for this owner (google, spotify or x); interactive login required',
+  'AuthorizationCodeInput',
+  'ConnectionGrantResult'
+);
+op(
   'delete',
-  `${p}/connections/google`,
-  'Disconnect Google from this service without revoking other installations',
+  `${p}/connections/{provider}`,
+  'Disconnect a provider from this service without revoking other installations; its import pauses',
+  undefined,
+  undefined,
+  204
+);
+op(
+  'get',
+  `${p}/imports`,
+  'List library imports (Spotify saved episodes, the YouTube Zine playlist, X bookmarks)',
+  undefined,
+  'ImportList'
+);
+op(
+  'put',
+  `${p}/imports/{provider}`,
+  'Start or restart importing saves from spotify, youtube or x into the library at their saved date; interactive login required',
+  'ImportSettingsInput',
+  'ImportResult'
+);
+op(
+  'post',
+  `${p}/imports/{provider}/sync`,
+  'Queue an import poll now',
+  undefined,
+  'ImportSyncQueued',
+  202
+);
+op(
+  'delete',
+  `${p}/imports/{provider}`,
+  'Stop an import; imported items stay in the library',
   undefined,
   undefined,
   204
