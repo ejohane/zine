@@ -57,7 +57,7 @@ final class NextInboxStore {
         if let changeObserver { NotificationCenter.default.removeObserver(changeObserver) }
     }
 
-    var days: [NextInboxFeed.Day] { NextInboxFeed.days(items) }
+    var days: [NextInboxFeed.Day] { NextInboxFeed.days(NextInboxFeed.newestFirst(items)) }
 
     /// The count beside the heading: Home's when it has one, else what is loaded once all is.
     var countLabel: String? {

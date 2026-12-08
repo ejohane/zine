@@ -38,6 +38,16 @@ final class NextInboxFeedTests: XCTestCase {
         XCTAssertEqual(days.map { $0.items.map(\.id) }, [["a", "b"], ["c"], ["d"], ["e"], ["f"]])
     }
 
+    func testRowsAreOrderedByTheTimeTheyShow() throws {
+        let items = try [
+            item("a", ingested: "2026-12-08T11:30:00Z"),
+            item("b", ingested: "2026-12-08T11:26:00Z"),
+            item("c", ingested: nil),
+            item("d", ingested: "2026-12-08T11:30:00Z"),
+        ]
+        XCTAssertEqual(NextInboxFeed.newestFirst(items).map(\.id), ["a", "d", "b", "c"])
+    }
+
     func testAnItemWithNoDateStaysWithTheDayBeforeIt() throws {
         let items = try [item("a", ingested: "2026-12-08T01:00:00Z"), item("b", ingested: nil)]
         let days = NextInboxFeed.days(items, now: now, calendar: calendar)

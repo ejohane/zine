@@ -21,6 +21,19 @@ enum NextInboxFeed {
         return nil
     }
 
+    /// The items by the time each row shows, newest first. The API orders by its own arrival
+    /// stamp with older tie-breaks, which can put a row out of step with its time; items with no
+    /// date keep their place after the one before them.
+    static func newestFirst(_ items: [NextItem]) -> [NextItem] {
+        var last: Date = .distantFuture
+        let keyed = items.enumerated().map { index, item -> (Date, Int, NextItem) in
+            let date = arrival(item) ?? last
+            last = date
+            return (date, index, item)
+        }
+        return keyed.sorted { $0.0 != $1.0 ? $0.0 > $1.0 : $0.1 < $1.1 }.map(\.2)
+    }
+
     /// The items under a heading per calendar day, in the order given (the API's, newest first).
     /// An item with no date joins the day before it, so nothing is dropped or moved.
     static func days(_ items: [NextItem], now: Date = Date(), calendar: Calendar = .current) -> [Day] {

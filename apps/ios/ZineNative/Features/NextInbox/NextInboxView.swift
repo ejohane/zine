@@ -60,7 +60,9 @@ struct NextInboxView<Detail: View>: View {
     // MARK: List
 
     private func list(width: CGFloat, scale: CGFloat, split: Bool) -> some View {
-        let column = split ? width : min(width - 40, 392 * scale + 40)
+        // Full width, inside Home's page margins (Erik, 8 Dec 2026).
+        let margin: CGFloat = width > 900 ? 48 : width > 520 ? 24 : 20
+        let column = split ? width : max(0, width - 2 * margin)
         return ScrollViewReader { reader in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
