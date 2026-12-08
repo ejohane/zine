@@ -269,7 +269,8 @@ private struct NextLibraryPageContent: View {
                 Button {
                     open(shelf)
                 } label: {
-                    NextLibraryPlacePill(shelf: shelf, count: store.countLabel(shelf), height: grid.pillHeight)
+                    NextLibraryPlacePill(
+                        shelf: shelf, count: store.countLabel(shelf), wide: grid.isWide, height: grid.pillHeight)
                 }
                 .buttonStyle(.nextBookmark)
                 .accessibilityIdentifier("library-shelf-\(shelf.rawValue)")
@@ -284,8 +285,16 @@ private struct NextLibraryPageContent: View {
         let cards = recentCards
         VStack(alignment: .leading, spacing: 14) {
             if grid.isWide {
-                NextLibrarySectionHeader(title: "Recently saved") {
+                HStack(alignment: .center, spacing: 16) {
+                    Text("Recently saved")
+                        .font(NextLibraryStyle.sectionTitle)
+                        .foregroundStyle(Ember.ink)
+                        .accessibilityAddTraits(.isHeader)
+                        .fixedSize()
+                    Spacer(minLength: 0)
                     NextLibraryTypeChips(filter: filter, select: select)
+                        .fixedSize(horizontal: true, vertical: false)
+                    if store.savedTotal > cards.count, !cards.isEmpty { seeAll }
                 }
             } else {
                 NextLibrarySectionHeader(title: "Recently saved") { seeAll }
@@ -306,12 +315,6 @@ private struct NextLibraryPageContent: View {
                         NextLibraryArtCard(
                             row: card.row, when: card.when, width: grid.artWidth, client: client, cache: cache)
                     }
-                }
-            }
-            if grid.isWide, store.savedTotal > cards.count, !cards.isEmpty {
-                HStack {
-                    Spacer()
-                    seeAll
                 }
             }
         }
@@ -392,43 +395,67 @@ private struct NextLibraryRecentCard: Identifiable {
     var id: String { row.id }
 }
 
-/// A place as a rounded pill row: accent glyph, title, count and chevron on the bubble colour.
+/// A place as a rounded pill: accent glyph, title and count on the bubble colour. Wide pages put
+/// the count and a chevron at the end of the row; on a phone the count goes under the title, so
+/// two pills side by side keep their whole titles.
 private struct NextLibraryPlacePill: View {
     let shelf: NextLibraryShelf
     let count: String?
+    let wide: Bool
     let height: CGFloat
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: wide ? 12 : 10) {
             Image(systemName: shelf.symbol)
-                .font(.system(size: 19, weight: .regular))
+                .font(.system(size: wide ? 19 : 18, weight: .regular))
                 .foregroundStyle(Ember.accent)
                 .frame(width: 24)
-            Text(shelf.title)
-                .font(.system(size: 17))
-                .foregroundStyle(Ember.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-            Spacer(minLength: 4)
-            if let count {
-                Text(count)
-                    .font(.system(size: 15))
-                    .monospacedDigit()
+            if wide {
+                title
+                Spacer(minLength: 4)
+                countText
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Ember.muted)
-                    .lineLimit(1)
-                    .contentTransition(.numericText())
+            } else {
+                VStack(alignment: .leading, spacing: 1) {
+                    title
+                    countText
+                }
+                Spacer(minLength: 0)
             }
-            Image(systemName: "chevron.right")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Ember.muted)
         }
-        .padding(.leading, 18)
-        .padding(.trailing, 16)
+        .padding(.leading, wide ? 18 : 16)
+        .padding(.trailing, wide ? 16 : 12)
         .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
         .background(Ember.bubble, in: .capsule)
         .contentShape(.capsule)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(count.map { "\(shelf.title), \($0)" } ?? shelf.title)
+    }
+
+    private var title: some View {
+        Text(shelf.title)
+            .font(.system(size: wide ? 17 : 16))
+            .foregroundStyle(Ember.ink)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+    }
+
+    @ViewBuilder
+    private var countText: some View {
+        if let count {
+            Text(count)
+                .font(.system(size: wide ? 15 : 13.5))
+                .monospacedDigit()
+                .foregroundStyle(Ember.muted)
+                .lineLimit(1)
+                .fixedSize()
+                .contentTransition(.numericText())
+        } else if !wide {
+            // Keeps the pill's two lines while the count is on its way.
+            Text(" ").font(.system(size: 13.5))
+        }
     }
 }
 

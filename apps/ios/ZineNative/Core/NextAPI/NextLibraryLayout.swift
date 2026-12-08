@@ -63,7 +63,8 @@ struct NextLibraryGrid: Equatable, Sendable {
     var recentCount: Int { min(NextLibraryPage.recentCount, artColumns * 2) }
     let pillGap: CGFloat = 12
     var artGap: CGFloat { isWide ? 16 : 14 }
-    var pillHeight: CGFloat { isWide ? 52 : 50 }
+    /// Taller on a phone, where the count goes under the title.
+    var pillHeight: CGFloat { isWide ? 52 : 58 }
 
     /// One artwork column's width.
     var artWidth: CGFloat {
