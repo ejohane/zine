@@ -514,6 +514,7 @@ private struct NextLibraryArtCard: View {
         let height = Self.pictureHeight(width)
         NavigationLink {
             NextBookmarkView(itemID: row.id, item: row.item, client: client, cache: cache)
+                .zineTabStackPage()
         } label: {
             VStack(alignment: .leading, spacing: 0) {
                 picture(height: height)

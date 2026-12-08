@@ -132,6 +132,7 @@ struct NextLibraryItemRow: View {
         HStack(alignment: .center, spacing: 0) {
             NavigationLink {
                 NextBookmarkView(itemID: row.id, item: row.item, client: client, cache: cache)
+                    .zineTabStackPage()
             } label: {
                 HStack(alignment: .center, spacing: 16) {
                     NextLibraryThumbnail(row: row, slot: slot)
@@ -400,6 +401,7 @@ struct NextLibraryCollectionCell: View {
         NavigationLink {
             NextLibraryListView(
                 title: tile.name, source: .collection(tile.collection.id), filter: filter, client: client, cache: cache)
+                .zineTabStackPage()
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 NextLibraryMosaic(tile: tile, side: side)

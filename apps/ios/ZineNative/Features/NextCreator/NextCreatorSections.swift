@@ -111,6 +111,7 @@ struct NextCreatorRowView: View {
     private func open<Label: View>(@ViewBuilder _ label: () -> Label) -> some View {
         NavigationLink {
             NextBookmarkView(itemID: row.item.id, item: row.item, client: client, cache: store.itemCache)
+                .zineTabStackPage()
         } label: {
             label().contentShape(.rect)
         }
@@ -510,6 +511,7 @@ struct NextCreatorSearchSheet: View {
                 ForEach(results) { item in
                     NavigationLink {
                         NextBookmarkView(itemID: item.id, item: item, client: client, cache: store.itemCache)
+                            .zineTabStackPage()
                     } label: {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(NextLibraryText.title(item)).lineLimit(2)

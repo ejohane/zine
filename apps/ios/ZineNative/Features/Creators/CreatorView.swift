@@ -422,6 +422,7 @@ struct CreatorView: View {
                             onExternalOpen: onExternalOpen
                         )
                     }
+                    .zineTabStackPage()
                 } label: {
                     creatorContentRow(
                         thumbnailUrl: bookmark.thumbnailUrl,
