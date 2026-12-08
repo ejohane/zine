@@ -415,7 +415,14 @@ struct NextBookmarkMetrics {
     /// (Erik, 8 Dec 2026).
     var twoColumns: Bool { width >= 588 && (height <= 0 || width > height) }
     var isPhone: Bool { width < 588 }
-    var leading: CGFloat { isPhone ? 16 : 24 }
+    /// One column on a wide page (the opened Duo held upright) keeps its words to a centred
+    /// reading width; the cover still runs edge to edge.
+    static let readingWidth: CGFloat = 680
+    var leading: CGFloat {
+        if isPhone { return 16 }
+        if twoColumns { return 24 }
+        return max(24, ((width - Self.readingWidth) / 2).rounded())
+    }
     var trailing: CGFloat { twoColumns && width > 760 ? 48 : leading }
     var columnGap: CGFloat { width <= 760 ? 40 : 56 }
     /// The title token, whose em tracking a post's headline keeps.

@@ -578,7 +578,7 @@ struct NextBookmarkBand: View {
     // MARK: People
 
     private var people: some View {
-        let side: CGFloat = metrics.isPhone ? 96 : 128
+        let side: CGFloat = metrics.twoColumns ? 128 : 96
         return VStack(alignment: .leading, spacing: 16) {
             margined(NextBookmarkHeading(text: page.mentionsHeading))
             carousel(spacing: metrics.isPhone ? 16 : 24, lazy: false) {
