@@ -160,7 +160,28 @@ extension View {
 
     func zinePushedDestinationChrome() -> some View {
         toolbarBackground(.hidden, for: .navigationBar)
+            .zineTabStackPage()
     }
+
+    /// A page pushed on a tab's own stack: the tab bar as that stack asks for its pages
+    /// (`zineTabStackPageTabBar`), hidden so the page covers it as it did when pages were pushed
+    /// over the whole tab view. Unchanged outside such a stack.
+    func zineTabStackPage() -> some View {
+        modifier(ZineTabStackPageModifier())
+    }
+}
+
+private struct ZineTabStackPageModifier: ViewModifier {
+    @Environment(\.zineTabStackPageTabBar) private var tabBar
+
+    func body(content: Content) -> some View {
+        content.toolbarVisibility(tabBar, for: .tabBar)
+    }
+}
+
+extension EnvironmentValues {
+    /// The tab bar's visibility on pages pushed on the current tab's own stack; set on the stack.
+    @Entry var zineTabStackPageTabBar: Visibility = .automatic
 }
 
 

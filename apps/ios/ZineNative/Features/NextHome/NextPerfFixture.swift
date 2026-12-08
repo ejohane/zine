@@ -14,7 +14,8 @@ import UIKit
 /// fixture always had) and `-next-fixture-image-latency-ms <ms>` for every picture (0 by
 /// default). Pictures are JPEGs generated once per size and colour at first use.
 enum NextPerfFixture {
-    static let isActive = ProcessInfo.processInfo.arguments.contains("-next-perf-fixture")
+    /// Settable so in-app tests can serve this account (its "More from" lists among it).
+    nonisolated(unsafe) static var isActive = ProcessInfo.processInfo.arguments.contains("-next-perf-fixture")
 
     static let apiLatency: Double = milliseconds("-next-fixture-latency-ms") ?? 300
     static let imageLatency: Double = milliseconds("-next-fixture-image-latency-ms") ?? 0

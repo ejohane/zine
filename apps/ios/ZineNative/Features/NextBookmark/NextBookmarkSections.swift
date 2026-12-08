@@ -108,6 +108,7 @@ struct NextBookmarkSiblingRow: View {
         HStack(alignment: .center, spacing: 14) {
             NavigationLink {
                 NextBookmarkView(itemID: sibling.id, item: sibling, client: client, cache: store.itemCache)
+                    .zineTabStackPage()
             } label: {
                 HStack(alignment: .center, spacing: 14) {
                     if let picture {
@@ -165,6 +166,7 @@ struct NextBookmarkEpisodeRow: View {
         VStack(alignment: .leading, spacing: 10) {
             NavigationLink {
                 NextBookmarkView(itemID: sibling.id, item: sibling, client: client, cache: store.itemCache)
+                    .zineTabStackPage()
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     if !row.when.isEmpty {
@@ -643,6 +645,7 @@ struct NextBookmarkBand: View {
         return VStack(alignment: .leading, spacing: 8) {
             NavigationLink {
                 NextBookmarkView(itemID: sibling.id, item: sibling, client: client, cache: store.itemCache)
+                    .zineTabStackPage()
             } label: {
                 VStack(alignment: .leading, spacing: 8) {
                     if row.kind != .post {

@@ -1139,7 +1139,7 @@ struct BookmarkDetailView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("View \(content.creator)")
             } else {
-                NavigationLink { creatorDestination } label: {
+                NavigationLink { creatorDestination.zineTabStackPage() } label: {
                     creatorRowLabel(showsDisclosure: true)
                 }
                 .buttonStyle(.plain)

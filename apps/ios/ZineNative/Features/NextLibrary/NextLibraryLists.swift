@@ -28,6 +28,7 @@ private struct NextLibraryPushedPage<Content: View>: View {
         .background(Ember.canvas.ignoresSafeArea())
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.large)
+        .zineTabStackPage()
         .toolbarVisibility(.visible, for: .navigationBar)
         .zinePushedDestinationChrome()
     }
@@ -256,6 +257,7 @@ struct NextLibraryTagsView: View {
                     NavigationLink {
                         NextLibraryListView(
                             title: tag.name, source: .tag(tag.name), filter: filter, client: client, cache: cache)
+                            .zineTabStackPage()
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: "number")
