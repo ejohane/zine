@@ -116,6 +116,12 @@ extension NextAPIClient {
         try await get("/v1/collections", query: [URLQueryItem(name: "limit", value: String(limit))])
     }
 
+    /// `POST /v1/collections`: a new, empty collection.
+    func createCollection(name: String) async throws -> NextCollection {
+        struct Body: Encodable, Sendable { var name: String }
+        return try await send("POST", "/v1/collections", body: Body(name: name))
+    }
+
     /// `GET /v1/collections/{id}/items`: members in order.
     func collectionItems(id: String, limit: Int = 100, cursor: String? = nil) async throws -> NextOrderedItems {
         var query = [URLQueryItem(name: "limit", value: String(limit))]
