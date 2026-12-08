@@ -174,6 +174,10 @@ struct AuthenticatedAppView: View {
     /// New Home's own stack inside the Home tab. On an opened Duo the bookmark page is pushed
     /// here, so the tab bar stays beside it and the system places its back button and items.
     @State private var nextHomePath = NavigationPath()
+    /// New Library's own stack inside the Library tab.
+    @State private var nextLibraryPath = NavigationPath()
+    /// The Search tab's own stack with new Home on; the older Home's Search shares the shell's.
+    @State private var searchPath = NavigationPath()
 
     init(configuration: AppConfiguration, pendingBookmarkLink: Binding<BookmarkLinkRequest?> = .constant(nil), userID: String, userCreatedAt: Date, userEmail: String?, initialSession: AuthenticatedAppSession? = nil, pendingWidgetURL: Binding<URL?> = .constant(nil)) {
         self.configuration = configuration
@@ -242,18 +246,9 @@ struct AuthenticatedAppView: View {
         selectedTab == .library || selectedTab == .search
     }
 
-    /// The Home tab shows new Home. The shell's bar is hidden over it: its filter row sits right
-    /// under the status bar with Settings at its end, and a page on Home's own stack has the inner
-    /// bar (Settings, the bookmark page).
+    /// The Home tab shows new Home.
     private var showsNextHome: Bool {
         selectedTab == .home && usesNextHome
-    }
-
-    /// The Library tab shows the Library page on the new API, under the same preference as new
-    /// Home. Like new Home it draws its own top row and keeps its own stack, so the shell's bar is
-    /// hidden over it.
-    private var showsNextLibrary: Bool {
-        selectedTab == .library && usesNextHome
     }
 
     /// Waits a moment while new Home is on screen, so legacy work starts after new Home's own
@@ -312,152 +307,7 @@ struct AuthenticatedAppView: View {
     }
 
     private var tabStack: some View {
-        NavigationStack(path: $navigationPath) {
-            TabView(selection: tabSelection) {
-                Tab("Home", systemImage: "house", value: AppTab.home) {
-                    if usesNextHome {
-                        nextHome
-                    } else {
-                    HomeView(
-                        client: client,
-                        store: homeStore,
-                        density: .compact,
-                        onContentChanged: markBookmarkContentChanged,
-                        onExternalOpen: handleExternalOpen,
-                        onHomeItemExternalOpen: handleHomeItemExternalOpen,
-                        tabReselection: homeTabReselection,
-                        transitionNamespace: navigationTransition,
-                        registersNavigationDestinations: false,
-                        titleCollapseState: homeTitleCollapseState
-                    )
-                    .tint(ZineTheme.brandAccent)
-                    }
-                }
-
-                Tab("Library", systemImage: "books.vertical", value: AppTab.library) {
-                    if usesNextHome {
-                        nextLibrary
-                    } else {
-                    libraryBrowser {
-                        LibraryView(
-                            client: client,
-                            cache: libraryCache,
-                            refreshRevision: libraryRevision,
-                            onContentChanged: markHomeChanged,
-                            onExternalOpen: handleExternalOpen,
-                            tabReselection: libraryTabReselection,
-                            transitionNamespace: navigationTransition,
-                            titleCollapseState: libraryTitleCollapseState
-                        )
-                    }
-                    .tint(ZineTheme.brandAccent)
-                    }
-                }
-
-                Tab(value: AppTab.search) {
-                    libraryBrowser {
-                        LibraryView(
-                            client: client,
-                            cache: libraryCache,
-                            searchText: $search,
-                            searchHistoryKey: "zine.search.history.\(userID)",
-                            refreshRevision: libraryRevision,
-                            onContentChanged: markHomeChanged,
-                            onExternalOpen: handleExternalOpen,
-                            tabReselection: searchTabReselection,
-                            transitionNamespace: navigationTransition,
-                            titleCollapseState: searchTitleCollapseState
-                        )
-                    }
-                    .tint(ZineTheme.brandAccent)
-                } label: {
-                    Label {
-                        Text("Search")
-                    } icon: {
-                        Image(uiImage: UIImage(
-                            systemName: "magnifyingglass",
-                            withConfiguration: UIImage.SymbolConfiguration(weight: .medium)
-                        )!)
-                        .renderingMode(.template)
-                    }
-                }
-
-                Tab("Inbox", systemImage: "tray", value: AppTab.inbox) {
-                    HomeSectionListView(
-                        route: .inbox,
-                        client: client,
-                        inboxCache: inboxCache,
-                        initialItems: homeStore.inboxPreviewItems,
-                        onContentChanged: markBookmarkContentChanged,
-                        onExternalOpen: handleExternalOpen,
-                        tabReselection: inboxTabReselection,
-                        title: "Inbox",
-                        background: ZineTheme.canvas,
-                        refreshRevision: libraryRevision,
-                        titleCollapseState: inboxTitleCollapseState
-                    )
-                    .tint(ZineTheme.brandAccent)
-                }
-            }
-            .zineTabShellChrome()
-            .navigationTitle(selectedRootTitle)
-            .navigationBarTitleDisplayMode(.inline)
-            // New Home draws its own top row, and a page in its own stack has the inner bar; the
-            // shell's empty bar would sit above either. One visibility, set in one place, so no
-            // other modifier's `.visible` can compete with it.
-            .zineRootNavigationChrome(
-                compactTitle: usesLibraryBrowser ? nil : selectedCompactRootTitle?.title,
-                collapseProgress: selectedCompactRootTitle?.progress ?? 0,
-                collapseState: selectedTitleCollapseState,
-                barVisibility: isReaderImmersive || showsNextHome || showsNextLibrary ? .hidden : .visible
-            )
-            .onChange(of: isReaderImmersive) { _, immersive in
-                if immersive {
-                    libraryVisibilityBeforeReading = libraryVisibility
-                    libraryVisibility = .detailOnly
-                } else {
-                    libraryVisibility = libraryVisibilityBeforeReading
-                }
-            }
-            .toolbar {
-                if selectedTab == .library && navigationPath.isEmpty && !isReaderImmersive
-                    && libraryColumn == .sidebar && libraryVisibility != .detailOnly {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            isShowingAddBookmark = true
-                        } label: {
-                            Image(systemName: "plus")
-                                .font(.system(size: 20, weight: .medium))
-                                .foregroundStyle(ZineTheme.primaryText)
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("Add bookmark")
-                        .accessibilityIdentifier("library-add-bookmark")
-                    }
-                }
-                // New Home has its own Settings button at the end of its filter row.
-                if selectedTab == .home && navigationPath.isEmpty && !usesNextHome {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            ActionRowHaptics.play()
-                            openSettings()
-                        } label: {
-                            Image(systemName: "gearshape")
-                                .font(.system(size: 20, weight: .medium))
-                                .foregroundStyle(ZineTheme.primaryText)
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("Settings")
-                        .accessibilityIdentifier("home-settings-button")
-                    }
-                }
-            }
-            .environment(\.zineTabNavigationActions, tabNavigationActions)
-            // The shell's path: other tabs, old Home. New Home's stack declares its own.
-            .transform { shellDestinations($0) }
-        }
+        shellStack
         .environment(\.nativeCommandSession, commandSession)
         .sheet(isPresented: $isShowingAddBookmark) {
             AddBookmarkSheet(
@@ -476,9 +326,9 @@ struct AuthenticatedAppView: View {
                 let bookmark = try await client.getBookmark(id: request.bookmarkID)
                 try Task.checkCancellation()
                 guard pendingBookmarkLink?.id == request.id else { return }
-                navigationPath = NavigationPath()
                 selectedTab = .library
-                navigationPath.append(bookmark)
+                resetStack(.library)
+                push(bookmark)
                 pendingBookmarkLink = nil
             } catch {
                 guard !Task.isCancelled, pendingBookmarkLink?.id == request.id else { return }
@@ -492,8 +342,8 @@ struct AuthenticatedAppView: View {
             commandSession.queryLibrary = { query in
                 let target: AppTab = query.search.isEmpty ? .library : .search
                 let route = query.search.isEmpty ? "library" : "search"
-                navigationPath = NavigationPath()
                 selectedTab = target
+                resetStack(target)
                 for _ in 0..<100 {
                     if commandSession.route == route, let apply = commandSession.applyLibraryQuery {
                         await apply(query)
@@ -515,9 +365,15 @@ struct AuthenticatedAppView: View {
                 openBookmark: openNextBookmark,
                 back: {
                     if !nextHomePath.isEmpty { nextHomePath.removeLast() }
+                    else if !nextLibraryPath.isEmpty { nextLibraryPath.removeLast() }
+                    else if !searchPath.isEmpty { searchPath.removeLast() }
                     else if !navigationPath.isEmpty { navigationPath.removeLast() }
                 },
-                pathCounts: { (navigationPath.count, nextHomePath.count) })
+                pathCounts: { (navigationPath.count, nextHomePath.count, nextLibraryPath.count) },
+                selectTab: { name in
+                    let tabs: [String: AppTab] = ["home": .home, "library": .library, "search": .search, "inbox": .inbox]
+                    if let tab = tabs[name] { tabSelection.wrappedValue = tab }
+                })
             #endif
             #if DEBUG && targetEnvironment(simulator)
             if let bridge = SimulatorCommandBridge(session: commandSession) { await bridge.run() }
@@ -603,6 +459,8 @@ struct AuthenticatedAppView: View {
             // Settings opened from new Home: its pages move to the shell's path, so Settings stays.
             if !usesNextHome && !nextHomePath.isEmpty { navigationPath = nextHomePath }
             nextHomePath = NavigationPath()
+            nextLibraryPath = NavigationPath()
+            searchPath = NavigationPath()
             // Turned on in Settings: SwiftUI drops the shell's pushed pages when Home's own stack
             // appears under them and shows new Home. Keep the path the same, or the next push
             // (the gear) would stack a second Settings on a page no longer shown.
@@ -626,6 +484,199 @@ struct AuthenticatedAppView: View {
         }
     }
 
+    /// With new Home on, the tab view is the root and every tab has its own stack (Home's,
+    /// Library's, and one each for Search and Inbox). A stack nested in a tab of a stack that holds
+    /// the tab view shares that stack's one navigation controller: with new Home's and new
+    /// Library's stacks both nested, the system's Back wrote to whichever had appeared last, so
+    /// after a visit to Library, Back from a Home page left it in Home's path and it reappeared
+    /// under the next page. The older Home keeps the shell's stack around the tab view.
+    @ViewBuilder
+    private var shellStack: some View {
+        if usesNextHome {
+            tabs
+                .environment(\.zineTabNavigationActions, tabNavigationActions)
+        } else {
+            NavigationStack(path: $navigationPath) {
+                tabs
+                    .navigationTitle(selectedRootTitle)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .zineRootNavigationChrome(
+                        compactTitle: usesLibraryBrowser ? nil : selectedCompactRootTitle?.title,
+                        collapseProgress: selectedCompactRootTitle?.progress ?? 0,
+                        collapseState: selectedTitleCollapseState,
+                        barVisibility: isReaderImmersive ? .hidden : .visible
+                    )
+                    .toolbar { legacyShellToolbar }
+                    .environment(\.zineTabNavigationActions, tabNavigationActions)
+                    .transform { shellDestinations($0) }
+            }
+        }
+    }
+
+    /// A tab's own stack with new Home on (see `shellStack`): the root keeps the bar the shell's
+    /// stack gave it, and every pushed page is declared. The older Home's tabs share the shell's.
+    @ViewBuilder
+    private func tabRoot<Content: View>(
+        path: Binding<NavigationPath>, compactTitle: String?, collapseState: ListTitleCollapseState,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        if usesNextHome {
+            NavigationStack(path: path) {
+                content()
+                    .navigationTitle("")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .zineRootNavigationChrome(
+                        compactTitle: compactTitle, collapseProgress: 0, collapseState: collapseState,
+                        barVisibility: isReaderImmersive ? .hidden : .visible
+                    )
+                    .transform { shellDestinations($0) }
+            }
+            .environment(\.zineTabStackPageTabBar, .hidden)
+        } else {
+            content()
+        }
+    }
+
+    private var tabs: some View {
+        TabView(selection: tabSelection) {
+            Tab("Home", systemImage: "house", value: AppTab.home) {
+                if usesNextHome {
+                    nextHome
+                } else {
+                HomeView(
+                    client: client,
+                    store: homeStore,
+                    density: .compact,
+                    onContentChanged: markBookmarkContentChanged,
+                    onExternalOpen: handleExternalOpen,
+                    onHomeItemExternalOpen: handleHomeItemExternalOpen,
+                    tabReselection: homeTabReselection,
+                    transitionNamespace: navigationTransition,
+                    registersNavigationDestinations: false,
+                    titleCollapseState: homeTitleCollapseState
+                )
+                .tint(ZineTheme.brandAccent)
+                }
+            }
+
+            Tab("Library", systemImage: "books.vertical", value: AppTab.library) {
+                if usesNextHome {
+                    nextLibrary
+                } else {
+                libraryBrowser {
+                    LibraryView(
+                        client: client,
+                        cache: libraryCache,
+                        refreshRevision: libraryRevision,
+                        onContentChanged: markHomeChanged,
+                        onExternalOpen: handleExternalOpen,
+                        tabReselection: libraryTabReselection,
+                        transitionNamespace: navigationTransition,
+                        titleCollapseState: libraryTitleCollapseState
+                    )
+                }
+                .tint(ZineTheme.brandAccent)
+                }
+            }
+
+            Tab(value: AppTab.search) {
+                tabRoot(path: $searchPath, compactTitle: nil, collapseState: searchTitleCollapseState) {
+                libraryBrowser {
+                    LibraryView(
+                        client: client,
+                        cache: libraryCache,
+                        searchText: $search,
+                        searchHistoryKey: "zine.search.history.\(userID)",
+                        refreshRevision: libraryRevision,
+                        onContentChanged: markHomeChanged,
+                        onExternalOpen: handleExternalOpen,
+                        tabReselection: searchTabReselection,
+                        transitionNamespace: navigationTransition,
+                        titleCollapseState: searchTitleCollapseState
+                    )
+                }
+                .tint(ZineTheme.brandAccent)
+                }
+            } label: {
+                Label {
+                    Text("Search")
+                } icon: {
+                    Image(uiImage: UIImage(
+                        systemName: "magnifyingglass",
+                        withConfiguration: UIImage.SymbolConfiguration(weight: .medium)
+                    )!)
+                    .renderingMode(.template)
+                }
+            }
+
+            Tab("Inbox", systemImage: "tray", value: AppTab.inbox) {
+                tabRoot(path: $navigationPath, compactTitle: "Inbox", collapseState: inboxTitleCollapseState) {
+                HomeSectionListView(
+                    route: .inbox,
+                    client: client,
+                    inboxCache: inboxCache,
+                    initialItems: homeStore.inboxPreviewItems,
+                    onContentChanged: markBookmarkContentChanged,
+                    onExternalOpen: handleExternalOpen,
+                    tabReselection: inboxTabReselection,
+                    title: "Inbox",
+                    background: ZineTheme.canvas,
+                    refreshRevision: libraryRevision,
+                    titleCollapseState: inboxTitleCollapseState
+                )
+                .tint(ZineTheme.brandAccent)
+                }
+            }
+        }
+        .zineTabShellChrome()
+        .onChange(of: isReaderImmersive) { _, immersive in
+            if immersive {
+                libraryVisibilityBeforeReading = libraryVisibility
+                libraryVisibility = .detailOnly
+            } else {
+                libraryVisibility = libraryVisibilityBeforeReading
+            }
+        }
+    }
+
+    /// The older Home's shell bar items: Add bookmark over Library and Settings over Home.
+    @ToolbarContentBuilder
+    private var legacyShellToolbar: some ToolbarContent {
+        if selectedTab == .library && navigationPath.isEmpty && !isReaderImmersive
+            && libraryColumn == .sidebar && libraryVisibility != .detailOnly {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    isShowingAddBookmark = true
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 20, weight: .medium))
+                        .foregroundStyle(ZineTheme.primaryText)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Add bookmark")
+                .accessibilityIdentifier("library-add-bookmark")
+            }
+        }
+        // New Home has its own Settings button at the end of its filter row.
+        if selectedTab == .home && navigationPath.isEmpty && !usesNextHome {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    ActionRowHaptics.play()
+                    openSettings()
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 20, weight: .medium))
+                        .foregroundStyle(ZineTheme.primaryText)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Settings")
+                .accessibilityIdentifier("home-settings-button")
+            }
+        }
+    }
+
     private var tabSelection: Binding<AppTab> {
         Binding(
             get: { selectedTab },
@@ -644,8 +695,7 @@ struct AuthenticatedAppView: View {
 
     /// Home on the new API, in its own stack inside the tab (as Library keeps its detail stack).
     /// Everything opened from it (the bookmark page, Settings from the round button at the end of
-    /// its filter row, their sub-pages) is pushed on this stack's path, the one the system's Back
-    /// writes to (see `push`). A card zooms into the bookmark page, full screen over the tab bar
+    /// its filter row, their sub-pages) is pushed on this stack's path (see `push`). A card zooms into the bookmark page, full screen over the tab bar
     /// on a phone and beside it on an opened Duo. Both bars are hidden over Home's cards.
     private var nextHome: some View {
         NavigationStack(path: $nextHomePath) {
@@ -659,20 +709,23 @@ struct AuthenticatedAppView: View {
             .toolbarVisibility(.hidden, for: .navigationBar)
             .transform { shellDestinations($0) }
         }
+        // Its pages cover the tab bar on a phone and sit beside it on an opened Duo.
+        .environment(\.zineTabStackPageTabBar, pushesBookmarkOnHomeStack ? .automatic : .hidden)
     }
 
     /// The Library page on the new API, in its own stack inside the tab (as new Home). Creator
     /// pages, shelves and bookmark pages opened from it are pushed on this stack.
     private var nextLibrary: some View {
-        NavigationStack {
+        NavigationStack(path: $nextLibraryPath) {
             NextLibraryView(client: nextClient, cache: nextItemCache)
                 .toolbarVisibility(.hidden, for: .navigationBar)
                 .transform { shellDestinations($0) }
         }
+        .environment(\.zineTabStackPageTabBar, .hidden)
     }
 
-    /// Every pushed page. Declared on the tab view for the shell's path and again inside new Home's
-    /// own stack for its path: a stack nested in the Home tab hides the tab view's declarations.
+    /// Every pushed page. Declared on the tab view for the shell's path (the older Home) and inside
+    /// each tab's own stack with new Home on.
     private func shellDestinations<Content: View>(_ content: Content) -> some View {
         content
             .navigationDestination(for: SettingsEntryRoute.self) { _ in
@@ -750,16 +803,32 @@ struct AuthenticatedAppView: View {
         push(SettingsEntryRoute.root)
     }
 
-    /// Every push goes on exactly one path. While new Home shows, SwiftUI backs the shell's stack
-    /// and Home's own with one navigation controller and writes the system's Back only to Home's
-    /// path: a page appended to the shell's path stayed in it after Back, and reappeared under the
-    /// next page pushed (Back from bookmark B showed bookmark A). So pages pushed over new Home go
-    /// on Home's path, where Back removes them; everywhere else on the shell's.
+    /// Every push goes on exactly one path: the shown tab's own with new Home on (see
+    /// `shellStack`), where the system's Back removes it; the shell's with the older Home.
     private func push<Value: Hashable>(_ value: Value) {
-        if showsNextHome {
-            nextHomePath.append(value)
-        } else {
+        guard usesNextHome else {
             navigationPath.append(value)
+            return
+        }
+        switch selectedTab {
+        case .home: nextHomePath.append(value)
+        case .library: nextLibraryPath.append(value)
+        case .search: searchPath.append(value)
+        case .inbox: navigationPath.append(value)
+        }
+    }
+
+    /// Empties a tab's own stack (with new Home on; the shell's otherwise).
+    private func resetStack(_ tab: AppTab) {
+        guard usesNextHome else {
+            navigationPath = NavigationPath()
+            return
+        }
+        switch tab {
+        case .home: nextHomePath = NavigationPath()
+        case .library: nextLibraryPath = NavigationPath()
+        case .search: searchPath = NavigationPath()
+        case .inbox: navigationPath = NavigationPath()
         }
     }
 
@@ -767,9 +836,8 @@ struct AuthenticatedAppView: View {
         NextBookmarkView(
             itemID: route.id, item: route.item, isPreview: route.isPreview, client: nextClient, cache: nextItemCache)
             .modifier(NextBookmarkZoom(sourceID: route.sourceID, namespace: navigationTransition))
+            // Full screen over the tab bar on a phone; beside it on an opened Duo (see `nextHome`).
             .zinePushedDestinationChrome()
-            // Full screen over the tab bar on a phone; beside it on an opened Duo.
-            .toolbarVisibility(pushesBookmarkOnHomeStack ? .automatic : .hidden, for: .tabBar)
     }
 
     /// An opened Duo keeps the tab bar beside the bookmark page. Fixtures can force it on an iPhone.
@@ -854,11 +922,23 @@ struct AuthenticatedAppView: View {
                 homeTabReselection += 1
             }
         case .inbox:
-            inboxTabReselection += 1
+            if usesNextHome && !navigationPath.isEmpty {
+                navigationPath = NavigationPath()
+            } else {
+                inboxTabReselection += 1
+            }
         case .library:
-            libraryTabReselection += 1
+            if usesNextHome && !nextLibraryPath.isEmpty {
+                nextLibraryPath = NavigationPath()
+            } else {
+                libraryTabReselection += 1
+            }
         case .search:
-            searchTabReselection += 1
+            if usesNextHome && !searchPath.isEmpty {
+                searchPath = NavigationPath()
+            } else {
+                searchTabReselection += 1
+            }
         }
     }
 
@@ -958,8 +1038,8 @@ struct AuthenticatedAppView: View {
             guard let id else { throw CommandError("bookmark_id_required") }
             let bookmark = try await client.getBookmark(id: id)
             commandSession.openReader = nil
-            navigationPath = NavigationPath()
-            navigationPath.append(bookmark)
+            resetStack(selectedTab)
+            push(bookmark)
             for _ in 0..<100 {
                 if commandSession.bookmarkID == id, commandSession.openReader != nil { return }
                 try await Task.sleep(for: .milliseconds(20))

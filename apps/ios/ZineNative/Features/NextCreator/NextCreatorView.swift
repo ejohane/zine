@@ -223,6 +223,7 @@ struct NextCreatorLink<Label: View>: View {
         if let client = client ?? environmentClient {
             NavigationLink {
                 NextCreatorView(name: name, seed: seed, imageURL: imageURL, client: client, cache: cache)
+                    .zineTabStackPage()
             } label: {
                 label()
             }

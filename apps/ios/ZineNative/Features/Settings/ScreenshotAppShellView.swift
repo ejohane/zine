@@ -93,18 +93,21 @@ struct ScreenshotAppShellView: View {
 /// Steps the shell from launch arguments; does nothing outside the fixture.
 enum AppShellFixtureDriver {
     @MainActor private static var started = false
-    @MainActor private static var pathCounts: () -> (shell: Int, home: Int) = { (-1, -1) }
+    @MainActor private static var pathCounts: () -> (shell: Int, home: Int, library: Int) = { (-1, -1, -1) }
     /// The latest shell's Settings gear action, for in-app tests that host the shell.
     @MainActor private(set) static var openSettings: (() -> Void)?
     /// The latest shell's card action, as a tap on a new Home card calls it.
     @MainActor private(set) static var openBookmark: ((NextCardItem, NextCardSourceID) -> Void)?
     /// The latest shell's action for a Settings row (Appearance, Sources).
     @MainActor private(set) static var openSettingsPage: ((SettingsRoute) -> Void)?
+    /// The latest shell's tab bar action by tab name (home, library, search, inbox), as a tap on
+    /// the tab calls it, reselection included.
+    @MainActor private(set) static var selectTab: ((String) -> Void)?
     /// Pushes the bookmark page as an opened Duo does, on new Home's own stack.
     @MainActor static var forcesVerticalFold = ProcessInfo.processInfo.arguments.contains("-shell-vertical-fold")
 
     /// The shell's path and new Home's, as the latest shell holds them.
-    @MainActor static var paths: (shell: Int, home: Int) { pathCounts() }
+    @MainActor static var paths: (shell: Int, home: Int, library: Int) { pathCounts() }
 
     static func value(_ name: String) -> String? {
         let arguments = ProcessInfo.processInfo.arguments
@@ -114,8 +117,10 @@ enum AppShellFixtureDriver {
     @MainActor
     static func run(openSettings: @escaping () -> Void, openSettingsPage: ((SettingsRoute) -> Void)?,
                     openBookmark: @escaping (NextCardItem, NextCardSourceID) -> Void, back: () -> Void,
-                    pathCounts: @escaping () -> (shell: Int, home: Int)) async {
+                    pathCounts: @escaping () -> (shell: Int, home: Int, library: Int),
+                    selectTab: ((String) -> Void)? = nil) async {
         self.openSettings = openSettings
+        self.selectTab = selectTab
         self.openBookmark = openBookmark
         self.openSettingsPage = openSettingsPage
         self.pathCounts = pathCounts
@@ -209,7 +214,7 @@ enum AppShellFixtureDriver {
     @MainActor
     static func logBars(_ label: String) {
         let paths = pathCounts()
-        NSLog("AppShellFixtureDriver: \(label): shell path count=\(paths.shell) home path count=\(paths.home) depths=\(navigationDepths())")
+        NSLog("AppShellFixtureDriver: \(label): shell path count=\(paths.shell) home path count=\(paths.home) library path count=\(paths.library) depths=\(navigationDepths())")
         for navigation in navigationControllers() {
             let bar = navigation.navigationBar
             NSLog("AppShellFixtureDriver: \(label): nav depth=\(navigation.viewControllers.count) hidden=\(navigation.isNavigationBarHidden) barHidden=\(bar.isHidden) frame=\(bar.frame) title=\(bar.topItem?.title ?? "nil") back=\(bar.backItem != nil)")

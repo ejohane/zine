@@ -443,6 +443,7 @@ private struct NextLibraryPageContent: View {
                         NavigationLink {
                             NextLibraryListView(
                                 title: tag.name, source: .tag(tag.name), filter: filter, client: client, cache: cache)
+                                .zineTabStackPage()
                         } label: {
                             NextLibraryChip(text: tag.name)
                         }
