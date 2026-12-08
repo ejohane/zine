@@ -3,8 +3,8 @@ import UIKit
 
 private typealias Ember = ZineNextTokens.Colors
 
-// The Library page's pieces: shelf rows, item rows with type-shaped thumbnails, the row menu,
-// creator avatars, collection mosaics, Continue cards and tag chips. Neutral colours throughout
+// The Library's shared pieces: item rows with type-shaped thumbnails, the row menu, creator
+// avatars and collection mosaics. Neutral colours throughout
 // (Home's canvas); rules and thumbnails reuse the bookmark page's with its neutral palette.
 
 enum NextLibraryStyle {
@@ -51,49 +51,6 @@ struct NextLibrarySeeAllLabel: View {
         .foregroundStyle(Ember.muted)
         .frame(minHeight: 44)
         .contentShape(.rect)
-    }
-}
-
-// MARK: Shelves
-
-/// A shelf: accent glyph, title, count and chevron, on a faint rule that starts at the title.
-struct NextLibraryShelfRow: View {
-    let shelf: NextLibraryShelf
-    let count: String?
-    var showsRule = true
-
-    var body: some View {
-        HStack(spacing: 0) {
-            Image(systemName: shelf.symbol)
-                .font(.system(size: 21, weight: .regular))
-                .foregroundStyle(Ember.accent)
-                .frame(width: 30, alignment: .center)
-                .padding(.trailing, 16)
-            HStack(spacing: 10) {
-                Text(shelf.title)
-                    .font(.system(size: 18))
-                    .foregroundStyle(Ember.ink)
-                Spacer(minLength: 8)
-                if let count {
-                    Text(count)
-                        .font(.system(size: 17))
-                        .monospacedDigit()
-                        .foregroundStyle(Ember.muted)
-                        .contentTransition(.numericText())
-                }
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Ember.muted)
-            }
-            .frame(maxHeight: .infinity)
-            .overlay(alignment: .bottom) {
-                if showsRule { NextBookmarkRule(palette: NextLibraryStyle.palette) }
-            }
-        }
-        .frame(height: 54)
-        .contentShape(.rect)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(count.map { "\(shelf.title), \($0)" } ?? shelf.title)
     }
 }
 
@@ -213,19 +170,6 @@ struct NextLibraryItemRow: View {
             }
         }
         .accessibilityElement(children: .contain)
-    }
-}
-
-/// A day heading inside "Recently saved".
-struct NextLibraryGroupTitle: View {
-    let title: String
-
-    var body: some View {
-        Text(title)
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(Ember.muted)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -474,86 +418,5 @@ struct NextLibraryCollectionCell: View {
         }
         .buttonStyle(.nextBookmark)
         .accessibilityElement(children: .combine)
-    }
-}
-
-// MARK: Continue
-
-/// A started item to pick up: its picture with the progress bar, title and creator.
-struct NextLibraryContinueCard: View {
-    let item: NextItem
-    let width: CGFloat
-    let client: NextAPIClient
-    let cache: NextItemCache?
-
-    var body: some View {
-        let row = NextLibraryRow(item: item)
-        let height = (width * 9 / 16).rounded()
-        NavigationLink {
-            NextBookmarkView(itemID: item.id, item: item, client: client, cache: cache)
-        } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                Group {
-                    if let url = NextBookmarkView.https(row.picture), row.shape != .avatarTile {
-                        CachedRemoteImage(url: url, targetSize: CGSize(width: width, height: height)) { Ember.bubble }
-                    } else {
-                        ZStack {
-                            Ember.bubble
-                            NextLibraryCreatorAvatar(
-                                name: item.creatorName ?? row.title, imageURL: row.picture, round: true, size: 40)
-                        }
-                    }
-                }
-                .frame(width: width, height: height)
-                .clipShape(.rect(cornerRadius: 10))
-                .overlay(alignment: .bottom) {
-                    if let fraction = row.progress {
-                        NextLibraryProgressBar(fraction: fraction).padding(.horizontal, 10).padding(.bottom, 9)
-                    }
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(row.title)
-                        .font(.system(size: 16))
-                        .foregroundStyle(Ember.ink)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let creator = row.creator {
-                        Text(creator)
-                            .font(.system(size: 14))
-                            .foregroundStyle(Ember.muted)
-                            .lineLimit(1)
-                    }
-                }
-            }
-            .frame(width: width, alignment: .leading)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.nextBookmark)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-// MARK: Tags
-
-/// A tag chip; the "All 31" chip is outlined.
-struct NextLibraryChip: View {
-    let text: String
-    var outlined = false
-
-    var body: some View {
-        Text(text)
-            .font(.system(size: 15, weight: .medium))
-            .foregroundStyle(Ember.ink)
-            .padding(.horizontal, 16)
-            .frame(height: 38)
-            .background {
-                if outlined {
-                    Capsule().strokeBorder(Ember.outline, lineWidth: 1)
-                } else {
-                    Capsule().fill(Ember.bubble)
-                }
-            }
-            .contentShape(.capsule)
     }
 }

@@ -451,13 +451,13 @@ struct NextHomePillStyle: ButtonStyle {
     }
 }
 
-/// Reports the frame (in window coordinates) of the tab bar Home sits in, so a Duo can put
+/// Reports the frame (in window coordinates) of the tab bar Home (or Library) sits in, so a Duo can put
 /// Settings in the side strip with it. SwiftUI's `TabView` places its bar in the Duo's side strip
 /// itself and says nothing about where; UIKit's tab bar controller behind it does. There the
 /// `UITabBar` spans the whole strip, top to bottom, and the capsule is drawn elsewhere in the
 /// window over it, so the capsule's frame is reported instead. Read on layout only (a turn, a fold, the strip
 /// appearing), never while scrolling; nil without a visible tab bar.
-private struct NextHomeTabBarReader: UIViewRepresentable {
+struct NextHomeTabBarReader: UIViewRepresentable {
     @Binding var frame: CGRect?
 
     func makeUIView(context: Context) -> Probe {

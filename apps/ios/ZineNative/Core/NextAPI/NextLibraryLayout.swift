@@ -46,6 +46,32 @@ struct NextLibraryColumns: Equatable, Sendable {
     }
 }
 
+/// The Library page's grids for a page width (Erik, 8 Dec 2026, "Shelves and artwork"): the places
+/// as pill rows, three across when the page is wide (a Duo or a phone on its side) and two
+/// otherwise; "Recently saved" as artwork, four, three or two across, two rows of it; Collections
+/// in the artwork's columns. Like the reference apps the page is one column, whatever the fold.
+struct NextLibraryGrid: Equatable, Sendable {
+    var width: CGFloat
+
+    var margin: CGFloat { NextHomeLayout(pageWidth: width).margin }
+    var content: CGFloat { max(0, width - 2 * margin) }
+    /// Wide enough for three pills, and for the type filter beside "Recently saved".
+    var isWide: Bool { content >= 640 }
+    var pillColumns: Int { isWide ? 3 : 2 }
+    var artColumns: Int { isWide ? 4 : content >= 500 ? 3 : 2 }
+    /// Two rows of artwork, at most the page's "Recently saved" count.
+    var recentCount: Int { min(NextLibraryPage.recentCount, artColumns * 2) }
+    let pillGap: CGFloat = 12
+    var artGap: CGFloat { isWide ? 16 : 14 }
+    var pillHeight: CGFloat { isWide ? 52 : 50 }
+
+    /// One artwork column's width.
+    var artWidth: CGFloat {
+        let columns = CGFloat(artColumns)
+        return max(0, ((content - artGap * (columns - 1)) / columns).rounded(.down))
+    }
+}
+
 /// Words and shapes of the Creators rail and list.
 enum NextLibraryCreatorText {
     /// Everything of theirs you saved (open, finished or archived): their total less the inbox.

@@ -1,17 +1,17 @@
 import SwiftUI
+import UIKit
 
 private typealias Ember = ZineNextTokens.Colors
 
-/// The Library tab on the new API (docs/design/creator-library/SPEC.md, "Library page"), shown
-/// when the Next preference (`NextHomePreference`) is on. It is the root of the Library tab's own
-/// `NavigationStack`; everything it opens is pushed there.
+/// The Library tab on the new API, shown when the Next preference (`NextHomePreference`) is on.
+/// It is the root of the Library tab's own `NavigationStack`; everything it opens is pushed there.
 ///
-/// Home's neutral canvas with Home's floating glass filter pills (and a glass search circle at
-/// their end), no bar behind them, the page scrolling up under them. The filter applies to every
-/// section. On a phone or the closed Duo one column: title, shelves, Recently saved, Creators,
-/// Collections, Tags. From about 588 points (the opened Duo, an iPad upright) shelves and
-/// Collections on the left beside Recently saved on the right, the fold between them, then
-/// Creators, Continue and Tags full width below.
+/// "Shelves and artwork" (Erik, 8 Dec 2026, from `library-layout-mockups/round5`): one column on
+/// Home's plain canvas, whatever the screen. "Library" with Search and New collection beside it,
+/// the places (In progress, Saved, Finished, Archived, Creators, Tags) as rounded pill rows in a
+/// grid, "Recently saved" as artwork with the type filter beside it, then Collections. On a Duo
+/// with its tab bar in the side strip, Search and New collection move into the strip, where Home
+/// keeps Settings. The type filter applies to the whole page, counts included.
 struct NextLibraryView: View {
     let client: NextAPIClient
     let cache: NextItemCache?
@@ -22,8 +22,12 @@ struct NextLibraryView: View {
     @State private var isVisible = false
     @State private var showsSearch = false
     @State private var openShelf: NextLibraryShelf?
+    /// The tab bar's frame in the window, read only with a side strip (see `NextHomeTabBarReader`).
+    @State private var tabBarFrame: CGRect?
+    @State private var showsNewCollection = false
+    @State private var newCollectionName = ""
+    @State private var newCollectionFailed = false
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 #if DEBUG
     /// `-next-library-scroll <points>`: where the page scrolls to once loaded, for screenshots.
     @State private var debugPosition = ScrollPosition()
@@ -40,14 +44,20 @@ struct NextLibraryView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let fold = NextHomeLayout.verticalFold(division: proxy.zineDivision)
-            let layout = NextHomeLayout(pageWidth: proxy.size.width, fold: fold)
-            let columns = NextLibraryColumns(width: proxy.size.width, fold: fold)
+            let grid = NextLibraryGrid(width: proxy.size.width)
+            // A side strip wide enough for a button (the opened Duo's): Search and New collection
+            // move into it, stacked over the tab bar's capsule, when they fit.
+            let sideStrip = proxy.safeAreaInsets.trailing >= NextHomeLayout.tabHeight
+            let strip = !sideStrip ? nil : NextHomeLayout.stripButtonCenters(
+                home: proxy.frame(in: .global), trailingInset: proxy.safeAreaInsets.trailing,
+                tabBar: Self.fixtureTabBar(proxy) ?? tabBarFrame, count: 2)
             ScrollView {
                 NextLibraryPageContent(
-                    store: store, columns: columns, filter: filter, client: client, cache: cache,
-                    open: { openShelf = $0 })
-                    .padding(.top, layout.tabsBottom - 8)
+                    store: store, grid: grid, filter: filter, client: client, cache: cache,
+                    showsActions: strip == nil,
+                    open: { openShelf = $0 }, select: select,
+                    search: { showsSearch = true }, newCollection: askForCollection)
+                    .padding(.top, proxy.safeAreaInsets.top >= NextHomeLayout.statusBarMin ? 8 : 24)
                     .padding(.bottom, 32)
             }
             .scrollIndicators(.hidden)
@@ -56,12 +66,18 @@ struct NextLibraryView: View {
             .scrollPosition($debugPosition)
 #endif
             .modifier(NextHomeNoTopEdgeEffect())
+            // Keeps the status bar legible over artwork scrolled under it.
             .safeAreaInset(edge: .top, spacing: 0) {
-                NextLibraryFilterRow(filter: filter, layout: layout, motion: motion, select: select) {
-                    showsSearch = true
+                Color.clear.frame(height: 0).background { NextHomeTopFade() }
+            }
+            .overlay {
+                if let strip {
+                    NextLibraryStripButtons(
+                        centers: strip, search: { showsSearch = true }, newCollection: askForCollection)
                 }
-                .padding(.top, NextHomeLayout.tabsTop(safeAreaTop: proxy.safeAreaInsets.top))
-                .background { NextHomeTopFade() }
+            }
+            .background {
+                if sideStrip { NextHomeTabBarReader(frame: $tabBarFrame) }
             }
         }
         .background(Ember.canvas.ignoresSafeArea())
@@ -70,6 +86,15 @@ struct NextLibraryView: View {
         }
         .navigationDestination(item: $openShelf) { shelf in
             shelfPage(shelf)
+        }
+        .alert("New collection", isPresented: $showsNewCollection) {
+            TextField("Name", text: $newCollectionName)
+            Button("Cancel", role: .cancel) {}
+            Button("Create") { createCollection() }
+                .disabled(newCollectionName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .alert("Couldn't create the collection", isPresented: $newCollectionFailed) {
+            Button("OK", role: .cancel) {}
         }
         .onAppear {
             haptic.prepare()
@@ -92,12 +117,48 @@ struct NextLibraryView: View {
 #endif
     }
 
-    private var motion: Animation? { reduceMotion ? nil : .smooth }
-
     private func select(_ next: NextContentFilter) {
         guard next != filter else { return }
         haptic.play()
         filter = next
+    }
+
+    private func askForCollection() {
+        newCollectionName = ""
+        showsNewCollection = true
+    }
+
+    /// Creates the collection, then reads every filter's page again so its tile shows.
+    private func createCollection() {
+        let name = newCollectionName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        let client = client
+        Task {
+            let feedback = UINotificationFeedbackGenerator()
+            do {
+                _ = try await client.createCollection(name: name)
+                feedback.notificationOccurred(.success)
+                stores.markStale()
+                await store.load()
+            } catch {
+                feedback.notificationOccurred(.warning)
+                newCollectionFailed = true
+            }
+        }
+    }
+
+    /// `-shell-side-strip-fixture` (a phone on its side): a stand-in for a Duo's tab bar capsule at
+    /// the bottom of the trailing safe area, as on Home. Nil in Release and without the argument.
+    private static func fixtureTabBar(_ proxy: GeometryProxy) -> CGRect? {
+#if DEBUG
+        guard ProcessInfo.processInfo.arguments.contains("-shell-side-strip-fixture") else { return nil }
+        let frame = proxy.frame(in: .global)
+        let width: CGFloat = 56
+        return CGRect(x: frame.maxX + (proxy.safeAreaInsets.trailing - width) / 2,
+                      y: frame.maxY - 130, width: width, height: 120)
+#else
+        return nil
+#endif
     }
 
     @ViewBuilder
@@ -144,101 +205,35 @@ struct NextLibraryView: View {
 #endif
 }
 
-// MARK: Filters
-
-/// Home's filter pills (All, Videos, Podcasts, Articles, Posts) as floating glass, scrolling
-/// sideways when they do not fit, with the search circle pinned after them.
-private struct NextLibraryFilterRow: View {
-    let filter: NextContentFilter
-    let layout: NextHomeLayout
-    let motion: Animation?
-    let select: (NextContentFilter) -> Void
-    let search: () -> Void
-
-    var body: some View {
-        let searchWidth = NextHomeLayout.tabHeight + layout.margin
-        HStack(spacing: 0) {
-            ScrollViewReader { reader in
-                ScrollView(.horizontal) {
-                    NextHomeGlassGroup(spacing: layout.tabGap) {
-                        HStack(spacing: layout.tabGap) {
-                            ForEach(NextContentFilter.allCases, id: \.self) { item in
-                                NextFilterPill(filter: item, selected: item == filter, layout: layout) { select(item) }
-                                    .id(item)
-                                    .accessibilityIdentifier("library-filter-\(item.rawValue)")
-                            }
-                        }
-                    }
-                    .padding(.leading, layout.margin)
-                    .padding(.trailing, layout.tabGap)
-                    .frame(minWidth: max(0, layout.pageWidth - searchWidth), alignment: .leading)
-                }
-                .scrollClipDisabled()
-                .clipShape(NextHomeSidesOnly())
-                .scrollIndicators(.hidden)
-                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-                .onChange(of: filter) { _, filter in
-                    withAnimation(motion) { reader.scrollTo(filter, anchor: .center) }
-                }
-            }
-            NextGlassCircleButton(symbol: "magnifyingglass", label: "Search your library", action: search)
-                .padding(.trailing, layout.margin)
-                .accessibilityIdentifier("library-search-button")
-        }
-        .frame(height: NextHomeLayout.tabHeight)
-    }
-}
 
 // MARK: The page
 
-/// The page under the pills. Reads only its store, so a change in one section redraws this page.
+/// The page: the title row, the places, "Recently saved" and Collections. Reads only its store,
+/// so a change in one section redraws this page.
 private struct NextLibraryPageContent: View {
     let store: NextLibraryStore
-    let columns: NextLibraryColumns
+    let grid: NextLibraryGrid
     let filter: NextContentFilter
     let client: NextAPIClient
     let cache: NextItemCache?
+    /// Search and New collection beside the title (false when they are in a Duo's side strip).
+    let showsActions: Bool
     let open: (NextLibraryShelf) -> Void
-
-    private var sectionGap: CGFloat { columns.twoColumns ? 48 : 40 }
+    let select: (NextContentFilter) -> Void
+    let search: () -> Void
+    let newCollection: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: sectionGap) {
-            if columns.twoColumns {
-                HStack(alignment: .top, spacing: columns.columnGap) {
-                    VStack(alignment: .leading, spacing: sectionGap) {
-                        VStack(alignment: .leading, spacing: 14) {
-                            title
-                            shelves
-                        }
-                        collectionsGrid(width: columns.leftWidth)
-                    }
-                    .frame(width: columns.leftWidth, alignment: .topLeading)
-                    recent(metrics: NextLibraryMetrics(width: columns.width))
-                        .padding(.top, 10)
-                        .frame(width: columns.rightWidth, alignment: .topLeading)
-                }
-                .padding(.horizontal, columns.margin)
-            } else {
-                VStack(alignment: .leading, spacing: 14) {
-                    title
-                    shelves
-                }
-                .padding(.horizontal, columns.margin)
-                recent(metrics: NextLibraryMetrics(width: columns.width))
-                    .padding(.horizontal, columns.margin)
+        VStack(alignment: .leading, spacing: 0) {
+            titleRow
+            places.padding(.top, 18)
+            if let failure {
+                failureNote(failure).padding(.top, 24)
             }
-            if let failure = failure {
-                failureNote(failure).padding(.horizontal, columns.margin)
-            }
-            creatorsRail
-            if columns.twoColumns {
-                continueRail
-            } else {
-                collectionsRail
-            }
-            tagsSection.padding(.horizontal, columns.margin)
+            recent.padding(.top, 34)
+            collections.padding(.top, 36)
         }
+        .padding(.horizontal, grid.margin)
         .animation(.easeOut(duration: 0.2), value: store.phase)
     }
 
@@ -247,22 +242,34 @@ private struct NextLibraryPageContent: View {
         return nil
     }
 
-    private var title: some View {
-        Text("Library")
-            .font(NextLibraryStyle.pageTitle)
-            .foregroundStyle(Ember.ink)
-            .accessibilityAddTraits(.isHeader)
+    private var titleRow: some View {
+        HStack(spacing: 10) {
+            Text("Library")
+                .font(NextLibraryStyle.pageTitle)
+                .foregroundStyle(Ember.ink)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 12)
+            if showsActions {
+                NextLibraryCircleButton(symbol: "magnifyingglass", label: "Search your library", action: search)
+                    .accessibilityIdentifier("library-search-button")
+                NextLibraryCircleButton(symbol: "plus", label: "New collection", action: newCollection)
+                    .accessibilityIdentifier("library-new-collection")
+            }
+        }
+        .frame(minHeight: NextHomeLayout.tabHeight)
     }
 
-    // MARK: Shelves
+    // MARK: Places
 
-    private var shelves: some View {
-        VStack(spacing: 0) {
+    private var places: some View {
+        let columns = Array(
+            repeating: GridItem(.flexible(), spacing: grid.pillGap), count: grid.pillColumns)
+        return LazyVGrid(columns: columns, spacing: grid.pillGap) {
             ForEach(NextLibraryShelf.allCases, id: \.self) { shelf in
                 Button {
                     open(shelf)
                 } label: {
-                    NextLibraryShelfRow(shelf: shelf, count: store.countLabel(shelf), showsRule: shelf != .tags)
+                    NextLibraryPlacePill(shelf: shelf, count: store.countLabel(shelf), height: grid.pillHeight)
                 }
                 .buttonStyle(.nextBookmark)
                 .accessibilityIdentifier("library-shelf-\(shelf.rawValue)")
@@ -273,187 +280,92 @@ private struct NextLibraryPageContent: View {
     // MARK: Recently saved
 
     @ViewBuilder
-    private func recent(metrics: NextLibraryMetrics) -> some View {
-        let groups = store.recentGroups
-        VStack(alignment: .leading, spacing: 0) {
-            NextLibrarySectionHeader(title: "Recently saved") { sortMenu }
-            if groups.isEmpty {
-                if store.phase == .loading || store.isLoadingOldest {
-                    NextLibraryPlaceholderRows(metrics: metrics).padding(.top, 12)
+    private var recent: some View {
+        let cards = recentCards
+        VStack(alignment: .leading, spacing: 14) {
+            if grid.isWide {
+                NextLibrarySectionHeader(title: "Recently saved") {
+                    NextLibraryTypeChips(filter: filter, select: select)
+                }
+            } else {
+                NextLibrarySectionHeader(title: "Recently saved") { seeAll }
+                NextLibraryTypeChips(filter: filter, select: select)
+                    .padding(.horizontal, -grid.margin)
+            }
+            if cards.isEmpty {
+                if store.phase == .loading || store.phase == .idle {
+                    placeholders
                 } else if store.phase == .loaded {
                     Text(filter == .all ? "Nothing saved yet. Saves land here." : "No \(filter.title.lowercased()) saved yet.")
                         .font(.system(size: 16))
                         .foregroundStyle(Ember.muted)
-                        .padding(.top, 16)
+                }
+            } else {
+                LazyVGrid(columns: artColumns, alignment: .leading, spacing: 22) {
+                    ForEach(cards) { card in
+                        NextLibraryArtCard(
+                            row: card.row, when: card.when, width: grid.artWidth, client: client, cache: cache)
+                    }
                 }
             }
-            ForEach(groups) { group in
-                NextLibraryGroupTitle(title: group.title)
-                    .padding(.top, group.id == groups.first?.id ? 10 : 26)
-                    .padding(.bottom, 2)
-                ForEach(group.rows) { row in
-                    NextLibraryItemRow(
-                        row: row, metrics: metrics, client: client, cache: cache,
-                        showsRule: row.id != group.rows.last?.id)
+            if grid.isWide, store.savedTotal > cards.count, !cards.isEmpty {
+                HStack {
+                    Spacer()
+                    seeAll
                 }
-            }
-            if store.savedTotal > NextLibraryPage.recentCount {
-                Button {
-                    open(.saved)
-                } label: {
-                    Text(NextLibraryPage.showAll(store.savedTotal))
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(Ember.ink)
-                        .padding(.horizontal, 18)
-                        .frame(height: 40)
-                        .background(Ember.bubble, in: .capsule)
-                        .frame(minHeight: 44)
-                        .contentShape(.capsule)
-                }
-                .buttonStyle(.nextBookmark)
-                .padding(.top, 14)
-                .accessibilityIdentifier("library-show-all")
             }
         }
     }
 
-    private var sortMenu: some View {
-        Menu {
-            Picker("Order", selection: Binding(get: { store.sort }, set: { store.sort = $0 })) {
-                ForEach(NextLibrarySort.allCases, id: \.self) { sort in
-                    Text(sort.title).tag(sort)
-                }
-            }
+    private var artColumns: [GridItem] {
+        Array(repeating: GridItem(.fixed(grid.artWidth), spacing: grid.artGap, alignment: .top), count: grid.artColumns)
+    }
+
+    /// The newest open saves, each with the day it was saved ("Today", "Yesterday").
+    private var recentCards: [NextLibraryRecentCard] {
+        let cards = store.recentGroups.flatMap { group in
+            group.rows.map { NextLibraryRecentCard(row: $0, when: group.title) }
+        }
+        return Array(cards.prefix(grid.recentCount))
+    }
+
+    private var seeAll: some View {
+        Button {
+            open(.saved)
         } label: {
-            HStack(spacing: 4) {
-                Text(store.sort.title).font(.system(size: 16))
-                Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold))
-            }
-            .foregroundStyle(Ember.muted)
-            .frame(minHeight: 44)
-            .contentShape(.rect)
+            NextLibrarySeeAllLabel(text: "See all")
         }
-        .buttonStyle(ActionRowHapticButtonStyle())
-        .onChange(of: store.sort) { _, _ in ActionRowHaptics.play(style: .heavy) }
-        .accessibilityLabel("Order, \(store.sort.title)")
+        .buttonStyle(.nextBookmark)
+        .accessibilityIdentifier("library-show-all")
     }
 
-    // MARK: Creators
-
-    @ViewBuilder
-    private var creatorsRail: some View {
-        if !store.creators.isEmpty {
-            let size: CGFloat = columns.twoColumns ? 80 : 76
-            VStack(alignment: .leading, spacing: 14) {
-                NextLibrarySectionHeader(title: "Creators") {
-                    Button {
-                        open(.creators)
-                    } label: {
-                        NextLibrarySeeAllLabel(text: NextLibraryCreatorText.seeAll(store.creatorTotal))
-                    }
-                    .buttonStyle(.nextBookmark)
+    private var placeholders: some View {
+        LazyVGrid(columns: artColumns, alignment: .leading, spacing: 22) {
+            ForEach(0..<grid.recentCount, id: \.self) { _ in
+                VStack(alignment: .leading, spacing: 8) {
+                    RoundedRectangle(cornerRadius: ZineNextTokens.Radius.media)
+                        .fill(Ember.bubble)
+                        .frame(width: grid.artWidth, height: NextLibraryArtCard.pictureHeight(grid.artWidth))
+                    Capsule().fill(Ember.bubble).frame(width: grid.artWidth * 0.8, height: 11)
+                    Capsule().fill(Ember.bubble).frame(width: grid.artWidth * 0.5, height: 9)
                 }
-                .padding(.horizontal, columns.margin)
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: columns.twoColumns ? 24 : 16) {
-                        ForEach(store.creators.prefix(NextLibraryPage.railCount * 2)) { record in
-                            NextLibraryCreatorCell(record: record, size: size, client: client)
-                        }
-                    }
-                    .padding(.horizontal, columns.margin - 8)
-                }
-                .scrollIndicators(.hidden)
             }
         }
+        .accessibilityHidden(true)
     }
 
     // MARK: Collections
 
     @ViewBuilder
-    private func collectionsGrid(width: CGFloat) -> some View {
+    private var collections: some View {
         if !store.collections.isEmpty {
-            let gap: CGFloat = 28
-            let side = ((width - gap) / 2).rounded(.down)
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 14) {
                 NextLibrarySectionHeader(title: "Collections")
-                LazyVGrid(columns: [GridItem(.fixed(side), spacing: gap), GridItem(.fixed(side))], alignment: .leading, spacing: 24) {
+                LazyVGrid(columns: artColumns, alignment: .leading, spacing: 22) {
                     ForEach(store.collections) { tile in
-                        NextLibraryCollectionCell(tile: tile, side: side, filter: filter, client: client, cache: cache)
+                        NextLibraryCollectionCell(
+                            tile: tile, side: grid.artWidth, filter: filter, client: client, cache: cache)
                     }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var collectionsRail: some View {
-        if !store.collections.isEmpty {
-            // Two tiles and the edge of a third.
-            let side = ((columns.width - columns.margin - 2 * 14) / 2.3).rounded(.down)
-            VStack(alignment: .leading, spacing: 14) {
-                NextLibrarySectionHeader(title: "Collections")
-                    .padding(.horizontal, columns.margin)
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: 14) {
-                        ForEach(store.collections) { tile in
-                            NextLibraryCollectionCell(tile: tile, side: side, filter: filter, client: client, cache: cache)
-                        }
-                    }
-                    .padding(.horizontal, columns.margin)
-                }
-                .scrollIndicators(.hidden)
-            }
-        }
-    }
-
-    // MARK: Continue
-
-    @ViewBuilder
-    private var continueRail: some View {
-        let items = store.continueItems
-        if !items.isEmpty {
-            let width: CGFloat = columns.content > 900 ? 230 : 180
-            VStack(alignment: .leading, spacing: 14) {
-                NextLibrarySectionHeader(title: "Continue")
-                    .padding(.horizontal, columns.margin)
-                ScrollView(.horizontal) {
-                    // Not lazy: at most a dozen cards, and each card's height (one or two title
-                    // lines) must count towards the rail's.
-                    HStack(alignment: .top, spacing: 20) {
-                        ForEach(items) { item in
-                            NextLibraryContinueCard(item: item, width: width, client: client, cache: cache)
-                        }
-                    }
-                    .padding(.horizontal, columns.margin)
-                }
-                .scrollIndicators(.hidden)
-            }
-        }
-    }
-
-    // MARK: Tags
-
-    @ViewBuilder
-    private var tagsSection: some View {
-        if !store.tags.isEmpty {
-            VStack(alignment: .leading, spacing: 16) {
-                NextLibrarySectionHeader(title: "Tags")
-                NextBookmarkFlow(spacing: 10) {
-                    ForEach(store.tags.prefix(NextLibraryPage.tagCount)) { tag in
-                        NavigationLink {
-                            NextLibraryListView(
-                                title: tag.name, source: .tag(tag.name), filter: filter, client: client, cache: cache)
-                        } label: {
-                            NextLibraryChip(text: tag.name)
-                        }
-                        .buttonStyle(.nextBookmark)
-                    }
-                    Button {
-                        open(.tags)
-                    } label: {
-                        NextLibraryChip(text: "All \(store.tagTotal)", outlined: true)
-                    }
-                    .buttonStyle(.nextBookmark)
                 }
             }
         }
@@ -469,5 +381,209 @@ private struct NextLibraryPageContent: View {
                 Task { await store.load() }
             }
         }
+    }
+}
+
+// MARK: Pieces
+
+private struct NextLibraryRecentCard: Identifiable {
+    let row: NextLibraryRow
+    let when: String
+    var id: String { row.id }
+}
+
+/// A place as a rounded pill row: accent glyph, title, count and chevron on the bubble colour.
+private struct NextLibraryPlacePill: View {
+    let shelf: NextLibraryShelf
+    let count: String?
+    let height: CGFloat
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: shelf.symbol)
+                .font(.system(size: 19, weight: .regular))
+                .foregroundStyle(Ember.accent)
+                .frame(width: 24)
+            Text(shelf.title)
+                .font(.system(size: 17))
+                .foregroundStyle(Ember.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+            Spacer(minLength: 4)
+            if let count {
+                Text(count)
+                    .font(.system(size: 15))
+                    .monospacedDigit()
+                    .foregroundStyle(Ember.muted)
+                    .lineLimit(1)
+                    .contentTransition(.numericText())
+            }
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Ember.muted)
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 16)
+        .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
+        .background(Ember.bubble, in: .capsule)
+        .contentShape(.capsule)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(count.map { "\(shelf.title), \($0)" } ?? shelf.title)
+    }
+}
+
+/// The type filter as small chips: the chosen one ink, the rest on the bubble colour.
+private struct NextLibraryTypeChips: View {
+    let filter: NextContentFilter
+    let select: (NextContentFilter) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(NextContentFilter.allCases, id: \.self) { item in
+                    let selected = item == filter
+                    Button {
+                        select(item)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: item.symbol)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(selected ? Ember.accent : Ember.accentText)
+                            Text(item.title)
+                                .font(.system(size: 14, weight: .medium))
+                        }
+                        .padding(.horizontal, 13)
+                        .frame(height: 34)
+                        .foregroundStyle(selected ? Ember.canvas : Ember.ink)
+                        .background(selected ? Ember.ink : Ember.bubble, in: .capsule)
+                        .frame(minHeight: 44)
+                        .contentShape(.capsule)
+                    }
+                    .buttonStyle(NextHomePillStyle())
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("library-filter-\(item.rawValue)")
+                }
+            }
+            .padding(.horizontal, 2)
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// A saved item as artwork: the picture (shaped by type, with progress), its title on one line,
+/// then the creator and the day it was saved. Opens the bookmark page; long press for its menu.
+private struct NextLibraryArtCard: View {
+    let row: NextLibraryRow
+    let when: String
+    let width: CGFloat
+    let client: NextAPIClient
+    let cache: NextItemCache?
+
+    static func pictureHeight(_ width: CGFloat) -> CGFloat { (width * 10 / 16).rounded() }
+
+    var body: some View {
+        let height = Self.pictureHeight(width)
+        NavigationLink {
+            NextBookmarkView(itemID: row.id, item: row.item, client: client, cache: cache)
+        } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                picture(height: height)
+                Text(row.title)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Ember.ink)
+                    .lineLimit(1)
+                    .padding(.top, 9)
+                Text([row.creator, when].compactMap { $0 }.joined(separator: " · "))
+                    .font(.system(size: 13))
+                    .foregroundStyle(Ember.muted)
+                    .lineLimit(1)
+                    .padding(.top, 3)
+            }
+            .frame(width: width, alignment: .leading)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.nextBookmark)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Video and articles fill the frame; show art is a square in its middle; a post is the
+    /// author's avatar on the bubble colour.
+    private func picture(height: CGFloat) -> some View {
+        let url = NextBookmarkView.https(row.picture)
+        return ZStack {
+            Ember.bubble
+            switch row.shape {
+            case .wide:
+                if let url {
+                    CachedRemoteImage(url: url, targetSize: CGSize(width: width, height: height)) { Ember.bubble }
+                        .frame(width: width, height: height)
+                        .clipped()
+                }
+            case .square:
+                if let url {
+                    CachedRemoteImage(url: url, targetSize: CGSize(width: height, height: height)) { Ember.bubble }
+                        .frame(width: height, height: height)
+                        .clipped()
+                }
+            case .avatarTile:
+                NextLibraryCreatorAvatar(
+                    name: row.item.creatorName ?? row.title, imageURL: row.picture, round: true,
+                    size: (height * 0.42).rounded())
+            }
+        }
+        .frame(width: width, height: height)
+        .clipShape(.rect(cornerRadius: ZineNextTokens.Radius.media))
+        .overlay(alignment: .bottom) {
+            if let fraction = row.progress {
+                NextLibraryProgressBar(fraction: fraction).padding(.horizontal, 10).padding(.bottom, 9)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// A plain round button on the bubble colour (Search, New collection).
+private struct NextLibraryCircleButton: View {
+    let symbol: String
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Ember.ink)
+                .frame(width: 44, height: 44)
+                .background(Ember.bubble, in: .circle)
+                .frame(width: NextHomeLayout.tabHeight, height: NextHomeLayout.tabHeight)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.nextBookmark)
+        .accessibilityLabel(label)
+    }
+}
+
+/// Search and New collection in a Duo's side strip, stacked over the tab bar's capsule.
+/// `centers` are in window coordinates, past the page's own trailing edge.
+private struct NextLibraryStripButtons: View {
+    let centers: [CGPoint]
+    let search: () -> Void
+    let newCollection: () -> Void
+
+    var body: some View {
+        GeometryReader { proxy in
+            let origin = proxy.frame(in: .global).origin
+            if centers.count >= 2 {
+                NextLibraryCircleButton(symbol: "magnifyingglass", label: "Search your library", action: search)
+                    .accessibilityIdentifier("library-search-button")
+                    .position(x: centers[0].x - origin.x, y: centers[0].y - origin.y)
+                NextLibraryCircleButton(symbol: "plus", label: "New collection", action: newCollection)
+                    .accessibilityIdentifier("library-new-collection")
+                    .position(x: centers[1].x - origin.x, y: centers[1].y - origin.y)
+            }
+        }
+        .ignoresSafeArea()
     }
 }
