@@ -610,6 +610,9 @@ struct AuthenticatedAppView: View {
             }
 
             Tab("Inbox", systemImage: "tray", value: AppTab.inbox) {
+                if usesNextHome {
+                    nextInbox
+                } else {
                 tabRoot(path: $navigationPath, compactTitle: "Inbox", collapseState: inboxTitleCollapseState) {
                 HomeSectionListView(
                     route: .inbox,
@@ -627,6 +630,7 @@ struct AuthenticatedAppView: View {
                     titleCollapseState: inboxTitleCollapseState
                 )
                 .tint(ZineTheme.brandAccent)
+                }
                 }
             }
         }
@@ -713,6 +717,27 @@ struct AuthenticatedAppView: View {
         }
         // Its pages cover the tab bar on a phone and sit beside it on an opened Duo.
         .environment(\.zineTabStackPageTabBar, pushesBookmarkOnHomeStack ? .automatic : .hidden)
+    }
+
+    /// The Inbox on the new API (with new Home on): one chronological list, in its own stack
+    /// inside the tab. A row's bookmark page is pushed on this stack; on a wide screen held
+    /// sideways it sits beside the list instead, in a stack of its own.
+    private var nextInbox: some View {
+        NavigationStack(path: $navigationPath) {
+            NextInboxView(
+                client: nextClient,
+                tabReselection: inboxTabReselection,
+                onContentChanged: markBookmarkContentChanged
+            ) { item in
+                NavigationStack {
+                    NextBookmarkView(itemID: item.id, item: item, isPreview: true, client: nextClient, cache: nextItemCache)
+                        .transform { shellDestinations($0) }
+                }
+            }
+            .toolbarVisibility(.hidden, for: .navigationBar)
+            .transform { shellDestinations($0) }
+        }
+        .environment(\.zineTabStackPageTabBar, .hidden)
     }
 
     /// The Library page on the new API, in its own stack inside the tab (as new Home). Creator
