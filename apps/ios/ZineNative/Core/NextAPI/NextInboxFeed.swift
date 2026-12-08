@@ -41,6 +41,12 @@ enum NextInboxFeed {
         return days
     }
 
+    /// A day's identity: its start as an ISO date in the calendar's time zone (`2026-12-07`).
+    static func dayID(_ day: Date, calendar: Calendar = .current) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: day)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
     /// "Today", "Yesterday", the weekday and date within the week ("Saturday, Dec 5"), the date
     /// this year ("Nov 3"), else with the year ("Nov 3, 2025").
     static func dayTitle(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
