@@ -65,7 +65,7 @@ struct NextInboxView<Detail: View>: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                     header(scale: scale)
-                        .id(ScrollAnchor.top)
+                        .id(NextInboxScrollAnchor.top)
                         .padding(.bottom, 4)
                     content(scale: scale, split: split)
                 }
@@ -82,7 +82,7 @@ struct NextInboxView<Detail: View>: View {
             .refreshable { await store.reload() }
             .onChange(of: tabReselection) {
                 // A second tap on the tab returns to the top.
-                if !isAtTop { withAnimation { reader.scrollTo(ScrollAnchor.top, anchor: .top) } }
+                if !isAtTop { withAnimation { reader.scrollTo(NextInboxScrollAnchor.top, anchor: .top) } }
             }
             .onScrollPhaseChange { _, phase in
                 // Scrolling puts an open row's actions away.
@@ -223,10 +223,11 @@ struct NextInboxView<Detail: View>: View {
     private var actionErrorBinding: Binding<Bool> {
         Binding(get: { store.actionErrorMessage != nil }, set: { if !$0 { store.actionErrorMessage = nil } })
     }
+}
 
-    private enum ScrollAnchor {
-        static let top = "next-inbox-top"
-    }
+/// The list's top, scrolled to when the tab is tapped again. (A generic view can't hold a static.)
+private enum NextInboxScrollAnchor {
+    static let top = "next-inbox-top"
 }
 
 /// A day's heading. It stays at the top while its day scrolls under it, as a frosted pill like
