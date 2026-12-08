@@ -616,6 +616,8 @@ struct AuthenticatedAppView: View {
                     client: client,
                     inboxCache: inboxCache,
                     initialItems: homeStore.inboxPreviewItems,
+                    // With new Home on, the tab shows the inbox Home's Inbox row shows.
+                    nextClient: usesNextHome ? nextClient : nil,
                     onContentChanged: markBookmarkContentChanged,
                     onExternalOpen: handleExternalOpen,
                     tabReselection: inboxTabReselection,

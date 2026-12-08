@@ -14,6 +14,7 @@ struct HomeSectionListView: View {
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.nextItemCache) private var nextItemCache
 
     @State private var store: HomeSectionListStore
     @State private var contentType: ContentType?
@@ -31,6 +32,7 @@ struct HomeSectionListView: View {
         client: APIClient,
         inboxCache: InboxCache? = nil,
         initialItems: [Bookmark] = [],
+        nextClient: NextAPIClient? = nil,
         onItemVisibilityChanged: @escaping (String, Bool) -> Void = { _, _ in },
         onContentChanged: @escaping () -> Void = {},
         onExternalOpen: @escaping (Bookmark) -> Void = { _ in },
@@ -56,7 +58,8 @@ struct HomeSectionListView: View {
             route: route,
             client: client,
             inboxCache: inboxCache,
-            initialItems: initialItems
+            initialItems: initialItems,
+            nextClient: nextClient
         ))
         _contentType = State(initialValue: route.initialContentTypeFilter)
     }
@@ -74,40 +77,14 @@ struct HomeSectionListView: View {
             }
             .contentTypeFilterChrome(background: background)
             .navigationDestination(for: Bookmark.self) { bookmark in
-                NextBookmarkGate(url: bookmark.canonicalUrl) {
-                    BookmarkDetailView(
-                        bookmark: bookmark,
-                        client: client,
-                        onUpdate: { updated in
-                            store.update(updated)
-                            if route != .inbox {
-                                onItemVisibilityChanged(updated.id, updated.state == "BOOKMARKED" && !updated.isFinished)
-                            }
-                            onContentChanged()
-                        },
-                        onBookmarkChange: { changed, isBookmarked, _ in
-                            store.setBookmarked(changed, isBookmarked: isBookmarked)
-                            if route != .inbox {
-                                onItemVisibilityChanged(changed.id, isBookmarked && !changed.isFinished)
-                            }
-                            onContentChanged()
-                        },
-                        onBookmarkCommit: { changed, isBookmarked in
-                            if route != .inbox {
-                                onItemVisibilityChanged(changed.id, isBookmarked && !changed.isFinished)
-                            }
-                            if isBookmarked {
-                                Task { await store.removeCachedInboxItem(id: changed.id) }
-                            }
-                            onContentChanged()
-                        },
-                        onExternalOpen: onExternalOpen
-                    )
+                if let nextClient = store.nextClient {
+                    // A row of the new inbox is a `/v1` item: it opens the new bookmark page.
+                    NextBookmarkView(itemID: bookmark.id, client: nextClient, cache: nextItemCache)
+                        .navigationTransition(.zoom(sourceID: bookmark.id, in: bookmarkTransition))
+                        .zinePushedDestinationChrome()
+                } else {
+                    legacyDestination(bookmark)
                 }
-                .navigationTransition(
-                    .zoom(sourceID: bookmark.id, in: bookmarkTransition)
-                )
-                .zinePushedDestinationChrome()
             }
             .task(id: ReloadKey(contentType: contentType, revision: refreshRevision)) {
                 await store.reload(contentType: contentType)
@@ -120,6 +97,44 @@ struct HomeSectionListView: View {
             } message: {
                 Text(store.actionErrorMessage ?? "Please try again.")
             }
+    }
+
+    /// The old inbox's rows, and every other list's, open the page the bookmark gate picks.
+    private func legacyDestination(_ bookmark: Bookmark) -> some View {
+        NextBookmarkGate(url: bookmark.canonicalUrl) {
+            BookmarkDetailView(
+                bookmark: bookmark,
+                client: client,
+                onUpdate: { updated in
+                    store.update(updated)
+                    if route != .inbox {
+                        onItemVisibilityChanged(updated.id, updated.state == "BOOKMARKED" && !updated.isFinished)
+                    }
+                    onContentChanged()
+                },
+                onBookmarkChange: { changed, isBookmarked, _ in
+                    store.setBookmarked(changed, isBookmarked: isBookmarked)
+                    if route != .inbox {
+                        onItemVisibilityChanged(changed.id, isBookmarked && !changed.isFinished)
+                    }
+                    onContentChanged()
+                },
+                onBookmarkCommit: { changed, isBookmarked in
+                    if route != .inbox {
+                        onItemVisibilityChanged(changed.id, isBookmarked && !changed.isFinished)
+                    }
+                    if isBookmarked {
+                        Task { await store.removeCachedInboxItem(id: changed.id) }
+                    }
+                    onContentChanged()
+                },
+                onExternalOpen: onExternalOpen
+            )
+        }
+        .navigationTransition(
+            .zoom(sourceID: bookmark.id, in: bookmarkTransition)
+        )
+        .zinePushedDestinationChrome()
     }
 
     private var content: some View {
