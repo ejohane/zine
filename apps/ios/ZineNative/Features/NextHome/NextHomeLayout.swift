@@ -184,6 +184,13 @@ enum NextTileDesign {
     /// picture's room together, so it is as tall as the others.
     static var text: CGFloat { title + titleGap + creator + summaryTop + summary + footer }
     static var height: CGFloat { stage + stageGap + text }
+
+    /// A rail's tile height: the full height, unless no tile on it has a picture to show (a rail
+    /// of text-only posts), when the picture's room is left out, so a rail of short posts is not
+    /// a row of mostly empty boxes (Erik, 8 Dec 2026: far too much room under the inbox).
+    static func railHeight(_ cards: [NextCardItem]) -> CGFloat {
+        cards.contains { $0.kind != .post || $0.hasPicture } ? height : text
+    }
 }
 
 extension NextHomeLayout {

@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import XCTest
 @testable import ZineCore
 
@@ -112,6 +113,24 @@ final class NextHomeLayoutTests: XCTestCase {
         XCTAssertNil(NextHomeLayout.verticalFold(division: CGRect(x: 0, y: 400, width: 900, height: 20)),
                      "A fold running across (the Duo on its side) is not one")
         XCTAssertNil(NextHomeLayout.verticalFold(division: nil))
+    }
+
+    /// A rail of text-only posts leaves out the picture's room; any tile with a picture keeps it.
+    func testARailOfTextOnlyPostsIsShorter() {
+        let url = URL(string: "https://example.invalid/rail")!
+        func card(_ id: String, _ kind: NextCardKind, picture: URL? = nil) -> NextCardItem {
+            NextCardItem(id: id, kind: kind, url: url, title: nil,
+                         creator: .init(name: "joel", handle: nil, avatarURL: nil), description: nil,
+                         body: "@dvause tragic tbh", pictureURL: picture, durationMinutes: nil,
+                         savedAt: nil, progress: nil)
+        }
+        let posts = [card("a", .post), card("b", .post), card("c", .post)]
+        XCTAssertEqual(NextTileDesign.railHeight(posts), NextTileDesign.text, accuracy: 0.0001)
+        XCTAssertLessThan(NextTileDesign.railHeight(posts), NextCardDesign.tileHeight)
+        XCTAssertEqual(NextTileDesign.railHeight(posts + [card("d", .post, picture: url)]),
+                       NextCardDesign.tileHeight, accuracy: 0.0001)
+        XCTAssertEqual(NextTileDesign.railHeight(posts + [card("e", .article)]),
+                       NextCardDesign.tileHeight, accuracy: 0.0001)
     }
 
     func testATileIsTheSumOfItsReservedParts() {

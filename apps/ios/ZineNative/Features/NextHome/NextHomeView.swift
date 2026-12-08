@@ -799,6 +799,7 @@ private struct NextHomePage: View, Equatable {
     /// old saves you missed.
     private func rail(_ title: String, cards: [NextCardItem], layout: NextHomeLayout) -> some View {
         let scale = layout.tileScale
+        let tileHeight = NextTileDesign.railHeight(cards)
         return VStack(alignment: .leading, spacing: Self.headingGap) {
             heading(title, layout: layout)
             ScrollView(.horizontal) {
@@ -806,7 +807,7 @@ private struct NextHomePage: View, Equatable {
                     ForEach(cards) { item in
                         NextCardView(item: item, size: .tile, scale: scale,
                                      width: NextCardDesign.tileWidth * scale, transition: transition,
-                                     page: store.filter, open: open.callAsFunction)
+                                     page: store.filter, tileHeight: tileHeight, open: open.callAsFunction)
                     }
                 }
                 .scrollTargetLayout()
