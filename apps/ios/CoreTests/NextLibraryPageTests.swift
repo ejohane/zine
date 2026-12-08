@@ -327,4 +327,27 @@ final class NextLibraryPageTests: XCTestCase {
         let collections = try decode(NextCollectionList.self, #"{"collections":[{"id":"c","name":"Weekend"},{"id":"x"}]}"#)
         XCTAssertEqual(collections.collections.map(\.name), ["Weekend"])
     }
+
+    func testLibraryGridsFollowThePageWidth() {
+        // A phone, or the closed Duo upright: two pills and two pictures across.
+        let phone = NextLibraryGrid(width: 402)
+        XCTAssertEqual(phone.pillColumns, 2)
+        XCTAssertEqual(phone.artColumns, 2)
+        XCTAssertEqual(phone.recentCount, 4)
+        XCTAssertFalse(phone.isWide)
+        // The opened Duo upright: two pills, three pictures.
+        let upright = NextLibraryGrid(width: 604)
+        XCTAssertEqual(upright.pillColumns, 2)
+        XCTAssertEqual(upright.artColumns, 3)
+        XCTAssertEqual(upright.recentCount, 6)
+        // On its side (opened beside the strip, or a phone): three pills, four pictures.
+        for width: CGFloat in [795, 750] {
+            let wide = NextLibraryGrid(width: width)
+            XCTAssertTrue(wide.isWide, "\(width)")
+            XCTAssertEqual(wide.pillColumns, 3)
+            XCTAssertEqual(wide.artColumns, 4)
+            XCTAssertEqual(wide.recentCount, NextLibraryPage.recentCount)
+            XCTAssertLessThanOrEqual(wide.artWidth * 4 + wide.artGap * 3, wide.content)
+        }
+    }
 }

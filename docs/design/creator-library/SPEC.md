@@ -80,25 +80,22 @@ routeId, autoSave:false, ...}`. Unfollow: `DELETE /v1/subscriptions/{id}`. Only
 
 ## Library page
 
-Replaces the Library tab's content under the same Next preference that switches Home
-to Next Home (`NextHomePreference`). The legacy `LibraryView` stays for the old mode.
+Redesigned 8 Dec 2026 ("Shelves and artwork", `library-layout-mockups/round5` in the project
+files), replacing the two-column layout below the split.
 
-- Neutral page (Home's canvas, no artwork tint). Home's floating filter pills at the
-  top (All, Articles, Videos, Podcasts, Posts) plus a glass search circle; the filter
-  applies to every section on the page.
-- "Library" title. Shelves list with tinted (accent) glyphs, counts and chevrons:
-  In progress, Saved, Finished, Archived, Creators, Tags. Each opens a full list
-  (Creators opens a grid/list of creators; Tags a list of tags with counts; each tag
-  opens its items).
-- Collections: 2x2 grid of mosaic tiles (four thumbnails), name, item count.
-- Recently saved: date-grouped rows (Today, Yesterday, This week, Earlier), sort
-  control (Newest / Oldest), thumbnail shaped by type (16:9 video and article, square
-  podcast, a glass tile with the avatar for X posts), title, creator, meta, progress.
-- Full width below the split: Creators rail (round or square avatars, name, "N saved",
-  "See all"), Tags chips ("All 31" outline chip).
-- Open Duo: shelves + collections on the left, Recently saved on the right.
-  iPhone/closed Duo: one column: title, pills, shelves, Recently saved, Creators,
-  Collections, Tags; tab bar floats over the bottom with the usual fade.
+- Plain canvas, one column on every screen (the fold is not avoided, as in the reference apps).
+- Title row: "Library" with round Search and New collection (+) buttons on the right. On a Duo
+  with its tab bar in the side strip, both buttons move into the strip, stacked under the
+  status items where Home keeps Settings.
+- Places as rounded pill rows (accent glyph, title, count, chevron) in a grid: In progress,
+  Saved, Finished, Archived, Creators, Tags. Three across when the page is wide (a Duo or a
+  phone on its side), two otherwise. Each opens its full list.
+- Recently saved: open saves as artwork cards (16:10 picture shaped by type, progress bar,
+  one-line title, "creator · Today"), four, three or two across, two rows. The type filter
+  (All, Videos, Podcasts, Articles, Posts) sits beside the heading when wide, under it
+  otherwise, and applies to the whole page. "See all" opens Saved.
+- Collections: mosaic tiles in the same columns. New collection asks for a name and
+  `POST /v1/collections`.
 - Search uses `POST /v1/items/search` (hybrid).
 
 Data
