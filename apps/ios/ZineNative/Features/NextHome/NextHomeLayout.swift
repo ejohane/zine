@@ -46,9 +46,9 @@ struct NextHomeLayout: Equatable {
     /// Only a page as narrow as a phone stacks the big card over its rows.
     var twoColumns: Bool { foldColumns != nil || content > 540 }
     /// Between blocks, and around the rails: between Home's sections. Tightened by about a sixth
-    /// (Erik, 5 Dec 2026: "make the sections slightly closer together"); keep in step with
-    /// `--sp-gap` in apps/next-web.
-    var blockGap: CGFloat { pageWidth <= 520 ? 36 : content <= 720 ? 46 : 60 }
+    /// (Erik, 5 Dec 2026: "make the sections slightly closer together"), then by a third more
+    /// (Erik, 8 Dec 2026: "tighten all the spacing between the sections").
+    var blockGap: CGFloat { pageWidth <= 520 ? 24 : content <= 720 ? 30 : 40 }
     /// Above each list row after the first, under its dividing line.
     var rowTop: CGFloat { pageWidth <= 520 ? 20 : 28 }
     let rowBottom: CGFloat = 6
@@ -216,6 +216,24 @@ extension NextHomeLayout {
         let center = CGPoint(x: tabBar.midX, y: home.minY + stripSettingsTop + tabHeight / 2)
         guard center.y + tabHeight / 2 + settingsAboveTabBar <= tabBar.minY else { return nil }
         return center
+    }
+
+    /// Space between buttons stacked in a side strip.
+    static let stripButtonGap: CGFloat = 12
+
+    /// Where `count` buttons sit in a Duo's side strip, top to bottom from where Settings sits on
+    /// Home (Library's Search and New collection; Erik, 8 Dec 2026: "move the search and plus to
+    /// the right side ... when horizontal"). Nil unless every one fits above the tab bar.
+    static func stripButtonCenters(
+        home: CGRect, trailingInset: CGFloat, tabBar: CGRect?, count: Int
+    ) -> [CGPoint]? {
+        guard count > 0, let tabBar,
+              let first = stripSettingsCenter(home: home, trailingInset: trailingInset, tabBar: tabBar)
+        else { return nil }
+        let step = tabHeight + stripButtonGap
+        let centers = (0..<count).map { CGPoint(x: first.x, y: first.y + CGFloat($0) * step) }
+        guard let last = centers.last, last.y + tabHeight / 2 + settingsAboveTabBar <= tabBar.minY else { return nil }
+        return centers
     }
 }
 

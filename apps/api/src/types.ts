@@ -27,6 +27,9 @@ export interface Env {
   EMBEDDING_MODEL: string;
   CREDENTIAL_KEY?: string;
   YOUTUBE_API_KEY?: string;
+  /** Zine's Google OAuth client (the native app's iOS client id); a secret only for a web client. */
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
   SPOTIFY_CLIENT_ID?: string;
   SPOTIFY_CLIENT_SECRET?: string;
   X_BEARER_TOKEN?: string;

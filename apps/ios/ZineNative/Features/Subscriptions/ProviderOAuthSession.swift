@@ -82,6 +82,62 @@ final class ProviderOAuthSession: NSObject, ASWebAuthenticationPresentationConte
     }
 }
 
+/// Runs a provider's PKCE sign-in in the system browser sheet and returns the code, without
+/// telling any server. Library imports hand the code to the new API
+/// (`NextAPIClient.connectProvider`); the state never leaves the device.
+@MainActor
+final class ProviderAuthorizer: NSObject, ASWebAuthenticationPresentationContextProviding {
+    struct Grant: Equatable {
+        let code: String
+        let codeVerifier: String
+        let redirectUri: String
+        let clientID: String
+    }
+
+    private var activeSession: ASWebAuthenticationSession?
+
+    func authorize(_ oauth: ProviderOAuth.Configuration) async throws -> Grant {
+        let pkce = try ProviderOAuth.generatePKCE()
+        let state = "\(oauth.provider.rawValue):\(UUID().uuidString)"
+        let url = try ProviderOAuth.authorizationURL(configuration: oauth, state: state, challenge: pkce.challenge)
+        let callbackURL: URL = try await withCheckedThrowingContinuation { continuation in
+            let session = ASWebAuthenticationSession(
+                url: url, callbackURLScheme: oauth.redirectUri.scheme
+            ) { [weak self] callbackURL, error in
+                self?.activeSession = nil
+                if let sessionError = error as? ASWebAuthenticationSessionError,
+                   sessionError.code == .canceledLogin {
+                    continuation.resume(throwing: CancellationError())
+                } else if let error {
+                    continuation.resume(throwing: error)
+                } else if let callbackURL {
+                    continuation.resume(returning: callbackURL)
+                } else {
+                    continuation.resume(throwing: ProviderOAuthError.missingCallback)
+                }
+            }
+            session.presentationContextProvider = self
+            session.prefersEphemeralWebBrowserSession = false
+            activeSession = session
+            if !session.start() {
+                activeSession = nil
+                continuation.resume(throwing: ProviderOAuthError.couldNotStartSession)
+            }
+        }
+        let callback = try ProviderOAuth.parseCallback(callbackURL, expectedState: state)
+        return Grant(
+            code: callback.code, codeVerifier: pkce.verifier,
+            redirectUri: oauth.redirectUri.absoluteString, clientID: oauth.clientID)
+    }
+
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return scenes
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow) ?? scenes.flatMap(\.windows).first ?? ASPresentationAnchor()
+    }
+}
+
 enum ProviderOAuth {
     struct PKCE: Equatable {
         let verifier: String
@@ -164,6 +220,36 @@ enum ProviderOAuth {
 
         guard let result, !result.clientID.isEmpty else {
             throw ProviderOAuthError.missingClientConfiguration(provider.providerTitle)
+        }
+        return result
+    }
+
+    /// Sign-in for library imports. YouTube asks for `youtube` (not read-only) so Zine can make
+    /// the private "Zine" playlist; X needs `offline.access` for a refresh token.
+    static func importConfiguration(
+        for provider: NextImportProvider,
+        app: AppConfiguration
+    ) throws -> Configuration {
+        let result: Configuration?
+        switch provider {
+        case .youtube:
+            result = googleRedirectUri(clientID: app.googleClientID).map {
+                Configuration(
+                    provider: .youtube,
+                    clientID: app.googleClientID,
+                    authorizationEndpoint: URL(string: "https://accounts.google.com/o/oauth2/v2/auth")!,
+                    redirectUri: $0,
+                    scopes: ["https://www.googleapis.com/auth/youtube"],
+                    requestsOfflineAccess: true
+                )
+            }
+        case .spotify:
+            result = try configuration(for: .spotify, app: app)
+        case .x:
+            result = try configuration(for: .x, app: app)
+        }
+        guard let result, !result.clientID.isEmpty else {
+            throw ProviderOAuthError.missingClientConfiguration(provider.title)
         }
         return result
     }

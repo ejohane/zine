@@ -1108,6 +1108,8 @@ struct AuthenticatedAppView: View {
         switch route {
         case .sources:
             SubscriptionsView(client: client)
+        case .imports:
+            LibraryImportsView(client: nextClient)
         case .appearance:
             AppearanceSettingsView()
         }

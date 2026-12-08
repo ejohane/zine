@@ -3,6 +3,19 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Library imports from Spotify, YouTube and X (2026-12-06, not yet released)
+
+- Branch `claude/project-thread-qrveo9`. Nothing was deployed. Migration `0032_library_imports.sql`
+  (rebuilds `connections` to allow `spotify` and `x`, adds `library_imports`,
+  `library_import_seen`, occurrence `platform_saved_at`/`import_id`).
+- Saves made on Spotify (saved episodes), YouTube (the person's "Zine" playlist; Watch Later is
+  unreadable) and X (bookmarks) land in the library dated when they were saved there. Per-owner
+  connections via `POST /v1/connections/{provider}/authorization-code`; imports via
+  `/v1/imports`. Rules, costs and remaining setup: [imports.md](imports.md).
+- Checks: `typecheck`, `lint`, prettier, full `bun run test`; new `test/imports.test.ts`.
+- **Next action:** configure the provider clients and secrets, build the native connect flow
+  (with the `youtube` scope), then verify one real save per platform on a branch preview.
+
 ## Opens and recently opened (2026-12-07)
 
 - Why: the iOS home screen widget showed the previous app's Jump Back In, which never saw opens of

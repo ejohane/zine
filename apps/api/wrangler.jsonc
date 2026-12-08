@@ -20,6 +20,8 @@
     "AUTH_AUTHORIZED_PARTIES": "https://api-next.myzine.app",
     // The native iOS app's Clerk tokens carry no azp; see sessionContributor in src/auth.ts.
     "AUTH_ALLOW_NATIVE_SESSIONS": "true",
+    // Public iOS OAuth client the native app signs in to Google with; library imports exchange its codes.
+    "GOOGLE_CLIENT_ID": "973421703522-58dfb15bdqdhvhs2r9tt88ubgg45dkq1.apps.googleusercontent.com",
     "ALLOWED_ORIGINS": "https://api-next.myzine.app,http://localhost:8890",
     "EMBEDDING_MODEL": "@cf/qwen/qwen3-embedding-0.6b",
     // One-way sync from the previous app; see docs/legacy-sync.md. Any value but "apply" stops writes.

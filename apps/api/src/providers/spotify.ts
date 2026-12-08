@@ -102,6 +102,10 @@ function unwrap(value: SpotifyPage['items'][number]) {
 function validItem(item: SpotifyItem | null): item is SpotifyItem {
   return !!item && typeof item.id === 'string' && /^[A-Za-z0-9]{22}$/.test(item.id);
 }
+export type { SpotifyItem };
+export function spotifyFeedEntry(item: SpotifyItem): FeedEntry {
+  return member(item);
+}
 function member(item: SpotifyItem): FeedEntry {
   return {
     id: `spotify:${item.type}:${item.id}`,

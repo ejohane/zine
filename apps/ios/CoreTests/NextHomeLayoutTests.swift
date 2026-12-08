@@ -60,6 +60,20 @@ final class NextHomeLayoutTests: XCTestCase {
             home: home, trailingInset: 84, tabBar: nil))
     }
 
+    func testLibraryButtonsStackInTheSideStripWhenTheyFit() {
+        let home = CGRect(x: 0, y: 0, width: 382, height: 644)
+        let capsule = CGRect(x: 394, y: 392, width: 48, height: 262)
+        let centers = NextHomeLayout.stripButtonCenters(home: home, trailingInset: 84, tabBar: capsule, count: 2)
+        XCTAssertEqual(centers, [CGPoint(x: 418, y: 198), CGPoint(x: 418, y: 258)])
+        // The second button would reach the capsule.
+        XCTAssertNil(NextHomeLayout.stripButtonCenters(
+            home: home, trailingInset: 84, tabBar: CGRect(x: 394, y: 280, width: 48, height: 300), count: 2))
+        // A phone on its side keeps them in the title row.
+        XCTAssertNil(NextHomeLayout.stripButtonCenters(
+            home: home, trailingInset: 62, tabBar: CGRect(x: 250, y: 620, width: 400, height: 60), count: 2))
+        XCTAssertNil(NextHomeLayout.stripButtonCenters(home: home, trailingInset: 84, tabBar: capsule, count: 0))
+    }
+
     func testTabletWidthsKeepTwoColumnsAndSwapSides() {
         for width: CGFloat in [600, 676, 1000, 1366] {
             let layout = NextHomeLayout(pageWidth: width)

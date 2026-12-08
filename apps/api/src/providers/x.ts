@@ -6,7 +6,7 @@ import type { ContributionInput } from '../enrichment';
 import type { Extraction } from './web';
 import type { FeedEntry } from './feed';
 
-interface Post {
+export interface XPost {
   id: string;
   text: string;
   author_id?: string;
@@ -18,16 +18,16 @@ interface Post {
   entities?: { urls?: { expanded_url: string; title?: string; description?: string }[] };
   public_metrics?: Record<string, number>;
 }
-interface User {
+export interface XUser {
   id: string;
   name: string;
   username: string;
   description?: string;
   profile_image_url?: string;
 }
-interface Result {
-  data?: Post | Post[];
-  includes?: { users?: User[]; tweets?: Post[]; media?: Record<string, unknown>[] };
+export interface XResult {
+  data?: XPost | XPost[];
+  includes?: { users?: XUser[]; tweets?: XPost[]; media?: Record<string, unknown>[] };
   meta?: { next_token?: string; newest_id?: string; oldest_id?: string };
   errors?: { resource_id?: string; title?: string }[];
 }
@@ -56,7 +56,7 @@ export async function xRequest<T>(env: Env, path: string, params: Record<string,
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
   return providerJson<T>(url, `Bearer ${await bearer(env)}`);
 }
-const postParams = {
+export const xPostParams = {
   'tweet.fields':
     'created_at,author_id,conversation_id,note_tweet,referenced_tweets,attachments,entities,public_metrics,lang',
   expansions:
@@ -64,7 +64,7 @@ const postParams = {
   'user.fields': 'name,username,description,profile_image_url',
   'media.fields': 'type,url,preview_image_url,duration_ms,variants,width,height',
 };
-const postText = (post: Post) => post.note_tweet?.text ?? post.text;
+export const xPostText = (post: XPost) => post.note_tweet?.text ?? post.text;
 export async function extractX(env: Env, url: string): Promise<Extraction> {
   const identity = identify(url);
   if (identity.kind === 'video' || identity.kind === 'article') return extractWeb(identity.url);
@@ -75,7 +75,7 @@ export async function extractX(env: Env, url: string): Promise<Extraction> {
       contributions.push({ field, value, category: 'source', provenance });
   };
   if (identity.kind === 'account') {
-    const result = await xRequest<{ data: User }>(
+    const result = await xRequest<{ data: XUser }>(
       env,
       identity.key.startsWith('x:account_id:')
         ? `users/${identity.externalId}`
@@ -120,13 +120,13 @@ export async function extractX(env: Env, url: string): Promise<Extraction> {
       feedUrls: [],
     };
   }
-  const initial = await xRequest<Result>(env, `tweets/${identity.externalId}`, postParams);
-  const selected = initial.data as Post | undefined;
+  const initial = await xRequest<XResult>(env, `tweets/${identity.externalId}`, xPostParams);
+  const selected = initial.data as XPost | undefined;
   if (!selected?.id) throw new ProviderError('x_post_unavailable', false);
-  const posts = new Map<string, Post>([[selected.id, selected]]);
-  const users = new Map<string, User>();
+  const posts = new Map<string, XPost>([[selected.id, selected]]);
+  const users = new Map<string, XUser>();
   const media: Record<string, unknown>[] = [];
-  const absorb = (response: Result) => {
+  const absorb = (response: XResult) => {
     for (const post of response.includes?.tweets ?? []) posts.set(post.id, post);
     for (const user of response.includes?.users ?? []) users.set(user.id, user);
     media.push(...(response.includes?.media ?? []));
@@ -143,8 +143,8 @@ export async function extractX(env: Env, url: string): Promise<Extraction> {
     for (const ref of missing.slice(0, 10)) {
       visited.add(ref);
       try {
-        const response = await xRequest<Result>(env, `tweets/${ref}`, postParams);
-        const post = response.data as Post | undefined;
+        const response = await xRequest<XResult>(env, `tweets/${ref}`, xPostParams);
+        const post = response.data as XPost | undefined;
         if (post?.id) posts.set(post.id, post);
         else parentCoverage = 'partial';
         absorb(response);
@@ -157,8 +157,8 @@ export async function extractX(env: Env, url: string): Promise<Extraction> {
   let replyCoverage = 'not_available';
   if (selected.conversation_id && selected.author_id) {
     try {
-      const response = await xRequest<Result>(env, 'tweets/search/recent', {
-        ...postParams,
+      const response = await xRequest<XResult>(env, 'tweets/search/recent', {
+        ...xPostParams,
         query: `conversation_id:${selected.conversation_id} from:${selected.author_id}`,
         max_results: '100',
       });
@@ -171,7 +171,7 @@ export async function extractX(env: Env, url: string): Promise<Extraction> {
     }
   }
   const author = selected.author_id ? users.get(selected.author_id) : undefined;
-  const text = postText(selected);
+  const text = xPostText(selected);
   add('title', text.slice(0, 200));
   add('description', text);
   if (author) {
@@ -195,7 +195,7 @@ export async function extractX(env: Env, url: string): Promise<Extraction> {
     conversationId: selected.conversation_id,
     posts: [...posts.values()]
       .sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? ''))
-      .map((post) => ({ ...post, text: postText(post) })),
+      .map((post) => ({ ...post, text: xPostText(post) })),
     users: [...users.values()],
     media,
     coverage: { parentsAndQuotes: parentCoverage, authoredReplies: replyCoverage },
@@ -245,8 +245,8 @@ export async function xSourcePage(env: Env, url: string, cursor?: string, extern
     source.kind === 'x_list'
       ? `lists/${source.externalId}/tweets`
       : `users/${source.externalId}/tweets`;
-  const response = await xRequest<Result>(env, path, {
-    ...postParams,
+  const response = await xRequest<XResult>(env, path, {
+    ...xPostParams,
     max_results: '100',
     ...(cursor ? { pagination_token: cursor } : {}),
   });
@@ -256,8 +256,8 @@ export async function xSourcePage(env: Env, url: string, cursor?: string, extern
     return {
       id: `x:post:${post.id}`,
       url: `https://x.com/i/status/${post.id}`,
-      title: postText(post).slice(0, 200),
-      text: postText(post),
+      title: xPostText(post).slice(0, 200),
+      text: xPostText(post),
       publishedAt: post.created_at,
       creator: author?.name,
       creatorImageUrl: creatorImageReference(author?.profile_image_url),
