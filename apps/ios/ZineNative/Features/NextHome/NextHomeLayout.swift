@@ -46,9 +46,9 @@ struct NextHomeLayout: Equatable {
     /// Only a page as narrow as a phone stacks the big card over its rows.
     var twoColumns: Bool { foldColumns != nil || content > 540 }
     /// Between blocks, and around the rails: between Home's sections. Tightened by about a sixth
-    /// (Erik, 5 Dec 2026: "make the sections slightly closer together"); keep in step with
-    /// `--sp-gap` in apps/next-web.
-    var blockGap: CGFloat { pageWidth <= 520 ? 36 : content <= 720 ? 46 : 60 }
+    /// (Erik, 5 Dec 2026: "make the sections slightly closer together"), then by a third more
+    /// (Erik, 8 Dec 2026: "tighten all the spacing between the sections").
+    var blockGap: CGFloat { pageWidth <= 520 ? 24 : content <= 720 ? 30 : 40 }
     /// Above each list row after the first, under its dividing line.
     var rowTop: CGFloat { pageWidth <= 520 ? 20 : 28 }
     let rowBottom: CGFloat = 6

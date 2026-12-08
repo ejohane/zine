@@ -725,7 +725,7 @@ private struct NextHomePage: View, Equatable {
     }
 
     /// Between a heading and what it titles.
-    private static let headingGap: CGFloat = 20
+    private static let headingGap: CGFloat = 14
 
     /// A section's or rail's heading. An edition's titles can be long, so it wraps rather than
     /// cutting off.

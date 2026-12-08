@@ -204,9 +204,15 @@ struct NextCardView: View {
                 fill(text, style: ownWords == nil ? summaryFont : wordsFont, muted: ownWords == nil,
                      top: !item.hasPicture && size != .tile ? gap : 4)
             } else {
+                // Nothing to say under the title: the time and saved-ago sit right under the
+                // creator rather than at the card's foot (Erik, 8 Dec 2026).
+                footer
+                    .padding(.top, 8 * scale)
                 Spacer(minLength: 0)
             }
-            footer
+            if isPost || (ownWords ?? item.description) != nil {
+                footer
+            }
         }
     }
 
