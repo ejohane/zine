@@ -47,6 +47,8 @@ struct NextCardView: View {
     var transition: Namespace.ID?
     /// The filter page the card is on.
     var page: NextContentFilter = .all
+    /// A tile's height in designed units: its rail's (`NextTileDesign.railHeight`).
+    var tileHeight: CGFloat = NextCardDesign.tileHeight
     let open: (NextCardItem, NextCardSourceID) -> Void
 
     /// Unique per card on screen: the same item can be both in a block and on the inbox rail, and on
@@ -83,7 +85,7 @@ struct NextCardView: View {
         case let .large(stage):
             hasStage ? stage + NextCardDesign.largeText * scale : NextCardDesign.large * scale
         case .row: NextCardDesign.row * scale
-        case .tile: NextCardDesign.tileHeight * scale
+        case .tile: tileHeight * scale
         }
     }
 
