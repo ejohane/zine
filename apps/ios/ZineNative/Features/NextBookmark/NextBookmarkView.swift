@@ -86,7 +86,9 @@ struct NextBookmarkView: View {
         let palette = palette
         GeometryReader { proxy in
             ScrollView {
-                page(width: proxy.size.width, insets: proxy.safeAreaInsets, palette: palette)
+                page(
+                    width: proxy.size.width, height: proxy.size.height + proxy.safeAreaInsets.top,
+                    insets: proxy.safeAreaInsets, palette: palette)
             }
             .scrollIndicators(.hidden)
             // The artwork draws on past the page's sides, under the system's controls.
@@ -154,9 +156,12 @@ struct NextBookmarkView: View {
 #endif
     }
 
-    @ViewBuilder private func page(width: CGFloat, insets: EdgeInsets, palette: NextBookmarkPalette) -> some View {
+    @ViewBuilder private func page(
+        width: CGFloat, height: CGFloat, insets: EdgeInsets, palette: NextBookmarkPalette
+    ) -> some View {
         let metrics = NextBookmarkMetrics(
-            width: width, topInset: insets.top, bleedLeading: insets.leading, bleedTrailing: insets.trailing)
+            width: width, topInset: insets.top, bleedLeading: insets.leading, bleedTrailing: insets.trailing,
+            height: height)
         switch store.phase {
         case .gone:
             message("This save is no longer in your Zine.", palette: palette, metrics: metrics)
@@ -390,8 +395,9 @@ struct NextBookmarkExpanded: Equatable {
     var links = false
 }
 
-/// Margins and columns by page width, as `bookmark-page.css`: two columns from about 588 points
-/// (the opened Duo); a phone or the closed Duo is one column.
+/// Margins and columns by page size, as `bookmark-page.css`: two columns from about 588 points
+/// wide when held sideways (the opened Duo in landscape); a phone, the closed Duo and the opened
+/// Duo held upright are one column.
 struct NextBookmarkMetrics {
     let width: CGFloat
     /// The status and navigation bars' height, which the artwork runs under.
@@ -401,10 +407,16 @@ struct NextBookmarkMetrics {
     var bleedLeading: CGFloat = 0
     var bleedTrailing: CGFloat = 0
 
-    var twoColumns: Bool { width >= 588 }
+    /// The page's height, with the bars: a page taller than it is wide is one column at any width.
+    var height: CGFloat = 0
+
+    /// Two columns only on a wide page held sideways (the opened Duo in landscape). Held upright
+    /// the opened Duo is one column like the closed one: the cover on top, everything under it
+    /// (Erik, 8 Dec 2026).
+    var twoColumns: Bool { width >= 588 && (height <= 0 || width > height) }
     var isPhone: Bool { width < 588 }
     var leading: CGFloat { isPhone ? 16 : 24 }
-    var trailing: CGFloat { width <= 760 ? (isPhone ? 16 : 24) : 48 }
+    var trailing: CGFloat { twoColumns && width > 760 ? 48 : leading }
     var columnGap: CGFloat { width <= 760 ? 40 : 56 }
     /// The title token, whose em tracking a post's headline keeps.
     static let titleStyle = ZineNextTokens.TypeScale.title
@@ -440,7 +452,9 @@ struct NextBookmarkMetrics {
         // Drawn on past the page's sides under the system's controls; shaped by the page's width.
         let drawn = across + bleedLeading + (twoColumns ? 0 : bleedTrailing)
         // Never so tall that the title falls off a landscape screen.
-        return CGSize(width: drawn, height: min(tall, twoColumns ? 560 : 520))
+        // One column on the opened Duo held upright may stand a little taller.
+        let most: CGFloat = twoColumns ? 560 : (isPhone ? 520 : max(520, (height * 0.5).rounded()))
+        return CGSize(width: drawn, height: min(tall, most))
     }
 
     /// How far the title rises into the artwork's faded foot.
