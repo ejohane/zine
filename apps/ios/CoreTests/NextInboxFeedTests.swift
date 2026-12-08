@@ -70,7 +70,7 @@ final class NextInboxFeedTests: XCTestCase {
         let store = NextInboxStore(
             load: { _ in NextItemPage(items: items, nextCursor: nil) },
             save: { _ in if refuse { throw Refused() } },
-            dismiss: { _ in },
+            dismiss: { _ in if refuse { throw Refused() } },
             observesChanges: false)
         await store.reload()
         XCTAssertEqual(store.items.map(\.id), ["a", "b"])
