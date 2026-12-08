@@ -43,10 +43,33 @@ export const homeDraftSchema = z
     return ids.length <= HOME_EDITION_IDS && new Set(ids).size === ids.length;
   }, `An edition can contain at most ${HOME_EDITION_IDS} unique item ids`);
 
+/** The longest collection title a new edition may carry. */
+export const HOME_TITLE_LENGTH = 90;
+/** Why a collection title is not plain enough for a new edition, or undefined when it is. */
+export function homeTitleProblem(title: string) {
+  if (title.trim().length > HOME_TITLE_LENGTH)
+    return `Keep titles to ${HOME_TITLE_LENGTH} characters or fewer`;
+  if (/\p{Extended_Pictographic}/u.test(title)) return 'Titles carry no emoji';
+  if (/[\u2013\u2014]|\s--\s/.test(title)) return 'Titles carry no em or en dashes';
+  return undefined;
+}
+
+/**
+ * A draft as an agent or client sends it: the stored shape plus plain titles. Stored editions
+ * are read with `homeDraftSchema` alone, so an edition published before a title rule still reads.
+ */
+export const homeDraftInputSchema = homeDraftSchema.superRefine((draft, context) => {
+  draft.collections.forEach(({ title }, index) => {
+    const problem = homeTitleProblem(title);
+    if (problem)
+      context.addIssue({ code: 'custom', path: ['collections', index, 'title'], message: problem });
+  });
+});
+
 export const homePublishSchema = z
   .object({
     expectedEditionId: z.string().nullable(),
-    draft: homeDraftSchema,
+    draft: homeDraftInputSchema,
   })
   .strict();
 
@@ -100,6 +123,35 @@ export function openingText(text: string, limit = 700) {
     break;
   }
   return kept.join('\n\n') || undefined;
+}
+
+/** How much opening text the bookmark page shows beside an article's hero. */
+export const PAGE_PREVIEW_LIMIT = 1200;
+
+/**
+ * The single-item read's reading facts, as the Home card names them: `content.readMinutes` for
+ * a fully retained article, and `content.preview`, its opening paragraphs, for any retained
+ * article text. The article itself stays out unless it was asked for (`keepArticle`).
+ */
+export function withReadingFacts<T extends { content: Record<string, unknown> }>(
+  item: T,
+  keepArticle: boolean
+): T {
+  const { article, ...rest } = item.content;
+  const retained = article as { text?: string; coverage?: string } | undefined;
+  const readMinutes = readingMinutes(item.content.type, retained);
+  const preview =
+    item.content.type === 'article' && retained?.text
+      ? openingText(retained.text, PAGE_PREVIEW_LIMIT)
+      : undefined;
+  return {
+    ...item,
+    content: {
+      ...(keepArticle && article !== undefined ? item.content : rest),
+      ...(preview ? { preview } : {}),
+      ...(readMinutes ? { readMinutes } : {}),
+    },
+  };
 }
 
 function threadParts(thread: Thread | undefined) {
@@ -372,8 +424,18 @@ const UNUSED_LARGE_FIELDS = ['transcript', 'raw', 'members', 'structuredData'];
  * the same precedence, loaded for all rows in one statement, and creator records for all cards in
  * one read. Per card, only article/thread artifacts stored in R2 are read separately.
  */
-async function homeCards(env: Env, owner: string, rows: readonly HomeRow[]) {
+async function homeCards(
+  env: Env,
+  owner: string,
+  rows: readonly HomeRow[],
+  include: readonly string[] = CARD_FIELDS
+) {
   if (!rows.length) return new Map<string, HomeCard>();
+  // Large fields this read will not show are never fetched inline.
+  const skipped = [
+    ...UNUSED_LARGE_FIELDS,
+    ...CARD_FIELDS.filter((field) => !include.includes(field)),
+  ];
   const contributions = await all<ContributionRow>(
     env.DB,
     `SELECT id,content_id,field,artifact_key,owner_id,provenance_json,category,contributor,priority,
@@ -383,7 +445,7 @@ async function homeCards(env: Env, owner: string, rows: readonly HomeRow[]) {
     WHERE content_id IN (SELECT value FROM json_each(?)) AND (owner_id IS NULL OR owner_id=?)
     ORDER BY content_id,CASE WHEN category='correction' AND owner_id=? THEN 1 ELSE 0 END DESC,
       priority DESC,created_at ASC,id ASC`,
-    JSON.stringify(UNUSED_LARGE_FIELDS),
+    JSON.stringify(skipped),
     JSON.stringify([...new Set(rows.map((row) => row.content_id))]),
     owner,
     owner
@@ -397,7 +459,7 @@ async function homeCards(env: Env, owner: string, rows: readonly HomeRow[]) {
   const shown = await shownFieldsFor(
     env,
     rows.map((row) => ({ content: row, contributions: byContent.get(row.content_id) ?? [] })),
-    CARD_FIELDS
+    include
   );
   return new Map(
     rows.map((row, index) => {
@@ -493,6 +555,21 @@ async function libraryCounts(env: Env, owner: string) {
   return counts;
 }
 
+async function currentEdition(env: Env, owner: string): Promise<Edition | null> {
+  const row = await stmt(
+    env.DB,
+    'SELECT id,generated_at,sections_json FROM home_editions WHERE owner_id=?',
+    owner
+  ).first<{ id: string; generated_at: string; sections_json: string }>();
+  return row
+    ? {
+        id: row.id,
+        generatedAt: row.generated_at,
+        draft: homeDraftSchema.parse(JSON.parse(row.sections_json)),
+      }
+    : null;
+}
+
 /**
  * One Home read: five independent statements, one eligibility statement over every candidate id
  * (live, edition and archive rail), then cards for the shown ids only (one contributions
@@ -500,14 +577,8 @@ async function libraryCounts(env: Env, owner: string) {
  */
 export async function getHome(env: Env, owner: string, preview?: HomeDraft, at: Date = new Date()) {
   const cutoff = new Date(at.getTime() - MISSED_AFTER_DAYS * 86_400_000).toISOString();
-  const [row, resumeIds, recentIds, counts, poolIds] = await Promise.all([
-    preview
-      ? null
-      : stmt(
-          env.DB,
-          'SELECT id,generated_at,sections_json FROM home_editions WHERE owner_id=?',
-          owner
-        ).first<{ id: string; generated_at: string; sections_json: string }>(),
+  const [stored, resumeIds, recentIds, counts, poolIds] = await Promise.all([
+    preview ? null : currentEdition(env, owner),
     liveIds(env, owner, true),
     liveIds(env, owner, false),
     libraryCounts(env, owner),
@@ -515,13 +586,7 @@ export async function getHome(env: Env, owner: string, preview?: HomeDraft, at: 
   ]);
   const edition = preview
     ? { id: 'preview', generatedAt: at.toISOString(), draft: preview }
-    : row
-      ? {
-          id: row.id,
-          generatedAt: row.generated_at,
-          draft: homeDraftSchema.parse(JSON.parse(row.sections_json)),
-        }
-      : null;
+    : stored;
   const editionIds = edition?.draft.collections.flatMap((collection) => collection.itemIds) ?? [];
   // Live sections come first and do not depend on the edition, so the rail's candidates are known
   // before eligibility is read. The rail never takes an edition id, shown or waiting in a
@@ -592,4 +657,167 @@ export async function publishHome(
       'Home or its candidate saves changed; rebuild the edition'
     );
   return { editionId, generatedAt: timestamp };
+}
+
+export const homeCandidatesQuerySchema = z
+  .object({
+    days: z.coerce.number().int().min(7).max(730).default(MISSED_AFTER_DAYS),
+    limit: z.coerce.number().int().min(1).max(400).default(250),
+    /** `about` adds each row's short summary; off by default to keep the read small. */
+    include: z.enum(['about']).optional(),
+  })
+  .strict();
+const ABOUT_LIMIT = 240;
+
+/**
+ * What an editor (person or agent) needs to build the next edition, in one bounded read: the
+ * Home-eligible saves from the last `days` (newest first, at most `limit`), plus every id the
+ * current edition still holds, as compact rows; where each one sits on Home today; and the
+ * current edition's full membership, which `GET /v1/home` does not show past each top four.
+ * Rows carry no article or thread text, so no retained artifact is read.
+ */
+export async function homeCandidates(
+  env: Env,
+  owner: string,
+  { days, limit, include }: z.infer<typeof homeCandidatesQuerySchema>,
+  at: Date = new Date()
+) {
+  const since = new Date(at.getTime() - days * 86_400_000).toISOString();
+  const { where, params } = filterSql(owner, homeFilters);
+  const [edition, resumeIds, recentIds, windowIds, eligibleCount] = await Promise.all([
+    currentEdition(env, owner),
+    liveIds(env, owner, true),
+    liveIds(env, owner, false),
+    all<{ id: string }>(
+      env.DB,
+      `SELECT p.id FROM personal_items p JOIN content_items c ON c.id=p.content_id
+      WHERE ${where.join(' AND ')} AND COALESCE(p.saved_at,p.created_at)>=?
+      ORDER BY COALESCE(p.saved_at,p.created_at) DESC,p.id DESC LIMIT ?`,
+      ...params,
+      since,
+      limit + 1
+    ).then((rows) => rows.map((row) => row.id)),
+    stmt(
+      env.DB,
+      `SELECT COUNT(*) AS count FROM personal_items p JOIN content_items c ON c.id=p.content_id
+      WHERE ${where.join(' AND ')}`,
+      ...params
+    ).first<{ count: number }>(),
+  ]);
+  const editionIds = edition?.draft.collections.flatMap((collection) => collection.itemIds) ?? [];
+  const live = planHome(null, resumeIds, recentIds);
+  const rows = await homeRows(env, owner, [
+    ...windowIds.slice(0, limit),
+    ...editionIds,
+    ...live.flatMap((section) => section.itemIds),
+  ]);
+  const eligible = new Set(rows.keys());
+  const plan = planHome(edition, resumeIds, recentIds, eligible);
+  const [cards, tagRows] = await Promise.all([
+    homeCards(env, owner, [...rows.values()], []),
+    all<{ item_id: string; tag: string }>(
+      env.DB,
+      `SELECT t.item_id,t.tag FROM json_each(?) j CROSS JOIN item_tags t
+      WHERE t.item_id=j.value ORDER BY t.item_id,t.tag`,
+      JSON.stringify([...eligible])
+    ),
+  ]);
+  const tags = new Map<string, string[]>();
+  for (const { item_id, tag } of tagRows) tags.set(item_id, [...(tags.get(item_id) ?? []), tag]);
+  const liveSection = new Map<string, 'recentlyOpened' | 'justSaved'>();
+  const shown = new Set<string>();
+  for (const section of plan) {
+    for (const itemId of section.itemIds) {
+      if (section.kind === 'resume') liveSection.set(itemId, 'recentlyOpened');
+      else if (section.kind === 'recent') liveSection.set(itemId, 'justSaved');
+      else shown.add(itemId);
+    }
+  }
+  const placement = new Map<string, { collection: number; shown: boolean }>();
+  edition?.draft.collections.forEach(({ itemIds }, collection) => {
+    for (const itemId of itemIds)
+      if (eligible.has(itemId)) placement.set(itemId, { collection, shown: shown.has(itemId) });
+  });
+  const items = [...cards.values()]
+    .sort((a, b) => (b.savedAt ?? '').localeCompare(a.savedAt ?? '') || (a.id < b.id ? 1 : -1))
+    .map((card) => {
+      const { content } = card;
+      const about =
+        include === 'about'
+          ? [content.summary, content.description].find(
+              (text): text is string => typeof text === 'string' && !!text.trim()
+            )
+          : undefined;
+      const opening = about ? openingText(about, ABOUT_LIMIT) : undefined;
+      return {
+        id: card.id,
+        title: content.title ?? null,
+        type: content.type,
+        platform: content.platform,
+        creator: content.creator ?? null,
+        savedAt: card.savedAt,
+        publishedAt: content.publishedAt ?? null,
+        hasImage: !!content.thumbnail,
+        started: started(card),
+        ...(content.durationSeconds ? { durationSeconds: content.durationSeconds } : {}),
+        tags: tags.get(card.id) ?? [],
+        ...(opening ? { about: opening } : {}),
+        ...(liveSection.has(card.id) ? { live: liveSection.get(card.id) } : {}),
+        ...(placement.has(card.id) ? { edition: placement.get(card.id) } : {}),
+      };
+    });
+  return {
+    at: at.toISOString(),
+    window: { days, since, limit, truncated: windowIds.length > limit },
+    eligible: eligibleCount?.count ?? 0,
+    edition: edition
+      ? {
+          id: edition.id,
+          generatedAt: edition.generatedAt,
+          leadBeforeRecent: edition.draft.leadBeforeRecent,
+          collections: edition.draft.collections.map(({ title, itemIds }) => ({
+            title,
+            itemIds: itemIds.filter((itemId) => eligible.has(itemId)),
+            dropped: itemIds.filter((itemId) => !eligible.has(itemId)).length,
+          })),
+        }
+      : null,
+    items,
+  };
+}
+
+type PreviewHome = Awaited<ReturnType<typeof getHome>>;
+/** The share of an edition's ids one collection may hold before it reads as the whole edition. */
+const THEME_SHARE = 0.25;
+
+/**
+ * Advice on a previewed draft: what the server allows but the daily guidance avoids. Never
+ * blocks a publish; an agent weighs it. Each warning names its collection by title.
+ */
+export function homeDraftWarnings(draft: HomeDraft, home: PreviewHome) {
+  const warnings: string[] = [];
+  const sections = home.sections.filter((section) => section.kind === 'collection');
+  const byTitle = new Map(sections.map((section) => [section.title, section]));
+  const total = draft.collections.reduce((sum, { itemIds }) => sum + itemIds.length, 0);
+  for (const { title, itemIds } of draft.collections) {
+    const section = byTitle.get(title);
+    if (!section) {
+      warnings.push(
+        `"${title}" is not shown: fewer than two of its saves are open and not already in Recently opened or Just saved.`
+      );
+      continue;
+    }
+    if (!section.cards[0]?.content.thumbnail)
+      warnings.push(`"${title}" leads with a card that has no image.`);
+    const types = new Set(section.cards.map((card) => card.content.type));
+    if (section.cards.length >= HOME_COLLECTION_CARDS && types.size === 1)
+      warnings.push(`"${title}" shows only one format (${[...types][0]}).`);
+    if (draft.collections.length > 2 && total && itemIds.length / total > THEME_SHARE)
+      warnings.push(
+        `"${title}" holds ${Math.round((100 * itemIds.length) / total)}% of the edition's saves.`
+      );
+  }
+  const titles = draft.collections.map(({ title }) => title.trim().toLowerCase());
+  if (new Set(titles).size !== titles.length) warnings.push('Two collections share a title.');
+  return warnings;
 }

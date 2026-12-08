@@ -1,4 +1,3 @@
-import { getHomeComposition } from '../../lib/home-composition';
 import { listTagSuggestions, decideTagSuggestion } from '../../tagging/service';
 import { TRPCError } from '@trpc/server';
 import { BookmarkSaveInputSchema, saveBookmark } from '../../bookmarks/save';
@@ -214,17 +213,10 @@ apiV1Routes.get('/inbox', apiAuth('bookmarks:read'), async (c) => {
 
 apiV1Routes.get('/home', apiAuth('bookmarks:read'), async (c) => {
   const caller = appRouter.createCaller(await createContext(c));
-  const [result, composition] = await Promise.all([
-    caller.items.home({}),
-    getHomeComposition(c.env, c.get('userId')!).catch(() => ({
-      composition: null,
-      compositionItems: [],
-    })),
-  ]);
+  const result = await caller.items.home({});
 
   return c.json({
     ...result,
-    ...composition,
     requestId: c.get('requestId'),
     traceId: c.get('traceId'),
   });
@@ -727,6 +719,50 @@ apiV1Routes.post(
     }
   }
 );
+
+const MarkOpenedByUrlBodySchema = z.object({
+  urls: z.array(z.string().min(1).max(2048)).min(1).max(8),
+});
+
+// Zine Next screens know an item by its link, not by this API's bookmark id. Records the open
+// as `/bookmarks/:id/opened` does and answers the bookmark, so the app can show it at once.
+apiV1Routes.post('/bookmarks/opened-by-url', apiAuth('bookmarks:write'), async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsedBody = MarkOpenedByUrlBodySchema.safeParse(body);
+  if (!parsedBody.success) {
+    return c.json(
+      {
+        error: 'Invalid request body',
+        code: 'INVALID_REQUEST_BODY',
+        issues: parsedBody.error.issues,
+        requestId: c.get('requestId'),
+        traceId: c.get('traceId'),
+      },
+      400
+    );
+  }
+
+  const caller = appRouter.createCaller(await createContext(c));
+
+  try {
+    const interactionId = c.req.header('X-Zine-Interaction-Id');
+    const result = await caller.items.markOpenedByUrl({
+      urls: parsedBody.data.urls,
+      ...(interactionId ? { interactionId } : {}),
+    });
+    const item = await caller.items.get({ id: result.id });
+    return c.json({
+      success: true,
+      updated: result.updated,
+      lastOpenedAt: 'lastOpenedAt' in result ? result.lastOpenedAt : null,
+      item,
+      requestId: c.get('requestId'),
+      traceId: c.get('traceId'),
+    });
+  } catch (error) {
+    return trpcErrorResponse(c, error);
+  }
+});
 
 apiV1Routes.post('/bookmarks/:id/opened', apiAuth('bookmarks:write'), async (c) => {
   const caller = appRouter.createCaller(await createContext(c));

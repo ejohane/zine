@@ -2,15 +2,18 @@ import SwiftUI
 import UIKit
 
 // The parts of the bookmark page after the hero. Each draws what `NextBookmarkPage` decided, in
-// the page's palette: the list beside the hero (chapters or more from the creator), and the
-// full-width band below (people, cards, links, glance, topics, your notes).
-// Lists are rows on hairlines, never boxes.
+// the page's palette: the list beside the hero (chapters, more from the creator, a show's
+// episodes, an article's opening, a post), and the full-width band below (people, cards, links,
+// glance, topics, About, Information, your notes). Lists are generous rows on hairlines with a
+// quiet "•••", never boxes.
 
 // MARK: - Beside the hero
 
 struct NextBookmarkSide: View {
     let item: NextItem
     let layout: NextBookmarkLayout
+    /// A post and its thread, when the page is a post's.
+    let posts: [NextPost]
     let store: NextBookmarkStore
     let client: NextAPIClient
     let palette: NextBookmarkPalette
@@ -25,62 +28,31 @@ struct NextBookmarkSide: View {
         VStack(alignment: .leading, spacing: 36) {
             ForEach(page.sideSections, id: \.self) { section in
                 switch section {
-                case .chapters: chapters
+                case .chapters: NextBookmarkChapters(item: item, page: page, palette: palette)
                 case .siblings: siblings
+                case .opening: NextBookmarkOpening(item: item, page: page, palette: palette)
+                case .post: NextBookmarkPostCard(posts: posts, palette: palette, metrics: metrics)
+                case .postLinks:
+                    let links = NextBookmarkPage.postLinks(posts)
+                    if !links.isEmpty {
+                        NextBookmarkLinks(
+                            heading: "Links", links: links, palette: palette, showingAll: $expanded.links)
+                    }
                 case .glance: NextBookmarkGlance(page: page, palette: palette)
                 case .topics: NextBookmarkTopics(page: page, palette: palette)
-                case .links, .people, .siblingCards, .notes: EmptyView()
+                case .links, .people, .siblingCards, .about, .information, .notes: EmptyView()
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
-    // MARK: Chapters
-
-    private static let stampWidth: CGFloat = 60
-
-    private var chapters: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            NextBookmarkHeading(text: "Chapters")
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(page.chapters.enumerated()), id: \.offset) { _, chapter in
-                    let href = NextBookmarkText.chapterURL(
-                        item.content.url, platform: item.content.platform ?? "", seconds: chapter.startSeconds)
-                    let row = HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text(NextBookmarkText.chapterStamp(chapter.startSeconds))
-                            .font(.system(size: 14).monospacedDigit())
-                            .foregroundStyle(palette.muted)
-                            .frame(width: Self.stampWidth, alignment: .trailing)
-                        Text(chapter.title)
-                            .font(.system(size: 16))
-                            .foregroundStyle(palette.ink)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .padding(.vertical, 13)
-                    .frame(minHeight: 44)
-                    .overlay(alignment: .bottom) {
-                        NextBookmarkRule(palette: palette).padding(.leading, Self.stampWidth + 12)
-                    }
-                    if let href, let url = URL(string: href) {
-                        Button { openURL(url) } label: { row.contentShape(.rect) }
-                            .buttonStyle(.nextBookmark)
-                    } else {
-                        row
-                    }
-                }
-            }
-        }
-    }
-
-    // MARK: More from the creator
+    // MARK: More from the creator, or a show's episodes
 
     private var siblings: some View {
         let groups = expanded.siblings ? layout.everything : layout.short
         return VStack(alignment: .leading, spacing: 0) {
-            NextBookmarkHeading(text: "More from \(page.creator ?? page.host)")
+            NextBookmarkHeading(text: page.siblingsHeading)
                 .padding(.bottom, 4)
             if !store.siblingsLoaded {
                 // Rows of about the real ones' size, so the list arriving does not move what is
@@ -89,7 +61,7 @@ struct NextBookmarkSide: View {
                     .transition(.opacity)
             }
             ForEach(groups) { group in
-                if let title = NextBookmarkPage.groupTitle(group.key) {
+                if let title = NextBookmarkPage.groupTitle(group.key, kind: page.kind) {
                     Text(title)
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(palette.muted)
@@ -99,7 +71,12 @@ struct NextBookmarkSide: View {
                         .accessibilityAddTraits(.isHeader)
                 }
                 ForEach(group.rows) { sibling in
-                    row(sibling)
+                    if page.kind == .podcast {
+                        NextBookmarkEpisodeRow(row: sibling, store: store, client: client, palette: palette)
+                    } else {
+                        NextBookmarkSiblingRow(
+                            row: sibling, store: store, client: client, palette: palette, metrics: metrics)
+                    }
                 }
             }
             if layout.everythingCount > layout.shortCount {
@@ -114,135 +91,416 @@ struct NextBookmarkSide: View {
         }
         .animation(.easeOut(duration: 0.2), value: store.siblingsLoaded)
     }
+}
 
-    /// Date line, bold title and the row's one action on the left; the picture on the right.
-    private func row(_ row: NextSiblingRow) -> some View {
+/// A row of "More from", as an album's track list: the picture, a strong title over a muted line,
+/// and a quiet "•••", on a hairline that starts at the words.
+struct NextBookmarkSiblingRow: View {
+    let row: NextSiblingRow
+    let store: NextBookmarkStore
+    let client: NextAPIClient
+    let palette: NextBookmarkPalette
+    let metrics: NextBookmarkMetrics
+
+    var body: some View {
         let sibling = row.item
-        return HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 8) {
-                NavigationLink {
-                    NextBookmarkView(itemID: sibling.id, item: sibling, client: client, cache: store.itemCache)
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
+        let picture = row.kind == .post ? nil : thumbnailSize
+        HStack(alignment: .center, spacing: 14) {
+            NavigationLink {
+                NextBookmarkView(itemID: sibling.id, item: sibling, client: client, cache: store.itemCache)
+            } label: {
+                HStack(alignment: .center, spacing: 14) {
+                    if let picture {
+                        NextBookmarkThumbnail(
+                            url: NextBookmarkView.https(sibling.content.thumbnail), size: picture, palette: palette)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(row.label)
+                            .font(.system(size: 16, weight: .regular))
+                            .foregroundStyle(palette.ink)
+                            .lineLimit(row.kind == .post ? 3 : 2)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
                         if !row.meta.isEmpty {
                             Text(row.meta)
-                                .font(.system(size: 13))
+                                .font(.system(size: 14))
                                 .foregroundStyle(palette.muted)
                                 .lineLimit(1)
                         }
-                        Text(row.label)
-                            .font(.system(size: 16, weight: .bold))
-                            .tracking(-0.16)
-                            .foregroundStyle(palette.ink)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.nextBookmark)
+            NextBookmarkRowMenu(sibling: sibling, key: row.key, store: store, palette: palette)
+        }
+        .padding(.vertical, 12)
+        .overlay(alignment: .bottom) {
+            NextBookmarkRule(palette: palette).padding(.leading, picture.map { $0.width + 14 } ?? 0)
+        }
+        .opacity(row.key == .finished ? 0.6 : 1)
+    }
+
+    private var thumbnailSize: CGSize {
+        let height: CGFloat = metrics.isPhone ? 56 : 64
+        return CGSize(width: row.kind == .video ? height * 16 / 9 : height, height: height)
+    }
+}
+
+/// A show's episode, as a podcast app lists them: how recent it is, a bold title, three muted lines
+/// of its description, then its length as a play pill (it opens the episode where it plays) and a
+/// quiet "•••".
+struct NextBookmarkEpisodeRow: View {
+    let row: NextSiblingRow
+    let store: NextBookmarkStore
+    let client: NextAPIClient
+    let palette: NextBookmarkPalette
+
+    @Environment(\.openURL) private var openURL
+    @Environment(\.recordNextOpen) private var recordOpen
+
+    var body: some View {
+        let sibling = row.item
+        VStack(alignment: .leading, spacing: 10) {
+            NavigationLink {
+                NextBookmarkView(itemID: sibling.id, item: sibling, client: client, cache: store.itemCache)
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    if !row.when.isEmpty {
+                        Text(row.when)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(palette.muted)
+                    }
+                    Text(row.label)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(palette.ink)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let blurb = row.blurb {
+                        Text(blurb)
+                            .font(.system(size: 15))
+                            .foregroundStyle(palette.muted)
                             .lineLimit(3)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.nextBookmark)
+            HStack(spacing: 12) {
+                Button {
+                    if let url = URL(string: sibling.content.url) {
+                        recordOpen(sibling)
+                        openURL(url)
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "play.fill").font(.system(size: 11, weight: .medium))
+                        Text(row.length ?? "Play").font(.system(size: 14, weight: .medium)).monospacedDigit()
+                    }
+                    .foregroundStyle(palette.ink)
+                    .padding(.horizontal, 14)
+                    .frame(height: 34)
+                    .background(palette.bubble, in: .capsule)
+                    .frame(minHeight: 44)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.nextBookmark)
-                NextBookmarkSiblingAction(sibling: sibling, key: row.key, store: store, palette: palette)
-            }
-            if row.kind != .post {
-                NavigationLink {
-                    NextBookmarkView(itemID: sibling.id, item: sibling, client: client, cache: store.itemCache)
-                } label: {
-                    NextBookmarkThumbnail(
-                        url: NextBookmarkView.https(sibling.content.thumbnail), size: thumbnailSize(row.kind),
-                        palette: palette)
-                }
-                .buttonStyle(.nextBookmark)
-                .accessibilityHidden(true)
+                .accessibilityLabel("Play \(row.label)" + (row.length.map { ", \($0)" } ?? ""))
+                Spacer(minLength: 0)
+                NextBookmarkRowMenu(sibling: sibling, key: row.key, store: store, palette: palette)
             }
         }
         .padding(.vertical, 16)
         .overlay(alignment: .bottom) { NextBookmarkRule(palette: palette) }
         .opacity(row.key == .finished ? 0.6 : 1)
     }
-
-    private func thumbnailSize(_ kind: NextBookmarkKind) -> CGSize {
-        let height: CGFloat = metrics.isPhone ? 64 : 80
-        return CGSize(width: kind == .podcast ? height : height * 16 / 9, height: height)
-    }
 }
 
-/// A sibling's one action: save it from the feed, or mark a save finished. A finished one has none.
-struct NextBookmarkSiblingAction: View {
+/// A row's or card's quiet "•••": open it where it lives, save it from your feed or mark a save
+/// finished, share it.
+struct NextBookmarkRowMenu: View {
     let sibling: NextItem
     let key: NextSiblingGroup.Key
     let store: NextBookmarkStore
     let palette: NextBookmarkPalette
 
+    @Environment(\.openURL) private var openURL
+    @Environment(\.recordNextOpen) private var recordOpen
+
     var body: some View {
         let name = sibling.content.title ?? "this"
-        switch key {
-        case .feed:
-            NextBookmarkPillButton(symbol: "plus", title: "Save", palette: palette) {
-                Task { await store.saveSibling(id: sibling.id) }
+        let url = URL(string: sibling.content.url)
+        Menu {
+            if let url {
+                Button {
+                    ActionRowHaptics.play()
+                    recordOpen(sibling)
+                    openURL(url)
+                } label: {
+                    Label(
+                        NextBookmarkText.actionLabel(platform: sibling.content.platform ?? "", url: sibling.content.url),
+                        systemImage: "arrow.up.right")
+                }
             }
-            .disabled(store.isWorking)
-            .accessibilityLabel("Save \(name)")
-        case .saved:
-            NextBookmarkPillButton(symbol: "checkmark", title: "Finish", palette: palette) {
-                Task { await store.finishSibling(id: sibling.id) }
+            switch key {
+            case .feed:
+                Button {
+                    ActionRowHaptics.play()
+                    Task { await store.saveSibling(id: sibling.id) }
+                } label: {
+                    Label("Save", systemImage: "bookmark")
+                }
+                .disabled(store.isWorking)
+            case .saved:
+                Button {
+                    ActionRowHaptics.play()
+                    Task { await store.finishSibling(id: sibling.id) }
+                } label: {
+                    Label("Mark as finished", systemImage: "checkmark")
+                }
+                .disabled(store.isWorking)
+            case .finished:
+                EmptyView()
             }
-            .disabled(store.isWorking)
-            .accessibilityLabel("Mark \(name) as finished")
-        case .finished:
-            EmptyView()
+            if let url {
+                ShareLink(item: url) {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(palette.muted)
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(ActionRowHapticButtonStyle())
+        .accessibilityLabel("More for \(name)")
+    }
+}
+
+/// Chapters, each a row that opens the video at that moment where it can.
+struct NextBookmarkChapters: View {
+    let item: NextItem
+    let page: NextBookmarkPage
+    let palette: NextBookmarkPalette
+
+    @Environment(\.openURL) private var openURL
+    @Environment(\.recordNextOpen) private var recordOpen
+
+    private static let stampWidth: CGFloat = 60
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            NextBookmarkHeading(text: "Chapters")
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(page.chapters.enumerated()), id: \.offset) { _, chapter in
+                    let href = NextBookmarkText.chapterURL(
+                        item.content.url, platform: item.content.platform ?? "", seconds: chapter.startSeconds)
+                    let row = HStack(alignment: .center, spacing: 12) {
+                        Text(chapter.title)
+                            .font(.system(size: 16, weight: .regular))
+                            .foregroundStyle(palette.ink)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        HStack(spacing: 5) {
+                            if href != nil {
+                                Image(systemName: "play.fill").font(.system(size: 9, weight: .medium))
+                            }
+                            Text(NextBookmarkText.chapterStamp(chapter.startSeconds))
+                                .font(.system(size: 13, weight: .medium).monospacedDigit())
+                        }
+                        .foregroundStyle(palette.ink)
+                        .padding(.horizontal, 12)
+                        .frame(height: 30)
+                        .background(palette.bubble, in: .capsule)
+                    }
+                    .padding(.vertical, 10)
+                    .frame(minHeight: 50)
+                    .overlay(alignment: .bottom) { NextBookmarkRule(palette: palette) }
+                    if let href, let url = URL(string: href) {
+                        Button {
+                            recordOpen(item)
+                            openURL(url)
+                        } label: { row.contentShape(.rect) }
+                            .buttonStyle(.nextBookmark)
+                            .accessibilityLabel("\(chapter.title), at \(NextBookmarkText.chapterStamp(chapter.startSeconds))")
+                    } else {
+                        row
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// An article's opening paragraphs, in the reading size, fading out over their last lines, then a
+/// wide Continue button that opens the rest where it was published.
+struct NextBookmarkOpening: View {
+    let item: NextItem
+    let page: NextBookmarkPage
+    let palette: NextBookmarkPalette
+
+    @Environment(\.openURL) private var openURL
+    @Environment(\.recordNextOpen) private var recordOpen
+
+    var body: some View {
+        if let opening = page.opening {
+            VStack(alignment: .leading, spacing: 20) {
+                NextBookmarkProse(text: opening, palette: palette)
+                    .textSelection(.enabled)
+                    .mask {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .black, location: 0), .init(color: .black, location: 0.78),
+                                .init(color: .black.opacity(0.25), location: 1),
+                            ],
+                            startPoint: .top, endPoint: .bottom)
+                    }
+                NextBookmarkWideButton(symbol: "book", title: "Continue reading", palette: palette) {
+                    if let url = URL(string: item.content.url) {
+                        recordOpen(item)
+                        openURL(url)
+                    }
+                }
+                .accessibilityLabel("Continue reading on \(page.source ?? page.host)")
+            }
+        }
+    }
+}
+
+/// The post, drawn as a card: the thread it belongs to above it, quieter, then the post itself.
+struct NextBookmarkPostCard: View {
+    let posts: [NextPost]
+    let palette: NextBookmarkPalette
+    let metrics: NextBookmarkMetrics
+
+    private static let inset: CGFloat = 18
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            ForEach(posts) { post in
+                NextBookmarkPostView(
+                    post: post, context: post.id != posts.last?.id, palette: palette, metrics: metrics,
+                    inset: Self.inset * 2)
+            }
+        }
+        .padding(Self.inset)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.bubble, in: .rect(cornerRadius: 20))
+        .overlay {
+            RoundedRectangle(cornerRadius: 20).strokeBorder(palette.line, lineWidth: ZineNextTokens.Size.rule)
         }
     }
 }
 
 // MARK: - The band below
 
-/// The links from the description, on the band: rows on hairlines, the first
-/// `NextBookmarkPage.linkLimit` with "Show all N links" for the rest.
+/// Links as rows on hairlines: the first `NextBookmarkPage.linkLimit` with "Show all N links" for
+/// the rest. The description's links on the band; a post's under it.
 struct NextBookmarkLinks: View {
-    let page: NextBookmarkPage
+    let heading: String
+    let links: [NextEpisodeLink]
     let palette: NextBookmarkPalette
-    @Binding var expanded: NextBookmarkExpanded
+    @Binding var showingAll: Bool
 
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        let shown = expanded.links ? page.links : Array(page.links.prefix(NextBookmarkPage.linkLimit))
+        let shown = showingAll ? links : Array(links.prefix(NextBookmarkPage.linkLimit))
         return VStack(alignment: .leading, spacing: 4) {
-            NextBookmarkHeading(text: "Links from the description")
+            NextBookmarkHeading(text: heading)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(shown, id: \.url) { link in
                     Button {
                         if let url = URL(string: link.url) { openURL(url) }
                     } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Text(link.label)
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(palette.ink)
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            Text(link.host)
-                                .font(.system(size: 13))
+                        HStack(alignment: .center, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(link.label)
+                                    .font(.system(size: 16, weight: .regular))
+                                    .foregroundStyle(palette.ink)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Text(link.host)
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(palette.muted)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(palette.muted)
-                                .lineLimit(1)
                         }
-                        .padding(.vertical, 13)
-                        .frame(minHeight: 44)
+                        .padding(.vertical, 12)
+                        .frame(minHeight: 50)
                         .overlay(alignment: .bottom) { NextBookmarkRule(palette: palette) }
                         .contentShape(.rect)
                     }
                     .buttonStyle(.nextBookmark)
                 }
             }
-            if page.links.count > NextBookmarkPage.linkLimit {
+            if links.count > NextBookmarkPage.linkLimit {
                 NextBookmarkOutlineButton(
-                    title: NextBookmarkPage.showAllLinks(page.links.count, showingAll: expanded.links),
-                    palette: palette
+                    title: NextBookmarkPage.showAllLinks(links.count, showingAll: showingAll), palette: palette
                 ) {
-                    expanded.links.toggle()
+                    showingAll.toggle()
                 }
                 .padding(.top, 12)
+            }
+        }
+    }
+}
+
+/// A show's whole description, as a show page's About.
+struct NextBookmarkAbout: View {
+    let page: NextBookmarkPage
+    let palette: NextBookmarkPalette
+
+    var body: some View {
+        if let about = page.aboutText {
+            VStack(alignment: .leading, spacing: 12) {
+                NextBookmarkHeading(text: "About")
+                NextBookmarkProse(text: about, palette: palette)
+                    .textSelection(.enabled)
+            }
+        }
+    }
+}
+
+/// The item's facts in a loose grid, label over value, as a show page's Information.
+struct NextBookmarkInformation: View {
+    let page: NextBookmarkPage
+    let palette: NextBookmarkPalette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            NextBookmarkHeading(text: "Information")
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 150), spacing: 24, alignment: .topLeading)],
+                alignment: .leading, spacing: 18
+            ) {
+                ForEach(page.information, id: \.self) { fact in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(fact.label)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(palette.muted)
+                        Text(fact.value)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(palette.ink)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine)
+                }
             }
         }
     }
@@ -267,18 +525,24 @@ struct NextBookmarkBand: View {
                 switch section {
                 case .people: people
                 case .siblingCards: cards
+                case .chapters:
+                    margined(NextBookmarkChapters(item: item, page: page, palette: palette).frame(maxWidth: 620))
                 case .links:
                     margined(
-                        NextBookmarkLinks(page: page, palette: palette, expanded: $expanded)
+                        NextBookmarkLinks(
+                            heading: "Links from the description", links: page.links, palette: palette,
+                            showingAll: $expanded.links)
                             .frame(maxWidth: 620, alignment: .leading))
                 case .glance: margined(NextBookmarkGlance(page: page, palette: palette))
                 case .topics: margined(NextBookmarkTopics(page: page, palette: palette))
+                case .about: margined(NextBookmarkAbout(page: page, palette: palette))
+                case .information: margined(NextBookmarkInformation(page: page, palette: palette))
                 case .notes:
                     margined(
                         NextBookmarkNotes(item: item, store: store, palette: palette)
                             .id(item.id)
                             .frame(maxWidth: 620, alignment: .leading))
-                case .chapters, .siblings: EmptyView()
+                case .siblings, .opening, .post, .postLinks: EmptyView()
                 }
             }
         }
@@ -292,9 +556,17 @@ struct NextBookmarkBand: View {
             .padding(.trailing, metrics.trailing)
     }
 
-    private func carousel(spacing: CGFloat, @ViewBuilder _ content: () -> some View) -> some View {
+    /// `lazy`: cards load as they scroll in. People are few, and an eager row sizes each circle's
+    /// name and role in full (a lazy one cut the role under a two-line name).
+    private func carousel(
+        spacing: CGFloat, lazy: Bool = true, @ViewBuilder _ content: () -> some View
+    ) -> some View {
         ScrollView(.horizontal) {
-            LazyHStack(alignment: .top, spacing: spacing) { content() }
+            if lazy {
+                LazyHStack(alignment: .top, spacing: spacing) { content() }
+            } else {
+                HStack(alignment: .top, spacing: spacing) { content() }
+            }
         }
         .scrollIndicators(.hidden)
         .contentMargins(.leading, metrics.leading, for: .scrollContent)
@@ -307,7 +579,7 @@ struct NextBookmarkBand: View {
         let side: CGFloat = metrics.isPhone ? 96 : 128
         return VStack(alignment: .leading, spacing: 16) {
             margined(NextBookmarkHeading(text: page.mentionsHeading))
-            carousel(spacing: metrics.isPhone ? 16 : 24) {
+            carousel(spacing: metrics.isPhone ? 16 : 24, lazy: false) {
                 ForEach(Array(page.mentions.enumerated()), id: \.offset) { _, mention in
                     VStack(spacing: 10) {
                         // Only the item's creator has a picture in the data; the rest keep initials.
@@ -315,9 +587,8 @@ struct NextBookmarkBand: View {
                             NextBookmarkAvatar(url: picture, size: side, palette: palette)
                         } else {
                             Text(mention.initials)
-                                .font(.system(size: side * 0.36, weight: .bold))
-                                .tracking(-side * 0.01)
-                                .foregroundStyle(palette.ink)
+                                .font(.system(size: side * 0.3, weight: .medium))
+                                .foregroundStyle(palette.ink.opacity(0.85))
                                 .minimumScaleFactor(0.5)
                                 .lineLimit(1)
                                 .frame(width: side, height: side)
@@ -329,10 +600,12 @@ struct NextBookmarkBand: View {
                                 .font(.system(size: 15, weight: .medium))
                                 .foregroundStyle(palette.ink)
                                 .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
                             Text(mention.role)
                                 .font(.system(size: 13))
                                 .foregroundStyle(palette.muted)
                                 .lineLimit(1)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
@@ -350,7 +623,7 @@ struct NextBookmarkBand: View {
         let rows = layout.everything.flatMap(\.rows)
         let width: CGFloat = metrics.isPhone ? 200 : 240
         return VStack(alignment: .leading, spacing: 16) {
-            margined(NextBookmarkHeading(text: "More from \(page.creator ?? page.host)"))
+            margined(NextBookmarkHeading(text: page.siblingsHeading))
             carousel(spacing: 16) {
                 if !store.siblingsLoaded {
                     // Cards of the real ones' size while the list is on its way.
@@ -372,29 +645,33 @@ struct NextBookmarkBand: View {
                 NextBookmarkView(itemID: sibling.id, item: sibling, client: client, cache: store.itemCache)
             } label: {
                 VStack(alignment: .leading, spacing: 8) {
-                    NextBookmarkThumbnail(
-                        url: NextBookmarkView.https(sibling.content.thumbnail),
-                        size: CGSize(width: width, height: row.kind == .podcast ? width : width * 9 / 16),
-                        palette: palette)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(row.label)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(palette.ink)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if !row.meta.isEmpty {
-                            Text(row.meta)
-                                .font(.system(size: 13))
-                                .foregroundStyle(palette.muted)
-                                .lineLimit(1)
-                        }
+                    if row.kind != .post {
+                        NextBookmarkThumbnail(
+                            url: NextBookmarkView.https(sibling.content.thumbnail),
+                            size: CGSize(width: width, height: row.kind == .podcast ? width : width * 9 / 16),
+                            palette: palette)
                     }
+                    Text(row.label)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(palette.ink)
+                        .lineLimit(row.kind == .post ? 5 : 2)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .frame(width: width, alignment: .leading)
                 .contentShape(.rect)
             }
             .buttonStyle(.nextBookmark)
-            NextBookmarkSiblingAction(sibling: sibling, key: row.key, store: store, palette: palette)
+            HStack(spacing: 0) {
+                Text(row.meta)
+                    .font(.system(size: 13))
+                    .foregroundStyle(palette.muted)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                NextBookmarkRowMenu(sibling: sibling, key: row.key, store: store, palette: palette)
+                    .padding(.vertical, -10)
+                    .padding(.trailing, -12)
+            }
         }
         .frame(width: width, alignment: .leading)
         .opacity(row.key == .finished ? 0.6 : 1)
@@ -419,18 +696,16 @@ struct NextBookmarkPlaceholderRows: View {
                     .padding(.bottom, 4)
             }
             ForEach(0..<count, id: \.self) { _ in
-                HStack(alignment: .top, spacing: 16) {
+                HStack(alignment: .center, spacing: 14) {
+                    RoundedRectangle(cornerRadius: 8).fill(palette.bubble)
+                        .frame(width: (metrics.isPhone ? 56 : 64) * 16 / 9, height: metrics.isPhone ? 56 : 64)
                     VStack(alignment: .leading, spacing: 8) {
-                        RoundedRectangle(cornerRadius: 3).fill(palette.bubble).frame(width: 110, height: 12)
                         RoundedRectangle(cornerRadius: 4).fill(palette.bubble).frame(height: 16)
-                        RoundedRectangle(cornerRadius: 4).fill(palette.bubble).frame(width: 140, height: 16)
-                        Capsule().fill(palette.bubble).frame(width: 82, height: 30).padding(.vertical, 7)
+                        RoundedRectangle(cornerRadius: 3).fill(palette.bubble).frame(width: 110, height: 12)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    RoundedRectangle(cornerRadius: 8).fill(palette.bubble)
-                        .frame(width: (metrics.isPhone ? 64 : 80) * 16 / 9, height: metrics.isPhone ? 64 : 80)
                 }
-                .padding(.vertical, 16)
+                .padding(.vertical, 12)
                 .overlay(alignment: .bottom) { NextBookmarkRule(palette: palette) }
             }
         }
@@ -553,14 +828,14 @@ struct NextBookmarkNotes: View {
 
 // MARK: - Small parts
 
+/// A section's heading: 19pt semibold at the system's spacing, a step under the title token's
+/// tight bold, as Music and Podcasts head their sections.
 struct NextBookmarkHeading: View {
     let text: String
 
     var body: some View {
-        let style = ZineNextTokens.TypeScale.title
         Text(text)
-            .font(.system(size: style.size, weight: style.weight))
-            .tracking(style.tracking)
+            .font(.system(size: 19, weight: .semibold))
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
     }
@@ -587,7 +862,7 @@ struct NextBookmarkRule: View {
     let palette: NextBookmarkPalette
 
     var body: some View {
-        Rectangle().fill(palette.line).frame(height: ZineNextTokens.Size.rule)
+        Rectangle().fill(palette.line.opacity(0.65)).frame(height: ZineNextTokens.Size.rule)
     }
 }
 
@@ -626,14 +901,15 @@ struct NextBookmarkAvatar: View {
     }
 }
 
-/// A round button: filled when pressed (ink with the page colour inside), a soft fill otherwise,
-/// or an outline for the rows of "More from".
+/// A round button: a soft tinted circle, a shade brighter with a heavier (or filled) symbol when
+/// pressed, so only the Open pill beside it is solid (Erik, 6 Dec 2026); or an outline for the
+/// rows of "More from".
 struct NextBookmarkRoundButton: View {
     let symbol: String
     var pressed = false
     var outlined = false
-    var size: CGFloat = 52
-    var haptic: UIImpactFeedbackGenerator.FeedbackStyle = .light
+    var size: CGFloat = 47
+    var haptic: UIImpactFeedbackGenerator.FeedbackStyle = .heavy
     let palette: NextBookmarkPalette
     let action: () -> Void
 
@@ -642,14 +918,14 @@ struct NextBookmarkRoundButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(pressed ? palette.canvas : palette.ink)
+                .font(.system(size: 17, weight: pressed ? .bold : .medium))
+                .foregroundStyle(palette.ink)
                 .frame(width: size, height: size)
                 .background {
                     if outlined {
                         Circle().strokeBorder(palette.outline, lineWidth: 1)
                     } else {
-                        Circle().fill(pressed ? palette.ink : palette.bubble)
+                        Circle().fill(pressed ? palette.ink.opacity(0.24) : palette.bubble)
                     }
                 }
                 .contentShape(.circle)
@@ -682,30 +958,25 @@ struct NextBookmarkOutlineButton: View {
     }
 }
 
-/// A small capsule with a mark and a word, as the references' row buttons; its target is 44 high.
-struct NextBookmarkPillButton: View {
+/// A wide soft capsule with a mark and a word, as a show page's "Show Website".
+struct NextBookmarkWideButton: View {
     let symbol: String
     let title: String
     let palette: NextBookmarkPalette
     let action: () -> Void
 
-    @Environment(\.isEnabled) private var isEnabled
-
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol).font(.system(size: 12, weight: .bold))
-                Text(title).font(.system(size: 13, weight: .bold))
+            HStack(spacing: 8) {
+                Image(systemName: symbol).font(.system(size: 15, weight: .semibold))
+                Text(title).font(.system(size: 16, weight: .semibold))
             }
             .foregroundStyle(palette.ink)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
+            .frame(maxWidth: 360, minHeight: 50)
             .background(palette.bubble, in: .capsule)
-            .frame(minHeight: 44)
-            .contentShape(.rect)
+            .contentShape(.capsule)
         }
         .buttonStyle(.nextBookmark)
-        .opacity(isEnabled ? 1 : 0.5)
     }
 }
 

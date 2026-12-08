@@ -81,6 +81,7 @@ struct ZineAuthEntryView: View {
                 if isSignUp {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Back", systemImage: "chevron.left") {
+                            ActionRowHaptics.play()
                             switchMode(to: .signIn)
                         }
                         .foregroundStyle(ZineTheme.primaryText)
@@ -101,7 +102,7 @@ struct ZineAuthEntryView: View {
             get: { errorMessage != nil },
             set: { if !$0 { errorMessage = nil } }
         )) {
-            Button("OK", role: .cancel) { errorMessage = nil }
+            Button("OK", role: .cancel) { ActionRowHaptics.play(); errorMessage = nil }
         } message: {
             Text(errorMessage ?? "Please try again.")
         }
@@ -178,6 +179,7 @@ struct ZineAuthEntryView: View {
 
             if providerIsAvailable(.google) {
                 Button {
+                    ActionRowHaptics.play()
                     Task { await authenticateWithGoogle() }
                 } label: {
                     providerButtonLabel(
@@ -231,7 +233,10 @@ struct ZineAuthEntryView: View {
                 .focused($emailIsFocused)
                 .onSubmit(continueWithEmail)
 
-            Button(action: continueWithEmail) {
+            Button {
+                ActionRowHaptics.play()
+                continueWithEmail()
+            } label: {
                 Text("Continue with email")
                     .font(.system(size: 17, weight: .semibold))
                     .frame(maxWidth: .infinity)
@@ -252,6 +257,7 @@ struct ZineAuthEntryView: View {
 
             if isSignUp && SourcesOnboardingReplayAccess.isAvailable(email: emailAddress) {
                 Button("Sign in to preview source setup") {
+                    ActionRowHaptics.play()
                     emailIsFocused = false
                     SourcesOnboardingReplayAccess.requestPreview()
                     authRoute = .email(.signIn, emailAddress.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -270,6 +276,7 @@ struct ZineAuthEntryView: View {
             Text(isSignUp ? "Already have an account?" : "New to Zine?")
                 .foregroundStyle(ZineTheme.secondaryText)
             Button(isSignUp ? "Sign in" : "Create account") {
+                ActionRowHaptics.play()
                 switchMode(to: isSignUp ? .signIn : .signUp)
             }
             .fontWeight(.bold)

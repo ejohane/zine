@@ -63,7 +63,7 @@ struct EditorialStoryDetailView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.zineHaptic)
                 }
             }
         }
@@ -91,7 +91,7 @@ struct EditorialStoryDetailView: View {
                         }
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.zineHaptic)
                 }
             }
         }
@@ -150,7 +150,7 @@ struct EditorialStoryDetailView: View {
                             presentation: presentation.sources[source.id]
                         )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.zineHaptic)
 
                     if source.id != storySources.last?.id {
                         Divider()
@@ -163,15 +163,19 @@ struct EditorialStoryDetailView: View {
     private var feedbackMenu: some View {
         Menu {
             Button("More like this", systemImage: "hand.thumbsup") {
+                ActionRowHaptics.play()
                 feedback(.moreLikeThis)
             }
             Button("Less like this", systemImage: "hand.thumbsdown") {
+                ActionRowHaptics.play()
                 feedback(.lessLikeThis)
             }
             Button("Already knew this", systemImage: "checkmark") {
+                ActionRowHaptics.play()
                 feedback(.alreadyKnew)
             }
             Button("Dismiss", systemImage: "xmark", role: .destructive) {
+                ActionRowHaptics.play()
                 feedback(.dismissed)
             }
         } label: {

@@ -5,7 +5,7 @@ for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run d
 
 ## Library imports from Spotify, YouTube and X (2026-12-06, not yet released)
 
-- Branch `claude/project-thread-qrveo9`. Nothing was deployed. Migration `0031_library_imports.sql`
+- Branch `claude/project-thread-qrveo9`. Nothing was deployed. Migration `0032_library_imports.sql`
   (rebuilds `connections` to allow `spotify` and `x`, adds `library_imports`,
   `library_import_seen`, occurrence `platform_saved_at`/`import_id`).
 - Saves made on Spotify (saved episodes), YouTube (the person's "Zine" playlist; Watch Later is
@@ -15,6 +15,50 @@ for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run d
 - Checks: `typecheck`, `lint`, prettier, full `bun run test`; new `test/imports.test.ts`.
 - **Next action:** configure the provider clients and secrets, build the native connect flow
   (with the `youtube` scope), then verify one real save per platform on a branch preview.
+
+## Opens and recently opened (2026-12-07)
+
+- Why: the iOS home screen widget showed the previous app's Jump Back In, which never saw opens of
+  items saved through the new screens (the previous app still has them as inbox arrivals).
+- Migration `0031_item_opens.sql`: `item_opens(item_id,owner_id,opened_at)`, latest open per item.
+  `POST /v1/items/{itemId}/opened` records one (`src/opens.ts`); `GET /v1/items/opened?limit=`
+  lists open items (saved or received, not archived, not finished) newest open first, each with
+  `openedAt`. Item deletion and account erasure remove the rows.
+- `src/legacy-sync.ts` copies the previous app's 50 latest `last_opened_at` per run through the
+  import receipts (`copyLegacyOpens`), keeping a newer open made here.
+- iOS records opens from every open on the new screens and, with new Home on, publishes the widget
+  from `GET /v1/items/opened`; widget taps on `itm_` ids open the new bookmark page.
+- Tests: `test/opens.test.ts`, a case in `test/legacy-sync.test.ts`, OpenAPI coverage.
+
+## Creators and library counts (2026-12-07, not yet released)
+
+- Why: the native Library and creator pages (`docs/design/creator-library/SPEC.md`, "API
+  additions") need a creator record and shelf counts. Branch `api-creators`; nothing deployed,
+  no migration.
+- `GET /v1/creators` and `GET /v1/library` (`src/library.ts`, scope `library:read`). Creators are
+  grouped by `SHOWN_CREATOR_NAME` (now shared with the `creator` filter in `src/query.ts`), so
+  `GET /v1/items?creator=<name>` returns the same items. One per-item statement for grouping and
+  counts; then, for the page's creators only, one contributions statement, one subscription
+  statement and one creator-record read. Sorting and cursors (`recent`, `count`, `name`) run over
+  the grouped rows; cursors carry the sort key and name and are bound to the query.
+- Decisions: dismissed items are not part of any creator or count. `byType` counts saved items and
+  ignores `type`. With `type`, `collections` counts collections holding a matching item.
+  `imageUrl` is the newest item's creator image through that item's image proxy.
+- Added to `openapi.ts`, `docs/usage.md`, the thin client (`creators`, `library`) and CLI
+  (`creators`, `library`). Tests in `test/creators-library.test.ts`.
+- Not verified: a deployed Worker; timing on a full library copy (`local:dev`).
+
+## Daily Home editions from any agent (2026-12-07)
+
+- New `GET /v1/home/candidates` (`library:read`): compact open saves from a window (default 120
+  days, 250 rows, no R2 reads), each row's place on Home, and the current edition's full
+  membership. New MCP tools `zine_home_candidates` and `zine_home_edition` (preview by default,
+  publish needs `expectedEditionId`) and the `daily_home_edition` prompt. Guidance for any library
+  size: `src/home-guidance.ts`, explained in `docs/home-editions.md`.
+- Preview and publish now reject titles over 90 characters, with emoji, or with em/en dashes;
+  stored editions still read. No migration.
+- Covered by `test/home.test.ts` (candidates, title rule) and `test/mcp.test.ts` (prompt, tools,
+  warnings, 409 on a stale publish). Not verified: a real agent run against production.
 
 ## Home cards carry the bookmark hero fields (2026-12-04, not yet released)
 

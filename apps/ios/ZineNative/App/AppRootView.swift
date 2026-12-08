@@ -22,7 +22,6 @@ struct SearchCreatorRoute: Hashable {
 struct ZineTabNavigationActions {
     var home: ((HomeNavigationRoute) -> Void)?
     var homeSection: ((HomeSectionRoute) -> Void)?
-    var homeLabCollection: ((HomeLabCollectionRoute) -> Void)?
     var bookmark: ((Bookmark) -> Void)?
     var settings: ((SettingsRoute) -> Void)?
     var creator: ((SearchCreatorRoute) -> Void)?
@@ -72,7 +71,7 @@ struct AppRootView: View {
                 WidgetAppearanceSettingsView()
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { showsWidgetAppearance = false }
+                            Button("Done") { ActionRowHaptics.play(); showsWidgetAppearance = false }
                         }
                     }
             }
@@ -116,7 +115,6 @@ struct AuthenticatedAppView: View {
 
     private enum AppTab: Hashable {
         case home
-        case homeLab
         case library
         case inbox
         case search
@@ -157,16 +155,15 @@ struct AuthenticatedAppView: View {
     @State private var searchTabReselection = 0
     @State private var selectedTab = AppTab.home
     @State private var navigationPath = NavigationPath()
-    @State private var homeLabTabReselection = 0
     @State private var homeTabReselection = 0
     @State private var inboxTabReselection = 0
     @State private var inboxTitleCollapseState = ListTitleCollapseState()
     @State private var libraryTabReselection = 0
     @State private var homeTitleCollapseState = ListTitleCollapseState()
-    @State private var homeLabTitleCollapseState = ListTitleCollapseState()
     @State private var libraryTitleCollapseState = ListTitleCollapseState()
     @State private var searchTitleCollapseState = ListTitleCollapseState()
     @State private var homeRevision = 0
+    @State private var nextWidgetRevision = 0
     @State private var libraryRevision = 0
     @State private var offlineSyncRevision = 0
     @State private var externalOpenEvent: ExternalBookmarkOpenEvent?
@@ -252,6 +249,13 @@ struct AuthenticatedAppView: View {
         selectedTab == .home && usesNextHome
     }
 
+    /// The Library tab shows the Library page on the new API, under the same preference as new
+    /// Home. Like new Home it draws its own top row and keeps its own stack, so the shell's bar is
+    /// hidden over it.
+    private var showsNextLibrary: Bool {
+        selectedTab == .library && usesNextHome
+    }
+
     /// Waits a moment while new Home is on screen, so legacy work starts after new Home's own
     /// requests; at once otherwise. False when the wait was cancelled (a newer revision took over).
     private func deferredBehindNextHome() async -> Bool {
@@ -271,6 +275,7 @@ struct AuthenticatedAppView: View {
         .environment(\.nativeCommandSession, commandSession)
         .environment(\.nextAPIClient, nextClient)
         .environment(\.nextItemCache, nextItemCache)
+        .environment(\.recordNextOpen, NextOpenRecorder { recordNextOpen($0) })
         .environment(\.articleReaderImmersion, ArticleReaderImmersionAction { id, immersive in
             if immersive { immersiveReaders.insert(id) } else { immersiveReaders.remove(id) }
         })
@@ -330,6 +335,9 @@ struct AuthenticatedAppView: View {
                 }
 
                 Tab("Library", systemImage: "books.vertical", value: AppTab.library) {
+                    if usesNextHome {
+                        nextLibrary
+                    } else {
                     libraryBrowser {
                         LibraryView(
                             client: client,
@@ -343,21 +351,7 @@ struct AuthenticatedAppView: View {
                         )
                     }
                     .tint(ZineTheme.brandAccent)
-                }
-
-                Tab("Home Lab", systemImage: "flask", value: AppTab.homeLab) {
-                    HomeView(
-                        client: client, store: homeStore, density: .compact,
-                        title: "Home Lab", usesComposition: true,
-                        onContentChanged: markBookmarkContentChanged,
-                        onExternalOpen: handleExternalOpen,
-                        onHomeItemExternalOpen: handleHomeItemExternalOpen,
-                        tabReselection: homeLabTabReselection,
-                        transitionNamespace: navigationTransition,
-                        registersNavigationDestinations: false,
-                        titleCollapseState: homeLabTitleCollapseState
-                    )
-                    .tint(ZineTheme.brandAccent)
+                    }
                 }
 
                 Tab(value: AppTab.search) {
@@ -415,7 +409,7 @@ struct AuthenticatedAppView: View {
                 compactTitle: usesLibraryBrowser ? nil : selectedCompactRootTitle?.title,
                 collapseProgress: selectedCompactRootTitle?.progress ?? 0,
                 collapseState: selectedTitleCollapseState,
-                barVisibility: isReaderImmersive || showsNextHome ? .hidden : .visible
+                barVisibility: isReaderImmersive || showsNextHome || showsNextLibrary ? .hidden : .visible
             )
             .onChange(of: isReaderImmersive) { _, immersive in
                 if immersive {
@@ -445,7 +439,10 @@ struct AuthenticatedAppView: View {
                 // New Home has its own Settings button at the end of its filter row.
                 if selectedTab == .home && navigationPath.isEmpty && !usesNextHome {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button(action: openSettings) {
+                        Button {
+                            ActionRowHaptics.play()
+                            openSettings()
+                        } label: {
                             Image(systemName: "gearshape")
                                 .font(.system(size: 20, weight: .medium))
                                 .foregroundStyle(ZineTheme.primaryText)
@@ -530,9 +527,19 @@ struct AuthenticatedAppView: View {
             markBookmarkContentChanged()
         }
         .task(id: homeStore.widgetItems) {
-            guard let items = homeStore.widgetItems else { return }
+            guard !usesNextHome, let items = homeStore.widgetItems else { return }
             let scope = JumpBackInWidgetScope(userID: userID, apiBaseURL: configuration.apiBaseURL)
             await JumpBackInWidgetPublisher.shared.publish(items, scope: scope)
+        }
+        // New Home's widget feed: on launch, when new Home is switched on or off, and on each
+        // return to the foreground (opens made elsewhere, such as the web app).
+        .task(id: NextWidgetRefresh(usesNextHome: usesNextHome, revision: nextWidgetRevision)) {
+            if usesNextHome {
+                await publishNextWidget()
+            } else if let items = homeStore.widgetItems {
+                let scope = JumpBackInWidgetScope(userID: userID, apiBaseURL: configuration.apiBaseURL)
+                await JumpBackInWidgetPublisher.shared.publish(items, scope: scope)
+            }
         }
         .task(id: pendingWidgetURL) {
             guard let url = pendingWidgetURL else { return }
@@ -548,6 +555,15 @@ struct AuthenticatedAppView: View {
                 widgetOpenError = "Open this bookmark with the Zine account that added the widget."
                 return
             }
+            if JumpBackInWidgetItem.isNextItemID(link.bookmarkID) {
+                // From new Home's feed: the new bookmark page, on Home's own stack.
+                navigationPath = NavigationPath()
+                nextHomePath = NavigationPath()
+                selectedTab = .home
+                let route = NextBookmarkRoute(id: link.bookmarkID)
+                if usesNextHome { nextHomePath.append(route) } else { navigationPath.append(route) }
+                return
+            }
             do {
                 let bookmark = try await client.getBookmark(id: link.bookmarkID)
                 try Task.checkCancellation()
@@ -561,8 +577,8 @@ struct AuthenticatedAppView: View {
                 widgetOpenError = "This bookmark couldn’t be opened. Check your connection and try again in Zine."
             }
         }
-        // With new Home on, the older Home's reload (still read by the Inbox tab, Home Lab and the
-        // Jump Back In widget) and the offline library sync wait a few seconds at launch and on
+        // With new Home on, the older Home's reload (still read by the Inbox tab and the Jump
+        // Back In widget) and the offline library sync wait a few seconds at launch and on
         // return to the foreground, so they do not compete with new Home's own requests and first
         // frames. Deferred, never dropped: a newer revision restarts the wait.
         .task(id: homeRevision) {
@@ -594,6 +610,7 @@ struct AuthenticatedAppView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
+                nextWidgetRevision += 1
                 homeRevision += 1
                 libraryRevision += 1
                 offlineSyncRevision += 1
@@ -613,6 +630,8 @@ struct AuthenticatedAppView: View {
         Binding(
             get: { selectedTab },
             set: { newTab in
+                // Only the tab bar writes through this binding, so every tab tap is felt.
+                ActionRowHaptics.play()
                 if newTab == selectedTab {
                     handleTabReselection(newTab)
                 } else {
@@ -639,6 +658,16 @@ struct AuthenticatedAppView: View {
             )
             .toolbarVisibility(.hidden, for: .navigationBar)
             .transform { shellDestinations($0) }
+        }
+    }
+
+    /// The Library page on the new API, in its own stack inside the tab (as new Home). Creator
+    /// pages, shelves and bookmark pages opened from it are pushed on this stack.
+    private var nextLibrary: some View {
+        NavigationStack {
+            NextLibraryView(client: nextClient, cache: nextItemCache)
+                .toolbarVisibility(.hidden, for: .navigationBar)
+                .transform { shellDestinations($0) }
         }
     }
 
@@ -688,10 +717,6 @@ struct AuthenticatedAppView: View {
             }
             .navigationDestination(for: HomeSectionRoute.self) { route in
                 homeSectionDestination(for: route)
-                    .zinePushedDestinationChrome()
-            }
-            .navigationDestination(for: HomeLabCollectionRoute.self) { route in
-                HomeLabCollectionView(route: route, store: homeStore, transitionNamespace: navigationTransition)
                     .zinePushedDestinationChrome()
             }
             .navigationDestination(for: Bookmark.self) { bookmark in
@@ -767,7 +792,7 @@ struct AuthenticatedAppView: View {
 
     private var selectedRootTitle: String {
         switch selectedTab {
-        case .home, .homeLab, .library, .inbox:
+        case .home, .library, .inbox:
             ""
         case .search:
             ""
@@ -776,7 +801,6 @@ struct AuthenticatedAppView: View {
 
     private var selectedTitleCollapseState: ListTitleCollapseState? {
         switch selectedTab {
-        case .homeLab: homeLabTitleCollapseState
         case .home: homeTitleCollapseState
         case .inbox: inboxTitleCollapseState
         case .library: libraryTitleCollapseState
@@ -786,15 +810,13 @@ struct AuthenticatedAppView: View {
 
     private var selectedCompactRootTitle: (title: String, progress: CGFloat)? {
         switch selectedTab {
-        case .homeLab:
-            ("Home Lab", 0)
         case .home:
             // New Home's bar is hidden, with or without a page in its own stack.
             usesNextHome ? nil : ("Home", 0)
         case .inbox:
             ("Inbox", 0)
         case .library:
-            ("Library", 0)
+            usesNextHome ? nil : ("Library", 0)
         case .search:
             ("Search", 0)
         }
@@ -810,7 +832,6 @@ struct AuthenticatedAppView: View {
                     push(route)
                 }
             },
-            homeLabCollection: { push($0) },
             bookmark: { bookmark in
                 if selectedTab == .library || selectedTab == .search {
                     librarySelection = bookmark
@@ -826,8 +847,6 @@ struct AuthenticatedAppView: View {
 
     private func handleTabReselection(_ tab: AppTab) {
         switch tab {
-        case .homeLab:
-            homeLabTabReselection += 1
         case .home:
             if usesNextHome && !nextHomePath.isEmpty {
                 nextHomePath = NavigationPath()
@@ -1007,6 +1026,62 @@ struct AuthenticatedAppView: View {
         }
     }
 
+    /// An open on the new screens. It is recorded with the new API, whose "recently opened" the
+    /// home screen widget shows while new Home is on, and the widget is republished at once. It is
+    /// also sent to the previous app's API by link, for its Jump Back In when new Home is off. The
+    /// open usually sends Zine to the background (YouTube, Spotify, X, Podcasts), so the requests
+    /// run under a background task.
+    private func recordNextOpen(_ item: NextItem) {
+        let urls = NextOpenRecorder.urls(for: item)
+        let openedAt = Date()
+        let interactionID = UUID().uuidString
+        let background = BackgroundTaskAssertion(name: "Record open")
+        Task {
+            defer { background.end() }
+            for attempt in 0..<2 {
+                do {
+                    try await nextClient.recordOpen(itemID: item.id)
+                    await publishNextWidget()
+                    break
+                } catch is CancellationError {
+                    return
+                } catch {
+                    guard attempt == 0 else { break }
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+            }
+            guard !urls.isEmpty else { return }
+            for attempt in 0..<2 {
+                do {
+                    let bookmark = try await client.markOpened(urls: urls, interactionID: interactionID)
+                    if bookmark.state == "BOOKMARKED", !bookmark.isFinished {
+                        externalOpenEvent = ExternalBookmarkOpenEvent(
+                            bookmark: bookmark, openedAt: openedAt, change: .promote)
+                    }
+                    homeRevision += 1
+                    return
+                } catch is CancellationError {
+                    return
+                } catch let APIError.server(status, _, _) where status == 404 {
+                    // Only in Zine Next; the new API above already has the open.
+                    return
+                } catch {
+                    guard attempt == 0 else { return }
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+            }
+        }
+    }
+
+    /// With new Home on, the widget shows the new API's recently opened items; the older Home's
+    /// Jump Back In only knows opens of items the previous app has as saves.
+    private func publishNextWidget() async {
+        guard usesNextHome, let items = try? await nextClient.recentlyOpened(limit: 6) else { return }
+        let scope = JumpBackInWidgetScope(userID: userID, apiBaseURL: configuration.apiBaseURL)
+        await JumpBackInWidgetPublisher.shared.publish(
+            widgetItems: items.map(JumpBackInWidgetItem.init(next:)), scope: scope)
+    }
+
     private func handleHomeItemExternalOpen(_ item: HomeItem) {
         Task {
             await persistHomeItemExternalOpen(item)
@@ -1116,4 +1191,28 @@ final class AuthenticatedAppSession {
         commandSession = NativeCommandSession(client: client)
         offlineLibrarySynchronizer = OfflineLibrarySynchronizer(client: client, libraryCache: libraryCache)
     }
+}
+
+/// Keeps the app running for a short request after it moves to the background, as an open in
+/// YouTube or Spotify does. Ends once, from either the work or the system's expiry.
+@MainActor
+private final class BackgroundTaskAssertion {
+    private var identifier = UIBackgroundTaskIdentifier.invalid
+
+    init(name: String) {
+        identifier = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            MainActor.assumeIsolated { self?.end() }
+        }
+    }
+
+    func end() {
+        guard identifier != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(identifier)
+        identifier = .invalid
+    }
+}
+
+private struct NextWidgetRefresh: Equatable {
+    let usesNextHome: Bool
+    let revision: Int
 }

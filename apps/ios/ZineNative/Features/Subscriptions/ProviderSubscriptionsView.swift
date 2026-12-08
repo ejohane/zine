@@ -60,12 +60,12 @@ struct ProviderSubscriptionsView: View {
         .searchable(text: $searchText, prompt: searchPrompt)
         .task { await store.reload() }
         .alert("Couldn’t update \(provider.title)", isPresented: actionErrorBinding) {
-            Button("OK", role: .cancel) { store.dismissActionError() }
+            Button("OK", role: .cancel) { ActionRowHaptics.play(); store.dismissActionError() }
         } message: {
             Text(store.actionErrorMessage ?? "Please try again.")
         }
         .alert("\(provider.title) synced", isPresented: syncMessageBinding) {
-            Button("OK", role: .cancel) { store.dismissSyncMessage() }
+            Button("OK", role: .cancel) { ActionRowHaptics.play(); store.dismissSyncMessage() }
         } message: {
             Text(store.syncMessage ?? "The subscription is up to date.")
         }
@@ -76,6 +76,7 @@ struct ProviderSubscriptionsView: View {
             presenting: pendingRemoval
         ) { item in
             Button("Remove Subscription", role: .destructive) {
+                ActionRowHaptics.play()
                 Task { await store.remove(item) }
             }
             Button("Cancel", role: .cancel) {}
@@ -167,10 +168,12 @@ struct ProviderSubscriptionsView: View {
                 }
             } else if store.connection?.isActive == true {
                 Button("Disconnect \(provider.providerTitle)", role: .destructive) {
+                    ActionRowHaptics.play()
                     showsDisconnectConfirmation = true
                 }
             } else {
                 Button {
+                    ActionRowHaptics.play()
                     Task { await store.connect() }
                 } label: {
                     Label(
@@ -261,6 +264,7 @@ struct ProviderSubscriptionsView: View {
             }
 
             Button("Remove", systemImage: "trash", role: .destructive) {
+                ActionRowHaptics.play()
                 pendingRemoval = item
             }
         } label: {

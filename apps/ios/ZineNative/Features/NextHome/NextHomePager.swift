@@ -66,6 +66,17 @@ final class NextHomePager {
         Probe(index: Self.index(offset: offset, width: width, count: pages.count), width: width)
     }
 
+    /// The probe for the pager view: pages laid out `pageWidth` apart, scrolled to `offset`, in a
+    /// scroll view whose visible width (its container less its content insets) is `visibleWidth`.
+    /// The index is read against the pages' own width, never the visible width: with a side strip
+    /// (the closed Duo's) the scroll view can report the strip both outside its container and as a
+    /// content inset, so the visible width came out about a fifth short of a page and a swipe to
+    /// the third page read as the fourth. A scroll view with no width (off screen) still reports
+    /// none, so coming back counts as a change of width.
+    func probe(offset: CGFloat, pageWidth: CGFloat, visibleWidth: CGFloat) -> Probe {
+        probe(offset: offset, width: visibleWidth > 0 ? pageWidth : 0)
+    }
+
     /// A tapped pill: selects its page at once and asks the view to scroll there.
     func select(_ page: NextContentFilter, animated: Bool = true) {
         guard pages.contains(page) else { return }

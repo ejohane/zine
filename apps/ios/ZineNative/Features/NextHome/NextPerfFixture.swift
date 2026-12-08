@@ -82,6 +82,8 @@ enum NextPerfFixture {
             let creator = kind.creators[(index / kinds.count) % kind.creators.count]
             let day = 1 + (index / 6) % 28
             let thumbnail: String? = switch kind.type {
+            // Some videos have YouTube's 4:3 thumbnail with black bars baked in (hqdefault).
+            case "video" where index % 8 == 1: "/img/480x360/\(index).jpg"
             case "video", "article": "/img/1280x720/\(index).jpg"
             case "podcast_episode": "/img/600x600/\(index).jpg"
             default: index % 3 == 0 ? "/img/1200x800/\(index).jpg" : nil
@@ -147,6 +149,19 @@ enum NextPerfFixture {
                 ["name": "Apollo 11", "kind": "event"],
             ]
             content["topics"] = ["History", "Engineering", "Design", "Cities"]
+            if entry.type == "article" {
+                // As the single-item read: the article's opening paragraphs.
+                content["preview"] = """
+                \(entry.title). It began, as these things often do, with a small observation that \
+                would not go away: the night bus ran on time only when nobody was watching it.
+
+                Over the following months the question grew into a map of the whole city, drawn \
+                by hand on the back of old timetables, and then into something else entirely.
+
+                What follows is an account of that map, the people who helped draw it, and what \
+                it says about how we pay attention to the places we pass through every day.
+                """
+            }
             content["source"] = ["name": entry.creator, "url": "https://example.com/\(entry.creator)"]
         }
         var item: [String: Any] = [
@@ -323,6 +338,13 @@ enum NextPerfFixture {
             for _ in 0..<(width * height / 40) {
                 UIColor(white: next(), alpha: 0.25).setFill()
                 cg.fill(CGRect(x: Int(next() * CGFloat(width)), y: Int(next() * CGFloat(height)), width: 2, height: 2))
+            }
+            // 4:3 is YouTube's hqdefault: a 16:9 picture with black bars above and below.
+            if width * 3 == height * 4 {
+                let bar = CGFloat(height) / 8
+                UIColor.black.setFill()
+                cg.fill(CGRect(x: 0, y: 0, width: CGFloat(width), height: bar))
+                cg.fill(CGRect(x: 0, y: CGFloat(height) - bar, width: CGFloat(width), height: bar))
             }
         }
         return image.jpegData(compressionQuality: 0.8) ?? Data()

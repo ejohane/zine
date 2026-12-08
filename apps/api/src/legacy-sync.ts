@@ -590,6 +590,7 @@ export async function syncLegacy(
         await saveCursor();
       }
     }
+    if (!dryRun) await copyLegacyOpens(env, owner, source, canonical);
     if (!dryRun)
       await saveCursor(
         ',lease_until=NULL,last_succeeded_at=?,last_error=NULL,last_counts_json=?',
@@ -614,6 +615,63 @@ export async function syncLegacy(
     caughtUp,
     changes,
   };
+}
+
+const OPENS_QUERY = `SELECT id,last_opened_at FROM user_items
+  WHERE user_id=? AND last_opened_at IS NOT NULL ORDER BY last_opened_at DESC LIMIT ?`;
+/** The previous app's latest opens: enough to fill recently opened and its widget. */
+const OPENS = 50;
+
+/**
+ * Copies the previous app's latest opens into `item_opens`, so recently opened (and the iOS
+ * widget reading it) keeps the history from before, and opens still made in the older screens.
+ * Read whole each run rather than through the cursor: an open is not a lifecycle change, and
+ * the newest few are all that matter. An open here that is newer is kept.
+ */
+async function copyLegacyOpens(
+  env: Env,
+  owner: string,
+  source: D1Database,
+  canonical: (itemId: string) => string
+) {
+  const opens = (
+    await source
+      .prepare(OPENS_QUERY)
+      .bind(owner, OPENS)
+      .all<{ id: string; last_opened_at: string }>()
+  ).results.filter((row) => Number.isFinite(Date.parse(row.last_opened_at)));
+  if (!opens.length) return;
+  const receipts = await all<{ legacy_id: string; item_id: string }>(
+    env.DB,
+    `SELECT legacy_id,item_id FROM legacy_import_records
+    WHERE owner_id=? AND section='items' AND legacy_id IN (SELECT value FROM json_each(?))`,
+    owner,
+    JSON.stringify(opens.map((row) => row.id))
+  );
+  const itemFor = new Map(receipts.map((row) => [row.legacy_id, row.item_id]));
+  const statements: D1PreparedStatement[] = [];
+  for (const row of opens) {
+    const itemId = itemFor.get(row.id);
+    if (!itemId) continue;
+    let target: string;
+    try {
+      target = canonical(itemId);
+    } catch {
+      continue;
+    }
+    statements.push(
+      stmt(
+        env.DB,
+        `INSERT INTO item_opens(item_id,owner_id,opened_at)
+          SELECT id,owner_id,? FROM personal_items WHERE id=? AND owner_id=? AND status!='deleted'
+        ON CONFLICT(item_id) DO UPDATE SET opened_at=MAX(item_opens.opened_at,excluded.opened_at)`,
+        new Date(row.last_opened_at).toISOString(),
+        target,
+        owner
+      )
+    );
+  }
+  if (statements.length) await env.DB.batch(statements);
 }
 
 export async function legacySyncStatus(env: Env, owner: string) {

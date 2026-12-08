@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Zine creator and library mockups</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #2a2a2e; font-family: Inter, sans-serif; color: #fff; padding: 40px; display: flex; flex-direction: column; gap: 60px; -webkit-font-smoothing: antialiased; }
+  .row { display: inline-flex; gap: 40px; align-items: flex-start; }
+  .label { font: 500 15px Inter; color: #bbb; margin-bottom: 12px; }
+  .frame { position: relative; overflow: hidden; border-radius: 34px; background: var(--tint); flex: none; }
+  .duo { width: 840px; height: 1120px; border-radius: 26px; }
+  .phone { width: 402px; height: 874px; border-radius: 52px; }
+  .fold { position: absolute; top: 0; bottom: 0; left: 419px; width: 2px; background: rgba(0,0,0,.18); z-index: 50; pointer-events: none; }
+
+  /* status */
+  .status { position: absolute; top: 0; left: 0; right: 0; height: 54px; display: flex; justify-content: space-between; align-items: center; padding: 6px 34px 0; font: 600 16px Inter; z-index: 40; }
+  .duo .status { height: 28px; padding: 4px 18px 0; font: 600 12px Inter; }
+  .status .r { display: flex; gap: 6px; align-items: center; }
+  .batt { width: 25px; height: 12px; border-radius: 4px; background: #fff; opacity: .9; }
+  .duo .batt { width: 20px; height: 10px; }
+
+  /* glass */
+  .glass { background: rgba(255,255,255,.16); backdrop-filter: blur(20px) saturate(1.4); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.25); }
+  .circle { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; flex: none; }
+  .capsule { height: 44px; border-radius: 22px; display: flex; align-items: center; gap: 22px; padding: 0 16px; }
+  .topbar { position: absolute; left: 0; right: 0; display: flex; justify-content: space-between; padding: 0 16px; z-index: 30; }
+  .phone .topbar { top: 58px; }
+  .duo .topbar { top: 36px; padding: 0 20px; }
+  svg { display: block; }
+
+  /* cover */
+  .cover { position: absolute; top: 0; left: 0; right: 0; overflow: hidden; }
+  .cover .blur { position: absolute; inset: -60px; filter: blur(46px) saturate(1.3); transform: scale(1.25); }
+  .cover .fade { position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(0,0,0,.05) 0%, rgba(0,0,0,0) 30%, var(--tint) 100%); }
+  .cover .grain { position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,.18) .7px, transparent .8px); background-size: 7px 7px; opacity: .35; mix-blend-mode: overlay; }
+
+  .hero { position: absolute; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; text-align: center; z-index: 5; }
+  .portrait { box-shadow: 0 18px 50px rgba(0,0,0,.35); overflow: hidden; flex: none; }
+  .portrait.round { border-radius: 50%; }
+  .portrait.square { border-radius: 14px; }
+  .mono { display: grid; place-items: center; font: 600 64px "Inter Display"; letter-spacing: -2px; color: rgba(255,255,255,.92); }
+  .name { font: 600 22px Inter; letter-spacing: -.3px; margin-top: 18px; padding: 0 28px; }
+  .kind { display: flex; align-items: center; gap: 7px; margin-top: 6px; font: 400 15px Inter; color: rgba(255,255,255,.78); }
+  .stats { margin-top: 4px; font: 500 13px Inter; color: rgba(255,255,255,.58); }
+  .actions { display: flex; align-items: center; gap: 22px; margin-top: 22px; }
+  .actions .circle { width: 48px; height: 48px; background: rgba(255,255,255,.16); }
+  .pill { height: 48px; border-radius: 24px; background: #fff; color: var(--ink); display: flex; align-items: center; justify-content: center; gap: 10px; font: 500 17px Inter; min-width: 210px; padding: 0 26px; }
+  .note { margin-top: 18px; font: 400 14px/1.45 Inter; color: rgba(255,255,255,.62); padding: 0 34px; }
+
+  /* lists */
+  .list { position: absolute; z-index: 5; }
+  h2 { font: 600 20px Inter; letter-spacing: -.3px; margin-bottom: 14px; }
+  h3 { font: 600 13px Inter; color: rgba(255,255,255,.62); margin: 20px 0 6px; }
+  .rowi { display: flex; gap: 14px; padding: 14px 0 14px; position: relative; }
+  .rowi + .rowi::before { content: ""; position: absolute; top: 0; right: 0; left: var(--rule, 0); height: 1px; background: rgba(255,255,255,.11); }
+  .rowi .t { font: 400 16px/1.3 Inter; }
+  .rowi .t.m { font-weight: 500; }
+  .rowi .d { font: 400 13.5px/1.4 Inter; color: rgba(255,255,255,.6); margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .rowi .meta { font: 400 13px Inter; color: rgba(255,255,255,.58); margin-top: 5px; display: flex; align-items: center; gap: 6px; }
+  .rowi .date { font: 500 12.5px Inter; color: rgba(255,255,255,.58); margin-bottom: 3px; }
+  .thumb { border-radius: 10px; overflow: hidden; flex: none; position: relative; }
+  .prog { position: absolute; left: 6px; right: 6px; bottom: 6px; height: 3px; border-radius: 2px; background: rgba(255,255,255,.3); }
+  .prog i { display: block; height: 100%; border-radius: 2px; background: #fff; }
+  .more { width: 28px; flex: none; display: flex; align-items: center; justify-content: flex-end; opacity: .7; }
+  .playpill { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 13px; border-radius: 15px; background: rgba(255,255,255,.14); font: 500 13.5px Inter; margin-top: 10px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent, #ff6a1f); flex: none; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { height: 32px; padding: 0 14px; border-radius: 16px; background: rgba(255,255,255,.13); display: flex; align-items: center; font: 500 13.5px Inter; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .grid4 .k { font: 500 12.5px Inter; color: rgba(255,255,255,.55); }
+  .grid4 .v { font: 400 15px Inter; margin-top: 3px; }
+  .section { margin-top: 36px; }
+
+  /* library */
+  .lib { --tint: #0a0a0b; }
+  .libtitle { font: 600 30px Inter; letter-spacing: -.6px; }
+  .filters { display: flex; gap: 12px; align-items: center; }
+  .fpill { height: 40px; border-radius: 20px; padding: 0 18px; display: flex; align-items: center; gap: 8px; font: 500 15px Inter; background: rgba(255,255,255,.09); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.14); white-space: nowrap; }
+  .fpill.on { background: #f5f5f3; color: #0e0e10; }
+  .shelf { display: flex; align-items: center; gap: 14px; padding: 15px 0; position: relative; }
+  .shelf + .shelf::before { content: ""; position: absolute; top: 0; left: 44px; right: 0; height: 1px; background: rgba(255,255,255,.1); }
+  .shelf .ic { width: 30px; display: grid; place-items: center; color: #ff6a1f; }
+  .shelf .lb { flex: 1; font: 400 17px Inter; }
+  .shelf .ct { font: 400 15px Inter; color: rgba(255,255,255,.5); }
+  .avatars { display: flex; gap: 18px; }
+  .av { width: 92px; text-align: center; flex: none; }
+  .av .p { width: 84px; height: 84px; margin: 0 auto; border-radius: 50%; overflow: hidden; }
+  .av .p.sq { border-radius: 14px; }
+  .av .n { font: 400 13.5px Inter; margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .av .c { font: 400 12px Inter; color: rgba(255,255,255,.5); margin-top: 1px; }
+  .coll { flex: none; }
+  .coll .m { width: 100%; aspect-ratio: 1; border-radius: 14px; overflow: hidden; display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+  .coll .n { font: 400 14.5px Inter; margin-top: 8px; }
+  .coll .c { font: 400 12.5px Inter; color: rgba(255,255,255,.5); }
+  .tabbar { position: absolute; left: 50%; transform: translateX(-50%); bottom: 22px; height: 62px; border-radius: 31px; display: flex; align-items: center; gap: 4px; padding: 0 8px; z-index: 40; background: rgba(40,40,44,.72); backdrop-filter: blur(24px); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.18); }
+  .tab { width: 72px; display: flex; flex-direction: column; align-items: center; gap: 3px; font: 500 10.5px Inter; color: rgba(255,255,255,.75); }
+  .tab.on { color: #ff6a1f; }
+  .tab.on .bg { background: rgba(255,255,255,.1); }
+  .tabsearch { position: absolute; bottom: 22px; width: 62px; height: 62px; border-radius: 50%; display: grid; place-items: center; z-index: 40; background: rgba(40,40,44,.72); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.18); }
+  .sidestrip { position: absolute; top: 0; bottom: 0; left: 0; width: 0; }
+  .sort { font: 500 14px Inter; color: rgba(255,255,255,.65); display: flex; align-items: center; gap: 4px; }
+  .typebadge { font: 500 11.5px Inter; color: rgba(255,255,255,.55); }
+  .bottomfade { position: absolute; left: 0; right: 0; bottom: 0; height: 120px; background: linear-gradient(transparent, var(--tint)); z-index: 30; pointer-events: none; }
+  #root div[id] { display: inline-block; vertical-align: top; }
+  #root .row[id] { display: inline-flex; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+// ---------- helpers ----------
+function rng(seed){ let s = seed * 9301 + 49297; return () => (s = (s * 9301 + 49297) % 233280) / 233280; }
+function art(seed, cols, base){
+  const r = rng(seed); const g = [];
+  for (let i = 0; i < 16; i++) {
+    const c = cols[Math.floor(r() * cols.length)];
+    const x = Math.round(r() * 100), y = Math.round(r() * 100), s = Math.round(10 + r() * 32);
+    const a = (0.45 + r() * 0.5).toFixed(2);
+    g.push(`radial-gradient(circle at ${x}% ${y}%, ${c.replace(')', `,${a})`).replace('rgb', 'rgba')} 0 ${s}%, transparent ${s + 0.6}%)`);
+  }
+  return `${g.join(',')}, ${base}`;
+}
+const I = {
+  back: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4l-8 8 8 8"/></svg>',
+  share: '<svg width="22" height="24" viewBox="0 0 24 26" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V2M7 7l5-5 5 5"/><path d="M8 11H5v13h14V11h-3"/></svg>',
+  dots: '<svg width="22" height="6" viewBox="0 0 22 6" fill="#fff"><circle cx="3" cy="3" r="2.4"/><circle cx="11" cy="3" r="2.4"/><circle cx="19" cy="3" r="2.4"/></svg>',
+  dotsS: '<svg width="17" height="5" viewBox="0 0 22 6" fill="#fff"><circle cx="3" cy="3" r="2.4"/><circle cx="11" cy="3" r="2.4"/><circle cx="19" cy="3" r="2.4"/></svg>',
+  plus: '<svg width="20" height="20" viewBox="0 0 20 20" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M10 3v14M3 10h14"/></svg>',
+  check: '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10.5l4 4 8-9"/></svg>',
+  out: '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9v9M15 3L4 14"/></svg>',
+  play: (c='currentColor', s=14) => `<svg width="${s}" height="${s}" viewBox="0 0 14 14" fill="${c}"><path d="M3 1.5v11l9.5-5.5z"/></svg>`,
+  yt: (s=18) => `<svg width="${s*1.4}" height="${s}" viewBox="0 0 28 20"><rect width="28" height="20" rx="5" fill="currentColor"/><path d="M11 5.5v9l8-4.5z" fill="var(--tint)"/></svg>`,
+  pod: (s=18) => `<svg width="${s}" height="${s}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="8" r="2.5" fill="currentColor" stroke="none"/><path d="M6 12.5a5.5 5.5 0 118 0M3.5 15a9 9 0 1113 0"/><path d="M10 12v6"/></svg>`,
+  doc: (s=18) => `<svg width="${s}" height="${s}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 2h7l4 4v12H5z"/><path d="M8 10h5M8 14h5"/></svg>`,
+  x: (s=18) => `<svg width="${s}" height="${s}" viewBox="0 0 20 20" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 3l14 14M17 3L3 17"/></svg>`,
+  search: '<svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round"><circle cx="9.5" cy="9.5" r="6.5"/><path d="M14.5 14.5l5 5"/></svg>',
+  chev: '<svg width="9" height="14" viewBox="0 0 9 14" fill="none" stroke="rgba(255,255,255,.4)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2l5 5-5 5"/></svg>',
+  down: '<svg width="11" height="7" viewBox="0 0 11 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 1.5l4 4 4-4"/></svg>',
+};
+const status = () => `<div class="status"><span>9:41</span><span class="r">●●● <span style="font-weight:500">5G</span> <span class="batt"></span></span></div>`;
+const duoStatus = () => `<div class="status"><span>9:41 AM&nbsp;&nbsp;Mon Dec 7&nbsp;&nbsp;Zine</span><span class="r"><span class="batt"></span></span></div>`;
+const topbar = () => `<div class="topbar"><div class="circle glass">${I.back}</div><div class="capsule glass">${I.share}${I.dots}</div></div>`;
+const box = (w, h, bg, extra = '', inner = '') => `<div class="thumb" style="width:${w}px;height:${h}px;background:${bg};${extra}">${inner}</div>`;
+
+// ---------- creators ----------
+const C = {
+  youtube: {
+    name: 'Northwind Labs', tint: '#3b2a1c', ink: '#3b2a1c', shape: 'round',
+    cols: ['rgb(242,160,72)', 'rgb(214,98,52)', 'rgb(250,214,140)', 'rgb(120,64,40)'], base: '#8a4a26', seed: 11,
+    kind: I.yt(14) + 'YouTube channel', stats: '38 saved · 12 finished · 3 new', following: true,
+    pill: I.play('#3b2a1c', 15) + 'Latest video', listTitle: 'Videos',
+    note: 'Following since March. New videos arrive in your Inbox.',
+  },
+  podcast: {
+    name: 'The Long Field', tint: '#1f3540', ink: '#1f3540', shape: 'square',
+    cols: ['rgb(110,190,210)', 'rgb(60,120,150)', 'rgb(200,232,236)', 'rgb(30,70,92)'], base: '#2f6a80', seed: 23,
+    kind: I.pod(15) + 'Podcast · Spotify', stats: '21 saved · 9 finished · 2 new', following: true,
+    pill: I.play('#1f3540', 15) + 'Latest episode', listTitle: 'Episodes',
+    note: 'Following since January. New episodes arrive in your Inbox.',
+  },
+  article: {
+    name: 'Ada Moreno', site: 'Margins', tint: '#3a2236', ink: '#3a2236', shape: 'square', mono: 'M',
+    cols: ['rgb(200,120,170)', 'rgb(150,70,120)'], base: '#6e3a5f', seed: 31,
+    kind: I.doc(15) + 'Writer at Margins · Substack', stats: '14 saved · 6 finished', following: false,
+    pill: I.doc(17).replace('currentColor', '#3a2236').replace('currentColor', '#3a2236') + 'Read latest', listTitle: 'Articles',
+    note: 'Not following. Follow to get new posts from the Margins feed in your Inbox.',
+  },
+  x: {
+    name: 'Kestrel', handle: '@kestrel_dev', tint: '#232a3a', ink: '#232a3a', shape: 'round',
+    cols: ['rgb(130,150,230)', 'rgb(80,96,170)', 'rgb(190,200,250)', 'rgb(40,48,96)'], base: '#46508a', seed: 47,
+    kind: I.x(13) + '@kestrel_dev on X', stats: '17 saved posts · 4 threads', following: false,
+    pill: 'Open on X', listTitle: 'Posts',
+    note: 'Saved from your X bookmarks. Zine doesn’t follow X accounts.',
+  },
+};
+function portrait(c, size) {
+  const bg = art(c.seed, c.cols, c.base);
+  if (c.mono) return `<div class="portrait square mono" style="width:${size}px;height:${size}px;background:${bg};font-size:${size*0.42}px">${c.mono}</div>`;
+  return `<div class="portrait ${c.shape}" style="width:${size}px;height:${size}px;background:${bg}"></div>`;
+}
+function cover(c, h, w = '100%') {
+  return `<div class="cover" style="height:${h}px;width:${w}"><div class="blur" style="background:${art(c.seed, c.cols, c.base)}"></div><div class="grain"></div><div class="fade"></div></div>`;
+}
+function hero(c, top, small = false) {
+  const size = c.shape === 'square' ? (small ? 190 : 210) : (small ? 150 : 168);
+  const second = c.following ? I.check : I.plus;
+  const third = c.key === 'x' ? I.dots : I.out;
+  return `<div class="hero" style="top:${top}px">
+    ${portrait(c, size)}
+    <div class="name">${c.name}</div>
+    <div class="kind">${c.kind}</div>
+    <div class="stats">${c.stats}</div>
+    <div class="actions"><div class="circle" title="follow">${c.key === 'x' ? I.search.replace('22','20').replace('22','20') : second}</div><div class="pill" style="--ink:${c.ink}">${c.pill}</div><div class="circle">${c.key === 'x' ? I.dots : third}</div></div>
+    <div class="note">${c.note}</div>
+  </div>`;
+}
+Object.keys(C).forEach(k => C[k].key = k);
+
+// rows per type
+const titles = {
+  youtube: ['Why every bridge sings at a different pitch', 'I built a wind tunnel out of cardboard', 'The hidden math of traffic jams', 'What a glacier remembers', 'Testing 40-year-old batteries', 'How ships float on air bubbles', 'The impossible lock that opened itself'],
+  podcast: ['Ep. 142: The farmer who mapped the wind', 'Ep. 141: A season without rain', 'Ep. 138: Soil is alive (with Dr. Imani Hart)', 'Ep. 131: The seed vault', 'Ep. 127: Hedgerows', 'Ep. 120: What bees count'],
+  article: ['Against productivity dashboards', 'The case for slower software', 'Notes on a quiet internet', 'What we lose when everything is searchable', 'Margins, issue 48: tools that wait'],
+  x: ['Thread: 12 things I learned shipping a sync engine for an offline-first app. 1/ Your clock is lying to you…', 'The best API design advice I ever got: make the wrong thing hard to type.', 'Thread: how we cut our cold start in half (with numbers) 1/', 'Hot take: most caches are just bugs with good latency.', 'If your feature flag lives longer than the feature, it is the feature.'],
+};
+function rowYT(c, i, opts = {}) {
+  const w = opts.w || 132, h = Math.round(w * 9 / 16);
+  const p = opts.prog ? `<div class="prog"><i style="width:${opts.prog}%"></i></div>` : '';
+  return `<div class="rowi" style="--rule:${w + 14}px">${box(w, h, art(c.seed + i * 7, c.cols, c.base), '', p)}
+    <div style="flex:1;min-width:0"><div class="t">${titles.youtube[i]}</div><div class="meta">${opts.new ? '<span class="dot"></span>' : ''}${opts.meta}</div></div><div class="more">${I.dotsS}</div></div>`;
+}
+function rowPod(c, i, opts = {}) {
+  return `<div class="rowi"><div style="flex:1;min-width:0"><div class="date">${opts.new ? '<span class="dot" style="display:inline-block;margin-right:6px;vertical-align:1px"></span>' : ''}${opts.date}</div><div class="t m">${titles.podcast[i]}</div>
+    <div class="d">A conversation about patience, weather and the people who measure both, and what decades of notes in a shed can tell us about the next twenty years of farming.</div>
+    <div style="display:flex;justify-content:space-between;align-items:center"><span class="playpill">${I.play('#fff', 11)}${opts.dur}</span><span class="more" style="margin-top:10px">${I.dotsS}</span></div></div></div>`;
+}
+function rowArt(c, i, opts = {}) {
+  return `<div class="rowi"><div style="flex:1;min-width:0"><div class="t">${titles.article[i]}</div>
+    <div class="d">${['Dashboards turn work into weather: something you watch instead of something you do.', 'Software that answers instantly trains us to ask badly. A few tools are trying the opposite.', 'What if the default for a feed was to end? Notes from a month of reading only what I saved.', 'Search made forgetting expensive. That cost lands on the people with the least time.', 'Five tools that wait for you, and why that matters more than speed.'][i]}</div>
+    <div class="meta">${opts.meta}</div></div>${opts.thumb ? box(84, 84, art(c.seed + i * 5, c.cols, c.base)) : ''}</div>`;
+}
+function rowX(c, i, opts = {}) {
+  return `<div class="rowi"><div style="flex:1;min-width:0"><div class="t">${titles.x[i]}</div><div class="meta">${opts.meta}</div></div><div class="more">${I.dotsS}</div></div>`;
+}
+function listFor(c, compact = false) {
+  if (c.key === 'youtube') return `
+    <h3>New</h3>${rowYT(c, 0, { new: 1, meta: '18 min · Today' })}${rowYT(c, 1, { new: 1, meta: '24 min · Yesterday' })}${compact ? '' : rowYT(c, 2, { new: 1, meta: '11 min · 2 Dec' })}
+    <h3>Saved</h3>${rowYT(c, 3, { meta: '9 min left · Saved 28 Nov', prog: 55 })}${rowYT(c, 4, { meta: '31 min · Saved 20 Nov' })}${compact ? '' : rowYT(c, 5, { meta: '16 min · Saved 9 Nov' })}
+    ${compact ? '' : `<h3>Finished</h3>${rowYT(c, 6, { meta: '22 min · Finished 2 Nov' })}`}`;
+  if (c.key === 'podcast') return `
+    <h3>New</h3>${rowPod(c, 0, { new: 1, date: 'Today', dur: '58 min' })}${compact ? '' : rowPod(c, 1, { new: 1, date: '30 Nov', dur: '1 hr 4 min' })}
+    <h3>Saved</h3>${rowPod(c, 2, { date: '18 Nov', dur: '23 min left' })}${compact ? '' : rowPod(c, 3, { date: '2 Nov', dur: '47 min' }) + `<h3>Finished</h3>` + rowPod(c, 4, { date: '21 Oct', dur: '52 min' }) + rowPod(c, 5, { date: '9 Oct', dur: '38 min' })}`;
+  if (c.key === 'article') return `
+    <h3>Saved</h3>${rowArt(c, 0, { meta: '8 min read · Saved 3 Dec', thumb: 1 })}${rowArt(c, 1, { meta: '12 min read · Saved 26 Nov' })}${rowArt(c, 2, { meta: '6 min read · Saved 14 Nov', thumb: 1 })}
+    ${compact ? '' : `<h3>Finished</h3>${rowArt(c, 3, { meta: '9 min read · Finished 1 Nov', thumb: 1 })}`}`;
+  return `
+    <h3>Saved</h3>${rowX(c, 0, { meta: 'Thread · 12 posts · 4 Dec' })}${rowX(c, 1, { meta: 'Post · 1 Dec' })}${rowX(c, 2, { meta: 'Thread · 7 posts · 22 Nov' })}${compact ? '' : rowX(c, 3, { meta: 'Post · 19 Nov' }) + rowX(c, 4, { meta: 'Post · 8 Nov' })}`;
+}
+const topics = { youtube: ['Engineering', 'Physics', 'Materials', 'DIY'], podcast: ['Farming', 'Climate', 'Ecology', 'Food'], article: ['Software', 'Attention', 'Design'], x: ['Sync', 'Performance', 'APIs'] };
+const info = {
+  youtube: [['Platform', 'YouTube'], ['Following since', '12 Mar 2026'], ['In your library', '38 videos'], ['Time saved', '14 hr 20 min']],
+  podcast: [['Platform', 'Spotify (RSS feed)'], ['Following since', '4 Jan 2026'], ['In your library', '21 episodes'], ['Time saved', '19 hr 5 min']],
+};
+
+function creatorDuo(c) {
+  return `<div class="frame duo" style="--tint:${c.tint}">
+    ${cover(c, 760, '420px')}
+    ${duoStatus()}${topbar()}
+    <div style="position:absolute;left:0;top:0;width:420px">${hero(c, 130)}</div>
+    <div class="list" style="left:452px;right:28px;top:96px"><h2>${c.listTitle}</h2>${listFor(c)}</div>
+    <div class="fold"></div>
+  </div>`;
+}
+function creatorDuoScrolled(c) {
+  // below the split: full width sections
+  return `<div class="frame duo" style="--tint:${c.tint}">
+    ${duoStatus()}${topbar()}
+    <div class="list" style="left:24px;right:24px;top:-40px">
+      <div style="display:flex;gap:40px;opacity:.95">
+        <div style="width:372px"></div>
+        <div style="flex:1">${rowYT(c, 5, { meta: '16 min · Saved 9 Nov' })}<h3>Finished</h3>${rowYT(c, 6, { meta: '22 min · Finished 2 Nov' })}${rowYT(c, 2, { meta: '11 min · Finished 30 Oct' })}
+        <div class="playpill" style="margin-top:14px">Show all 38</div></div>
+      </div>
+      <div class="section" style="margin-top:56px"><h2>Topics</h2><div class="chips">${topics[c.key].map(t => `<div class="chip">${t}</div>`).join('')}</div></div>
+      <div class="section" style="margin-top:44px"><h2>Information</h2><div class="grid4">${info[c.key].map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${v}</div></div>`).join('')}</div></div>
+      <div class="section" style="margin-top:44px"><h2>More on Engineering in your library</h2>
+        <div class="avatars">${[['Halfway There', 91], ['Ferro Workshop', 77], ['Dr. Lattice', 63], ['Small Engines', 52], ['Tidewater', 81], ['Quanta Kid', 99], ['Rivet', 37]].map(([n, s]) => `<div class="av"><div class="p" style="background:${art(s, c.cols, c.base)}"></div><div class="n">${n}</div><div class="c">${(s % 17) + 3} saved</div></div>`).join('')}</div></div>
+    </div>
+    <div class="fold"></div>
+  </div>`;
+}
+function creatorPhone(c) {
+  const sq = c.shape === 'square';
+  return `<div class="frame phone" style="--tint:${c.tint}">
+    ${cover(c, 520)}
+    ${status()}${topbar()}
+    ${hero(c, 112, true)}
+    <div class="list" style="left:20px;right:20px;top:${sq ? 588 : 548}px"><h2>${c.listTitle}</h2>${listFor(c, true)}</div>
+    <div class="bottomfade"></div>
+  </div>`;
+}
+
+// ---------- library ----------
+const LC = [
+  { seed: 11, cols: C.youtube.cols, base: C.youtube.base }, { seed: 23, cols: C.podcast.cols, base: C.podcast.base },
+  { seed: 31, cols: C.article.cols, base: C.article.base }, { seed: 47, cols: C.x.cols, base: C.x.base },
+  { seed: 61, cols: ['rgb(140,200,110)', 'rgb(70,130,60)', 'rgb(210,240,170)'], base: '#3d6a2a' },
+  { seed: 73, cols: ['rgb(230,200,90)', 'rgb(170,120,40)', 'rgb(250,240,190)'], base: '#8a6a1e' },
+];
+const la = (i, s = 0) => art(LC[i % LC.length].seed + s, LC[i % LC.length].cols, LC[i % LC.length].base);
+const shelves = [
+  ['<svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8.5"/><path d="M11 6v5l3 2" stroke-linecap="round"/></svg>', 'In progress', 6],
+  ['<svg width="18" height="22" viewBox="0 0 18 22" fill="currentColor"><path d="M2 1h14v20l-7-5-7 5z"/></svg>', 'Saved', 214],
+  ['<svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8.5"/><path d="M7 11.5l3 3 5-6"/></svg>', 'Finished', 389],
+  ['<svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M2 4h18v4H2zM4 8v11h14V8M8.5 12h5" stroke-linecap="round"/></svg>', 'Archived', 52],
+  ['<svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="8" cy="8" r="3.5"/><circle cx="15" cy="9" r="2.6"/><path d="M2 19c0-3.5 2.7-6 6-6s6 2.5 6 6M15 13c2.8 0 5 2 5 5"/></svg>', 'Creators', 96],
+  ['<svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M2 11V3h8l10 10-7 7z"/><circle cx="6.5" cy="7" r="1.3" fill="currentColor"/></svg>', 'Tags', 31],
+];
+const shelfList = (n = 6) => shelves.slice(0, n).map(([ic, lb, ct]) => `<div class="shelf"><div class="ic">${ic}</div><div class="lb">${lb}</div><div class="ct">${ct}</div>${I.chev}</div>`).join('');
+const recent = [
+  { t: 'Why every bridge sings at a different pitch', who: 'Northwind Labs', meta: '18 min · YouTube', kind: 'v', i: 0, prog: 0 },
+  { t: 'Ep. 138: Soil is alive (with Dr. Imani Hart)', who: 'The Long Field', meta: '23 min left · Spotify', kind: 's', i: 1, prog: 60 },
+  { t: 'Against productivity dashboards', who: 'Ada Moreno · Margins', meta: '8 min read · Substack', kind: 'a', i: 2 },
+  { t: 'Thread: 12 things I learned shipping a sync engine', who: 'Kestrel', meta: '12 posts · X', kind: 'x', i: 3 },
+  { t: 'The farmers who read the soil like a newspaper', who: 'Field Notes', meta: '14 min read · Web', kind: 'a', i: 4 },
+  { t: 'Testing 40-year-old batteries', who: 'Northwind Labs', meta: '31 min · YouTube', kind: 'v', i: 0, prog: 30 },
+  { t: 'Ep. 51: The economics of quiet', who: 'Slow Money', meta: '1 hr 12 min · Apple Podcasts', kind: 's', i: 5 },
+  { t: 'How we cut our cold start in half', who: 'Kestrel', meta: '7 posts · X', kind: 'x', i: 3 },
+];
+function libRow(r, k) {
+  let th;
+  if (r.kind === 'v') th = box(112, 63, la(r.i, k * 3), '', r.prog ? `<div class="prog"><i style="width:${r.prog}%"></i></div>` : '');
+  else if (r.kind === 's') th = box(63, 63, la(r.i, k * 3), 'margin:0 24.5px', r.prog ? `<div class="prog"><i style="width:${r.prog}%"></i></div>` : '');
+  else if (r.kind === 'a') th = box(112, 63, la(r.i, k * 3));
+  else th = `<div class="thumb" style="width:112px;height:63px;background:rgba(255,255,255,.07);display:grid;place-items:center"><div style="width:30px;height:30px;border-radius:50%;background:${la(3, 2)}"></div></div>`;
+  return `<div class="rowi" style="--rule:126px">${th}<div style="flex:1;min-width:0"><div class="t" style="font-size:15.5px">${r.t}</div><div class="meta" style="margin-top:3px">${r.who}</div><div class="meta" style="margin-top:1px">${r.meta}</div></div><div class="more">${I.dotsS}</div></div>`;
+}
+const creatorsRail = (n, size = 84) => [['Northwind Labs', 0, 38], ['The Long Field', 1, 21, 1], ['Ada Moreno', 2, 14, 1, 'M'], ['Kestrel', 3, 17], ['Field Notes', 4, 11, 1, 'F'], ['Slow Money', 5, 9, 1], ['Halfway There', 0, 8], ['Tidewater', 1, 7]].slice(0, n)
+  .map(([nm, i, ct, sq, mono]) => `<div class="av" style="width:${size + 8}px"><div class="p ${sq ? 'sq' : ''} ${mono ? 'mono' : ''}" style="width:${size}px;height:${size}px;background:${la(i, 5)};font-size:${size * .42}px">${mono || ''}</div><div class="n">${nm}</div><div class="c">${ct} saved</div></div>`).join('');
+const colls = [['Weekend listening', 12], ['Sync engines', 8], ['Farm research', 15], ['Read with Sam', 5]];
+const collTile = ([n, ct], k, w) => `<div class="coll" style="width:${w}px"><div class="m">${[0,1,2,3].map(j => `<div style="background:${la(k + j, j * 4 + k)}"></div>`).join('')}</div><div class="n">${n}</div><div class="c">${ct} items</div></div>`;
+const filterRow = (phone) => ['All', 'Articles', 'Videos', 'Podcasts', 'Posts'].map((f, i) => `<div class="fpill ${i === 0 ? 'on' : ''}">${f}</div>`).join('');
+
+function libDuo() {
+  return `<div class="frame duo lib" style="--tint:#0a0a0b">
+    ${duoStatus()}
+    <div style="position:absolute;top:44px;left:24px;right:24px;display:flex;justify-content:space-between;align-items:center;z-index:20">
+      <div class="filters">${filterRow()}</div><div style="display:flex;gap:12px"><div class="circle glass" style="width:40px;height:40px;background:rgba(255,255,255,.09)">${I.search}</div></div></div>
+    <div class="list" style="left:24px;width:372px;top:124px">
+      <div class="libtitle">Library</div>
+      <div style="margin-top:10px">${shelfList()}</div>
+      <h2 style="margin-top:34px">Collections</h2>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px 16px">${colls.map((c, k) => collTile(c, k, 178)).join('')}</div>
+    </div>
+    <div class="list" style="left:452px;right:24px;top:124px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:8px"><h2 style="margin:0">Recently saved</h2><div class="sort">Newest ${I.down}</div></div>
+      <h3 style="margin-top:16px">Today</h3>${recent.slice(0, 3).map(libRow).join('')}
+      <h3>This week</h3>${recent.slice(3, 8).map(libRow).join('')}
+    </div>
+    <div class="fold"></div>
+    <div class="bottomfade"></div>
+  </div>`;
+}
+function libDuoScrolled() {
+  return `<div class="frame duo lib" style="--tint:#0a0a0b">
+    ${duoStatus()}
+    <div style="position:absolute;top:44px;left:24px;right:24px;display:flex;justify-content:space-between;align-items:center;z-index:20">
+      <div class="filters">${filterRow()}</div><div class="circle glass" style="width:40px;height:40px;background:rgba(255,255,255,.09)">${I.search}</div></div>
+    <div style="position:absolute;top:0;left:0;right:0;height:120px;background:linear-gradient(#0a0a0b 60%,transparent);z-index:10"></div>
+    <div class="list" style="left:24px;right:24px;top:70px">
+      <div style="display:flex;gap:56px"><div style="width:372px"></div><div style="flex:1">${recent.slice(5, 8).map(libRow).join('')}<div class="playpill" style="margin-top:14px">Show all 214</div></div></div>
+      <div class="section" style="margin-top:52px"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2>Creators</h2><div class="sort">See all 96 ${I.chev}</div></div><div class="avatars" style="gap:12px">${creatorsRail(8, 82)}</div></div>
+      <div class="section" style="margin-top:44px"><h2>Continue</h2>
+        <div style="display:flex;gap:16px">${recent.filter(r => r.prog).concat([recent[2], recent[4]]).slice(0, 4).map((r, k) => `<div style="width:183px">${box(183, 103, la(r.i, k * 3), '', `<div class="prog"><i style="width:${[30, 60, 15, 80][k]}%"></i></div>`)}<div style="font:400 14.5px/1.3 Inter;margin-top:8px">${r.t}</div><div style="font:400 12.5px Inter;color:rgba(255,255,255,.55);margin-top:3px">${r.who}</div></div>`).join('')}</div></div>
+      <div class="section" style="margin-top:44px"><h2>Tags</h2><div class="chips">${['engineering', 'farming', 'sync', 'to-cook', 'climate', 'design', 'long-reads', 'with-sam', 'history', 'ai'].map(t => `<div class="chip">${t}</div>`).join('')}<div class="chip" style="background:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.2)">All 31</div></div></div>
+    </div>
+    <div class="fold"></div>
+  </div>`;
+}
+function libPhone(scrolled) {
+  const tabbar = `<div class="tabbar" style="left:calc(50% - 38px)">${[['house', 'Home'], ['books', 'Library', 1], ['tray', 'Inbox']].map(([i, n, on]) => `<div class="tab ${on ? 'on' : ''}"><svg width="24" height="22" viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">${i === 'house' ? '<path d="M3 10l9-8 9 8v10H3z"/>' : i === 'books' ? '<path d="M3 3h4v17H3zM9 3h4v17H9zM15 4l4-1 3 16-4 1z"/>' : '<path d="M2 12l3-9h14l3 9v7H2zM2 12h6l1 3h6l1-3h6"/>'}</svg>${n}</div>`).join('')}</div><div class="tabsearch" style="left:calc(50% + 128px)">${I.search}</div>`;
+  if (!scrolled) return `<div class="frame phone lib" style="--tint:#0a0a0b">
+    ${status()}
+    <div class="list" style="left:20px;right:20px;top:66px">
+      <div style="display:flex;justify-content:space-between;align-items:center"><div class="libtitle">Library</div><div class="circle glass" style="background:rgba(255,255,255,.09)"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="3"/><path d="M11 2v3M11 17v3M2 11h3M17 11h3M4.6 4.6l2.1 2.1M15.3 15.3l2.1 2.1M4.6 17.4l2.1-2.1M15.3 6.7l2.1-2.1"/></svg></div></div>
+      <div class="filters" style="margin-top:18px;gap:10px;width:500px">${filterRow(1)}</div>
+      <div style="margin-top:12px">${shelfList(6)}</div>
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:30px"><h2 style="margin:0">Recently saved</h2><div class="sort">Newest ${I.down}</div></div>
+      <h3 style="margin-top:12px">Today</h3>${recent.slice(0, 2).map(libRow).join('')}
+    </div>
+    <div class="bottomfade" style="height:160px"></div>${tabbar}
+  </div>`;
+  return `<div class="frame phone lib" style="--tint:#0a0a0b">
+    <div style="position:absolute;top:0;left:0;right:0;height:110px;background:linear-gradient(#0a0a0b 55%,transparent);z-index:20"></div>
+    ${status()}
+    <div class="list" style="left:20px;right:0;top:20px">
+      <div style="padding-right:20px">${recent.slice(2, 4).map(libRow).join('')}<div class="playpill" style="margin-top:10px">Show all 214</div></div>
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:38px;padding-right:20px"><h2>Creators</h2><div class="sort">See all ${I.chev}</div></div>
+      <div class="avatars" style="gap:10px">${creatorsRail(5, 76)}</div>
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:34px;padding-right:20px"><h2>Collections</h2><div class="sort">See all ${I.chev}</div></div>
+      <div style="display:flex;gap:14px">${colls.map((c, k) => collTile(c, k, 160)).join('')}</div>
+      <h2 style="margin-top:34px">Tags</h2><div class="chips" style="padding-right:20px">${['engineering', 'farming', 'sync', 'to-cook', 'climate', 'design', 'long-reads'].map(t => `<div class="chip">${t}</div>`).join('')}</div>
+    </div>
+    <div class="bottomfade" style="height:160px"></div>${tabbar}
+  </div>`;
+}
+
+// ---------- page ----------
+document.getElementById('root').innerHTML = `
+  <div><div class="label">Creator · open Duo · YouTube channel</div><div class="row"><div id="creator-duo-youtube">${creatorDuo(C.youtube)}</div><div id="creator-duo-youtube-scrolled">${creatorDuoScrolled(C.youtube)}</div></div></div>
+  <div><div class="label">Creator · open Duo · podcast</div><div id="creator-duo-podcast">${creatorDuo(C.podcast)}</div></div>
+  <div><div class="label">Creator · iPhone / closed Duo · each content type</div><div class="row" id="creator-iphone-types">${['youtube', 'podcast', 'article', 'x'].map(k => creatorPhone(C[k])).join('')}</div></div>
+  <div><div class="label">Library · open Duo</div><div class="row"><div id="library-duo">${libDuo()}</div><div id="library-duo-scrolled">${libDuoScrolled()}</div></div></div>
+  <div><div class="label">Library · iPhone / closed Duo</div><div class="row" id="library-iphone">${libPhone(false)}${libPhone(true)}</div></div>
+`;
+</script>
+</body>
+</html>

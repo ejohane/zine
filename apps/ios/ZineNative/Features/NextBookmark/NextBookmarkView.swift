@@ -1,19 +1,22 @@
 import SwiftUI
 
-/// The bookmark page on the new API, laid out like an album or show page: a hero (artwork, centred
-/// title and creator, one row of buttons, a two-line description) beside a list (chapters, or more
-/// from the creator), then a darker full-width band (people, cards, the description's links,
-/// glance, topics, your notes). Two columns when there is room; a phone stacks them in that order.
-/// The words and order come from `NextBookmarkPage`.
+/// The bookmark page on the new API, laid out like an Apple Music album or Apple Podcasts show
+/// page: a hero (artwork bleeding in from the edges and colouring the page, a big centred title
+/// and the creator, one row of buttons, a two-line description) beside a list that depends on the
+/// kind (chapters or more from the channel, a show's episodes, an article's opening, a post and
+/// its links), then a darker full-width band (people, cards, links, glance, topics, About,
+/// Information, your notes). Two columns on the opened Duo; a phone or the closed Duo stacks them
+/// in that order. The words and order come from `NextBookmarkPage`.
 struct NextBookmarkView: View {
     @State private var store: NextBookmarkStore
     private let client: NextAPIClient
 
     @AppStorage(NextBookmarkPreference.key) private var pageEnabled = false
-    @AppStorage(NextBookmarkPreference.pageColourKey) private var colourEnabled = false
+    @AppStorage(NextBookmarkPreference.pageColourKey) private var colourEnabled = NextBookmarkPreference.pageColourDefault
     @Environment(\.colorScheme) private var systemScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
+    @Environment(\.recordNextOpen) private var recordOpen
 
     @State private var tint: NextPageTint.Color?
     @State private var thread: (id: String, posts: [NextPost])?
@@ -25,6 +28,13 @@ struct NextBookmarkView: View {
     /// so it lays out only the hero and the placeholder rows; set a frame later, so the rest of a
     /// page already known (a reopen, kept siblings) is not built in the same frame as the hero.
     @State private var drawsRest = false
+    /// Whether the artwork has scrolled out from under the bars: only then does the system's
+    /// soft scroll edge come back, so words never run bare under the clock and the buttons.
+    @State private var pastArtwork = false
+#if DEBUG
+    /// `-next-bookmark-scroll <points>`: where the page scrolls to once open, for screenshots.
+    @State private var debugPosition = ScrollPosition()
+#endif
 
     /// `item` shows at once; `isPreview` marks it as only what a Home card knew (see
     /// `NextItem(preview:)`). `cache` keeps items and lists between visits, so a page opened again
@@ -38,10 +48,18 @@ struct NextBookmarkView: View {
         _thread = State(initialValue: NextBookmarkThreadCache.posts(for: itemID).map { (itemID, $0) })
     }
 
-    /// The creator's avatar, or the item's picture only when there is no avatar.
-    static func tintSource(of item: NextItem?) -> URL? {
+    /// The picture the hero bleeds in: the item's own artwork, or for a post without a picture
+    /// its author's avatar (which the API serves at 400 px).
+    static func artworkURL(of item: NextItem?) -> URL? {
         guard let content = item?.content else { return nil }
-        return https(content.creatorImageUrl) ?? https(content.thumbnail)
+        if let thumbnail = https(content.thumbnail) { return thumbnail }
+        return NextBookmarkText.kindOf(content.type) == .post ? https(content.creatorImageUrl) : nil
+    }
+
+    /// The page takes its colour from the creator's avatar, so every save from one creator has
+    /// the same colour (Erik, 6 Dec 2026); from the artwork only when there is no avatar.
+    static func tintSource(of item: NextItem?) -> URL? {
+        https(item?.content.creatorImageUrl) ?? artworkURL(of: item)
     }
 
     /// The page colour counts only while the page itself is on; a page opened some other way
@@ -68,12 +86,33 @@ struct NextBookmarkView: View {
         let palette = palette
         GeometryReader { proxy in
             ScrollView {
-                page(width: proxy.size.width, palette: palette)
+                page(width: proxy.size.width, insets: proxy.safeAreaInsets, palette: palette)
             }
             .scrollIndicators(.hidden)
+            // The artwork draws on past the page's sides, under the system's controls.
+            .scrollClipDisabled()
+#if DEBUG
+            .scrollPosition($debugPosition)
+            .task {
+                guard let points = NextHomeDebugDriver.argument("-next-bookmark-scroll").flatMap(Double.init) else { return }
+                try? await Task.sleep(for: .seconds(2.5))
+                debugPosition.scrollTo(y: points)
+            }
+#endif
             .refreshable { await store.load() }
+            // The artwork runs up under the status and navigation bars.
+            .ignoresSafeArea(.container, edges: .top)
+            .modifier(NextBookmarkTopEdgeEffect(hidden: !pastArtwork))
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                // As soon as the page moves: the list beside the hero on the opened Duo, and a tall
+                // square cover's title, reach the bars long before the picture has gone.
+                geometry.contentOffset.y + geometry.contentInsets.top > 8
+            } action: { _, past in
+                pastArtwork = past
+            }
         }
         .background(palette.canvas.ignoresSafeArea())
+        .modifier(NextBookmarkBarBackground())
         .foregroundStyle(palette.ink)
         .environment(\.colorScheme, palette.isTinted ? .dark : systemScheme)
         .toolbarColorScheme(palette.isTinted ? .dark : nil, for: .navigationBar)
@@ -105,7 +144,7 @@ struct NextBookmarkView: View {
 #if DEBUG
         // `-next-perf-drive`: the toggles, as their buttons flip them.
         .onReceive(NotificationCenter.default.publisher(for: NextHomeDebugDriver.toggleNotification)) { note in
-            ActionRowHaptics.play(style: .medium)
+            ActionRowHaptics.play(style: .heavy)
             if note.object as? String == "finished" {
                 store.setFinished(!store.isFinished)
             } else {
@@ -115,8 +154,9 @@ struct NextBookmarkView: View {
 #endif
     }
 
-    @ViewBuilder private func page(width: CGFloat, palette: NextBookmarkPalette) -> some View {
-        let metrics = NextBookmarkMetrics(width: width)
+    @ViewBuilder private func page(width: CGFloat, insets: EdgeInsets, palette: NextBookmarkPalette) -> some View {
+        let metrics = NextBookmarkMetrics(
+            width: width, topInset: insets.top, bleedLeading: insets.leading, bleedTrailing: insets.trailing)
         switch store.phase {
         case .gone:
             message("This save is no longer in your Zine.", palette: palette, metrics: metrics)
@@ -146,13 +186,13 @@ struct NextBookmarkView: View {
         let page = layout.page
         let posts = posts(for: item, kind: page.kind)
         let hero = NextBookmarkHero(
-            item: item, page: page, posts: posts, store: store, palette: palette, metrics: metrics,
-            expanded: $expanded)
+            item: item, page: page, store: store, palette: palette, metrics: metrics, topInset: metrics.topInset,
+            expanded: $expanded, client: client)
         let detailed = store.hasDetail && drawsRest
         let side = Group {
             if detailed {
                 NextBookmarkSide(
-                    item: item, layout: layout, store: store, client: client,
+                    item: item, layout: layout, posts: posts, store: store, client: client,
                     palette: palette, metrics: metrics, expanded: $expanded)
                     .transition(.opacity)
             } else if store.hasDetail && page.sideSections.isEmpty {
@@ -165,21 +205,25 @@ struct NextBookmarkView: View {
         }
         return VStack(alignment: .leading, spacing: 0) {
             Group {
+                // The hero sets its own margins, so its artwork can reach the page's edges.
                 if metrics.twoColumns {
-                    HStack(alignment: .top, spacing: metrics.columnGap) {
-                        hero.frame(maxWidth: .infinity, alignment: .top)
-                        side.frame(maxWidth: .infinity, alignment: .topLeading)
+                    HStack(alignment: .top, spacing: 0) {
+                        hero.frame(width: metrics.heroWidth, alignment: .top)
+                        side
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .padding(.leading, metrics.columnGap / 2)
+                            .padding(.trailing, metrics.trailing)
+                            .padding(.top, metrics.topInset + 12)
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 40) {
                         hero
                         side
+                            .padding(.leading, metrics.leading)
+                            .padding(.trailing, metrics.trailing)
                     }
                 }
             }
-            .padding(.leading, metrics.leading)
-            .padding(.trailing, metrics.trailing)
-            .padding(.top, 12)
             .padding(.bottom, 44)
 
             if detailed {
@@ -217,13 +261,15 @@ struct NextBookmarkView: View {
                 .accessibilityIdentifier("next-bookmark-share")
                 Menu {
                     Button {
+                        ActionRowHaptics.play()
+                        recordOpen(item)
                         openURL(url)
                     } label: {
                         Label("Open original", systemImage: "safari")
                     }
                     if NextBookmarkPage.canArchive(status: item.status, isBookmarked: store.isBookmarked) {
                         Button {
-                            ActionRowHaptics.play(style: .medium)
+                            ActionRowHaptics.play(style: .heavy)
                             store.setBookmarked(false)
                         } label: {
                             Label("Archive", systemImage: "archivebox")
@@ -266,7 +312,7 @@ struct NextBookmarkView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.leading, metrics.leading)
         .padding(.trailing, metrics.trailing)
-        .padding(.top, 22)
+        .padding(.top, metrics.topInset + 22)
     }
 
     // MARK: Loading
@@ -344,31 +390,86 @@ struct NextBookmarkExpanded: Equatable {
     var links = false
 }
 
-/// Margins and columns by page width, as `bookmark-page.css`: two columns from about 588 points.
+/// Margins and columns by page width, as `bookmark-page.css`: two columns from about 588 points
+/// (the opened Duo); a phone or the closed Duo is one column.
 struct NextBookmarkMetrics {
     let width: CGFloat
+    /// The status and navigation bars' height, which the artwork runs under.
+    var topInset: CGFloat = 0
+    /// The safe area beside the page (the system's controls at an iPad window's side): the
+    /// artwork runs on under it, as Podcasts' does; the words keep to the page.
+    var bleedLeading: CGFloat = 0
+    var bleedTrailing: CGFloat = 0
 
     var twoColumns: Bool { width >= 588 }
     var isPhone: Bool { width < 588 }
     var leading: CGFloat { isPhone ? 16 : 24 }
     var trailing: CGFloat { width <= 760 ? (isPhone ? 16 : 24) : 48 }
     var columnGap: CGFloat { width <= 760 ? 40 : 56 }
-    /// The title token's weight and em tracking, at `NextBookmarkTitleScale.titleSize` (the
-    /// ramp's reading size, 17pt) at every width.
+    /// The title token, whose em tracking a post's headline keeps.
     static let titleStyle = ZineNextTokens.TypeScale.title
-    var titleWeight: Font.Weight { Self.titleStyle.weight }
+    /// The item's title: semibold at `NextBookmarkTitleScale.titleSize` with the system's own
+    /// spacing at every width, lighter than the title token's tight bold.
+    var titleWeight: Font.Weight { .semibold }
     var titleSize: CGFloat { NextBookmarkTitleScale.titleSize }
-    var titleTracking: CGFloat {
+    var titleTracking: CGFloat { 0 }
+    /// A long-form post's headline, inside the post's card beside the hero.
+    var headlineSize: CGFloat { NextBookmarkTitleScale.headlineSize }
+    var headlineTracking: CGFloat {
         NextBookmarkTitleScale.tracking(
-            base: Self.titleStyle.size, baseTracking: Self.titleStyle.tracking, size: titleSize)
+            base: Self.titleStyle.size, baseTracking: Self.titleStyle.tracking, size: headlineSize)
     }
-    /// A post's headline is its page heading in place of a title: the title's size and tracking,
-    /// so nothing on the page but the section headings is larger than a title.
-    var headlineSize: CGFloat { titleSize }
-    var headlineTracking: CGFloat { titleTracking }
     /// The width of one column, for picture sizes.
     var columnWidth: CGFloat {
         let inner = max(0, width - leading - trailing)
         return twoColumns ? max(0, (inner - columnGap) / 2) : inner
+    }
+
+    /// The hero's share of an opened Duo: from the page's left edge to halfway across the gap.
+    var heroWidth: CGFloat { twoColumns ? leading + columnWidth + columnGap / 2 : width }
+
+    /// The artwork, edge to edge. On a phone it is the page's width: square for a show or a
+    /// post's avatar, 16:9 for video and articles plus half the bars' height, which it runs under.
+    /// On the opened Duo it fills the hero's column and spills into the gap, where it fades, at
+    /// 16:9, so a wide cover is shown nearly whole rather than punched in (Erik, 6 Dec 2026).
+    func artworkSize(kind: NextBookmarkKind) -> CGSize {
+        let square = kind == .podcast || kind == .post
+        let across = twoColumns ? heroWidth + columnGap / 2 : width
+        let wide = across * 9 / 16 + (twoColumns ? 0 : topInset / 2)
+        let tall = square ? across : wide
+        // Drawn on past the page's sides under the system's controls; shaped by the page's width.
+        let drawn = across + bleedLeading + (twoColumns ? 0 : bleedTrailing)
+        // Never so tall that the title falls off a landscape screen.
+        return CGSize(width: drawn, height: min(tall, twoColumns ? 560 : 520))
+    }
+
+    /// How far the title rises into the artwork's faded foot.
+    var artworkOverlap: CGFloat { twoColumns ? 72 : 60 }
+}
+
+/// Before iOS 26 the bar's own background is hidden so the artwork runs under it. On iOS 26 the
+/// bar is already clear, and hiding its background would shrink the soft scroll edge to the
+/// status bar, leaving words bare between the back and share buttons.
+private struct NextBookmarkBarBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+        } else {
+            content.toolbarBackground(.hidden, for: .navigationBar)
+        }
+    }
+}
+
+/// The system's soft scroll edge at the top (iOS 26), hidden while the artwork runs under the bars
+/// and back once the words would: no band of our own over the picture (Erik, 6 Dec 2026).
+private struct NextBookmarkTopEdgeEffect: ViewModifier {
+    let hidden: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectHidden(hidden, for: .top)
+        } else {
+            content
+        }
     }
 }

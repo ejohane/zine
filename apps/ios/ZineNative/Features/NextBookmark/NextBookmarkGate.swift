@@ -41,7 +41,7 @@ struct NextBookmarkRoute: Hashable {
     }
 
     /// Opening a Home card: the page draws what the card knows at once, and the page colour is
-    /// read from the card's avatar (or picture) as the push starts.
+    /// read from the card's avatar (or, without one, its picture) as the push starts.
     @MainActor
     init(card: NextCardItem, sourceID: NextCardSourceID?) {
         self.init(id: card.id, item: card.seed.map { NextItem(preview: $0.card) }, isPreview: true, sourceID: sourceID)

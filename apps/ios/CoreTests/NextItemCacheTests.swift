@@ -45,7 +45,7 @@ final class NextItemCacheTests: XCTestCase {
         XCTAssertEqual(page.title, "From the card")
         XCTAssertEqual(page.left, "8 min")
         XCTAssertEqual(page.about, "The creator's words")
-        XCTAssertTrue(page.meta.contains { $0.hasPrefix("Published ") })
+        XCTAssertNotNil(page.published)
         // The card hands it over.
         let cardItem = try XCTUnwrap(NextCardItem(card))
         XCTAssertEqual(cardItem.seed?.card, card)

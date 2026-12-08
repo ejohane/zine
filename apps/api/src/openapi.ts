@@ -7,7 +7,7 @@ import { authorizationCodeSchema, googleCredentialSchema } from './connections';
 import { importSettingsSchema } from './imports';
 import { saveSchema, patchItemSchema, progressSchema } from './items';
 import { savePreviewSchema } from './save-preview';
-import { homeDraftSchema, homePublishSchema } from './home';
+import { homeDraftInputSchema, homePublishSchema } from './home';
 import { searchSchema } from './query';
 import {
   contextSchema,
@@ -68,6 +68,10 @@ const item = z.object({
       description: z.string().optional(),
       summary: z.string().optional(),
       durationSeconds: z.number().optional(),
+      /** Single-item read only: the opening paragraphs of a retained article. */
+      preview: z.string().optional(),
+      /** Single-item read only: minutes to read a fully retained article. */
+      readMinutes: z.number().int().positive().optional(),
     })
     .passthrough(),
   context: z.array(context),
@@ -204,6 +208,45 @@ const schemaSources: Record<string, z.ZodType> = {
       })
       .nullable(),
   }),
+  CreatorList: z.object({
+    creators: z.array(
+      z.object({
+        name: z.string(),
+        platform: nullableString,
+        kind: z.enum(['channel', 'show', 'publication', 'account']).nullable(),
+        url: nullableString,
+        imageUrl: nullableString,
+        types: z.record(z.string(), z.number().int()),
+        counts: z.object({
+          total: z.number().int(),
+          saved: z.number().int(),
+          inProgress: z.number().int(),
+          finished: z.number().int(),
+          inbox: z.number().int(),
+          archived: z.number().int(),
+        }),
+        latestAt: nullableString,
+        followable: z.boolean(),
+        subscription: z
+          .object({ id: z.string(), sourceId: z.string(), createdAt: z.string() })
+          .nullable(),
+      })
+    ),
+    nextCursor: nullableString,
+  }),
+  Library: z.object({
+    counts: z.object({
+      saved: z.number().int(),
+      inProgress: z.number().int(),
+      finished: z.number().int(),
+      archived: z.number().int(),
+      inbox: z.number().int(),
+      creators: z.number().int(),
+      tags: z.number().int(),
+      collections: z.number().int(),
+    }),
+    byType: z.record(z.string(), z.number().int()),
+  }),
   TagList: z.object({
     tags: z.array(z.object({ name: z.string(), count: z.number().int().positive() })),
   }),
@@ -211,8 +254,52 @@ const schemaSources: Record<string, z.ZodType> = {
   ItemPatch: patchItemSchema,
   ItemPatchResult: z.object({ id: z.string(), status: z.string(), archived: z.boolean() }),
   ItemList: z.object({ items: z.array(item), nextCursor: nullableString }),
+  OpenedItemList: z.object({ items: z.array(item.extend({ openedAt: z.string() })) }),
+  OpenRecorded: z.object({ itemId: z.string(), openedAt: z.string() }),
   SearchInput: searchSchema,
-  HomeDraft: homeDraftSchema,
+  HomeDraft: homeDraftInputSchema,
+  HomeCandidates: z.object({
+    at: z.string(),
+    window: z.object({
+      days: z.number().int(),
+      since: z.string(),
+      limit: z.number().int(),
+      truncated: z.boolean(),
+    }),
+    eligible: z.number().int().min(0),
+    edition: z
+      .object({
+        id: z.string(),
+        generatedAt: z.string(),
+        leadBeforeRecent: z.boolean(),
+        collections: z.array(
+          z.object({
+            title: z.string(),
+            itemIds: z.array(z.string()),
+            dropped: z.number().int().min(0),
+          })
+        ),
+      })
+      .nullable(),
+    items: z.array(
+      z.object({
+        id: z.string(),
+        title: z.string().nullable(),
+        type: z.string(),
+        platform: z.string(),
+        creator: z.string().nullable(),
+        savedAt: z.string().nullable(),
+        publishedAt: z.string().nullable(),
+        hasImage: z.boolean(),
+        started: z.boolean(),
+        durationSeconds: z.number().optional(),
+        tags: z.array(z.string()),
+        about: z.string().optional(),
+        live: z.enum(['recentlyOpened', 'justSaved']).optional(),
+        edition: z.object({ collection: z.number().int(), shown: z.boolean() }).optional(),
+      })
+    ),
+  }),
   HomePublishInput: homePublishSchema,
   HomePublished: z.object({ editionId: z.string(), generatedAt: z.string() }),
   Home: z.object({
@@ -651,6 +738,34 @@ op(
   'HomeDraft',
   'Home'
 );
+Object.assign(
+  op(
+    'get',
+    `${p}/home/candidates`,
+    'Compact eligible saves, their place on Home and the current edition, for building the next edition',
+    undefined,
+    'HomeCandidates'
+  ),
+  {
+    query: [
+      {
+        name: 'days',
+        schema: { type: 'integer', minimum: 7, maximum: 730, default: 120 },
+        description: 'How far back saves are read',
+      },
+      {
+        name: 'limit',
+        schema: { type: 'integer', minimum: 1, maximum: 400, default: 250 },
+        description: 'Most saves read from the window, newest first',
+      },
+      {
+        name: 'include',
+        schema: { type: 'string', enum: ['about'] },
+        description: "`about` adds each row's short summary (off by default)",
+      },
+    ],
+  } satisfies Partial<Operation>
+);
 op(
   'put',
   `${p}/home/edition`,
@@ -766,6 +881,20 @@ op(
   undefined,
   'TagList'
 );
+const creators = op(
+  'get',
+  `${p}/creators`,
+  'List the creators of saved and inbox items, grouped by the creator name each item shows (the `creator` filter of /v1/items), with counts, image and subscription',
+  undefined,
+  'CreatorList'
+);
+const library = op(
+  'get',
+  `${p}/library`,
+  'Library counts: open saves, in progress, finished, archived, inbox, creators, tags and collections, plus saved items by type',
+  undefined,
+  'Library'
+);
 const browse = op(
   'get',
   `${p}/items`,
@@ -779,6 +908,20 @@ op(
   'Keyword, semantic or hybrid retrieval with accessible evidence',
   'SearchInput',
   'SearchResult'
+);
+const opened = op(
+  'get',
+  `${p}/items/opened`,
+  'Recently opened open items (saved or in the inbox, not archived or finished), newest open first',
+  undefined,
+  'OpenedItemList'
+);
+op(
+  'post',
+  `${p}/items/{itemId}/opened`,
+  'Record that the owner opened the item where it lives; the latest open is kept',
+  undefined,
+  'OpenRecorded'
 );
 op(
   'get',
@@ -1222,6 +1365,33 @@ op(
 const pageParams = [
   { name: 'limit', schema: { type: 'integer', minimum: 1, maximum: 100, default: 50 } },
   { name: 'cursor', schema: { type: 'string' } },
+];
+const typeParam = {
+  name: 'type',
+  schema: { type: 'string' },
+  description: 'Comma-separated content types; any value matches.',
+};
+creators.query = [
+  ...pageParams,
+  {
+    name: 'sort',
+    schema: { type: 'string', enum: ['recent', 'count', 'name'], default: 'recent' },
+  },
+  {
+    name: 'name',
+    schema: { type: 'string', maxLength: 300 },
+    description: 'Exact creator display name; returns that creator or none.',
+  },
+  typeParam,
+];
+opened.query = [
+  {
+    name: 'limit',
+    schema: { type: 'integer', minimum: 1, maximum: 50, default: 20 },
+  },
+];
+library.query = [
+  { ...typeParam, description: 'Comma-separated content types; narrows every count.' },
 ];
 browse.query = [
   ...pageParams,

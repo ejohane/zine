@@ -201,7 +201,7 @@ struct SubscriptionsView: View {
                     )
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.zineHaptic)
         .accessibilityIdentifier("source-\(summary.provider.pathComponent)")
     }
 

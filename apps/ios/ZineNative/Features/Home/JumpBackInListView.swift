@@ -145,6 +145,7 @@ struct JumpBackInListView: View {
                 Text(error)
             } actions: {
                 Button("Try again") {
+                    ActionRowHaptics.play()
                     Task { await store.reload(contentType: contentType) }
                 }
             }
@@ -169,6 +170,7 @@ struct JumpBackInListView: View {
                 NavigationLink(value: bookmark) {
                     BookmarkRow(bookmark: bookmark)
                 }
+                .strongTapHaptic()
                 .listRowInsets(EdgeInsets(top: 6, leading: 18, bottom: 6, trailing: 14))
                 .listRowBackground(ZineTheme.surface)
                 .listRowSeparator(.hidden)

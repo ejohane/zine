@@ -163,7 +163,7 @@ struct XSubscriptionsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await store.reload() }
         .alert("Couldn’t update X bookmarks", isPresented: messageBinding) {
-            Button("OK", role: .cancel) { store.dismissMessage() }
+            Button("OK", role: .cancel) { ActionRowHaptics.play(); store.dismissMessage() }
         } message: {
             Text(store.actionMessage ?? "Please try again.")
         }
@@ -201,10 +201,12 @@ struct XSubscriptionsView: View {
                     HStack { ProgressView(); Text("Updating connection…").foregroundStyle(ZineTheme.secondaryText) }
                 } else if store.response?.connection?.isActive == true {
                     Button("Disconnect X", role: .destructive) {
+                        ActionRowHaptics.play()
                         showsDisconnectConfirmation = true
                     }
                 } else {
                     Button {
+                        ActionRowHaptics.play()
                         Task { await store.connect() }
                     } label: {
                         Label(
@@ -232,6 +234,7 @@ struct XSubscriptionsView: View {
                     .disabled(store.isUpdatingSettings)
 
                     Button {
+                        ActionRowHaptics.play()
                         Task { await store.sync() }
                     } label: {
                         Label(store.isSyncing ? "Syncing…" : "Sync Now", systemImage: "arrow.clockwise")

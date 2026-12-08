@@ -236,6 +236,7 @@ final class NextBookmarkAPITests: XCTestCase {
     func testPageColourOnlyCountsWithThePageOn() {
         XCTAssertEqual(NextBookmarkPreference.key, "zine.nextBookmark.enabled")
         XCTAssertEqual(NextBookmarkPreference.pageColourKey, "zine.nextBookmark.pageColour")
+        XCTAssertTrue(NextBookmarkPreference.pageColourDefault, "The page takes its artwork's colour unless turned off")
         XCTAssertTrue(NextBookmarkPreference.usesPageColour(pageEnabled: true, colourEnabled: true))
         XCTAssertFalse(NextBookmarkPreference.usesPageColour(pageEnabled: true, colourEnabled: false))
         XCTAssertFalse(NextBookmarkPreference.usesPageColour(pageEnabled: false, colourEnabled: true))

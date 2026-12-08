@@ -25,6 +25,7 @@ export function requiredScope(method: string, path: string): TokenScope | null |
   if (/^\/v1\/(?:tokens|account)(?:\/|$)/.test(path)) return null;
   if (path === '/v1/home' && read) return 'library:read';
   if (path === '/v1/home/preview' && method === 'POST') return 'library:read';
+  if (path === '/v1/home/candidates' && read) return 'library:read';
   if (path === '/v1/home/edition' && method === 'PUT') return 'library:write';
   if (path === '/v1/me') return null;
   if (/^\/v1\/connections(?:\/|$)/.test(path)) return read ? 'library:read' : null;
@@ -45,6 +46,8 @@ export function requiredScope(method: string, path: string): TokenScope | null |
   // A preview fetches on the owner's behalf for an impending save, so it needs save capability.
   if (path === '/v1/saves/preview' && method === 'POST') return 'library:write';
   if (path === '/v1/tags') return read ? 'library:read' : 'unsupported';
+  if (path === '/v1/creators' || path === '/v1/library')
+    return read ? 'library:read' : 'unsupported';
   return 'unsupported';
 }
 

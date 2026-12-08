@@ -5,6 +5,7 @@ import { deleteItem, getItem, patchItem, save, updateProgress } from '../src/ite
 import { stableId } from '../src/lib';
 import { contentIdentity } from '../src/identity';
 import { legacySyncStatus, syncLegacy } from '../src/legacy-sync';
+import { recentlyOpened, recordOpen } from '../src/opens';
 import { eraseAccountData } from '../src/portability';
 import type { Env } from '../src/types';
 
@@ -270,6 +271,33 @@ describe('incremental sync from the previous app', () => {
     });
     await syncLegacy(env);
     expect(await getItem(env, owner, itemId)).toMatchObject({ progress: { position: 60 } });
+  });
+
+  it('copies the previous app’s latest opens and keeps a newer open made here', async () => {
+    const openedThere = new Date(Date.UTC(2026, 0, 1, 23)).toISOString();
+    const itemId = await source('opened-there', {
+      state: 'BOOKMARKED',
+      bookmarked_at: at(40),
+      last_opened_at: openedThere,
+    });
+    await syncLegacy(env);
+    expect((await recentlyOpened(env, owner, 5)).items[0]).toMatchObject({
+      id: itemId,
+      openedAt: openedThere,
+    });
+
+    const later = new Date(Date.UTC(2026, 0, 2)).toISOString();
+    expect(await recordOpen(env, owner, itemId, later)).toEqual({ itemId, openedAt: later });
+    await syncLegacy(env);
+    expect((await recentlyOpened(env, owner, 5)).items[0]).toMatchObject({
+      id: itemId,
+      openedAt: later,
+    });
+
+    await patchItem(env, owner, itemId, { archived: true });
+    expect((await recentlyOpened(env, owner, 5)).items.map((item) => item.id)).not.toContain(
+      itemId
+    );
   });
 
   it('answers over HTTP only for the configured owner', async () => {

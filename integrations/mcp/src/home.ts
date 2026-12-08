@@ -1,13 +1,3 @@
-import {
-  HOME_NATIVE_COMPONENTS,
-  HomeCompositionSchema,
-} from '../../../packages/shared/src/home-composition';
-import {
-  getHomeCandidates,
-  getHomeComposition,
-  prepareHomeComposition,
-  publishHomeComposition,
-} from '../../../apps/worker/src/lib/home-composition';
 import { z } from 'zod';
 import {
   DailyEditionSchema,
@@ -27,8 +17,6 @@ import {
 } from '../../../apps/worker/src/lib/editorial-storage';
 import { startEditorialRun, failEditorialRun } from '../../../apps/worker/src/lib/editorial-runs';
 import type { Bindings } from '../../../apps/worker/src/types';
-
-export const composeHomeSchema = z.object({ composition: HomeCompositionSchema }).strict();
 
 export const getHomeSchema = z.object({}).strict();
 export const startHomeSchema = StartEditorialRunSchema;
@@ -56,23 +44,6 @@ export class McpHome {
     private env: Bindings,
     private userId: string
   ) {}
-
-  components() {
-    return HOME_NATIVE_COMPONENTS;
-  }
-
-  candidates() {
-    return getHomeCandidates(this.env, this.userId);
-  }
-  composition() {
-    return getHomeComposition(this.env, this.userId);
-  }
-  prepareComposition(input: z.infer<typeof composeHomeSchema>) {
-    return prepareHomeComposition(this.env, this.userId, input.composition);
-  }
-  publishComposition(input: z.infer<typeof composeHomeSchema>) {
-    return publishHomeComposition(this.env, this.userId, input.composition);
-  }
 
   async get() {
     const today = await getEditorialToday(this.env.DB, this.env.ARTICLE_CONTENT, this.userId);

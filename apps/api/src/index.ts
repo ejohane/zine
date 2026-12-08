@@ -3,6 +3,7 @@ import { cors } from 'hono/cors';
 import { z } from 'zod4';
 import { authenticate } from './auth';
 import { authorizeScopes } from './permissions';
+import { recentlyOpened, recordOpen } from './opens';
 import { accountRequestUsage, UsageLimitError } from './usage';
 import { ApiError, canonicalItemId, id, parseBody } from './lib';
 import {
@@ -15,13 +16,22 @@ import {
   saveSchema,
   updateProgress,
 } from './items';
-import { getHome, homeDraftSchema, homePublishSchema, publishHome } from './home';
+import {
+  getHome,
+  homeCandidates,
+  homeCandidatesQuerySchema,
+  homeDraftInputSchema,
+  homePublishSchema,
+  publishHome,
+  withReadingFacts,
+} from './home';
 import { personalRoutes } from './personal';
 import { relationshipRoutes } from './relationships';
 import { reconciliationRoutes } from './reconciliation';
 import { enrichmentRoutes } from './enrichment';
 import { filterSchema, listItems, listTags, material, searchItems, searchSchema } from './query';
 import { savePreview, savePreviewSchema } from './save-preview';
+import { creatorQuerySchema, libraryOverview, libraryQuerySchema, listCreators } from './library';
 import { subscriptionRoutes } from './subscriptions';
 import { queue, scheduled, dispatchOutbox } from './jobs';
 import { memberRoutes } from './members';
@@ -208,6 +218,36 @@ app.post('/v1/saves/preview', async (c) =>
   )
 );
 app.get('/v1/tags', async (c) => c.json(await listTags(c.env, c.get('principal').userId)));
+// The Library and creator pages (`src/library.ts`). A creator's image is the creator image
+// of one of their items, so it goes through that item's image proxy like item JSON does.
+app.get('/v1/creators', async (c) => {
+  const q = c.req.query();
+  const query = creatorQuerySchema.parse({
+    limit: q.limit,
+    cursor: q.cursor,
+    sort: q.sort,
+    name: q.name,
+    types: q.type,
+  });
+  return c.json(
+    await listCreators(c.env, c.get('principal').userId, query, async (itemId, stored) => {
+      const { content } = await clientImages(c, {
+        id: itemId,
+        content: { creatorImageUrl: stored },
+      });
+      return content.creatorImageUrl;
+    })
+  );
+});
+app.get('/v1/library', async (c) =>
+  c.json(
+    await libraryOverview(
+      c.env,
+      c.get('principal').userId,
+      libraryQuerySchema.parse({ types: c.req.query('type') }).types
+    )
+  )
+);
 app.get('/v1/home', async (c) =>
   c.json(await clientImages(c, await getHome(c.env, c.get('principal').userId)))
 );
@@ -215,7 +255,20 @@ app.post('/v1/home/preview', async (c) =>
   c.json(
     await clientImages(
       c,
-      await getHome(c.env, c.get('principal').userId, await parseBody(c.req.raw, homeDraftSchema))
+      await getHome(
+        c.env,
+        c.get('principal').userId,
+        await parseBody(c.req.raw, homeDraftInputSchema)
+      )
+    )
+  )
+);
+app.get('/v1/home/candidates', async (c) =>
+  c.json(
+    await homeCandidates(
+      c.env,
+      c.get('principal').userId,
+      homeCandidatesQuerySchema.parse(c.req.query())
     )
   )
 );
@@ -273,6 +326,16 @@ app.post('/v1/items/search', async (c) =>
     )
   )
 );
+// Before `/v1/items/:itemId`, which would otherwise read "opened" as an id.
+app.get('/v1/items/opened', async (c) => {
+  const limit = z.coerce.number().int().min(1).max(50).default(20).parse(c.req.query('limit'));
+  return c.json(
+    await clientImages(c, await recentlyOpened(c.env, c.get('principal').userId, limit))
+  );
+});
+app.post('/v1/items/:itemId/opened', async (c) =>
+  c.json(await recordOpen(c.env, c.get('principal').userId, c.req.param('itemId')))
+);
 app.get('/v1/items/:itemId', async (c) => {
   const include = c.req.query('include')?.split(',') ?? [];
   if (
@@ -282,12 +345,16 @@ app.get('/v1/items/:itemId', async (c) => {
     )
   )
     throw new ApiError(422, 'invalid_include', 'Unsupported include field');
-  return c.json(
-    await clientImages(
-      c,
-      await getItem(c.env, c.get('principal').userId, c.req.param('itemId'), include)
-    )
+  // The article is always read, for its reading time and opening text (`withReadingFacts`);
+  // it is returned only when asked for.
+  const keepArticle = include.includes('article');
+  const item = await getItem(
+    c.env,
+    c.get('principal').userId,
+    c.req.param('itemId'),
+    keepArticle ? include : [...include, 'article']
   );
+  return c.json(await clientImages(c, withReadingFacts(item, keepArticle)));
 });
 app.patch('/v1/items/:itemId', async (c) =>
   c.json(

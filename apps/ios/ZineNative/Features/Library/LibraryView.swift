@@ -105,6 +105,7 @@ struct LibraryView: View {
             }
             .alert("Couldn’t update bookmark", isPresented: actionErrorBinding) {
                 Button("OK", role: .cancel) {
+                    ActionRowHaptics.play()
                     store.dismissActionError()
                 }
             } message: {
@@ -232,6 +233,7 @@ struct LibraryView: View {
                 Text(error)
             } actions: {
                 Button("Try again") {
+                    ActionRowHaptics.play()
                     Task { await store.reload(query: query) }
                 }
             }
@@ -293,7 +295,7 @@ struct LibraryView: View {
                 }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.zineHaptic)
         .listRowInsets(EdgeInsets(top: 6, leading: 18, bottom: 6, trailing: 14))
         .listRowBackground(ZineTheme.canvas)
         .listRowSeparator(.hidden)
@@ -301,6 +303,7 @@ struct LibraryView: View {
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             if !bookmark.isFinished {
                 Button {
+                    ActionRowHaptics.play()
                     Task { await store.complete(bookmark) }
                 } label: {
                     Label("Complete", systemImage: "checkmark.circle.fill")
@@ -311,6 +314,7 @@ struct LibraryView: View {
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) {
+                ActionRowHaptics.play()
                 Task { await store.archive(bookmark) }
             } label: {
                 Label("Archive", systemImage: "archivebox.fill")
@@ -370,7 +374,7 @@ struct LibraryView: View {
                             }
                             .frame(width: 90)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.zineHaptic)
                     }
                 }
                 .padding(.vertical, 6)
@@ -398,6 +402,7 @@ struct LibraryView: View {
                 }
             if !search.isEmpty {
                 Button {
+                    ActionRowHaptics.play()
                     searchText?.wrappedValue = ""
                     searchInputFocused = true
                 } label: {
@@ -407,7 +412,7 @@ struct LibraryView: View {
                 .accessibilityLabel("Clear search")
             }
             if searchInputFocused {
-                Button("Done") { searchInputFocused = false }
+                Button("Done") { ActionRowHaptics.play(); searchInputFocused = false }
                     .accessibilityLabel("Dismiss search keyboard")
             }
         }
@@ -449,6 +454,7 @@ struct LibraryView: View {
             Section {
                 ForEach(recentSearches, id: \.self) { term in
                     Button {
+                        ActionRowHaptics.play()
                         searchText?.wrappedValue = term
                         rememberSearch()
                         searchInputFocused = false
@@ -463,7 +469,7 @@ struct LibraryView: View {
                 HStack {
                     Text("Recent searches")
                     Spacer()
-                    Button("Clear") { searchHistoryData = Data() }
+                    Button("Clear") { ActionRowHaptics.play(); searchHistoryData = Data() }
                         .accessibilityLabel("Clear recent searches")
                 }
                 .textCase(nil)
@@ -497,7 +503,7 @@ struct LibraryView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, 2)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.zineHaptic)
                     .listRowBackground(ZineTheme.canvas)
                     .listRowSeparator(.hidden)
                     .matchedTransitionSource(id: route.sourceID, in: transitionNamespace)
@@ -545,6 +551,9 @@ struct LibraryView: View {
         } label: {
             Label("Filter", systemImage: hasFilters ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
         }
+        .strongHaptic(on: statusFilter)
+        .strongHaptic(on: provider)
+        .strongHaptic(on: contentType)
         .accessibilityLabel("Filter library")
     }
 

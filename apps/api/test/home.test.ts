@@ -685,4 +685,121 @@ describe('personal Home editorial', () => {
     expect(card(post).content).toMatchObject({ threadPosts: 2 });
     expect(card(post).content).not.toHaveProperty('thread');
   });
+
+  it('lists edition candidates compactly with their place on Home and the full edition', async () => {
+    const token = await runtime.token('candidates-owner');
+    const owner = 'candidates-owner';
+    const other = await runtime.token('candidates-other');
+    const window = await saveAged(token, 'cand-window', [10, 11, 12, 13, 14, 15, 16, 17]);
+    const fresh = await saveAged(token, 'cand-fresh', [1, 2]);
+    const [old] = await saveAged(token, 'cand-old', [300]);
+    const [finished] = await saveAged(token, 'cand-finished', [20]);
+    await saveAged(other, 'cand-foreign', [5, 6]);
+    await progress(token, finished, { completed: true });
+    await progress(token, window[7], { position: 0.5, unit: 'fraction' });
+    expect((await call(token, `/items/${window[0]}`, 'PATCH', { tags: ['design'] })).status).toBe(
+      200
+    );
+    const principal = { userId: owner, contributor: 'home-test' };
+    const provenance = { method: 'home-test', inputContributionIds: [] };
+    await contribute(env, principal, window[0], {
+      field: 'title',
+      value: 'A considered title',
+      category: 'source',
+      provenance,
+    });
+    await contribute(env, principal, window[0], {
+      field: 'summary',
+      value: 'What it covers. '.repeat(40),
+      category: 'source',
+      provenance,
+    });
+    const empty = await call(token, '/home/candidates');
+    expect(empty.status).toBe(200);
+    expect(responseContract('GET', '/v1/home/candidates', 200)?.safeParse(empty.body).success).toBe(
+      true
+    );
+    const listed = empty.body as unknown as {
+      eligible: number;
+      edition: unknown;
+      window: { truncated: boolean };
+      items: {
+        id: string;
+        title: string | null;
+        tags: string[];
+        about?: string;
+        live?: string;
+        started: boolean;
+        edition?: { collection: number; shown: boolean };
+      }[];
+    };
+    expect(listed.eligible).toBe(11);
+    expect(listed.edition).toBeNull();
+    const listedIds = listed.items.map(({ id }) => id);
+    // Newest first; finished, foreign and out-of-window saves are absent.
+    expect(listedIds).toEqual([...fresh, ...window]);
+    const first = listed.items.find(({ id }) => id === window[0])!;
+    expect(first).toMatchObject({ title: 'A considered title', tags: ['design'], started: false });
+    expect(first).not.toHaveProperty('about');
+    const withAbout = (await call(token, '/home/candidates?include=about')).body as unknown as {
+      items: { id: string; about?: string }[];
+    };
+    const about = withAbout.items.find(({ id }) => id === window[0])!.about!;
+    expect(about).toContain('What it covers.');
+    expect(about.length).toBeLessThanOrEqual(240);
+    expect(listed.items.find(({ id }) => id === fresh[0])?.live).toBe('justSaved');
+    expect(listed.items.find(({ id }) => id === window[7])).toMatchObject({
+      live: 'recentlyOpened',
+      started: true,
+    });
+
+    // Titles must be plain to preview or publish; stored editions keep reading.
+    for (const title of ['Deep work \u2014 notes', 'Rockets \u{1F680}', 'x'.repeat(91)]) {
+      const draft = {
+        leadBeforeRecent: false,
+        collections: [{ title, itemIds: window.slice(0, 2) }],
+      };
+      expect((await call(token, '/home/preview', 'POST', draft)).status).toBe(422);
+      expect(
+        (await call(token, '/home/edition', 'PUT', { draft, expectedEditionId: null })).status
+      ).toBe(422);
+    }
+    const draft = {
+      leadBeforeRecent: false,
+      collections: [
+        { title: 'On craft', itemIds: [...window.slice(0, 6), old] },
+        { title: 'Also worth it', itemIds: [window[6], fresh[1]] },
+      ],
+    };
+    const published = await call(token, '/home/edition', 'PUT', { draft, expectedEditionId: null });
+    expect(published.status).toBe(200);
+    const after = (await call(token, '/home/candidates?days=30&limit=4')).body as unknown as {
+      window: { truncated: boolean; days: number };
+      edition: { id: string; collections: { title: string; itemIds: string[]; dropped: number }[] };
+      items: { id: string; edition?: { collection: number; shown: boolean } }[];
+    };
+    expect(after.window).toMatchObject({ days: 30, truncated: true });
+    expect(after.edition.id).toBe((published.body as unknown as { editionId: string }).editionId);
+    expect(after.edition.collections[0]).toEqual({
+      title: 'On craft',
+      itemIds: [...window.slice(0, 6), old],
+      dropped: 0,
+    });
+    // Edition ids outside the window are still listed, with where they sit.
+    const placed = new Map(after.items.map((item) => [item.id, item.edition]));
+    // Just saved shows the five newest (fresh and window[0..2]), so the collection's top four
+    // are window[3..5] and the old save.
+    expect(placed.get(old)).toEqual({ collection: 0, shown: true });
+    expect(placed.get(window[0])).toEqual({ collection: 0, shown: false });
+    expect(placed.get(window[4])).toEqual({ collection: 0, shown: true });
+    // fresh[1] shows in Just saved, so "Also worth it" has fewer than two cards and is omitted.
+    expect(placed.get(window[6])).toEqual({ collection: 1, shown: false });
+    await progress(token, window[1], { completed: true });
+    const dropped = (await call(token, '/home/candidates')).body as unknown as typeof after;
+    expect(dropped.edition.collections[0].dropped).toBe(1);
+
+    const read = await call(token, '/tokens', 'POST', { name: 'Candidates read' });
+    expect((await call(read.body.token, '/home/candidates')).status).toBe(200);
+    expect((await call(token, '/home/candidates?days=1')).status).toBe(422);
+  });
 });

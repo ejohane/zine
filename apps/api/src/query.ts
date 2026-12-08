@@ -39,6 +39,12 @@ export const searchSchema = z
   })
   .strict();
 type Filters = z.infer<typeof filterSchema>;
+/**
+ * The creator name the owner is shown for personal item `p`: their correction first, then the
+ * usual precedence. Shared by the `creator` filter and `GET /v1/creators`, so a creator listed
+ * there lists exactly its items with `?creator=<name>`.
+ */
+export const SHOWN_CREATOR_NAME = `(SELECT CASE json_type(d.value_json) WHEN 'object' THEN json_extract(d.value_json,'$.name') ELSE json_extract(d.value_json,'$') END FROM contributions d WHERE d.content_id=p.content_id AND d.field='creator' AND (d.owner_id IS NULL OR d.owner_id=p.owner_id) ORDER BY CASE WHEN d.category='correction' THEN 1 ELSE 0 END DESC,d.priority DESC,d.created_at,d.id LIMIT 1)`;
 export function filterSql(owner: string, filters: Filters) {
   const where = ['p.owner_id=?', 'p.status=?'];
   const params: SqlValue[] = [owner, filters.status];
@@ -86,9 +92,7 @@ export function filterSql(owner: string, filters: Filters) {
   }
   if (filters.creator) {
     // The creator name the owner is shown: their correction first, then the usual precedence.
-    where.push(
-      `(SELECT CASE json_type(d.value_json) WHEN 'object' THEN json_extract(d.value_json,'$.name') ELSE json_extract(d.value_json,'$') END FROM contributions d WHERE d.content_id=p.content_id AND d.field='creator' AND (d.owner_id IS NULL OR d.owner_id=p.owner_id) ORDER BY CASE WHEN d.category='correction' THEN 1 ELSE 0 END DESC,d.priority DESC,d.created_at,d.id LIMIT 1)=?`
-    );
+    where.push(`${SHOWN_CREATOR_NAME}=?`);
     params.push(filters.creator);
   }
   if (filters.completed !== undefined)

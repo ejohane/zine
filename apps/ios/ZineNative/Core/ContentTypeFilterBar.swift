@@ -74,7 +74,7 @@ struct ContentTypeFilterBar: View {
     @Binding var selection: ContentType?
     var background = ZineTheme.canvas
 
-    private let options: [ContentType?] = [nil, .article, .podcast, .video, .post, .book]
+    private let options: [ContentType?] = [nil, .video, .podcast, .article, .post, .book]
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -83,7 +83,7 @@ struct ContentTypeFilterBar: View {
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(background)
-        .sensoryFeedback(.selection, trigger: selection)
+        .strongHaptic(on: selection)
         .accessibilityLabel("Content format filters")
     }
 

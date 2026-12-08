@@ -114,6 +114,7 @@ struct HomeSectionListView: View {
             }
             .alert("Couldn’t update inbox", isPresented: actionErrorBinding) {
                 Button("OK", role: .cancel) {
+                    ActionRowHaptics.play()
                     store.dismissActionError()
                 }
             } message: {
@@ -237,6 +238,7 @@ struct HomeSectionListView: View {
                 Text(error)
             } actions: {
                 Button("Try again") {
+                    ActionRowHaptics.play()
                     Task { await store.reload(contentType: contentType) }
                 }
             }
@@ -267,15 +269,17 @@ struct HomeSectionListView: View {
                             .padding(.vertical, 6)
                             .contentShape(.rect)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.zineHaptic)
                     .matchedTransitionSource(id: bookmark.id, in: bookmarkTransition)
                     .contextMenu {
                         Button {
+                            ActionRowHaptics.play()
                             bookmarkInboxItem(bookmark)
                         } label: {
                             Label("Bookmark", systemImage: "bookmark.fill")
                         }
                         Button(role: .destructive) {
+                            ActionRowHaptics.play()
                             archiveInboxItem(bookmark)
                         } label: {
                             Label("Archive", systemImage: "archivebox.fill")
@@ -293,6 +297,7 @@ struct HomeSectionListView: View {
                 NavigationLink(value: bookmark) {
                     BookmarkRow(bookmark: bookmark)
                 }
+                .strongTapHaptic()
                 .listRowInsets(EdgeInsets(top: 6, leading: 18, bottom: 6, trailing: 14))
                 .listRowBackground(background)
                 .listRowSeparator(.hidden)
@@ -300,6 +305,7 @@ struct HomeSectionListView: View {
                 .swipeActions(edge: .leading, allowsFullSwipe: true) {
                     if route == .inbox {
                         Button {
+                            ActionRowHaptics.play()
                             bookmarkInboxItem(bookmark)
                         } label: {
                             Label("Bookmark", systemImage: "bookmark.fill")
@@ -311,6 +317,7 @@ struct HomeSectionListView: View {
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                     if route == .inbox {
                         Button(role: .destructive) {
+                            ActionRowHaptics.play()
                             archiveInboxItem(bookmark)
                         } label: {
                             Label("Archive", systemImage: "archivebox.fill")

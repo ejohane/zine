@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The same featured-card presentation used by Home and agent-composed Home Lab.
+/// The featured-card presentation used by Home.
 /// Routing and content acquisition stay with the owning screen.
 struct HomeFeaturedArticleCard: View {
     let item: HomeItem

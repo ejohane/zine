@@ -120,7 +120,7 @@ struct OnboardingRssSubscriptionsView: View {
             hasLoaded = true
         }
         .alert("RSS", isPresented: messageBinding) {
-            Button("OK", role: .cancel) { store.dismissMessage() }
+            Button("OK", role: .cancel) { ActionRowHaptics.play(); store.dismissMessage() }
         } message: {
             Text(store.actionMessage ?? "Please try again.")
         }
@@ -254,7 +254,7 @@ struct OnboardingRssSubscriptionsView: View {
             .frame(minHeight: 66)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.zineHaptic)
         .disabled(store.pendingFeedIDs.contains(feed.id))
         .accessibilityLabel({
             switch feed.status {
@@ -286,7 +286,7 @@ struct OnboardingRssSubscriptionsView: View {
             .frame(height: 52)
         }
         .background(ZineTheme.brandAccent, in: .rect(cornerRadius: 14))
-        .buttonStyle(.plain)
+        .buttonStyle(.zineHaptic)
         .disabled(!hasLoaded || store.isAdding || !store.pendingFeedIDs.isEmpty
                   || (!hasEnteredURL && activeCount == 0))
         .opacity(!hasLoaded || store.isAdding || !store.pendingFeedIDs.isEmpty

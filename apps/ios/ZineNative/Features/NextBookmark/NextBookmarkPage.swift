@@ -21,8 +21,17 @@ struct NextBookmarkPage: Sendable {
     var creator: String?
     /// What is left of something started ("23 min"), shown in the accent colour.
     var left: String?
-    /// Kind, length (unless something is left) and published date.
+    /// The hero's facts: its length or reading time (unless something is left) and where it lives,
+    /// as "1 hr 45 min · YouTube" or "12 min read · example.com".
     var meta: [String]
+    /// "YouTube", "Spotify", "X", or the site's host.
+    var source: String?
+    /// The length ("1 hr 45 min") or reading time ("12 min read"), when known.
+    var length: String?
+    /// "1 Jun 2025", when the item says when it was published.
+    var published: String?
+    /// An article's opening paragraphs (`content.preview` on the item), for beside the hero.
+    var opening: String?
     /// What VoiceOver reads for the main button: "Open in YouTube", "Open example.com".
     var actionLabel: String
     /// The platform's mark the main button shows before its one word, "Open".
@@ -44,13 +53,17 @@ struct NextBookmarkPage: Sendable {
         let content = item.content
         kind = NextBookmarkText.kindOf(content.type)
         host = NextBookmarkText.hostOf(content.url)
-        title = Self.trimmed(content.title) ?? host
         creator = item.creatorName
+        // A post's stored title is often only its author or address: its words stand in.
+        title = kind == .post ? Self.siblingLabel(item, creator: creator) : Self.trimmed(content.title) ?? host
         left = Self.left(item, isFinished: isFinished)
-        let length = NextBookmarkText.lengthLabel(content.durationSeconds)
-        let published = NextBookmarkText.dayLabel(content.publishedAt, now: now)
-        meta = [Self.kindWord(kind), left == nil ? length : nil, published.map { "Published \($0)" }]
-            .compactMap { $0 }
+        length = kind == .article
+            ? NextBookmarkText.readLabel(content.readMinutes)
+            : kind == .post ? nil : NextBookmarkText.lengthLabel(content.durationSeconds)
+        source = NextBookmarkText.sourceName(platform: content.platform ?? "", url: content.url)
+        published = NextBookmarkText.dayLabel(content.publishedAt, now: now)
+        meta = [left == nil ? length : nil, source].compactMap { $0 }
+        opening = kind == .article ? Self.trimmed(content.preview) : nil
         actionLabel = NextBookmarkText.actionLabel(platform: content.platform ?? "", url: content.url)
         sourceMark = NextBookmarkText.sourceMark(platform: content.platform ?? "", url: content.url)
         summary = Self.trimmed(content.summary)
@@ -81,36 +94,118 @@ struct NextBookmarkPage: Sendable {
     /// Zine's summary as "At a glance", only when the hero shows the creator's description.
     var glance: String? { heroDescription?.isSummary == false ? summary : nil }
 
-    /// The list beside the hero (below it on a narrow page): chapters when the item has them,
-    /// else the creator's other items.
+    /// The list beside the hero (below it on a narrow page), by kind:
+    /// - a video: its chapters, else more from the channel;
+    /// - a podcast: the show's other episodes, else its chapters;
+    /// - an article: its opening paragraphs;
+    /// - a post: the post itself (and its thread).
     var sideList: NextBookmarkSideList {
-        if !chapters.isEmpty { return .chapters }
-        return expectSiblings ? .siblings : .none
+        switch kind {
+        case .video:
+            if !chapters.isEmpty { return .chapters }
+            return expectSiblings ? .siblings : .none
+        case .podcast:
+            if expectSiblings { return .siblings }
+            return chapters.isEmpty ? .none : .chapters
+        case .article:
+            return opening != nil ? .opening : .none
+        case .post:
+            return .post
+        }
     }
 
-    /// What sits beside the hero: only the list. Without one, the glance and topics move up
-    /// beside the hero; the description's links never do (Erik, 4 Dec 2026: they sit below).
+    /// What sits beside the hero: the list. Without one, the glance and topics move up beside
+    /// the hero; the description's links never do (Erik, 4 Dec 2026: they sit below). A post's
+    /// own links follow it.
     var sideSections: [NextBookmarkSection] {
         switch sideList {
         case .chapters: return [.chapters]
         case .siblings: return [.siblings]
+        case .opening: return [.opening]
+        case .post: return [.post, .postLinks]
         case .none: return [glance != nil ? .glance : nil, topics.isEmpty ? nil : .topics].compactMap { $0 }
         }
     }
 
-    /// The full-width band below, in order: people, "More from" as cards (only when chapters
-    /// took the list beside the hero), the description's links, then the glance and topics when
-    /// they are not beside the hero. Your notes always end it.
+    /// The full-width band below, in order, by kind. Each ends with the item's Information, then
+    /// your notes.
+    /// - video: people, more from the channel as cards (when chapters took the side), the
+    ///   description's links, the glance, topics;
+    /// - podcast: hosts and guests, chapters (when episodes took the side), the glance, topics,
+    ///   About (the whole description), the description's links;
+    /// - article: people, more from the author or site as cards, the glance, topics;
+    /// - post: more from the account as cards, people, the glance, topics.
     var bandSections: [NextBookmarkSection] {
         let side = sideSections
-        var sections: [NextBookmarkSection] = []
-        if !people.isEmpty || !mentioned.isEmpty { sections.append(.people) }
-        if sideList == .chapters, expectSiblings { sections.append(.siblingCards) }
-        if !links.isEmpty { sections.append(.links) }
-        if glance != nil, !side.contains(.glance) { sections.append(.glance) }
-        if !topics.isEmpty, !side.contains(.topics) { sections.append(.topics) }
+        let mentions: NextBookmarkSection? = !people.isEmpty || !mentioned.isEmpty ? .people : nil
+        let cards: NextBookmarkSection? = expectSiblings && !side.contains(.siblings) ? .siblingCards : nil
+        let glanceBelow: NextBookmarkSection? = glance != nil && !side.contains(.glance) ? .glance : nil
+        let topicsBelow: NextBookmarkSection? = !topics.isEmpty && !side.contains(.topics) ? .topics : nil
+        let linksBelow: NextBookmarkSection? = links.isEmpty ? nil : .links
+        var sections: [NextBookmarkSection?]
+        switch kind {
+        case .video:
+            sections = [mentions, cards, linksBelow, glanceBelow, topicsBelow]
+        case .podcast:
+            let chaptersBelow: NextBookmarkSection? = !chapters.isEmpty && !side.contains(.chapters) ? .chapters : nil
+            sections = [mentions, chaptersBelow, glanceBelow, topicsBelow, aboutText != nil ? .about : nil, linksBelow]
+        case .article:
+            sections = [mentions, cards, linksBelow, glanceBelow, topicsBelow]
+        case .post:
+            sections = [cards, mentions, glanceBelow, topicsBelow]
+        }
+        sections.append(information.isEmpty ? nil : .information)
         sections.append(.notes)
-        return sections
+        return sections.compactMap { $0 }
+    }
+
+    /// A podcast's whole description for About, when it has one.
+    var aboutText: String? {
+        guard kind == .podcast else { return nil }
+        let text = fullDescription ?? about
+        return text.isEmpty ? nil : text
+    }
+
+    /// The facts at the foot of the page, as a show page's Information: where it lives, who made
+    /// it, when it was published and how long it is. How and when it was saved stay off the page
+    /// (Erik, 4 Dec 2026).
+    var information: [NextBookmarkFact] {
+        let lengthName = kind == .article ? "Reading time" : "Length"
+        let readTime = kind == .article ? length.map { $0.replacingOccurrences(of: " read", with: "") } : length
+        return [
+            source.map { NextBookmarkFact(label: "Source", value: $0) },
+            creator.map { NextBookmarkFact(label: Self.creatorWord(kind), value: $0) },
+            published.map { NextBookmarkFact(label: "Published", value: $0) },
+            readTime.map { NextBookmarkFact(label: lengthName, value: $0) },
+        ].compactMap { $0 }
+    }
+
+    static func creatorWord(_ kind: NextBookmarkKind) -> String {
+        switch kind {
+        case .video: "Channel"
+        case .podcast: "Show"
+        case .article: "Author"
+        case .post: "Account"
+        }
+    }
+
+    /// The links in a post and its thread, each once, as rows under it: web addresses only, not
+    /// @mentions or X's own links.
+    static func postLinks(_ posts: [NextPost]) -> [NextEpisodeLink] {
+        var seen = Set<String>()
+        var links: [NextEpisodeLink] = []
+        for post in posts {
+            for part in NextBookmarkText.linkParts(post.text) {
+                guard let href = part.href, !part.text.hasPrefix("@") else { continue }
+                let host = NextBookmarkText.hostOf(href)
+                if host.isEmpty || host == "x.com" || host == "twitter.com" || host == "t.co" || seen.contains(href) {
+                    continue
+                }
+                seen.insert(href)
+                links.append(NextEpisodeLink(label: part.text, url: href, host: host))
+            }
+        }
+        return links
     }
 
     /// The people and things mentioned, people first, each with the line under its avatar. The
@@ -133,10 +228,15 @@ struct NextBookmarkPage: Sendable {
 
     var mentionsHeading: String {
         switch (people.isEmpty, mentioned.isEmpty) {
-        case (false, true): "People"
+        case (false, true): kind == .podcast ? "Hosts & Guests" : "People"
         case (true, false): "Mentioned"
-        default: "People and things mentioned"
+        default: "People & Mentions"
         }
+    }
+
+    /// The heading over the list of the creator's other items: a show's are its episodes.
+    var siblingsHeading: String {
+        kind == .podcast ? "Episodes" : "More from \(creator ?? host)"
     }
 
     /// The line under an avatar: the item's own creator by what they do on it, anyone else as
@@ -193,11 +293,19 @@ struct NextBookmarkPage: Sendable {
         finished ? "Mark as not finished" : "Mark as finished"
     }
 
-    static func groupTitle(_ key: NextSiblingGroup.Key) -> String? {
+    static func groupTitle(_ key: NextSiblingGroup.Key, kind: NextBookmarkKind = .video) -> String? {
+        if kind == .podcast {
+            // New episodes lead; the saved ones then need a name of their own.
+            switch key {
+            case .feed: return "New"
+            case .saved: return "Saved"
+            case .finished: return "Finished"
+            }
+        }
         switch key {
-        case .saved: nil
-        case .feed: "From your feed, not saved"
-        case .finished: "Finished"
+        case .saved: return nil
+        case .feed: return "From your feed, not saved"
+        case .finished: return "Finished"
         }
     }
 
@@ -213,6 +321,11 @@ struct NextBookmarkPage: Sendable {
         return firstLine ?? title ?? NextBookmarkText.hostOf(sibling.content.url)
     }
 
+    /// Over a show's episode: how recent it is ("2d ago", "23 Nov").
+    static func episodeWhen(_ sibling: NextItem, now: Date = Date()) -> String {
+        NextBookmarkText.agoLabel(sibling.content.publishedAt ?? sibling.savedAt, now: now) ?? ""
+    }
+
     /// "57 min · Saved 23 Nov".
     static func siblingMeta(_ sibling: NextItem, now: Date = Date()) -> String {
         let when = NextBookmarkText.dayLabel(sibling.savedAt ?? sibling.content.publishedAt, now: now)
@@ -220,6 +333,12 @@ struct NextBookmarkPage: Sendable {
             NextBookmarkText.lengthLabel(sibling.content.durationSeconds),
             when.map { sibling.savedAt != nil ? "Saved \($0)" : $0 },
         ].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// An episode's description as plain prose for its row, without the links list after it.
+    static func blurb(_ sibling: NextItem) -> String? {
+        let text = NextBookmarkText.aboutText(sibling.content.description)
+        return trimmed(text.isEmpty ? sibling.content.summary : text)
     }
 
     /// "@name · 23 Nov" over a post.
@@ -249,6 +368,12 @@ struct NextSiblingRow: Identifiable, Equatable, Sendable {
     var label: String
     /// "57 min · Saved 23 Nov"; empty when there is nothing to say.
     var meta: String
+    /// An episode's "2d ago"; empty when unknown.
+    var when: String = ""
+    /// An episode's length for its play pill ("36 min").
+    var length: String?
+    /// An episode's description, for three muted lines under its title.
+    var blurb: String?
     var id: String { item.id }
 }
 
@@ -272,9 +397,12 @@ struct NextBookmarkLayout: Sendable {
         item: NextItem, isFinished: Bool, siblingsLoaded: Bool, saved: [NextItem], feed: [NextItem],
         finished: [NextItem], now: Date = Date()
     ) {
-        let all = NextBookmarkSiblings.orderSiblings(saved: saved, feed: feed, finished: finished, currentId: item.id)
+        let newFirst = NextBookmarkText.kindOf(item.content.type) == .podcast
+        let all = NextBookmarkSiblings.orderSiblings(
+            saved: saved, feed: feed, finished: finished, currentId: item.id, newFirst: newFirst)
         let cut = NextBookmarkSiblings.orderSiblings(
-            saved: saved, feed: feed, finished: finished, currentId: item.id, limits: NextBookmarkPage.shortList)
+            saved: saved, feed: feed, finished: finished, currentId: item.id, limits: NextBookmarkPage.shortList,
+            newFirst: newFirst)
         let count = all.reduce(0) { $0 + $1.items.count }
         page = NextBookmarkPage(item: item, isFinished: isFinished, siblingsLoaded: siblingsLoaded, siblingCount: count, now: now)
         let creator = page.creator
@@ -286,7 +414,10 @@ struct NextBookmarkLayout: Sendable {
                     let row = NextSiblingRow(
                         item: sibling, key: group.key, kind: NextBookmarkText.kindOf(sibling.content.type),
                         label: NextBookmarkPage.siblingLabel(sibling, creator: creator),
-                        meta: NextBookmarkPage.siblingMeta(sibling, now: now))
+                        meta: NextBookmarkPage.siblingMeta(sibling, now: now),
+                        when: NextBookmarkPage.episodeWhen(sibling, now: now),
+                        length: NextBookmarkText.lengthLabel(sibling.content.durationSeconds),
+                        blurb: NextBookmarkPage.blurb(sibling))
                     rows[sibling.id] = row
                     return row
                 })
@@ -311,12 +442,19 @@ struct NextBookmarkDescription: Equatable, Sendable {
 }
 
 enum NextBookmarkSideList: Equatable, Sendable {
-    case chapters, siblings, none
+    case chapters, siblings, opening, post, none
 }
 
 /// The sections of the page after the hero, beside it or in the band below.
 enum NextBookmarkSection: Equatable, Sendable {
-    case chapters, siblings, links, glance, topics, people, siblingCards, notes
+    case chapters, siblings, opening, post, postLinks, links, glance, topics, people, siblingCards, about
+    case information, notes
+}
+
+/// One line of the Information section: "Published", "1 Jun 2025".
+struct NextBookmarkFact: Equatable, Hashable, Sendable {
+    var label: String
+    var value: String
 }
 
 /// One avatar in the people row.
@@ -328,17 +466,20 @@ struct NextBookmarkMention: Equatable, Sendable {
     var isCreator = false
 }
 
-/// The hero's type, modest beside the artwork as on an album or show page. One size at every
-/// width, phone or the opened Duo's columns: the title at the ramp's `reading` size (17pt) in the
-/// title token's bold, with the title token's -0.03em tracking; the creator under it at the
-/// ramp's `body` size (15pt), regular, with their picture to its left.
+/// The hero's type, as on an album or show page: type carries the hierarchy (Erik, 6 Dec 2026:
+/// "big, bold"). One size at every width, phone or the opened Duo's columns: the title at 24pt in
+/// the title token's bold with its -0.03em tracking; the creator under it at 17pt, regular, with
+/// their picture to its left. A post's headline inside its card stays at the reading size.
 enum NextBookmarkTitleScale {
-    /// The item's title, and a post's headline in its place (`ZineNextTokens.TypeScale.reading`).
-    static let titleSize: CGFloat = 17
-    /// The creator's name under the title (`ZineNextTokens.TypeScale.body`).
-    static let creatorSize: CGFloat = 15
+    /// The item's title: a step under the old 24pt bold, semibold at the system's own spacing,
+    /// as Music and Podcasts set theirs (Erik, 6 Dec 2026: the page read heavy).
+    static let titleSize: CGFloat = 20
+    /// A post's headline inside its card (`ZineNextTokens.TypeScale.reading`).
+    static let headlineSize: CGFloat = 17
+    /// The creator's name under the title.
+    static let creatorSize: CGFloat = 17
     /// The creator's picture to the left of their name.
-    static let creatorAvatarSize: CGFloat = 26
+    static let creatorAvatarSize: CGFloat = 28
 
     /// Tracking at `size` that keeps the token's em value (`baseTracking` points at `base`).
     static func tracking(base: CGFloat, baseTracking: CGFloat, size: CGFloat) -> CGFloat {
@@ -407,5 +548,45 @@ enum NextBookmarkPixels {
             i += 4
         }
         return out
+    }
+}
+
+/// Black bars baked into a cover (YouTube's 4:3 thumbnails of 16:9 videos), found from the cover
+/// drawn into a small square of straight-alpha RGBA, so the hero can crop them off.
+enum NextBookmarkLetterbox {
+    /// The brightest a channel may be for a row to count as bar.
+    static let darkest: UInt8 = 28
+
+    /// The share of the picture's height taken by the bar at the top, and the same at the bottom:
+    /// the smaller of the two runs of near-black rows, 0 when either edge has none or the bars
+    /// would be most of the picture (a dark picture, not bars).
+    static func barFraction(rgba: [UInt8], side: Int = NextBookmarkPixels.side) -> Double {
+        guard side > 0, rgba.count >= side * side * 4 else { return 0 }
+        func isBar(_ row: Int) -> Bool {
+            let start = row * side * 4
+            for i in stride(from: start, to: start + side * 4, by: 4) {
+                if rgba[i] > darkest || rgba[i + 1] > darkest || rgba[i + 2] > darkest { return false }
+            }
+            return true
+        }
+        var top = 0
+        while top < side, isBar(top) { top += 1 }
+        var bottom = 0
+        while bottom < side, isBar(side - 1 - bottom) { bottom += 1 }
+        let bar = min(top, bottom)
+        guard bar >= 2, bar * 3 <= side else { return 0 }
+        return Double(bar) / Double(side)
+    }
+
+    /// How much to enlarge a cover, already filling its frame (aspect fill), so its bars fall
+    /// outside it: only as much as the frame's own crop leaves short. A 4:3 cover with 16:9 inside
+    /// in a 16:9 frame loses the bars to the fill alone, so it is barely enlarged; a taller frame
+    /// needs more. 1 when there are no bars. Aspects are width over height.
+    static func zoom(bars: Double, pictureAspect: Double, frameAspect: Double, margin: Double = 0.02) -> Double {
+        guard bars > 0, pictureAspect > 0, frameAspect > 0 else { return 1 }
+        // The share of the picture's height the fill keeps in the frame.
+        let shown = min(1, pictureAspect / frameAspect)
+        let allowed = 1 - 2 * min(0.3, bars + margin)
+        return max(1, shown / allowed)
     }
 }

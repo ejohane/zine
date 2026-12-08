@@ -296,7 +296,30 @@ export function shownCreatorImageLookup(
 }
 
 /** `shownCreatorImage` given the creator record its lookup found, if any. */
+/**
+ * X stores the 48px avatar (`…_normal.jpg`); the same address with `_400x400` is the large one,
+ * served by X's image CDN without an API call. Other addresses are returned as they are.
+ */
+export function sharperAvatar(value: string) {
+  try {
+    const url = new URL(value);
+    if (url.hostname !== 'pbs.twimg.com' || !url.pathname.startsWith('/profile_images/'))
+      return value;
+  } catch {
+    return value;
+  }
+  return value.replace(/_normal(\.[a-z0-9]+)?(?=$|[?#])/i, '_400x400$1');
+}
+
 export function shownCreatorImageFrom(
+  contributions: Selectable[],
+  record: CreatorRecord | undefined
+): ShownCreatorImage {
+  const shown = storedCreatorImage(contributions, record);
+  return shown && { ...shown, value: sharperAvatar(shown.value) };
+}
+
+function storedCreatorImage(
   contributions: Selectable[],
   record: CreatorRecord | undefined
 ): ShownCreatorImage {

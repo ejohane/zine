@@ -3,7 +3,7 @@
 What a person saves on another platform lands in their Zine library as a save, dated when
 they saved it there. Design and research (sources, X costs): the "Zine auto-import design"
 doc, 2026-12-06. Code: `src/imports.ts`, `src/connections.ts`, migration
-`0031_library_imports.sql`, tests `test/imports.test.ts`.
+`0032_library_imports.sql`, tests `test/imports.test.ts`.
 
 ## Decisions (Erik, 2026-12-06)
 

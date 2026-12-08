@@ -71,9 +71,9 @@ struct NextContent: Decodable, Hashable, Sendable {
     var description: String?
     var summary: String?
     var durationSeconds: Double?
-    /// Home cards only: the opening text of the article or post.
+    /// Home cards: the opening text of the article or post. The single-item read: an article's opening paragraphs.
     var preview: String?
-    /// Home cards only: reading time for a fully retained article.
+    /// Home cards and the single-item read: reading time for a fully retained article.
     var readMinutes: Int?
     /// Home cards only: how many of the author's posts the thread holds.
     var threadPosts: Int?
@@ -297,6 +297,9 @@ struct NextOccurrence: Codable, Hashable, Sendable {
     var route: String
     var subscriptionId: String?
     var createdAt: String?
+    /// The link this arrival was saved from. For items brought over from the previous app it is
+    /// that app's link for the item, which is how an open here is matched to its bookmark there.
+    var inputUrl: String? = nil
 }
 
 /// What the server knows it has enriched. Only the field names are kept: enough to know whether

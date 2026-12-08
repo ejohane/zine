@@ -239,11 +239,11 @@ struct NextHomeOpen: Equatable {
 }
 
 /// The filter-change haptic, from UIKit's generator (the path the app's other haptics take), kept
-/// prepared so it lands as the selection changes. A light impact rather than the selection tick:
-/// the tick is the faintest haptic there is and was not felt on the phone.
+/// prepared so it lands as the selection changes. The app's strong impact rather than the selection
+/// tick: the tick is the faintest haptic there is and was not felt on the phone.
 @MainActor
 final class NextHomeSelectionHaptic {
-    private let generator = UIImpactFeedbackGenerator(style: .light)
+    private let generator = UIImpactFeedbackGenerator(style: .heavy)
 
     func prepare() { generator.prepare() }
 
@@ -311,28 +311,8 @@ private struct NextHomeFilterRow: View {
     }
 
     private func pill(_ filter: NextContentFilter) -> some View {
-        let selected = pager.selected == filter
-        return Button {
-            select(filter)
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: filter.symbol)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(selected ? Ember.accent : Ember.accentText)
-                    .frame(width: 20, height: 20)
-                Text(filter.title)
-                    .font(.system(size: 14, weight: .semibold))
-            }
-            .padding(.leading, layout.pillLeading)
-            .padding(.trailing, layout.pillTrailing)
-            .frame(height: NextHomeLayout.tabHeight)
-            .foregroundStyle(selected ? Ember.canvas : Ember.ink)
-            .contentShape(.rect(cornerRadius: ZineNextTokens.Radius.bubble))
-            .modifier(NextHomeGlass(shape: .rect(cornerRadius: ZineNextTokens.Radius.bubble), selected: selected))
-        }
-        .buttonStyle(NextHomePillStyle())
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("home-filter-\(filter.rawValue)")
+        NextFilterPill(filter: filter, selected: pager.selected == filter, layout: layout) { select(filter) }
+            .accessibilityIdentifier("home-filter-\(filter.rawValue)")
     }
 }
 
@@ -341,18 +321,9 @@ private struct NextHomeSettingsButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: "gearshape")
-                .font(.system(size: 19, weight: .semibold))
-                .foregroundStyle(Ember.ink)
-                .frame(width: NextHomeLayout.tabHeight, height: NextHomeLayout.tabHeight)
-                .contentShape(.circle)
-                .modifier(NextHomeGlass(shape: .circle, selected: false))
-        }
         // Plain-looking with a light tap of feedback on press, as the bookmark page's buttons.
-        .buttonStyle(.nextBookmark)
-        .accessibilityLabel("Settings")
-        .accessibilityIdentifier("home-settings-button")
+        NextGlassCircleButton(symbol: "gearshape", label: "Settings", action: action)
+            .accessibilityIdentifier("home-settings-button")
     }
 }
 
@@ -387,7 +358,7 @@ private struct NextHomeTopBar<Bar: View>: ViewModifier {
 
 /// The pills' glass, sampled together. Spaced as the pills are, so neighbours never melt into
 /// one another.
-private struct NextHomeGlassGroup<Content: View>: View {
+struct NextHomeGlassGroup<Content: View>: View {
     let spacing: CGFloat
     @ViewBuilder let content: () -> Content
 
@@ -404,7 +375,7 @@ private struct NextHomeGlassGroup<Content: View>: View {
 /// canvas for the pills and Settings and tinted with Ember's ink for the selected pill, so the selection reads as solidly
 /// as the ink pill did before, over any picture, light or dark. Reduce Transparency gets the
 /// opaque Ember pills (ink, or bubble with a hairline); before Liquid Glass, a material.
-private struct NextHomeGlass<S: Shape>: ViewModifier {
+struct NextHomeGlass<S: Shape>: ViewModifier {
     let shape: S
     let selected: Bool
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -433,7 +404,7 @@ private struct NextHomeGlass<S: Shape>: ViewModifier {
 /// with a hairline under it, behind the pills, at rest too: the bar Erik asked to lose (4 Dec
 /// 2026), with visible ends where a side safe area clips the pages. `NextHomeTopFade` softens
 /// the top instead, across the whole screen.
-private struct NextHomeNoTopEdgeEffect: ViewModifier {
+struct NextHomeNoTopEdgeEffect: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content.scrollEdgeEffectHidden(true, for: .top)
@@ -447,7 +418,7 @@ private struct NextHomeNoTopEdgeEffect: ViewModifier {
 /// whole screen and with no edge of its own (a blur masked to nothing at the row's foot, under a
 /// canvas wash), so the status bar and the pills stay legible over cards scrolled under them while
 /// the cards still show through, softly, around the pills. Takes no touches.
-private struct NextHomeTopFade: View {
+struct NextHomeTopFade: View {
     var body: some View {
         ZStack {
             Rectangle()
@@ -474,7 +445,7 @@ private struct NextHomeTopFade: View {
 
 /// A pill dims while pressed, with no system highlight animation to wait for; the selection
 /// haptic plays when the tap selects the filter.
-private struct NextHomePillStyle: ButtonStyle {
+struct NextHomePillStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
     }
@@ -606,13 +577,11 @@ private struct NextHomePagerView: View {
             // Reduced to a page index and width, so the action runs only when the finger crosses
             // a midpoint (or the width changes), never every frame.
             .onScrollGeometryChange(for: NextHomePager.Probe.self) { geometry in
-                let width = geometry.containerSize.width - geometry.contentInsets.leading
-                    - geometry.contentInsets.trailing
-                return NextHomePager.Probe(
-                    index: NextHomePager.index(
-                        offset: geometry.contentOffset.x + geometry.contentInsets.leading,
-                        width: width, count: NextContentFilter.allCases.count),
-                    width: width)
+                pager.probe(
+                    offset: geometry.contentOffset.x + geometry.contentInsets.leading,
+                    pageWidth: layout.pageWidth,
+                    visibleWidth: geometry.containerSize.width - geometry.contentInsets.leading
+                        - geometry.contentInsets.trailing)
             } action: { _, probe in
                 pager.scrolled(probe)
             }
@@ -657,7 +626,7 @@ private struct NextHomeSideClip: ViewModifier {
 }
 
 /// A clip at the sides only: a rectangle stretched far above and below.
-private struct NextHomeSidesOnly: Shape {
+struct NextHomeSidesOnly: Shape {
     func path(in rect: CGRect) -> Path {
         Path(rect.insetBy(dx: 0, dy: -10_000))
     }
@@ -881,14 +850,14 @@ private struct NextHomePage: View, Equatable {
                     .padding(.horizontal, 18)
                     .frame(height: 44)
                     .background(Ember.bubble, in: .capsule)
-                    .buttonStyle(.plain)
+                    .buttonStyle(.zineHaptic)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 240)
     }
 }
 
-private extension NextContentFilter {
+extension NextContentFilter {
     var title: String {
         switch self {
         case .all: "All"

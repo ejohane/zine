@@ -33,4 +33,10 @@ final class NextBookmarkSiblingsTests: XCTestCase {
         XCTAssertEqual(
             NextBookmarkSiblings.orderSiblings(saved: [item("a")], feed: [], finished: [], currentId: "a"), [])
     }
+
+    func testAShowsNewEpisodesLeadWhenAskedThenItsSavesThenFinished() {
+        let groups = NextBookmarkSiblings.orderSiblings(
+            saved: saved, feed: feed, finished: finished, currentId: "b", limits: (cap: 5, total: 8), newFirst: true)
+        XCTAssertEqual(ids(groups), [["feed", "xydup"], ["saved", "cdefg"]])
+    }
 }
