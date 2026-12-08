@@ -29,6 +29,9 @@ final class HomeSectionListStore {
 
     private let route: HomeSectionRoute
     private let client: APIClient
+    /// With new Home on, the Inbox reads the new API's inbox, the one Home's Inbox row shows.
+    let nextClient: NextAPIClient?
+    @ObservationIgnored nonisolated(unsafe) private var changeObserver: NSObjectProtocol?
     private let inboxCache: InboxCache?
     private let initialInboxItems: [Bookmark]
     private var activeContentType: ContentType?
@@ -43,15 +46,32 @@ final class HomeSectionListStore {
         route: HomeSectionRoute,
         client: APIClient,
         inboxCache: InboxCache? = nil,
-        initialItems: [Bookmark] = []
+        initialItems: [Bookmark] = [],
+        nextClient: NextAPIClient? = nil
     ) {
         self.route = route
         self.client = client
-        self.inboxCache = inboxCache
-        initialInboxItems = route == .inbox ? initialItems : []
+        self.nextClient = route == .inbox ? nextClient : nil
+        // The old inbox's cache and preview hold the old inbox's items, so the new one uses neither.
+        self.inboxCache = self.nextClient == nil ? inboxCache : nil
+        initialInboxItems = route == .inbox && self.nextClient == nil ? initialItems : []
         items = initialInboxItems
-        isResolvingInboxFilter = route == .inbox && initialItems.isEmpty
+        isResolvingInboxFilter = route == .inbox && initialInboxItems.isEmpty
+        if self.nextClient != nil {
+            // Saved or dismissed on the bookmark page: the row leaves the list at once.
+            changeObserver = NextItemChange.observe { [weak self] change in
+                guard !change.isWaitingInInbox else { return }
+                Task { await self?.removeCachedInboxItem(id: change.id) }
+            }
+        }
     }
+
+    deinit {
+        if let changeObserver { NotificationCenter.default.removeObserver(changeObserver) }
+    }
+
+    /// Whether this list is the new API's inbox, whose rows open the new bookmark page.
+    var readsNextInbox: Bool { nextClient != nil }
 
     func selectInboxFilter(_ contentType: ContentType?) {
         guard route == .inbox, activeContentType != contentType else { return }
@@ -244,7 +264,13 @@ final class HomeSectionListStore {
     func bookmarkInboxItem(_ bookmark: Bookmark) async -> Bool {
         await updateInboxItem(
             bookmark,
-            request: { try await client.bookmarkItem(id: bookmark.id, bookmark: bookmark) },
+            request: {
+                if let nextClient {
+                    try await nextClient.saveInboxItem(id: bookmark.id)
+                } else {
+                    try await client.bookmarkItem(id: bookmark.id, bookmark: bookmark)
+                }
+            },
             errorMessage: "The item couldn’t be bookmarked. Please try again."
         )
     }
@@ -252,7 +278,13 @@ final class HomeSectionListStore {
     func archiveInboxItem(_ bookmark: Bookmark) async -> Bool {
         await updateInboxItem(
             bookmark,
-            request: { try await client.archiveInboxItem(id: bookmark.id, bookmark: bookmark) },
+            request: {
+                if let nextClient {
+                    try await nextClient.dismissInboxItem(id: bookmark.id)
+                } else {
+                    try await client.archiveInboxItem(id: bookmark.id, bookmark: bookmark)
+                }
+            },
             errorMessage: "The item couldn’t be archived. Please try again."
         )
     }
@@ -323,6 +355,9 @@ final class HomeSectionListStore {
                 cursor: cursor
             )
         case .inbox:
+            if let nextClient {
+                return try await nextClient.inboxBookmarks(contentType: contentType, cursor: cursor)
+            }
             return try await client.listInbox(
                 query: InboxQuery(contentType: contentType),
                 cursor: cursor

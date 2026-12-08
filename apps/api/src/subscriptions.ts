@@ -26,7 +26,6 @@ import {
   youtubePlaylistPage,
 } from './providers/youtube-api';
 import { youtubeSource } from './providers/youtube';
-import { xSource, xSourcePage } from './providers/x';
 import type { Feed, FeedEntry } from './providers/feed';
 import type { AppEnv, Env } from './types';
 
@@ -85,6 +84,14 @@ export const subscribeSchema = z
     filters: filters.default({}),
   })
   .strict();
+
+function xSubscriptionsOff() {
+  return new ApiError(
+    422,
+    'x_subscriptions_disabled',
+    'Subscribing to X accounts and lists is turned off. Save single posts instead.'
+  );
+}
 
 async function sourceOwned(env: Env, owner: string, sourceId: string) {
   const source = await stmt(
@@ -203,73 +210,9 @@ export async function resolveSource(env: Env, owner: string, url: string) {
       routes: [{ id: routeId, url: source.feedUrl, kind: source.kind, name: source.name }],
     };
   }
-  if (identity.platform === 'x') {
-    const source = await xSource(env, url);
-    const identityKey = `x:${source.kind === 'x_list' ? 'list' : 'account'}:${source.externalId}`;
-    const existing = await stmt(
-      env.DB,
-      'SELECT id FROM sources WHERE owner_id=? AND identity_key=?',
-      owner,
-      identityKey
-    ).first<{ id: string }>();
-    const sourceId = existing?.id ?? (await stableId('src', owner, identityKey));
-    const previousRoute = await stmt(
-      env.DB,
-      'SELECT id FROM source_routes WHERE source_id=? AND kind=?',
-      sourceId,
-      source.kind
-    ).first<{ id: string }>();
-    const routeId = previousRoute?.id ?? (await stableId('route', sourceId, identityKey));
-    const timestamp = now();
-    await atomicOwnerWrite(
-      env,
-      owner,
-      [
-        stmt(
-          env.DB,
-          'INSERT OR IGNORE INTO sources(id,owner_id,identity_key,platform,url,name,created_at) VALUES(?,?,?,?,?,?,?)',
-          sourceId,
-          owner,
-          identityKey,
-          'x',
-          source.url,
-          source.name,
-          timestamp
-        ),
-        stmt(
-          env.DB,
-          'INSERT INTO source_routes(id,source_id,url,kind,external_id) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET url=excluded.url,external_id=excluded.external_id',
-          routeId,
-          sourceId,
-          source.url,
-          source.kind,
-          source.externalId
-        ),
-      ],
-      epoch
-    );
-    await atomicOwnerWrite(
-      env,
-      owner,
-      [
-        stmt(
-          env.DB,
-          'UPDATE sources SET url=?,name=? WHERE id=? AND owner_id=?',
-          source.url,
-          source.name,
-          sourceId,
-          owner
-        ),
-      ],
-      epoch
-    );
-    return {
-      id: sourceId,
-      name: source.name,
-      url: source.url,
-      routes: [{ id: routeId, url: source.url, kind: source.kind, name: source.name }],
-    };
-  }
+  // Subscribing to X accounts and lists is off (Erik, 8 Dec 2026): X bills every post it serves,
+  // and one account's month of replies flooded the inbox. Saving a single post still works.
+  if (identity.platform === 'x') throw xSubscriptionsOff();
   let feeds: Feed[] = [];
   try {
     feeds = [await feedAt(identity.url)];
@@ -618,13 +561,8 @@ async function subscriptionPage(
   }
   if (route.kind.startsWith('spotify_'))
     return spotifySourcePage(env, route.url, typeof page === 'number' ? page : 0);
-  if (route.kind.startsWith('x_'))
-    return xSourcePage(
-      env,
-      route.url,
-      typeof page === 'string' ? page : undefined,
-      route.external_id ?? undefined
-    );
+  // Existing X subscriptions never poll (see `resolveSource`).
+  if (route.kind.startsWith('x_')) throw new ProviderError('x_subscriptions_disabled', false);
   if (!['feed', 'youtube_feed'].includes(route.kind))
     throw new ProviderError('provider_route_not_implemented', false);
   const feed = await sharedFeedAt(
