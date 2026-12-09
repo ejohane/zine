@@ -103,7 +103,7 @@ struct NextHomeView: View {
             }
             .background {
                 // Only a side strip needs to know where the tab bar is.
-                if sideStrip { NextHomeTabBarReader(frame: $tabBarFrame) }
+                if sideStrip { NextHomeTabBarReader(frame: $tabBarFrame, isShown: isVisible) }
             }
         }
         .background(Ember.canvas)
@@ -455,17 +455,24 @@ struct NextHomePillStyle: ButtonStyle {
 /// Settings in the side strip with it. SwiftUI's `TabView` places its bar in the Duo's side strip
 /// itself and says nothing about where; UIKit's tab bar controller behind it does. There the
 /// `UITabBar` spans the whole strip, top to bottom, and the capsule is drawn elsewhere in the
-/// window over it, so the capsule's frame is reported instead. Read on layout only (a turn, a fold, the strip
-/// appearing), never while scrolling; nil without a visible tab bar.
+/// window over it, so the capsule's frame is reported instead. Read on layout (a turn, a fold, the
+/// strip appearing) and as the page comes back on screen, never while scrolling; nil without a tab
+/// bar.
+///
+/// Each tab has its own stack, and a page pushed on it hides the tab bar. Back lays Home out again
+/// while the bar is still hidden and shows it only after the pop, with no further layout here, so
+/// one read on layout reported nil and Settings fell back to the filter row (Erik, 8 Dec 2026). A
+/// hidden bar therefore keeps the frame last read, and every read is repeated as the system
+/// settles.
 struct NextHomeTabBarReader: UIViewRepresentable {
     @Binding var frame: CGRect?
+    /// Whether the page is on screen: becoming true (Back, a tab switch) reads again.
+    var isShown = true
 
     func makeUIView(context: Context) -> Probe {
         let view = Probe()
         view.isUserInteractionEnabled = false
-        view.report = { frame in
-            if self.frame != frame { self.frame = frame }
-        }
+        updateUIView(view, context: context)
         return view
     }
 
@@ -473,10 +480,16 @@ struct NextHomeTabBarReader: UIViewRepresentable {
         view.report = { frame in
             if self.frame != frame { self.frame = frame }
         }
+        view.isShown = isShown
     }
 
     final class Probe: UIView {
         var report: ((CGRect?) -> Void)?
+        var isShown = true {
+            didSet { if isShown, !oldValue { read() } }
+        }
+        /// Bumped by every read request, so only the latest one's reads report.
+        private var request = 0
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -488,13 +501,27 @@ struct NextHomeTabBarReader: UIViewRepresentable {
             read()
         }
 
-        /// After this pass, once the tab bar has been laid out too.
+        /// After this pass, once the tab bar has been laid out too, and again as a pop, a turn or a
+        /// fold settles (see the type's note).
         private func read() {
-            DispatchQueue.main.async { [weak self] in
-                guard let self, let window = self.window else { return }
-                self.report?(Self.tabBarFrame(in: window))
+            request += 1
+            let current = request
+            for delay in Self.settleReads {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let self, self.request == current, let window = self.window else { return }
+                    switch Self.tabBar(in: window) {
+                    case .shown(let frame): self.report?(frame)
+                    case .none: self.report?(nil)
+                    // Hidden under a page or on its way back: where it was still holds.
+                    case .hidden: break
+                    }
+                }
             }
         }
+
+        /// When a request's reads run, in seconds: the next turn of the run loop, then past the
+        /// system's push, pop and rotation animations.
+        static let settleReads: [TimeInterval] = [0, 0.3, 0.7, 1.2]
 
         /// The bar's visible capsule when the bar itself spans a side strip: the largest shown view
         /// in the window that lies within the bar's frame (a few points of slack), upright and
@@ -521,20 +548,29 @@ struct NextHomeTabBarReader: UIViewRepresentable {
             return best
         }
 
-        private static func tabBarFrame(in window: UIWindow) -> CGRect? {
+        enum Reading: Equatable {
+            /// The shown bar's frame, or its capsule's in a side strip.
+            case shown(CGRect)
+            /// A bar, hidden for now (a pushed page covers it, or Back has not finished).
+            case hidden
+            /// No tab bar.
+            case none
+        }
+
+        static func tabBar(in window: UIWindow) -> Reading {
             var queue = window.rootViewController.map { [$0] } ?? []
             while !queue.isEmpty {
                 let controller = queue.removeFirst()
                 if let tabs = controller as? UITabBarController {
                     let bar = tabs.tabBar
-                    guard bar.window != nil, !bar.isHidden, bar.alpha > 0.01 else { return nil }
+                    guard bar.window != nil, !bar.isHidden, bar.alpha > 0.01 else { return .hidden }
                     let frame = bar.convert(bar.bounds, to: nil)
-                    return capsule(for: frame, in: window) ?? frame
+                    return .shown(capsule(for: frame, in: window) ?? frame)
                 }
                 queue += controller.children
                 if let presented = controller.presentedViewController { queue.append(presented) }
             }
-            return nil
+            return .none
         }
     }
 }

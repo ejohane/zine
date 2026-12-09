@@ -77,7 +77,7 @@ struct NextLibraryView: View {
                 }
             }
             .background {
-                if sideStrip { NextHomeTabBarReader(frame: $tabBarFrame) }
+                if sideStrip { NextHomeTabBarReader(frame: $tabBarFrame, isShown: isVisible) }
             }
         }
         .background(Ember.canvas.ignoresSafeArea())

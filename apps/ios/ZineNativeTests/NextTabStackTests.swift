@@ -122,6 +122,22 @@ final class NextTabStackTests: XCTestCase {
         try await openCardsAndGoBack(["C"])
     }
 
+    /// Erik, 8 Dec 2026: on an opened Duo, Back from a card left Settings in the filter row. A page
+    /// on a tab's own stack hides the tab bar, and Back lays Home out before the bar returns; the
+    /// reader takes a hidden bar as "hold where it was", not as no bar, and reads it again after.
+    func testTabBarReaderHoldsWhileAPageHidesTheBar() async throws {
+        XCTAssertTrue(isShown(NextHomeTabBarReader.Probe.tabBar(in: window)), "Home shows the tab bar")
+        try await openCard("A")
+        XCTAssertEqual(NextHomeTabBarReader.Probe.tabBar(in: window), .hidden, "the page hides the bar")
+        try await back()
+        XCTAssertTrue(isShown(NextHomeTabBarReader.Probe.tabBar(in: window)), "Back shows the bar again")
+    }
+
+    private func isShown(_ reading: NextHomeTabBarReader.Probe.Reading) -> Bool {
+        if case .shown(let frame) = reading { return !frame.isEmpty }
+        return false
+    }
+
     // MARK: Steps
 
     private func openCardsAndGoBack(_ names: [String], file: StaticString = #filePath, line: UInt = #line) async throws {
