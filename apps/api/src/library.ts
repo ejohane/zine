@@ -384,3 +384,91 @@ export async function libraryOverview(env: Env, owner: string, types?: string[])
     byType: Object.fromEntries(byTypeRows.map((row) => [row.type, row.count])),
   };
 }
+
+/** Recent items read per creator to work out who is behind it (`src/people.ts`). */
+const PEOPLE_SAMPLES = 6;
+/**
+ * Every creator in the owner's library, with a few recent items' descriptions, links and
+ * entities, for working out people. `image` is `<itemId>\n<stored image>` so the caller can send
+ * it through that item's image proxy when it is shown.
+ */
+export async function peopleCreators(env: Env, owner: string) {
+  const groups = groupByName(await libraryItems(env, owner));
+  const creators = await describe(
+    env,
+    owner,
+    groups,
+    async (itemId, stored) => `${itemId}\n${stored}`
+  );
+  const sampleIds = groups.flatMap((group) =>
+    group.items.slice(0, PEOPLE_SAMPLES).map((item) => item.id)
+  );
+  const rows: { item_id: string; field: string; value_json: string | null }[] = [];
+  for (let start = 0; start < sampleIds.length; start += 400)
+    rows.push(
+      ...(await all<{ item_id: string; field: string; value_json: string | null }>(
+        env.DB,
+        `SELECT item_id,field,value_json FROM (
+          SELECT p.id AS item_id,d.field,d.value_json,
+            ROW_NUMBER() OVER(PARTITION BY p.id,d.field ORDER BY CASE WHEN d.category='correction' AND d.owner_id=p.owner_id THEN 1 ELSE 0 END DESC,
+              d.priority DESC,d.created_at ASC,d.id ASC) AS n
+          FROM json_each(?) j CROSS JOIN personal_items p
+          JOIN contributions d ON d.content_id=p.content_id AND (d.owner_id IS NULL OR d.owner_id=p.owner_id)
+          WHERE p.id=j.value AND p.owner_id=? AND d.field IN ('description','links','entities')
+        ) WHERE n=1`,
+        JSON.stringify(sampleIds.slice(start, start + 400)),
+        owner
+      ))
+    );
+  const fields = new Map<string, Record<string, unknown>>();
+  for (const row of rows)
+    fields.set(row.item_id, {
+      ...(fields.get(row.item_id) ?? {}),
+      [row.field]: parse(row.value_json),
+    });
+  return groups.map((group, index) => {
+    const creator = creators[index];
+    return {
+      name: creator.name,
+      platform: creator.platform,
+      kind: creator.kind,
+      url: creator.url,
+      image: creator.imageUrl,
+      total: creator.counts.total,
+      inbox: creator.counts.inbox,
+      latestAt: creator.latestAt,
+      following: creator.subscription !== null,
+      samples: group.items.slice(0, PEOPLE_SAMPLES).map((item) => {
+        const value = fields.get(item.id) ?? {};
+        const links = Array.isArray(value.links)
+          ? value.links.flatMap((link) =>
+              typeof link === 'string' ? [link] : typeof link?.url === 'string' ? [link.url] : []
+            )
+          : [];
+        const entities = Array.isArray(value.entities)
+          ? value.entities.filter(
+              (entity): entity is { name: string; kind: string } =>
+                typeof entity?.name === 'string' && typeof entity?.kind === 'string'
+            )
+          : [];
+        return {
+          description: typeof value.description === 'string' ? value.description : null,
+          links,
+          entities,
+        };
+      }),
+    };
+  });
+}
+
+/** A cheap fingerprint of the owner's library: people are rebuilt when it changes. */
+export async function libraryDigest(env: Env, owner: string) {
+  const row = await env.DB.prepare(
+    `SELECT COUNT(*) AS n,MAX(p.updated_at) AS at,
+      (SELECT COUNT(*) FROM subscriptions s WHERE s.owner_id=? AND s.status='active') AS subs
+    FROM personal_items p WHERE ${LIBRARY}`
+  )
+    .bind(owner, owner)
+    .first<{ n: number; at: string | null; subs: number }>();
+  return `${row?.n ?? 0}|${row?.at ?? ''}|${row?.subs ?? 0}`;
+}

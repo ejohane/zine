@@ -1,0 +1,265 @@
+import Foundation
+
+// The People tab on the new API (`apps/api/docs/people.md`): your inner circle (people you
+// swapped zines with), the people behind your subscriptions (Following) and everyone else behind
+// your saves (Network). People are worked out from the library; the owner can merge, rename,
+// hide, and link or unlink shows and social profiles.
+
+/// A social profile a person keeps: found in their show notes, the account itself, or added by you.
+struct NextPersonLink: Decodable, Hashable, Sendable {
+    var platform: String
+    var handle: String
+    var url: String
+    var source: String
+
+    /// The platform's name as people say it.
+    var platformName: String {
+        switch platform {
+        case "x": "X"
+        case "instagram": "Instagram"
+        case "threads": "Threads"
+        case "linkedin": "LinkedIn"
+        case "tiktok": "TikTok"
+        default: platform.capitalized
+        }
+    }
+
+    /// "@handle" on platforms that write it that way.
+    var shownHandle: String { platform == "linkedin" ? handle : "@" + handle }
+}
+
+/// A show, channel, blog or account a person makes, as a list shows it.
+struct NextPersonMake: Decodable, Hashable, Sendable {
+    var creator: String
+    /// `maker` (it is them) or `host` (a show they host).
+    var role: String
+    var platform: String?
+    var kind: String?
+    var following: Bool
+}
+
+struct NextPersonSummary: Decodable, Hashable, Identifiable, Sendable {
+    var id: String
+    var name: String
+    var imageUrl: String?
+    var makes: [NextPersonMake]
+    var links: [NextPersonLink]
+    var following: Bool
+    var total: Int
+    var newCount: Int
+    var latestAt: String?
+
+    /// What they make, by name: "The Long Field · Imani Hart".
+    var makesLine: String {
+        makes.prefix(2).map(\.creator).joined(separator: " · ") + (makes.count > 2 ? " +\(makes.count - 2)" : "")
+    }
+}
+
+struct NextCircleMember: Decodable, Hashable, Identifiable, Sendable {
+    var memberId: String
+    var name: String?
+    var joinedAt: String
+    var received: Int
+    var opened: Int
+    var lastAt: String
+
+    var id: String { memberId }
+    var shownName: String { name?.isEmpty == false ? name! : "A friend" }
+}
+
+/// Something that passed between you and someone in your circle.
+struct NextCircleActivity: Decodable, Hashable, Identifiable, Sendable {
+    /// `received` (they sent you a zine) or `opened` (they opened one of yours).
+    var kind: String
+    var memberId: String
+    var name: String?
+    var zineTitle: String
+    /// A zine they sent you: its personal link, to open it again.
+    var code: String?
+    var at: String
+
+    var id: String { "\(kind)-\(memberId)-\(at)" }
+}
+
+struct NextPeopleOverview: Decodable, Sendable {
+    struct Circle: Decodable, Sendable {
+        var members: [NextCircleMember]
+        var activity: [NextCircleActivity]
+    }
+
+    struct Section: Decodable, Sendable {
+        var total: Int
+        var people: [NextPersonSummary]
+    }
+
+    var circle: Circle
+    var following: Section
+    var network: Section
+}
+
+struct NextPeoplePage: Decodable, Sendable {
+    var people: [NextPersonSummary]
+    var nextCursor: String?
+}
+
+/// A person's page: what they make (each with its own creator page), their socials and likely
+/// duplicates to merge.
+struct NextPersonDetail: Decodable, Sendable {
+    struct Make: Decodable, Hashable, Identifiable, Sendable {
+        struct Other: Decodable, Hashable, Sendable {
+            var id: String
+            var name: String
+        }
+
+        var creator: String
+        var role: String
+        var platform: String?
+        var kind: String?
+        var url: String?
+        var imageUrl: String?
+        var following: Bool
+        var total: Int
+        var newCount: Int
+        /// Who else makes it with them.
+        var with: [Other]
+
+        var id: String { creator }
+
+        /// "Podcast", "YouTube channel", "Blog".
+        var kindLine: String {
+            let base: String
+            switch (platform, kind) {
+            case ("youtube", _): base = "YouTube channel"
+            case ("x", _): base = "X account"
+            case ("spotify", _), (_, "show"): base = "Podcast"
+            case ("substack", _): base = "Newsletter"
+            case (_, "publication"): base = "Blog"
+            default: base = "Creator"
+            }
+            return following ? base + " · Following" : base
+        }
+    }
+
+    struct Person: Decodable, Sendable {
+        var id: String
+        var name: String
+        var imageUrl: String?
+        var makes: [Make]
+        var links: [NextPersonLink]
+        var following: Bool
+        var total: Int
+        var newCount: Int
+        var latestAt: String?
+    }
+
+    /// Nil once the person is hidden.
+    var person: Person?
+    var suggestions: [NextPersonSummary]
+}
+
+enum NextPeopleSection: String, Hashable, Sendable {
+    case following, network
+
+    var title: String { self == .following ? "Following" : "Network" }
+}
+
+extension NextAPIClient {
+    /// `GET /v1/people`: the tab's three sections.
+    func people() async throws -> NextPeopleOverview {
+        try await get("/v1/people")
+    }
+
+    /// One page of Following or Network.
+    func people(section: NextPeopleSection, cursor: String? = nil, limit: Int = 50) async throws -> NextPeoplePage {
+        var query = [URLQueryItem(name: "section", value: section.rawValue), URLQueryItem(name: "limit", value: String(limit))]
+        if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
+        return try await get("/v1/people", query: query)
+    }
+
+    /// The people who make a show or channel (its hosts).
+    func people(making creator: String) async throws -> [NextPersonSummary] {
+        let page: NextPeoplePage = try await get("/v1/people", query: [URLQueryItem(name: "creator", value: creator)])
+        return page.people
+    }
+
+    func person(id: String) async throws -> NextPersonDetail {
+        try await get("/v1/people/" + Self.pathSegment(id))
+    }
+
+    func renamePerson(id: String, name: String?) async throws -> NextPersonDetail {
+        struct Body: Encodable, Sendable { var name: String? }
+        return try await send("PATCH", "/v1/people/" + Self.pathSegment(id), body: Body(name: name))
+    }
+
+    func hidePerson(id: String) async throws {
+        struct Body: Encodable, Sendable { var hidden: Bool }
+        try await change("PATCH", "/v1/people/" + Self.pathSegment(id), body: Body(hidden: true))
+    }
+
+    /// Makes `other` part of this person.
+    func mergePerson(id: String, with other: String) async throws -> NextPersonDetail {
+        struct Body: Encodable, Sendable { var personId: String }
+        return try await send("POST", "/v1/people/" + Self.pathSegment(id) + "/merge", body: Body(personId: other))
+    }
+
+    /// "Not them": never join or suggest the two again.
+    func splitPerson(id: String, from other: String) async throws -> NextPersonDetail {
+        struct Body: Encodable, Sendable { var personId: String }
+        return try await send("POST", "/v1/people/" + Self.pathSegment(id) + "/split", body: Body(personId: other))
+    }
+
+    func changePersonCreator(id: String, creator: String, add: Bool) async throws -> NextPersonDetail {
+        struct Body: Encodable, Sendable { var creator: String; var action: String }
+        return try await send(
+            "POST", "/v1/people/" + Self.pathSegment(id) + "/creators",
+            body: Body(creator: creator, action: add ? "add" : "remove"))
+    }
+
+    func changePersonLink(id: String, url: String, add: Bool) async throws -> NextPersonDetail {
+        struct Body: Encodable, Sendable { var url: String; var action: String }
+        return try await send(
+            "POST", "/v1/people/" + Self.pathSegment(id) + "/links", body: Body(url: url, action: add ? "add" : "remove"))
+    }
+}
+
+enum NextPeopleText {
+    /// "2 days ago", "Last week", for circle activity.
+    static func ago(_ iso: String, now: Date = Date()) -> String {
+        guard let date = NextPeopleText.date(iso) else { return "" }
+        let days = Int(now.timeIntervalSince(date) / 86_400)
+        switch days {
+        case ..<1: return "Today"
+        case 1: return "Yesterday"
+        case 2..<7: return "\(days) days ago"
+        case 7..<14: return "Last week"
+        default:
+            let formatter = DateFormatter()
+            formatter.setLocalizedDateFormatFromTemplate("d MMM")
+            return formatter.string(from: date)
+        }
+    }
+
+    static func date(_ iso: String) -> Date? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
+    }
+
+    /// What a circle member's tile says under their name.
+    static func memberLine(_ member: NextCircleMember) -> String {
+        if member.received > 0 { return member.received == 1 ? "1 zine to you" : "\(member.received) zines to you" }
+        if member.opened > 0 { return member.opened == 1 ? "Opened yours" : "Opened \(member.opened)" }
+        return "In your circle"
+    }
+
+    /// The circle's activity line, as words before and after the zine's title.
+    static func activity(_ row: NextCircleActivity) -> (who: String, verb: String, after: String) {
+        let who = row.name?.isEmpty == false ? row.name! : "A friend"
+        return row.kind == "received" ? (who, "sent you", "") : (who, "opened", "")
+    }
+
+    /// One letter for a monogram.
+    static func initial(_ name: String) -> String {
+        name.first(where: { $0.isLetter || $0.isNumber }).map { String($0).uppercased() } ?? "•"
+    }
+}

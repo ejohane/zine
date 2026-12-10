@@ -144,6 +144,10 @@ struct NextCreatorView: View {
             }
             .padding(.bottom, metrics.twoColumns ? 72 : 48)
 
+            NextCreatorHosts(creator: page.record.name, client: client, cache: cache, palette: palette)
+                .padding(.leading, metrics.leading)
+                .padding(.trailing, metrics.trailing)
+
             if store.listsLoaded {
                 NextCreatorLower(store: store, page: page, client: client, palette: palette, metrics: metrics)
                     .padding(.bottom, 80)
@@ -209,6 +213,60 @@ struct NextCreatorView: View {
 
 /// Opens the creator page from anywhere a creator is shown, with the app's new API client (from
 /// the environment unless given). The creator's picture, when known, starts its colour early.
+/// "Hosted by": the people who host this show (docs/people.md), each opening their person page.
+/// Nothing shows until a host is known, and nothing when the show has none.
+private struct NextCreatorHosts: View {
+    let creator: String
+    let client: NextAPIClient
+    let cache: NextItemCache?
+    let palette: NextBookmarkPalette
+
+    @State private var hosts: [NextPersonSummary] = []
+
+    var body: some View {
+        Group {
+            if !hosts.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Hosted by")
+                        .font(.system(size: 13, weight: .semibold))
+                        .textCase(.uppercase)
+                        .foregroundStyle(palette.muted)
+                    ScrollView(.horizontal) {
+                        HStack(alignment: .top, spacing: 16) {
+                            ForEach(hosts) { person in
+                                NavigationLink {
+                                    NextPersonView(id: person.id, name: person.name, client: client, cache: cache)
+                                        .zinePushedDestinationChrome()
+                                } label: {
+                                    VStack(spacing: 6) {
+                                        NextPersonAvatar(name: person.name, imageURL: person.imageUrl, side: 56)
+                                        Text(person.name)
+                                            .font(.system(size: 13, weight: .medium))
+                                            .foregroundStyle(palette.ink)
+                                            .lineLimit(2)
+                                            .multilineTextAlignment(.center)
+                                            .frame(width: 76)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("next-creator-host")
+                            }
+                        }
+                    }
+                    .scrollIndicators(.hidden)
+                }
+                .padding(.bottom, 48)
+            }
+        }
+        .task(id: creator) {
+            let people = (try? await client.people(making: creator)) ?? []
+            hosts = people.filter { person in
+                person.makes.contains { $0.creator == creator && $0.role == "host" }
+            }
+        }
+    }
+}
+
 struct NextCreatorLink<Label: View>: View {
     let name: String
     var seed: NextCreatorRecord? = nil

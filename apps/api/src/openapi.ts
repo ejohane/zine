@@ -374,6 +374,103 @@ const schemaSources: Record<string, z.ZodType> = {
       })
     ),
   }),
+  PersonSummary: z.object({
+    id: z.string(),
+    name: z.string(),
+    imageUrl: nullableString,
+    makes: z.array(
+      z.object({
+        creator: z.string(),
+        role: z.enum(['maker', 'host']),
+        platform: nullableString,
+        kind: z.enum(['channel', 'show', 'publication', 'account']).nullable(),
+        following: z.boolean(),
+      })
+    ),
+    links: z.array(
+      z.object({
+        platform: z.enum(['x', 'instagram', 'threads', 'linkedin', 'tiktok']),
+        handle: z.string(),
+        url: z.string(),
+        source: z.enum(['notes', 'account', 'owner']),
+      })
+    ),
+    following: z.boolean(),
+    total: z.number().int(),
+    newCount: z.number().int(),
+    latestAt: nullableString,
+  }),
+  // The overview, or with `section` or `creator` one page of people.
+  People: z.union([
+    z.object({
+      circle: z.object({
+        members: z.array(
+          z.object({
+            memberId: z.string(),
+            name: nullableString,
+            joinedAt: z.string(),
+            received: z.number().int(),
+            opened: z.number().int(),
+            lastAt: z.string(),
+          })
+        ),
+        activity: z.array(
+          z.object({
+            kind: z.enum(['received', 'opened']),
+            memberId: z.string(),
+            name: nullableString,
+            zineTitle: z.string(),
+            // A zine they sent you: the personal link to open it again.
+            code: nullableString,
+            at: z.string(),
+          })
+        ),
+      }),
+      following: z.object({
+        total: z.number().int(),
+        people: z.array(z.looseObject({ id: z.string() })),
+      }),
+      network: z.object({
+        total: z.number().int(),
+        people: z.array(z.looseObject({ id: z.string() })),
+      }),
+    }),
+    z.object({
+      people: z.array(z.looseObject({ id: z.string(), name: z.string() })),
+      nextCursor: nullableString,
+    }),
+  ]),
+  PersonDetail: z.object({
+    person: z
+      .looseObject({
+        id: z.string(),
+        name: z.string(),
+        makes: z.array(
+          z.looseObject({
+            creator: z.string(),
+            role: z.enum(['maker', 'host']),
+            url: nullableString,
+            imageUrl: nullableString,
+            total: z.number().int(),
+            newCount: z.number().int(),
+            with: z.array(z.object({ id: z.string(), name: z.string() })),
+          })
+        ),
+      })
+      .nullable(),
+    suggestions: z.array(z.looseObject({ id: z.string(), name: z.string() })),
+  }),
+  PersonUpdate: z
+    .object({
+      name: z.string().min(1).max(200).nullable().optional(),
+      hidden: z.boolean().optional(),
+    })
+    .strict(),
+  PersonOther: z.object({ personId: z.string() }).strict(),
+  PersonCreatorChange: z
+    .object({ creator: z.string(), action: z.enum(['add', 'remove']) })
+    .strict(),
+  PersonLinkChange: z.object({ url: z.string(), action: z.enum(['add', 'remove']) }).strict(),
   HomePublished: z.object({ editionId: z.string(), generatedAt: z.string() }),
   Home: z.object({
     editionId: nullableString,
@@ -901,6 +998,81 @@ op(
   'SharedZine'
 );
 op('get', `${p}/circle`, 'The people in your circle', undefined, 'Circle');
+Object.assign(
+  op(
+    'get',
+    `${p}/people`,
+    'The People tab: your inner circle and what passed between you, the people behind your subscriptions (Following) and everyone else behind your saves (Network). With `section`, one page of Following or Network; with `creator`, the people who make that show or channel',
+    undefined,
+    'People'
+  ),
+  {
+    query: [
+      {
+        name: 'section',
+        schema: { type: 'string', enum: ['following', 'network'] },
+        description: 'One section, paged',
+      },
+      {
+        name: 'creator',
+        schema: { type: 'string' },
+        description: 'The people who make this creator (by the name items show)',
+      },
+      {
+        name: 'limit',
+        schema: { type: 'integer', minimum: 1, maximum: 200, default: 50 },
+        description: 'Page size',
+      },
+      {
+        name: 'cursor',
+        schema: { type: 'string' },
+        description: 'nextCursor from the previous page',
+      },
+    ],
+  } satisfies Partial<Operation>
+);
+op(
+  'get',
+  `${p}/people/{personId}`,
+  'A person: what they make, their socials and likely duplicates',
+  undefined,
+  'PersonDetail'
+);
+op(
+  'patch',
+  `${p}/people/{personId}`,
+  'Rename a person, or hide them from People',
+  'PersonUpdate',
+  'PersonDetail'
+);
+op(
+  'post',
+  `${p}/people/{personId}/merge`,
+  'Make another person part of this one',
+  'PersonOther',
+  'PersonDetail'
+);
+op(
+  'post',
+  `${p}/people/{personId}/split`,
+  'Say another person is not this one, so they are never joined or suggested',
+  'PersonOther',
+  'PersonDetail'
+);
+op(
+  'post',
+  `${p}/people/{personId}/creators`,
+  'Link a show, channel or blog in your library to this person, or unlink one',
+  'PersonCreatorChange',
+  'PersonDetail'
+);
+op(
+  'post',
+  `${p}/people/{personId}/links`,
+  'Add or remove a social profile link (X, Instagram, Threads, LinkedIn, TikTok)',
+  'PersonLinkChange',
+  'PersonDetail'
+);
 Object.assign(
   op(
     'get',

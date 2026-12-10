@@ -3,6 +3,14 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## People tab (2026-12-10, not yet released)
+
+- Migration `0034_people.sql` (`people_builds`, `person_edits`). Routes in `src/people.ts`:
+  `GET /v1/people`, `GET/PATCH /v1/people/{id}`, `POST .../merge`, `.../split`, `.../creators`,
+  `.../links`. Derivation in `src/people-derive.ts`. Rules: [people.md](people.md).
+- iOS: People tab (new Home only), person page and edit sheet, "Hosted by" on the creator page.
+- Tests: `test/people-derive.test.ts`, `test/people.test.ts`, OpenAPI coverage.
+
 ## Zines: publish and share an edition (2026-12-10)
 
 - Migration `0033_zines.sql` (`zines`). Routes in `src/zines.ts`: `GET/POST /v1/zines`,
