@@ -154,10 +154,16 @@ export async function listItems(
   owner: string,
   filters: Filters,
   limit = 50,
-  cursor?: string
+  cursor?: string,
+  order: 'newest' | 'oldest' = 'newest'
 ) {
   const { where, params } = filterSql(owner, filters);
-  const signature = await digest(canonicalJson({ owner, filters }));
+  // The default order stays out of the signature, so cursors handed out before `order` existed
+  // still work.
+  const signature = await digest(
+    canonicalJson(order === 'newest' ? { owner, filters } : { owner, filters, order })
+  );
+  const direction = order === 'newest' ? 'DESC' : 'ASC';
   const ordering =
     filters.status === 'received'
       ? 'COALESCE(p.ingested_at,p.created_at)'
@@ -169,12 +175,12 @@ export async function listItems(
           THEN COALESCE(p.legacy_sort_id,p.id) ELSE p.id END`;
   if (cursor) {
     const after = decode(cursor, signature);
-    where.push(`(${ordering},${tie},p.id)<(?,?,?)`);
+    where.push(`(${ordering},${tie},p.id)${order === 'newest' ? '<' : '>'}(?,?,?)`);
     params.push(after.sort, after.tie ?? after.id, after.id);
   }
   const rows = await all<{ id: string; sort: string; tie: string }>(
     env.DB,
-    `SELECT p.id,${ordering} AS sort,${tie} AS tie FROM personal_items p JOIN content_items c ON c.id=p.content_id WHERE ${where.join(' AND ')} ORDER BY sort DESC,tie DESC,p.id DESC LIMIT ?`,
+    `SELECT p.id,${ordering} AS sort,${tie} AS tie FROM personal_items p JOIN content_items c ON c.id=p.content_id WHERE ${where.join(' AND ')} ORDER BY sort ${direction},tie ${direction},p.id ${direction} LIMIT ?`,
     ...params,
     limit + 1
   );

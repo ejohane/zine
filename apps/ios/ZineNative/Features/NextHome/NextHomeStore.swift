@@ -43,6 +43,10 @@ final class NextHomeStore {
     /// copy, or nothing.
     @ObservationIgnored private(set) var fetchedAt: Date?
     let filter: NextContentFilter
+    /// A format page's sort and whether it shows finished and archived saves (the filter button).
+    /// Kept while the app runs; "All" always has the standard ones. Only the standard page is
+    /// cached.
+    private(set) var options = NextHomeListOptions.standard
 
     private let client: NextAPIClient
     private let cache: NextHomeCache?
@@ -91,7 +95,7 @@ final class NextHomeStore {
         if let observer { changes.removeObserver(observer) }
     }
 
-    var cards: [NextCardItem] { NextHomeFeed.items(home: home, saves: saves, filter: filter) }
+    var cards: [NextCardItem] { NextHomeFeed.items(home: home, saves: saves, filter: filter, options: options) }
     var spreads: [NextSpread] { NextHomeFeed.spreads(cards) }
     /// The inbox rail shows under "All" once at least three things are waiting.
     var showsInboxRail: Bool { filter == .all && inboxCards.count >= 3 }
@@ -138,6 +142,23 @@ final class NextHomeStore {
         if inFlight == task { inFlight = nil }
     }
 
+    /// Lists a format page another way: the cards go, a spinner shows and the page is read again
+    /// with the new options. A load or a next page on its way for the old ones is dropped.
+    func setOptions(_ new: NextHomeListOptions) {
+        guard filter != .all, new != options else { return }
+        options = new
+        generation += 1
+        inFlight = nil
+        fetchedAt = nil
+        departed = [:]
+        saves = []
+        nextCursor = nil
+        loadMoreError = nil
+        phase = .loading
+        rebuild()
+        Task { await self.load() }
+    }
+
     private enum Part: Sendable {
         case home(Result<NextResponse<NextHome>, Error>)
         case inbox(Result<NextResponse<NextItemPage>, Error>)
@@ -156,11 +177,11 @@ final class NextHomeStore {
         let extras = filter == .all
         if extras { homeGeneration += 1 }
         let homeTicket = homeGeneration
-        let client = client, filter = filter
+        let client = client, filter = filter, options = options
         var homeAnswered = !extras, savesAnswered = false
         var savesFailure: Error?
         await withTaskGroup(of: Part.self) { group in
-            group.addTask { .saves(await Self.attempt { try await client.openSavesResponse(filter: filter) }) }
+            group.addTask { .saves(await Self.attempt { try await client.openSavesResponse(filter: filter, options: options) }) }
             if extras {
                 group.addTask { .home(await Self.attempt { try await client.homeResponse() }) }
                 group.addTask { .inbox(await Self.attempt { try await client.inboxResponse() }) }
@@ -194,8 +215,10 @@ final class NextHomeStore {
                         if saves != items { saves = items }
                         if nextCursor != response.value.nextCursor { nextCursor = response.value.nextCursor }
                         if loadMoreError != nil { loadMoreError = nil }
-                        cache?.store(.saves(filter), page: NextItemPage(items: items, nextCursor: response.value.nextCursor),
-                                     data: response.data, excluding: blocked)
+                        if options.isStandard {
+                            cache?.store(.saves(filter), page: NextItemPage(items: items, nextCursor: response.value.nextCursor),
+                                         data: response.data, excluding: blocked)
+                        }
                     case let .failure(error):
                         savesFailure = error
                     }
@@ -225,7 +248,7 @@ final class NextHomeStore {
         isLoadingMore = true
         defer { isLoadingMore = false }
         let ticket = generation
-        let result = await Self.attempt { try await self.client.openSaves(filter: self.filter, cursor: cursor) }
+        let result = await Self.attempt { try await self.client.openSaves(filter: self.filter, options: self.options, cursor: cursor) }
         guard ticket == generation else { return }
         switch result {
         case let .success(page):
@@ -246,8 +269,11 @@ final class NextHomeStore {
     /// item out of its copies itself, on the same notification.)
     func apply(_ change: NextItemChange) {
         var removed = false
+        // A format page showing finished or archived saves keeps one that was just finished or
+        // archived (its card shows that on the next read).
+        let stays = filter != .all && options.keeps(change)
         if !change.isOpenSave {
-            if saves.contains(where: { $0.id == change.id }) {
+            if !stays, saves.contains(where: { $0.id == change.id }) {
                 saves.removeAll { $0.id == change.id }
                 removed = true
             }
@@ -265,7 +291,7 @@ final class NextHomeStore {
         }
         guard removed else { return }
         rebuild()
-        guard !change.isOpenSave else { return }
+        guard !change.isOpenSave, !stays else { return }
         departed[change.id] = generation
         if filter == .all, home != nil {
             Task { await self.refreshHome() }
@@ -297,7 +323,8 @@ final class NextHomeStore {
         let rail = filter == .all ? NextHomeFeed.inboxRail(inbox) : []
         if rail != inboxCards { inboxCards = rail }
         let reserves = filter == .all && !inboxKnown && (home?.counts?.inbox ?? 0) >= NextHomeFeed.railMinimum
-        let laidOut = NextHomeFeed.page(home: home, saves: saves, inbox: rail, filter: filter, reservesInbox: reserves)
+        let laidOut = NextHomeFeed.page(
+            home: home, saves: saves, inbox: rail, filter: filter, reservesInbox: reserves, options: options)
         let changed = laidOut != elements
         if changed {
             elements = laidOut

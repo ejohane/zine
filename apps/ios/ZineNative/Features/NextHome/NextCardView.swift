@@ -313,7 +313,7 @@ struct NextCardView: View {
     }
 
     private var footer: some View {
-        let left = NextCardFormat.left(item)
+        let left = NextCardFormat.state(item) ?? NextCardFormat.left(item)
         let rest = NextCardFormat.rest(item, now: now)
         return (
             Text(left ?? "").foregroundStyle(Ember.accentText).fontWeight(.bold)

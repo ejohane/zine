@@ -17,15 +17,29 @@ struct NextItemChange: Hashable, Sendable {
     var isOpenSave: Bool
     /// Whether the item still waits in the inbox.
     var isWaitingInInbox: Bool
+    /// Whether the item is still saved (archived or finished, perhaps): Home's format pages that
+    /// show archived or finished saves keep it.
+    var isSaved: Bool
+    var isArchived: Bool
+    var isFinished: Bool
 
-    init(id: String, isOpenSave: Bool, isWaitingInInbox: Bool) {
+    /// Without the item's state, a save that is no longer open counts as gone, as before.
+    init(
+        id: String, isOpenSave: Bool, isWaitingInInbox: Bool, isSaved: Bool? = nil, isArchived: Bool = false,
+        isFinished: Bool = false
+    ) {
         self.id = id
         self.isOpenSave = isOpenSave
         self.isWaitingInInbox = isWaitingInInbox
+        self.isSaved = isSaved ?? isOpenSave
+        self.isArchived = isArchived
+        self.isFinished = isFinished
     }
 
     init(_ item: NextItem) {
-        self.init(id: item.id, isOpenSave: item.isOpenSave, isWaitingInInbox: item.isWaitingInInbox)
+        self.init(
+            id: item.id, isOpenSave: item.isOpenSave, isWaitingInInbox: item.isWaitingInInbox,
+            isSaved: item.status == "saved", isArchived: item.archived, isFinished: item.progress.completedAt != nil)
     }
 
     static let notification = Notification.Name("zine.next.itemChanged")
