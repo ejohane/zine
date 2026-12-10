@@ -96,7 +96,7 @@ final class NextRailTileLayoutTests: XCTestCase {
             let width = NextCardDesign.tileWidth * scale
             XCTAssertEqual(NextTileTitleMeasure.titleLines(of: "Working with designers", width: width, scale: scale), 1)
             XCTAssertEqual(NextTileTitleMeasure.titleLines(of: "The components of agent memory", width: width, scale: scale), 2)
-            XCTAssertEqual(NextTileTitleMeasure.titleLines(of: items[1].title ?? "", width: width, scale: scale),
+            XCTAssertEqual(NextTileTitleMeasure.titleLines(of: items.first { $0.id == "five-plus" }?.title ?? "", width: width, scale: scale),
                            NextTileDesign.titleLines)
         }
         XCTAssertEqual(NextTileDesign.summaryLines(afterTitleLines: NextTileDesign.titleLines), NextTileDesign.summaryLines)
