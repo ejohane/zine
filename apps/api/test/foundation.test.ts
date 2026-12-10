@@ -458,6 +458,24 @@ describe('independent Worker + D1 + R2 foundation', () => {
     ).toBe(422);
   });
 
+  it('browses oldest first with its own cursor', async () => {
+    for (let i = 0; i < 3; i++) await save();
+    const ids = (body: { items: { id: string }[] }) => body.items.map((item) => item.id);
+    const newest = ids((await request('/v1/items?limit=10')).body);
+    const first = await request('/v1/items?order=oldest&limit=2');
+    expect(first.status).toBe(200);
+    expect(first.body.nextCursor).toBeTruthy();
+    const second = await request(
+      `/v1/items?order=oldest&limit=2&cursor=${encodeURIComponent(first.body.nextCursor)}`
+    );
+    expect([...ids(first.body), ...ids(second.body)]).toEqual([...newest].reverse());
+    expect(
+      (await request(`/v1/items?limit=2&cursor=${encodeURIComponent(first.body.nextCursor)}`))
+        .status
+    ).toBe(422);
+    expect((await request('/v1/items?order=sideways')).status).toBe(422);
+  });
+
   it('validates references and rejects SSRF targets and unknown request fields', async () => {
     for (const url of [
       'http://localhost/',
