@@ -22,10 +22,22 @@ struct NextBookmarkHero: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.recordNextOpen) private var recordOpen
 
+    /// Prototype: a YouTube video plays here, in YouTube's embedded player, in place of its cover.
+    @State private var playing = false
+    /// YouTube's error code when the video can't play here; Open then goes to YouTube.
+    @State private var playerError: Int?
+
+    /// The video to play inline, unless it already refused to play here.
+    private var inlineVideoID: String? {
+        playerError == nil ? NextYouTubeEmbed.videoID(for: item) : nil
+    }
+
     var body: some View {
-        let artwork = NextBookmarkView.artworkURL(of: item)
+        let artwork = playing ? nil : NextBookmarkView.artworkURL(of: item)
         VStack(alignment: .center, spacing: 0) {
-            if let artwork {
+            if playing, let videoID = inlineVideoID {
+                player(videoID: videoID)
+            } else if let artwork {
                 let size = metrics.artworkSize(kind: page.kind)
                 let foot = NextBookmarkBleedArtwork.foot(for: size)
                 // Laid out at the hero's width; it runs on past the page's sides into the space
@@ -43,6 +55,14 @@ struct NextBookmarkHero: View {
                 titleBlock
                     .padding(.bottom, 22)
                 actions
+                if let playerError {
+                    Text(NextYouTubeEmbed.message(forError: playerError) + " Open takes you to YouTube.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(palette.muted)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 12)
+                }
                 if let failure = store.failure {
                     NextBookmarkAlert(text: failure, palette: palette)
                         .padding(.top, 16)
@@ -152,7 +172,9 @@ struct NextBookmarkHero: View {
             Button {
                 guard let url = URL(string: item.content.url) else { return }
                 recordOpen(item)
-                if page.kind == .article {
+                if !playing, inlineVideoID != nil {
+                    withAnimation(.easeInOut(duration: 0.25)) { playing = true }
+                } else if page.kind == .article {
                     InAppBrowser.open(url, reader: true)
                 } else {
                     openURL(url)
@@ -160,7 +182,7 @@ struct NextBookmarkHero: View {
             } label: {
                 HStack(spacing: 9) {
                     sourceMark
-                    Text(NextBookmarkPage.openTitle)
+                    Text(showsPlay ? "Play" : NextBookmarkPage.openTitle)
                         .font(.system(size: 16, weight: .semibold))
                         .lineLimit(1)
                 }
@@ -172,7 +194,7 @@ struct NextBookmarkHero: View {
             }
             .buttonStyle(.nextBookmark)
             .layoutPriority(1)
-            .accessibilityLabel(page.actionLabel)
+            .accessibilityLabel(showsPlay ? "Play here" : page.actionLabel)
             .accessibilityIdentifier("next-bookmark-open")
 
             NextBookmarkRoundButton(symbol: "checkmark", pressed: finished, haptic: .heavy, palette: palette) {
@@ -183,6 +205,35 @@ struct NextBookmarkHero: View {
             .accessibilityIdentifier("next-bookmark-finished")
         }
         .frame(maxWidth: .infinity)
+    }
+
+    /// Before the video starts, the pill plays it here; once it is playing, it opens YouTube.
+    private var showsPlay: Bool { !playing && inlineVideoID != nil }
+
+    // MARK: Player (prototype)
+
+    /// YouTube's player at 16:9, under the status and navigation bars: edge to edge in one column,
+    /// inset with rounded corners in the opened Duo's hero column.
+    private func player(videoID: String) -> some View {
+        let inset = metrics.twoColumns
+        return VStack(spacing: 0) {
+            Color.clear.frame(height: topInset)
+            NextYouTubePlayerView(videoID: videoID, start: NextYouTubeEmbed.startSeconds(for: item)) { event in
+                if case let .failed(code) = event {
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        playerError = code
+                        playing = false
+                    }
+                }
+            }
+            .aspectRatio(16 / 9, contentMode: .fit)
+            .clipShape(.rect(cornerRadius: inset ? 12 : 0))
+            .padding(.leading, inset ? metrics.leading : 0)
+            .padding(.trailing, inset ? metrics.columnGap / 2 : 0)
+        }
+        .frame(width: metrics.heroWidth)
+        .padding(.bottom, 20)
+        .transition(.opacity)
     }
 
     /// The platform's mark before "Open", drawn in the pill's ink (as the Library page draws the
