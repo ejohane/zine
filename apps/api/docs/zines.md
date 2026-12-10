@@ -28,6 +28,29 @@ sharing zines" (Dec 2026), mockups round 4.
    since are left out; images go through the public image proxy.
 6. `POST /v1/zines/{id}/unpublish` ends every link, public and personal.
 
+## Agents (MCP)
+
+An agent builds zines for its owner through the MCP server (`/mcp`):
+
+- `zine_list_zines` lists the owner's zines and returns the editorial guidance
+  (`src/zine-guidance.ts`); the `zine_editorial` prompt hands over the same guidance.
+- `zine_create_zine` and `zine_update_zine` write the draft (sections replace whole) and return it
+  read back compactly (each item's type, title, creator, `hasImage`, note) with editorial
+  warnings: no intro, empty or thin sections, a section leading with no image, a lead section
+  without notes, repeated section titles. Warnings never block.
+- `zine_get_zine` reads a draft back the same way, with `unpublishedChanges` when the draft moved
+  on since the published copy.
+- `zine_publish_zine` publishes. It makes no link and sends nothing; the owner shares from the
+  app. Publishing an already published zine changes what everyone holding a link sees, so it
+  needs `republish: true`.
+
+Link creation (personal and public) is deliberately not a dedicated tool: sharing is the owner's
+call, made in the app. The generic `zine_request` tool can still reach those routes, as it can
+every `library:write` route.
+
+`publish` without `authorName` keeps the name on the earlier published copy (none on a first
+publish), so an agent republishing does not erase the owner's name.
+
 ## Privacy
 
 The published copy holds no owner id. Item ids appear (as on any card) so images can load through
@@ -37,5 +60,5 @@ erasing a reader removes them from circles and leaves links they spent spent.
 
 ## Not yet
 
-Agent drafting ("Draft one for me");
+Agent drafting from inside the app ("Draft one for me"); agents work through MCP today.
 a web reading page (the link opens the app; without the app it shows a small page).

@@ -170,4 +170,137 @@ describe('MCP adapter through the official client and Worker HTTP transport', ()
     const again = await client.callTool({ name: 'zine_home_candidates', arguments: { days: 30 } });
     expect((again.structuredContent as { edition: { id: string } }).edition.id).toBe(editionId);
   });
+  it('builds and publishes a zine: guidance, draft with warnings, read back, guarded republish', async () => {
+    const prompts = await client.listPrompts();
+    expect(prompts.prompts.map(({ name }) => name)).toContain('zine_editorial');
+    const ids: string[] = [];
+    for (let index = 0; index < 4; index++) {
+      const saved = await client.callTool({
+        name: 'zine_save',
+        arguments: { url: `https://example.com/mcp-zine-${index}` },
+      });
+      ids.push((saved.structuredContent as { result: { item: { id: string } } }).result.item.id);
+    }
+    const listed = await client.callTool({ name: 'zine_list_zines', arguments: {} });
+    expect(listed.isError).toBe(false);
+    expect((listed.structuredContent as { guidance: string }).guidance).toContain(
+      '# Zine editorials'
+    );
+    type View = {
+      republished?: boolean;
+      zine: {
+        id: string;
+        intro: string | null;
+        published: { publishedAt: string; publicLink: string | null } | null;
+        unpublishedChanges: boolean;
+        sections: { title: string; items: { itemId: string; note: string | null }[] }[];
+      };
+      warnings: string[];
+    };
+    const created = await client.callTool({
+      name: 'zine_create_zine',
+      arguments: {
+        title: 'Agent picks',
+        sections: [
+          {
+            id: 's1',
+            title: 'Worth your time',
+            items: ids.slice(0, 2).map((itemId) => ({ itemId })),
+          },
+        ],
+      },
+    });
+    expect(created.isError).toBe(false);
+    const draft = created.structuredContent as View;
+    expect(draft.zine.id).toMatch(/^zin_/);
+    expect(draft.zine.published).toBeNull();
+    expect(draft.warnings).toEqual([
+      'The zine has no intro.',
+      '"Worth your time" has only 2 item(s); a lead section reads thin.',
+      '"Worth your time" leads with an item that has no image.',
+      '"Worth your time" has no notes.',
+    ]);
+    const zineId = draft.zine.id;
+    const updated = await client.callTool({
+      name: 'zine_update_zine',
+      arguments: {
+        zineId,
+        changes: {
+          intro: 'Four things I keep coming back to.',
+          sections: [
+            {
+              id: 's1',
+              title: 'Worth your time',
+              layout: 'lead',
+              items: ids.map((itemId, index) => ({
+                itemId,
+                note: index === 0 ? 'Start here.' : null,
+              })),
+            },
+          ],
+        },
+      },
+    });
+    expect(updated.isError).toBe(false);
+    const edited = updated.structuredContent as View;
+    expect(edited.zine.sections[0].items.map(({ itemId }) => itemId)).toEqual(ids);
+    expect(edited.zine.sections[0].items[0].note).toBe('Start here.');
+    expect(edited.warnings).toEqual(['"Worth your time" leads with an item that has no image.']);
+    const foreign = await client.callTool({
+      name: 'zine_update_zine',
+      arguments: {
+        zineId,
+        changes: {
+          sections: [
+            {
+              id: 's1',
+              title: 'Nope',
+              items: [{ itemId: 'itm_0000000000000000000000000000000000000000' }],
+            },
+          ],
+        },
+      },
+    });
+    expect(foreign.isError).toBe(true);
+    expect((foreign.structuredContent as { status: number }).status).toBe(422);
+
+    const published = await client.callTool({
+      name: 'zine_publish_zine',
+      arguments: { zineId, authorName: 'Erik' },
+    });
+    expect(published.isError).toBe(false);
+    const first = published.structuredContent as View;
+    expect(first.republished).toBe(false);
+    expect(first.zine.published?.publishedAt).toBeTruthy();
+    // Publishing makes no link: the reader shares from the app.
+    expect(first.zine.published?.publicLink).toBeNull();
+    expect(first.zine.unpublishedChanges).toBe(false);
+
+    await client.callTool({
+      name: 'zine_update_zine',
+      arguments: { zineId, changes: { title: 'Agent picks, revised' } },
+    });
+    const read = await client.callTool({ name: 'zine_get_zine', arguments: { zineId } });
+    expect((read.structuredContent as View).zine.unpublishedChanges).toBe(true);
+    const unguarded = await client.callTool({ name: 'zine_publish_zine', arguments: { zineId } });
+    expect(unguarded.isError).toBe(true);
+    const again = await client.callTool({
+      name: 'zine_publish_zine',
+      arguments: { zineId, republish: true },
+    });
+    expect(again.isError).toBe(false);
+    expect((again.structuredContent as View).republished).toBe(true);
+    expect((again.structuredContent as View).zine.unpublishedChanges).toBe(false);
+    // The author name from the first publish stays on the copy.
+    const link = await client.callTool({
+      name: 'zine_request',
+      arguments: { method: 'POST', path: `/v1/zines/${zineId}/public-link` },
+    });
+    const url = (link.structuredContent as { result: { published: { slug: string } } }).result
+      .published.slug;
+    const shared = await runtime.mf.dispatchFetch(`http://localhost/v1/shared/zines/${url}`);
+    const copy = (await shared.json()) as { title: string; author: { name: string } };
+    expect(copy.title).toBe('Agent picks, revised');
+    expect(copy.author.name).toBe('Erik');
+  });
 });

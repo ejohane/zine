@@ -6,6 +6,9 @@ import { contributionSchema } from './enrichment';
 import type { homeCandidates } from './home';
 import { homeDraftInputSchema, homeDraftWarnings, type HomeDraft } from './home';
 import { DAILY_HOME_EDITION_GUIDANCE } from './home-guidance';
+import { zineCreateSchema, zinePublishSchema, zineUpdateSchema } from './zines';
+import { compactZine, zineWarnings, type ZineDetail } from './zine-mcp';
+import { ZINE_EDITORIAL_GUIDANCE } from './zine-guidance';
 
 type HomeCandidates = Awaited<ReturnType<typeof homeCandidates>>;
 const CANDIDATE_COLUMNS = [
@@ -284,6 +287,114 @@ export function mcpHandler(callApi: CallApi) {
         };
       }
     );
+    const zineId = z.string().regex(/^zin_[a-f0-9]+$/);
+    const reply = (structuredContent: Record<string, unknown>) => ({
+      isError: false,
+      content: [{ type: 'text' as const, text: JSON.stringify(structuredContent) }],
+      structuredContent,
+    });
+    /** A zine read back from a REST response, with editorial warnings. */
+    const zineView = (response: Awaited<ReturnType<typeof result>>) => {
+      if (response.isError || !response.structuredContent) return response;
+      const zine = compactZine(response.structuredContent.result as ZineDetail);
+      return reply({ zine, warnings: zineWarnings(zine) });
+    };
+    server.registerTool(
+      'zine_list_zines',
+      {
+        description:
+          "List the reader's zines (hand-made editions they publish and share by link), most recently changed first, with whether each is published. The result starts with the zine editorial guidance; follow it before creating or publishing a zine.",
+        inputSchema: z.object({}),
+        annotations: read,
+      },
+      async () => {
+        const response = await result('/v1/zines');
+        if (response.isError || !response.structuredContent) return response;
+        const { zines } = response.structuredContent.result as {
+          zines: (Omit<ZineDetail, 'sections' | 'cards'> & { coverItemIds: string[] })[];
+        };
+        return reply({
+          guidance: ZINE_EDITORIAL_GUIDANCE,
+          zines: zines.map((zine) => ({
+            id: zine.id,
+            title: zine.title,
+            itemCount: zine.itemCount,
+            sectionCount: zine.sectionCount,
+            published: zine.published
+              ? { publishedAt: zine.published.publishedAt, publicLink: zine.published.url }
+              : null,
+            updatedAt: zine.updatedAt,
+          })),
+        });
+      }
+    );
+    server.registerTool(
+      'zine_get_zine',
+      {
+        description:
+          'Read a zine draft back as it will be laid out: title, intro, sections with each item (type, title, creator, hasImage, note), whether it is published and has changes since, plus editorial warnings.',
+        inputSchema: z.object({ zineId }),
+        annotations: read,
+      },
+      async ({ zineId }) => zineView(await result(`/v1/zines/${zineId}`))
+    );
+    server.registerTool(
+      'zine_create_zine',
+      {
+        description:
+          'Start a zine draft from the reader\'s own items: a title, an optional intro and sections. Each section has an id you choose (unique, e.g. "s1"), a title, a layout ("lead": a big card with rows beside it, in blocks of four; "rail": a sideways row of tiles) and items, each an itemId with an optional note in the reader\'s voice. Any library item can go in (saved, archived or finished), each once; at most 12 sections, 20 items a section, 120 in all. Saves nothing public. Returns the zine read back with warnings. Read the guidance from zine_list_zines first.',
+        inputSchema: zineCreateSchema,
+        annotations: { ...write, idempotentHint: false },
+      },
+      async (input) => zineView(await result('/v1/zines', 'POST', input))
+    );
+    server.registerTool(
+      'zine_update_zine',
+      {
+        description:
+          "Change a zine draft: title, intro (null clears it) or sections. Sections you send replace all of the draft's sections, so send the whole list (read it with zine_get_zine first). Changes stay in the draft until zine_publish_zine. Returns the zine read back with warnings.",
+        inputSchema: z.object({ zineId, changes: zineUpdateSchema }),
+        annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+      },
+      async ({ zineId, changes }) => zineView(await result(`/v1/zines/${zineId}`, 'PATCH', changes))
+    );
+    server.registerTool(
+      'zine_publish_zine',
+      {
+        description:
+          "Publish a zine: freeze the draft as it is now into the copy people read. It makes no share link and sends nothing; the reader shares it from the app. Pass authorName (the reader's first name, shown with their notes) the first time; later publishes keep the name already on it. Publishing a zine that is already published replaces what everyone holding a link sees, so it needs republish: true. Publish only when the reader asked.",
+        inputSchema: z.object({
+          zineId,
+          authorName: zinePublishSchema.shape.authorName,
+          republish: z.boolean().optional(),
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+      },
+      async ({ zineId, authorName, republish }) => {
+        const current = await result(`/v1/zines/${zineId}`);
+        if (current.isError || !current.structuredContent) return current;
+        const before = current.structuredContent.result as ZineDetail;
+        if (before.published && !republish)
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text' as const,
+                text: `This zine was published on ${before.published.publishedAt}. Publishing again replaces what everyone holding a link sees; call again with republish: true only if the reader asked for that.`,
+              },
+            ],
+          };
+        const published = await result(
+          `/v1/zines/${zineId}/publish`,
+          'POST',
+          authorName === undefined ? {} : { authorName }
+        );
+        if (published.isError || !published.structuredContent) return published;
+        const view = zineView(await result(`/v1/zines/${zineId}`));
+        if (view.isError || !view.structuredContent) return view;
+        return reply({ republished: !!before.published, ...view.structuredContent });
+      }
+    );
     server.registerPrompt(
       'daily_home_edition',
       {
@@ -296,6 +407,22 @@ export function mcpHandler(callApi: CallApi) {
           {
             role: 'user' as const,
             content: { type: 'text' as const, text: DAILY_HOME_EDITION_GUIDANCE },
+          },
+        ],
+      })
+    );
+    server.registerPrompt(
+      'zine_editorial',
+      {
+        title: 'Make a zine editorial',
+        description:
+          "Build a zine from the reader's own library, with notes in their voice, and publish it when they ask, following Zine's editorial guidance.",
+      },
+      () => ({
+        messages: [
+          {
+            role: 'user' as const,
+            content: { type: 'text' as const, text: ZINE_EDITORIAL_GUIDANCE },
           },
         ],
       })
