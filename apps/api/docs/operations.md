@@ -95,13 +95,17 @@ excluded. Data removed during capture remains subject to the existing cleanup
 quarantine; a backup that outlives that protection must fail on missing objects.
 
 The private, content-addressed archive is uploaded to R2 and downloaded again for
-hash verification. `evidence/backup-latest.json` is a sanitized receipt, suitable
+hash verification. Wrangler uploads at most 300 MiB per object, so an archive over
+256 MiB is stored as numbered parts (`<key>.part000`, `.part001`, ...), each read back
+and checked; the receipt then lists them under `parts`, and they concatenate in order
+to the archive whose SHA-256 is in the key. `evidence/backup-latest.json` is a sanitized receipt, suitable
 for GitHub artifacts. **Never upload `.local-data` or the raw archive to GitHub.**
 The R2 lifecycle rule expires `backups/` after 30 days. These recovery copies can
 retain erased data until expiration and are restricted to operator access.
 
 To retrieve a backup, use its exact private key from the receipt with Wrangler R2
-object get, verify its SHA-256 against the key/receipt, and extract into a new
+object get (every part in order, concatenated, when the receipt lists `parts`),
+verify its SHA-256 against the key/receipt, and extract into a new
 mode-700 ignored directory. The archive contains `database.sql`, `database.sqlite`,
 `snapshot-metadata.json`, `manifest.json` and `objects/`. Private files must be
 mode 600. Inspect archive paths before extracting. The SQL is a SQLite CLI dump,
