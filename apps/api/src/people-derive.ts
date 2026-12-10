@@ -18,6 +18,7 @@ export type CreatorKind = 'channel' | 'show' | 'publication' | 'account' | null;
 export type SocialPlatform = 'x' | 'instagram' | 'threads' | 'linkedin' | 'tiktok';
 
 export interface CreatorSample {
+  title?: string | null;
   description?: string | null;
   links?: string[];
   entities?: { name: string; kind: string }[];
@@ -47,7 +48,18 @@ export interface CreatorFacts {
   following: boolean;
   own: Social[];
   hosts: { key: string; name: string }[];
+  /**
+   * Who is behind the source, once resolved (`people-sources.ts`): its kind and the real people
+   * who own or host it. Unresolved sources fall back to `hosts` and the creator's own name.
+   */
+  resolution?: SourceResolution | null;
 }
+export interface SourceResolution {
+  kind: 'person' | 'show' | 'publication' | 'company' | 'other';
+  people: { name: string; role: 'owner' | 'host' | 'cohost' | 'author' }[];
+}
+/** A full name: at least two words, so a bare first name never names or joins anyone. */
+export const fullName = (name: string) => tokens(name).length >= 2;
 export function creatorFacts(creator: CreatorInput & { inbox?: number }): CreatorFacts {
   return {
     name: creator.name,
@@ -259,6 +271,7 @@ export function hostsOf(creator: CreatorInput) {
   return [...counts.entries()]
     .filter(([key, entry]) => entry.n >= Math.max(3, Math.ceil(n * 0.6)) && key !== creatorKey)
     .map(([key, entry]) => ({ key, name: bestName([...entry.names.entries()]) }))
+    .filter((host) => fullName(host.name))
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 /** The most used spelling, preferring one with a space ("David Sacks" over "DavidSacks"). */
@@ -306,6 +319,47 @@ export function derivePeople(creators: CreatorFacts[], input: PersonEdits = empt
   };
   for (const creator of creators) {
     const own = creator.own;
+    const resolved = creator.resolution;
+    if (resolved) {
+      // Resolved: only the real people named for it; a brand with nobody named adds no one.
+      const named = resolved.people.filter((person) => fullName(person.name));
+      if (resolved.kind === 'person') {
+        const self = named.find((person) => person.role === 'owner') ?? named[0];
+        if (self)
+          addPart({
+            key: `c:${normName(creator.name) || creator.name}`,
+            name: self.name,
+            host: false,
+            image: creator.image,
+            makes: [{ creator: creator.name, role: 'maker' }],
+            links: own,
+            following: creator.following,
+            total: creator.total,
+            latestAt: creator.latestAt,
+            kind: creator.kind ?? 'account',
+          });
+        continue;
+      }
+      for (const person of named)
+        addPart({
+          key: `h:${normName(person.name)}`,
+          name: person.name,
+          host: true,
+          image: named.length === 1 ? creator.image : null,
+          makes: [
+            {
+              creator: creator.name,
+              role: person.role === 'owner' || person.role === 'author' ? 'maker' : 'host',
+            },
+          ],
+          links: own.filter((social) => handleMatches(social.handle, person.name)),
+          following: creator.following,
+          total: creator.total,
+          latestAt: creator.latestAt,
+          kind: null,
+        });
+      continue;
+    }
     const hosts = creator.hosts;
     if (!hosts.length) {
       addPart({
@@ -396,9 +450,12 @@ export function derivePeople(creators: CreatorFacts[], input: PersonEdits = empt
   const byName = new Map<string, string>();
   const byAccount = new Map<string, string>();
   for (const part of parts.values()) {
-    const name = part.key.slice(2);
-    if (byName.has(name)) union(byName.get(name)!, part.key, false);
-    else byName.set(name, part.key);
+    // Only full names join: two shows whose host is just "Ben" are not the same Ben.
+    const name = normName(part.name);
+    if (fullName(part.name)) {
+      if (byName.has(name)) union(byName.get(name)!, part.key, false);
+      else byName.set(name, part.key);
+    }
     for (const social of part.links) {
       const account = `${social.platform}:${social.handle}`;
       if (byAccount.has(account)) union(byAccount.get(account)!, part.key, false);

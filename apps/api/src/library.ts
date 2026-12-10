@@ -414,7 +414,7 @@ export async function peopleCreators(env: Env, owner: string) {
               d.priority DESC,d.created_at ASC,d.id ASC) AS n
           FROM json_each(?) j CROSS JOIN personal_items p
           JOIN contributions d ON d.content_id=p.content_id AND (d.owner_id IS NULL OR d.owner_id=p.owner_id)
-          WHERE p.id=j.value AND p.owner_id=? AND d.field IN ('description','links','entities')
+          WHERE p.id=j.value AND p.owner_id=? AND d.field IN ('title','description','links','entities')
         ) WHERE n=1`,
         JSON.stringify(sampleIds.slice(start, start + 400)),
         owner
@@ -452,6 +452,7 @@ export async function peopleCreators(env: Env, owner: string) {
             )
           : [];
         return {
+          title: typeof value.title === 'string' ? value.title : null,
           description: typeof value.description === 'string' ? value.description : null,
           links,
           entities,
