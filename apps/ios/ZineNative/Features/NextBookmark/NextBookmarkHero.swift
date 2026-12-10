@@ -22,35 +22,10 @@ struct NextBookmarkHero: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.recordNextOpen) private var recordOpen
 
-    /// Prototype: a YouTube video plays here, in YouTube's embedded player, in place of its
-    /// cover; a Spotify episode or track in Spotify's compact player under the buttons.
-    @State private var playing = false
-    /// The player's error when it can't play here; Open then goes to the service's app.
-    @State private var playerError: Int?
-
-    /// What plays inline, unless it already refused to play here.
-    private var inlinePlayer: NextInlinePlayer? {
-        playerError == nil ? NextInlinePlayer.of(item) : nil
-    }
-
-    /// The YouTube player standing in for the cover, while it plays.
-    private var videoPlayer: NextInlinePlayer? {
-        guard playing, case .youtube? = inlinePlayer else { return nil }
-        return inlinePlayer
-    }
-
-    /// The Spotify player under the buttons, while it plays.
-    private var audioPlayer: NextInlinePlayer? {
-        guard playing, case .spotify? = inlinePlayer else { return nil }
-        return inlinePlayer
-    }
-
     var body: some View {
-        let artwork = videoPlayer == nil ? NextBookmarkView.artworkURL(of: item) : nil
+        let artwork = NextBookmarkView.artworkURL(of: item)
         VStack(alignment: .center, spacing: 0) {
-            if let videoPlayer {
-                videoPlayerView(videoPlayer)
-            } else if let artwork {
+            if let artwork {
                 let size = metrics.artworkSize(kind: page.kind)
                 let foot = NextBookmarkBleedArtwork.foot(for: size)
                 // Laid out at the hero's width; it runs on past the page's sides into the space
@@ -68,22 +43,6 @@ struct NextBookmarkHero: View {
                 titleBlock
                     .padding(.bottom, 22)
                 actions
-                if let audioPlayer {
-                    embedded(audioPlayer)
-                        .frame(height: NextSpotifyEmbed.height)
-                        .clipShape(.rect(cornerRadius: 12))
-                        .frame(maxWidth: 560)
-                        .padding(.top, 20)
-                        .transition(.opacity)
-                }
-                if let playerError, let failed = NextInlinePlayer.of(item) {
-                    Text(failed.message(forError: playerError))
-                        .font(.system(size: 13))
-                        .foregroundStyle(palette.muted)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 12)
-                }
                 if let failure = store.failure {
                     NextBookmarkAlert(text: failure, palette: palette)
                         .padding(.top, 16)
@@ -193,9 +152,7 @@ struct NextBookmarkHero: View {
             Button {
                 guard let url = URL(string: item.content.url) else { return }
                 recordOpen(item)
-                if !playing, inlinePlayer != nil {
-                    withAnimation(.easeInOut(duration: 0.25)) { playing = true }
-                } else if page.kind == .article {
+                if page.kind == .article {
                     InAppBrowser.open(url, reader: true)
                 } else {
                     openURL(url)
@@ -203,7 +160,7 @@ struct NextBookmarkHero: View {
             } label: {
                 HStack(spacing: 9) {
                     sourceMark
-                    Text(showsPlay ? "Play" : NextBookmarkPage.openTitle)
+                    Text(NextBookmarkPage.openTitle)
                         .font(.system(size: 16, weight: .semibold))
                         .lineLimit(1)
                 }
@@ -215,7 +172,7 @@ struct NextBookmarkHero: View {
             }
             .buttonStyle(.nextBookmark)
             .layoutPriority(1)
-            .accessibilityLabel(showsPlay ? "Play here" : page.actionLabel)
+            .accessibilityLabel(page.actionLabel)
             .accessibilityIdentifier("next-bookmark-open")
 
             NextBookmarkRoundButton(symbol: "checkmark", pressed: finished, haptic: .heavy, palette: palette) {
@@ -226,40 +183,6 @@ struct NextBookmarkHero: View {
             .accessibilityIdentifier("next-bookmark-finished")
         }
         .frame(maxWidth: .infinity)
-    }
-
-    /// Before the video starts, the pill plays it here; once it is playing, it opens YouTube.
-    private var showsPlay: Bool { !playing && inlinePlayer != nil }
-
-    // MARK: Player (prototype)
-
-    /// YouTube's player at 16:9, under the status and navigation bars: edge to edge in one column,
-    /// inset with rounded corners in the opened Duo's hero column.
-    private func videoPlayerView(_ player: NextInlinePlayer) -> some View {
-        let inset = metrics.twoColumns
-        return VStack(spacing: 0) {
-            Color.clear.frame(height: topInset)
-            embedded(player)
-                .aspectRatio(16 / 9, contentMode: .fit)
-                .clipShape(.rect(cornerRadius: inset ? 12 : 0))
-                .padding(.leading, inset ? metrics.leading : 0)
-                .padding(.trailing, inset ? metrics.columnGap / 2 : 0)
-        }
-        .frame(width: metrics.heroWidth)
-        .padding(.bottom, 20)
-        .transition(.opacity)
-    }
-
-    /// The service's player; when it refuses, the page goes back to the cover and Open.
-    private func embedded(_ player: NextInlinePlayer) -> some View {
-        NextEmbeddedPlayerView(player: player, start: NextInlinePlayer.startSeconds(for: item)) { event in
-            if case let .failed(code) = event {
-                withAnimation(.easeInOut(duration: 0.25)) {
-                    playerError = code
-                    playing = false
-                }
-            }
-        }
     }
 
     /// The platform's mark before "Open", drawn in the pill's ink (as the Library page draws the
