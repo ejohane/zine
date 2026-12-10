@@ -317,10 +317,11 @@ app.get('/v1/items', async (c) => {
     url: q.url,
   });
   const limit = z.coerce.number().int().min(1).max(100).default(50).parse(q.limit);
+  const order = z.enum(['newest', 'oldest']).default('newest').parse(q.order);
   return c.json(
     await clientImages(
       c,
-      await listItems(c.env, c.get('principal').userId, filters, limit, q.cursor)
+      await listItems(c.env, c.get('principal').userId, filters, limit, q.cursor, order)
     )
   );
 });

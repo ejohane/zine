@@ -59,9 +59,12 @@ struct NextAPIClient: Sendable {
         try await fetch("/v1/home")
     }
 
-    /// Open saves (not archived, not finished), newest first as the API orders them.
-    func openSaves(filter: NextContentFilter = .all, cursor: String? = nil) async throws -> NextItemPage {
-        try await openSavesResponse(filter: filter, cursor: cursor).value
+    /// Open saves (not archived, not finished), newest first as the API orders them; with
+    /// `options`, a format page's own sort and the finished and archived saves it shows.
+    func openSaves(
+        filter: NextContentFilter = .all, options: NextHomeListOptions = .standard, cursor: String? = nil
+    ) async throws -> NextItemPage {
+        try await openSavesResponse(filter: filter, options: options, cursor: cursor).value
     }
 
     /// The inbox's first page.
@@ -70,18 +73,9 @@ struct NextAPIClient: Sendable {
     }
 
     func openSavesResponse(
-        filter: NextContentFilter = .all, cursor: String? = nil
+        filter: NextContentFilter = .all, options: NextHomeListOptions = .standard, cursor: String? = nil
     ) async throws -> NextResponse<NextItemPage> {
-        var query = [
-            URLQueryItem(name: "limit", value: String(Self.pageSize)),
-            URLQueryItem(name: "archived", value: "false"),
-            URLQueryItem(name: "completed", value: "false"),
-        ]
-        if !filter.types.isEmpty {
-            query.append(URLQueryItem(name: "type", value: filter.types.joined(separator: ",")))
-        }
-        if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
-        return try await fetch("/v1/items", query: query)
+        try await fetch("/v1/items", query: options.queryItems(types: filter.types, limit: Self.pageSize, cursor: cursor))
     }
 
     /// The first page of what waits in the inbox, with its bytes.

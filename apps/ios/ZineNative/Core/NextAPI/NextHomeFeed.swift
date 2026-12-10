@@ -220,12 +220,13 @@ enum NextHomeFeed {
     /// page does not move down when the cards arrive.
     static func page(
         home: NextHome?, saves: [NextItem], inbox: [NextCardItem], filter: NextContentFilter,
-        reservesInbox: Bool = false
+        reservesInbox: Bool = false, options: NextHomeListOptions = .standard
     ) -> [NextHomeElement] {
         let reservesInbox = reservesInbox && filter == .all && inbox.count < railMinimum
         guard filter == .all, let home, home.sections.contains(where: { $0.kind == "collection" }) else {
             return feedPage(home: filter == .all ? home : nil, saves: saves,
-                            inbox: filter == .all ? inbox : [], filter: filter, reservesInbox: reservesInbox)
+                            inbox: filter == .all ? inbox : [], filter: filter, reservesInbox: reservesInbox,
+                            options: options)
         }
         var used = Set<String>()
         var ids = Set<String>()
@@ -302,9 +303,9 @@ enum NextHomeFeed {
     /// and the missed rail after the third (or the last, when there are fewer).
     private static func feedPage(
         home: NextHome?, saves: [NextItem], inbox: [NextCardItem], filter: NextContentFilter,
-        reservesInbox: Bool
+        reservesInbox: Bool, options: NextHomeListOptions
     ) -> [NextHomeElement] {
-        let spreads = spreads(items(home: home, saves: saves, filter: filter))
+        let spreads = spreads(items(home: home, saves: saves, filter: filter, options: options))
         let missed = missed(home: home)
         let missedAfter = min(2, spreads.count - 1)
         var elements: [NextHomeElement] = []
@@ -341,10 +342,13 @@ enum NextHomeFeed {
 
     /// What Home shows, in order. Under "All", up to four things you have started lead (those with
     /// a picture first), then the open saves as the API ordered them. A format filter shows only
-    /// the saves, which the API has already narrowed.
-    static func items(home: NextHome?, saves: [NextItem], filter: NextContentFilter) -> [NextCardItem] {
+    /// the saves, which the API has already narrowed and ordered: open ones, or with `options`
+    /// finished or archived ones too.
+    static func items(
+        home: NextHome?, saves: [NextItem], filter: NextContentFilter, options: NextHomeListOptions = .standard
+    ) -> [NextCardItem] {
+        guard filter == .all else { return saves.filter(options.keeps).compactMap { NextCardItem($0.asHomeCard) } }
         let open = saves.filter(\.isOpenSave).compactMap { NextCardItem($0.asHomeCard) }
-        guard filter == .all else { return open }
         let resume = (home?.sections.first { $0.kind == "resume" }?.cards ?? [])
             .compactMap(NextCardItem.init).prefix(4)
         let opening = resume.filter(\.hasPicture) + resume.filter { !$0.hasPicture }
@@ -418,6 +422,15 @@ enum NextCardFormat {
         guard let done = item.progress, done > 0, done < 1 else { return nil }
         guard let minutes = item.durationMinutes, minutes > 0 else { return "In progress" }
         return "\(duration(minutes * (1 - done))) left"
+    }
+
+    /// "Finished" or "Archived" for a save that is no longer open, shown on Home's format pages
+    /// when their filter button lets those in; nil for an open one.
+    static func state(_ item: NextCardItem) -> String? {
+        guard let card = item.seed?.card else { return nil }
+        if card.progress.completedAt != nil { return "Finished" }
+        if card.archived == true { return "Archived" }
+        return nil
     }
 
     /// The rest of the footer after `left`: length, then when it was saved.

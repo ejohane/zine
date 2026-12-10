@@ -72,9 +72,14 @@ struct NextHomeView: View {
             // no fold there): Settings moves into it, under the status items.
             let sideStrip = proxy.safeAreaInsets.trailing >= NextHomeLayout.tabHeight
             let home = proxy.frame(in: .global)
-            let stripSettings = !sideStrip ? nil : NextHomeLayout.stripSettingsCenter(
-                home: home, trailingInset: proxy.safeAreaInsets.trailing,
-                tabBar: Self.fixtureTabBar(proxy) ?? tabBarFrame)
+            let tabBar = Self.fixtureTabBar(proxy) ?? tabBarFrame
+            // Settings, and under it the format pages' filter button when both fit above the tab
+            // bar; otherwise the filter button stays in the filter row.
+            let stripPair = !sideStrip ? nil : NextHomeLayout.stripButtonCenters(
+                home: home, trailingInset: proxy.safeAreaInsets.trailing, tabBar: tabBar, count: 2)
+            let stripSettings = stripPair?.first ?? (!sideStrip ? nil : NextHomeLayout.stripSettingsCenter(
+                home: home, trailingInset: proxy.safeAreaInsets.trailing, tabBar: tabBar))
+            let stripFilter = stripPair?.last
             NextHomePagerView(
                 pager: pager, stores: stores.byFilter, layout: layout,
                 // Pages are as wide as the safe area: with a bar at the side (the opened Duo's
@@ -91,14 +96,19 @@ struct NextHomeView: View {
             // and scroll under them, softened at the top by `NextHomeTopFade`.
             .modifier(NextHomeTopBar {
                 NextHomeFilterRow(
-                    pager: pager, layout: layout, motion: motion,
-                    openSettings: stripSettings == nil ? openSettings : nil, select: show)
+                    pager: pager, stores: stores.byFilter, layout: layout, motion: motion,
+                    openSettings: stripSettings == nil ? openSettings : nil,
+                    showsListOptions: stripFilter == nil, select: show)
                     .padding(.top, NextHomeLayout.tabsTop(safeAreaTop: proxy.safeAreaInsets.top))
                     .background { NextHomeTopFade() }
             })
             .overlay {
                 if let openSettings, let stripSettings {
                     NextHomeStripSettings(center: stripSettings, action: openSettings)
+                }
+                if let stripFilter {
+                    NextHomeStripListOptions(
+                        center: stripFilter, pager: pager, stores: stores.byFilter, motion: motion)
                 }
             }
             .background {
@@ -261,13 +271,20 @@ final class NextHomeSelectionHaptic {
 /// reads the selection.
 private struct NextHomeFilterRow: View {
     let pager: NextHomePager
+    let stores: [NextContentFilter: NextHomeStore]
     let layout: NextHomeLayout
     let motion: Animation?
     let openSettings: (() -> Void)?
+    /// Whether the format pages' filter button sits in this row (before Settings), rather than
+    /// under Settings in a Duo's side strip.
+    let showsListOptions: Bool
     let select: (NextContentFilter) -> Void
 
     var body: some View {
-        let settingsWidth = openSettings == nil ? 0 : NextHomeLayout.tabHeight + layout.margin
+        let listOptions = showsListOptions ? NextHomeListOptionsMenu.store(for: pager.selected, in: stores) : nil
+        let trailing = (openSettings == nil ? 0 : 1) + (listOptions == nil ? 0 : 1)
+        let settingsWidth = trailing == 0 ? 0
+            : CGFloat(trailing) * NextHomeLayout.tabHeight + CGFloat(trailing - 1) * layout.tabGap + layout.margin
         HStack(spacing: 0) {
             ScrollViewReader { reader in
                 ScrollView(.horizontal) {
@@ -279,7 +296,7 @@ private struct NextHomeFilterRow: View {
                         }
                     }
                     .padding(.leading, layout.margin)
-                    .padding(.trailing, openSettings == nil ? layout.margin : layout.tabGap)
+                    .padding(.trailing, trailing == 0 ? layout.margin : layout.tabGap)
                     .frame(minWidth: max(0, layout.pageWidth - settingsWidth))
                 }
                 // Clipped at its sides only (a pill scrolled past must not show beside Settings),
@@ -302,12 +319,18 @@ private struct NextHomeFilterRow: View {
                     withAnimation(motion) { reader.scrollTo(pager.selected, anchor: .center) }
                 }
             }
+            if let listOptions {
+                NextHomeListOptionsMenu(store: listOptions)
+                    .padding(.trailing, openSettings == nil ? layout.margin : layout.tabGap)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
             if let openSettings {
                 NextHomeSettingsButton(action: openSettings)
                     .padding(.trailing, layout.margin)
             }
         }
         .frame(height: NextHomeLayout.tabHeight)
+        .animation(motion, value: listOptions == nil)
     }
 
     private func pill(_ filter: NextContentFilter) -> some View {
@@ -340,6 +363,87 @@ private struct NextHomeStripSettings: View {
                 .position(x: center.x - origin.x, y: center.y - origin.y)
         }
         .ignoresSafeArea()
+    }
+}
+
+/// The filter button of a format page (Videos, Podcasts, Articles, Posts): sort newest or oldest
+/// first, and show finished and archived saves too (Erik, 10 Dec 2026). Under Settings in a Duo's
+/// side strip, otherwise just before Settings at the end of the filter row. Not on "All", whose
+/// page is the edition. Drawn as Settings is, and filled with ink while the page is not listed
+/// the standard way, so a narrowed page never passes for the usual one.
+private struct NextHomeListOptionsMenu: View {
+    let store: NextHomeStore
+
+    /// The selected page's store, when that page has the button.
+    static func store(
+        for filter: NextContentFilter, in stores: [NextContentFilter: NextHomeStore]
+    ) -> NextHomeStore? {
+        filter == .all ? nil : stores[filter]
+    }
+
+    var body: some View {
+        let options = store.options
+        Menu {
+            Picker("Sort", selection: binding(\.sort)) {
+                ForEach(NextHomeListOptions.Sort.allCases, id: \.self) { sort in
+                    Text(sort.title).tag(sort)
+                }
+            }
+            .pickerStyle(.inline)
+            Section("Also show") {
+                Toggle(isOn: binding(\.showsFinished)) { Label("Finished", systemImage: "checkmark.circle") }
+                Toggle(isOn: binding(\.showsArchived)) { Label("Archived", systemImage: "archivebox") }
+            }
+            if !options.isStandard {
+                Section {
+                    Button("Reset", systemImage: "arrow.counterclockwise") { store.setOptions(.standard) }
+                }
+            }
+        } label: {
+            Image(systemName: "line.3.horizontal.decrease")
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(options.isStandard ? Ember.ink : Ember.accent)
+                .frame(width: NextHomeLayout.tabHeight, height: NextHomeLayout.tabHeight)
+                .contentShape(.circle)
+                .modifier(NextHomeGlass(shape: .circle, selected: !options.isStandard))
+        }
+        .menuIndicator(.hidden)
+        .accessibilityLabel("Filter and sort")
+        .accessibilityValue(options.summary)
+        .accessibilityIdentifier("home-list-options-button")
+    }
+
+    private func binding<Value>(_ key: WritableKeyPath<NextHomeListOptions, Value>) -> Binding<Value> {
+        Binding(
+            get: { store.options[keyPath: key] },
+            set: { value in
+                var options = store.options
+                options[keyPath: key] = value
+                store.setOptions(options)
+            })
+    }
+}
+
+/// The filter button on a Duo: in the side strip under Settings, for the selected format page.
+/// Reads the selection itself, so Home's body never does.
+private struct NextHomeStripListOptions: View {
+    let center: CGPoint
+    let pager: NextHomePager
+    let stores: [NextContentFilter: NextHomeStore]
+    let motion: Animation?
+
+    var body: some View {
+        let store = NextHomeListOptionsMenu.store(for: pager.selected, in: stores)
+        GeometryReader { proxy in
+            let origin = proxy.frame(in: .global).origin
+            if let store {
+                NextHomeListOptionsMenu(store: store)
+                    .position(x: center.x - origin.x, y: center.y - origin.y)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+        }
+        .ignoresSafeArea()
+        .animation(motion, value: store == nil)
     }
 }
 
@@ -708,7 +812,7 @@ private struct NextHomePage: View, Equatable {
             // Laid out by the store when its data changed; reading it costs nothing.
             let elements = store.elements
             if elements.isEmpty {
-                notice(store.filter == .all ? "Nothing saved yet." : "Nothing saved here yet.")
+                notice(store.filter == .all ? "Nothing saved yet." : store.options.emptyMessage)
             } else {
                 feed(elements, layout: layout)
             }

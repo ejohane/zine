@@ -1723,6 +1723,12 @@ browse.query = [
   { name: 'archived', schema: { type: 'boolean' } },
   { name: 'completed', schema: { type: 'boolean' } },
   { name: 'tagMatch', schema: { type: 'string', enum: ['any', 'all'], default: 'any' } },
+  {
+    name: 'order',
+    schema: { type: 'string', enum: ['newest', 'oldest'], default: 'newest' },
+    description:
+      'By when the item was saved (received, for the inbox): newest first, or oldest first. A cursor belongs to its order.',
+  },
   ...['savedAfter', 'savedBefore'].map((name) => ({
     name,
     schema: { type: 'string', format: 'date-time' },
