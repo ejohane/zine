@@ -8,6 +8,13 @@ import { importSettingsSchema } from './imports';
 import { saveSchema, patchItemSchema, progressSchema } from './items';
 import { savePreviewSchema } from './save-preview';
 import { homeDraftInputSchema, homePublishSchema } from './home';
+import {
+  inviteClaimSchema,
+  zineCreateSchema,
+  zinePublishSchema,
+  zineSectionSchema,
+  zineUpdateSchema,
+} from './zines';
 import { searchSchema } from './query';
 import {
   contextSchema,
@@ -34,6 +41,19 @@ const importSchema = z.object({
 
 type Json = Record<string, unknown>;
 const nullableString = z.string().nullable();
+const zineSummary = z.object({
+  id: z.string(),
+  title: z.string(),
+  intro: z.string().nullable(),
+  itemCount: z.number().int(),
+  sectionCount: z.number().int(),
+  coverItemIds: z.array(z.string()),
+  published: z
+    .object({ publishedAt: z.string(), slug: z.string().nullable(), url: z.string().nullable() })
+    .nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
 const context = z.object({
   id: z.string(),
   text: z.string(),
@@ -301,6 +321,59 @@ const schemaSources: Record<string, z.ZodType> = {
     ),
   }),
   HomePublishInput: homePublishSchema,
+  ZineCreate: zineCreateSchema,
+  ZineUpdate: zineUpdateSchema,
+  ZinePublishInput: zinePublishSchema,
+  ZineSummary: zineSummary,
+  ZineList: z.object({ zines: z.array(zineSummary) }),
+  Zine: zineSummary.extend({
+    sections: z.array(
+      zineSectionSchema.extend({
+        items: z.array(z.object({ itemId: z.string(), note: nullableString })),
+      })
+    ),
+    // Each item that still exists, as a Home card (see Home).
+    cards: z.record(z.string(), z.looseObject({ id: z.string() })),
+  }),
+  SharedZine: z.union([
+    z.object({
+      kind: z.enum(['public', 'invite']),
+      slug: z.string(),
+      url: z.string(),
+      title: z.string(),
+      intro: nullableString,
+      author: z.object({ name: nullableString }),
+      publishedAt: z.string(),
+      sections: z.array(
+        z.object({
+          id: z.string(),
+          title: z.string(),
+          layout: z.enum(['lead', 'rail']),
+          // Home cards without personal state, each with the author's note.
+          cards: z.array(z.looseObject({ id: z.string(), note: nullableString })),
+        })
+      ),
+    }),
+    // A personal link before it is opened signed in.
+    z.object({
+      kind: z.literal('invite'),
+      title: z.string(),
+      author: z.object({ name: nullableString }),
+      spent: z.boolean(),
+    }),
+  ]),
+  ZineInvite: z.object({ code: z.string(), url: z.string(), createdAt: z.string() }),
+  ZineLinkOpen: inviteClaimSchema,
+  Circle: z.object({
+    members: z.array(
+      z.object({
+        memberId: z.string(),
+        name: nullableString,
+        zineId: nullableString,
+        joinedAt: z.string(),
+      })
+    ),
+  }),
   HomePublished: z.object({ editionId: z.string(), generatedAt: z.string() }),
   Home: z.object({
     editionId: nullableString,
@@ -772,6 +845,71 @@ op(
   'Atomically replace the current personal Home edition',
   'HomePublishInput',
   'HomePublished'
+);
+op('get', `${p}/zines`, "The owner's zines, most recently changed first", undefined, 'ZineList');
+op('post', `${p}/zines`, 'Start a zine (a draft)', 'ZineCreate', 'Zine', 201);
+op('get', `${p}/zines/{zineId}`, 'A zine draft with its sections and cards', undefined, 'Zine');
+op(
+  'patch',
+  `${p}/zines/{zineId}`,
+  "Change a draft's title, intro or sections (sections are replaced whole)",
+  'ZineUpdate',
+  'Zine'
+);
+op('delete', `${p}/zines/{zineId}`, 'Delete a zine and its link', undefined, undefined, 204);
+op(
+  'post',
+  `${p}/zines/{zineId}/publish`,
+  'Freeze the draft as it is now behind a link; publishing again keeps the link',
+  'ZinePublishInput',
+  'ZineSummary'
+);
+op(
+  'post',
+  `${p}/zines/{zineId}/unpublish`,
+  'Stop every link working: the public one and each personal one',
+  undefined,
+  'ZineSummary'
+);
+op(
+  'post',
+  `${p}/zines/{zineId}/public-link`,
+  'Make the reusable public link of a published zine (opening it connects nobody)',
+  undefined,
+  'ZineSummary'
+);
+op(
+  'delete',
+  `${p}/zines/{zineId}/public-link`,
+  'Stop the public link working; personal links keep working',
+  undefined,
+  'ZineSummary'
+);
+op(
+  'post',
+  `${p}/zines/{zineId}/invites`,
+  'A one-time personal link for one person: the first other person to open it signed in joins your circle and spends it',
+  undefined,
+  'ZineInvite',
+  201
+);
+op(
+  'post',
+  `${p}/zine-links/{code}/open`,
+  "Open a zine link signed in. A personal link is spent by its first reader, who joins its owner's circle; anyone else then gets 410 invite_spent with who it is from",
+  'ZineLinkOpen',
+  'SharedZine'
+);
+op('get', `${p}/circle`, 'The people in your circle', undefined, 'Circle');
+Object.assign(
+  op(
+    'get',
+    `${p}/shared/zines/{slug}`,
+    'A zine link, for anyone holding it. A public link gives the published copy (no owner id or personal state; cards whose items were deleted are left out); a personal link gives only its title, author and whether it is spent',
+    undefined,
+    'SharedZine'
+  ),
+  { public: true } satisfies Partial<Operation>
 );
 op(
   'post',

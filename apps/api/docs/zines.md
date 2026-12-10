@@ -1,0 +1,41 @@
+# Zines
+
+A zine is an edition its owner builds by hand, publishes and shares by link. It is laid out like
+Home: sections, each either a lead card with rows beside it (`lead`) or a rail of tiles (`rail`),
+with an optional note from the owner on any item. Design: Erik's thread "Design publishing and
+sharing zines" (Dec 2026), mockups round 4.
+
+## Lifecycle
+
+1. `POST /v1/zines` with a title starts a draft.
+2. `PATCH /v1/zines/{id}` changes the title, intro or sections. Sections are replaced whole; every
+   item must be one of the owner's items that still exists (any state: saved, archived, finished,
+   inbox), each once. At most 12 sections, 20 items a section, 120 in all.
+3. `POST /v1/zines/{id}/publish` freezes the draft as it is now: each item becomes a Home card
+   without the owner's state (no saved date, progress, status) plus the note. Publishing again
+   replaces what every link shows and keeps the links. Editing the draft never changes the
+   published copy on its own.
+4. Sharing is by link, `https://myzine.app/z/{code}`, of two kinds (Erik, 10 Dec 2026):
+   - **Personal** (`POST /v1/zines/{id}/invites`): one link per person. The first person other
+     than the owner to open it signed in (`POST /v1/zine-links/{code}/open`) spends it, and the
+     two join each other's circle (`circle_members`, read with `GET /v1/circle`). They can open
+     it again; anyone else gets 410 `invite_spent` with the title and who it is from, so the app
+     can say "Ask Erik for your own link".
+   - **Public** (`publish` with `public: true`, or `POST /v1/zines/{id}/public-link`): reusable,
+     connects nobody. `DELETE .../public-link` ends it; personal links keep working.
+5. `GET /v1/shared/zines/{code}` reads a link without signing in: a public link gives the copy; a
+   personal link only its title, author and whether it is spent. Cards whose items were deleted
+   since are left out; images go through the public image proxy.
+6. `POST /v1/zines/{id}/unpublish` ends every link, public and personal.
+
+## Privacy
+
+The published copy holds no owner id. Item ids appear (as on any card) so images can load through
+the existing public image proxy; ids are unguessable and reveal nothing else. Zines are part of
+the owner export (`/v1/export/zines`, `zineInvites`, `circle`) and are erased with the account;
+erasing a reader removes them from circles and leaves links they spent spent.
+
+## Not yet
+
+The People tab (designed separately); agent drafting ("Draft one for me");
+a web reading page (the link opens the app; without the app it shows a small page).

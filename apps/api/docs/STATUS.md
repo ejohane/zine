@@ -3,6 +3,17 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Zines: publish and share an edition (2026-12-10)
+
+- Migration `0033_zines.sql` (`zines`). Routes in `src/zines.ts`: `GET/POST /v1/zines`,
+  `GET/PATCH/DELETE /v1/zines/{id}`, `POST /v1/zines/{id}/publish` and `/unpublish`, and the
+  public `GET /v1/shared/zines/{code}`. Links are personal (one-time, `POST .../invites`, opening
+  one with `POST /v1/zine-links/{code}/open` joins the two circles, `GET /v1/circle`) or public
+  (reusable). Migration also adds `zine_invites` and `circle_members`. Rules: [zines.md](zines.md).
+- `itemCards` in `src/home.ts` builds Home cards for any of an owner's live items.
+- Tests: `test/zines.test.ts` (draft, owner checks, frozen copy, deleted items, unpublish), OpenAPI
+  coverage.
+
 ## Library imports from Spotify, YouTube and X (2026-12-06, not yet released)
 
 - Branch `claude/project-thread-qrveo9`. Nothing was deployed. Migration `0032_library_imports.sql`

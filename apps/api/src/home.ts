@@ -415,6 +415,26 @@ async function homeRows(env: Env, owner: string, ids: readonly string[]) {
   return new Map(rows.map((row) => [row.id, row]));
 }
 
+/**
+ * Cards for any of the owner's items that still exist, in any state, keyed by id. Zines use it:
+ * unlike Home, a zine may hold archived, finished or inbox items.
+ */
+export async function itemCards(env: Env, owner: string, ids: readonly string[]) {
+  if (!ids.length) return new Map<string, HomeCard>();
+  const rows = await all<HomeRow>(
+    env.DB,
+    `
+    SELECT p.id,p.status,p.archived,p.saved_at,p.content_id,p.content_type,c.canonical_url,c.platform,c.kind,
+      pr.position,pr.unit,pr.completed_at,pr.updated_at AS progress_updated_at
+    FROM json_each(?) j CROSS JOIN personal_items p JOIN content_items c ON c.id=p.content_id
+    LEFT JOIN progress pr ON pr.item_id=p.id
+    WHERE p.id=j.value AND p.owner_id=? AND p.status!='deleted'`,
+    JSON.stringify([...new Set(ids)]),
+    owner
+  );
+  return homeCards(env, owner, rows);
+}
+
 const CARD_FIELDS = ['article', 'thread'];
 /** Large fields a card never reads; their inline values are not fetched. */
 const UNUSED_LARGE_FIELDS = ['transcript', 'raw', 'members', 'structuredData'];
