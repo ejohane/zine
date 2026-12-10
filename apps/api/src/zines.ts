@@ -60,6 +60,7 @@ export const zineUpdateSchema = z
   .refine((value) => Object.keys(value).length > 0, 'At least one change is required');
 export const zinePublishSchema = z
   .object({
+    /** Left out, the name on the earlier published copy stays; null clears it. */
     authorName: z.string().trim().min(1).max(80).nullable().optional(),
     /** Also make (or keep) the reusable public link. */
     public: z.boolean().optional(),
@@ -297,10 +298,23 @@ zineRoutes.post('/zines/:zineId/publish', async (c) => {
     throw new ApiError(422, 'zine_empty', 'Add something to the zine before publishing it');
   const timestamp = now();
   const link = row.published_slug ?? (input.public ? slug() : null);
+  // Left out, the name on the earlier published copy stays, so an agent republishing keeps it.
+  let authorName = input.authorName;
+  if (authorName === undefined && row.published_at) {
+    const previous = await stmt(
+      c.env.DB,
+      'SELECT published_json FROM zines WHERE id=? AND owner_id=?',
+      zineId,
+      owner
+    ).first<{ published_json: string | null }>();
+    authorName = previous?.published_json
+      ? ((JSON.parse(previous.published_json) as Copy).author.name ?? null)
+      : null;
+  }
   const copy = {
     title: row.title,
     intro: row.intro,
-    author: { name: input.authorName ?? null },
+    author: { name: authorName ?? null },
     publishedAt: timestamp,
     sections: shown,
   };

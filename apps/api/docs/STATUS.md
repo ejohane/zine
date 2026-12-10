@@ -67,6 +67,17 @@ for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run d
   (`creators`, `library`). Tests in `test/creators-library.test.ts`.
 - Not verified: a deployed Worker; timing on a full library copy (`local:dev`).
 
+## Zine editorials from any agent (2026-12-10)
+
+- New MCP tools `zine_list_zines` (returns the guidance in `src/zine-guidance.ts`),
+  `zine_create_zine`, `zine_update_zine`, `zine_get_zine` and `zine_publish_zine`, and the
+  `zine_editorial` prompt. Reads come back compact with editorial warnings (`src/zine-mcp.ts`).
+  Publishing an already published zine needs `republish: true`. No dedicated link tools: sharing
+  stays in the app (see `docs/zines.md`).
+- `POST /v1/zines/{id}/publish` without `authorName` now keeps the name on the earlier published
+  copy instead of clearing it. No migration.
+- Covered by `test/mcp.test.ts`. Not verified: a real agent run against production.
+
 ## Daily Home editions from any agent (2026-12-07)
 
 - New `GET /v1/home/candidates` (`library:read`): compact open saves from a window (default 120

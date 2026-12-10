@@ -296,6 +296,11 @@ the `daily_home_edition` prompt. The editorial guidance they follow, written
 for any library size, lives in `src/home-guidance.ts`; see
 [home-editions.md](home-editions.md).
 
+Agents build and publish zines with `zine_list_zines` (which returns the zine
+guidance), `zine_create_zine`, `zine_update_zine`, `zine_get_zine` and
+`zine_publish_zine` (republishing needs `republish: true`), and the
+`zine_editorial` prompt. They make no share links; see [zines.md](zines.md).
+
 From `apps/api`, the `scripts/home-preview.ts` command supports three modes:
 
 - `candidates` checks recent saves and hybrid search and prints only counts.
