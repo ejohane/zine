@@ -27,6 +27,11 @@ struct NextLibraryView: View {
     @State private var showsNewCollection = false
     @State private var newCollectionName = ""
     @State private var newCollectionFailed = false
+    @State private var zines: [NextZineSummary] = []
+    @State private var showsNewZine = false
+    @State private var newZineName = ""
+    @State private var newZineFailed = false
+    @State private var openZine: NextZineRoute?
     @Environment(\.scenePhase) private var scenePhase
 #if DEBUG
     /// `-next-library-scroll <points>`: where the page scrolls to once loaded, for screenshots.
@@ -55,8 +60,10 @@ struct NextLibraryView: View {
                 NextLibraryPageContent(
                     store: store, grid: grid, filter: filter, client: client, cache: cache,
                     showsActions: strip == nil,
+                    zines: zines,
                     open: { openShelf = $0 }, select: select,
-                    search: { showsSearch = true }, newCollection: askForCollection)
+                    search: { showsSearch = true }, newCollection: askForCollection,
+                    newZine: askForZine, zinesChanged: { Task { await loadZines() } })
                     .padding(.top, proxy.safeAreaInsets.top >= NextHomeLayout.statusBarMin ? 8 : 24)
                     .padding(.bottom, 32)
             }
@@ -73,7 +80,8 @@ struct NextLibraryView: View {
             .overlay {
                 if let strip {
                     NextLibraryStripButtons(
-                        centers: strip, search: { showsSearch = true }, newCollection: askForCollection)
+                        centers: strip, search: { showsSearch = true }, newCollection: askForCollection,
+                        newZine: askForZine)
                 }
             }
             .background {
@@ -96,6 +104,24 @@ struct NextLibraryView: View {
         .alert("Couldn't create the collection", isPresented: $newCollectionFailed) {
             Button("OK", role: .cancel) {}
         }
+        .alert("New zine", isPresented: $showsNewZine) {
+            TextField("Name", text: $newZineName)
+            Button("Cancel", role: .cancel) {}
+            Button("Create") { createZine() }
+                .disabled(newZineName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        } message: {
+            Text("Pick saves to lay out like Home, then text it to someone.")
+        }
+        .alert("Couldn't create the zine", isPresented: $newZineFailed) {
+            Button("OK", role: .cancel) {}
+        }
+        .navigationDestination(item: $openZine) { route in
+            NextZineEditorView(id: route.id, title: route.title, client: client, cache: cache) {
+                Task { await loadZines() }
+            }
+            .zineTabStackPage()
+        }
+        .task { await loadZines() }
         .onAppear {
             haptic.prepare()
             stores.observeChanges()
@@ -121,6 +147,33 @@ struct NextLibraryView: View {
         guard next != filter else { return }
         haptic.play()
         filter = next
+    }
+
+    private func askForZine() {
+        newZineName = ""
+        showsNewZine = true
+    }
+
+    private func loadZines() async {
+        if let list = try? await client.zines() { zines = list.zines }
+    }
+
+    /// Creates the draft and opens it in the editor.
+    private func createZine() {
+        let name = newZineName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        let client = client
+        Task {
+            do {
+                let zine = try await client.createZine(title: name)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                await loadZines()
+                openZine = NextZineRoute(id: zine.id, title: zine.title)
+            } catch {
+                UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                newZineFailed = true
+            }
+        }
     }
 
     private func askForCollection() {
@@ -218,10 +271,13 @@ private struct NextLibraryPageContent: View {
     let cache: NextItemCache?
     /// Search and New collection beside the title (false when they are in a Duo's side strip).
     let showsActions: Bool
+    let zines: [NextZineSummary]
     let open: (NextLibraryShelf) -> Void
     let select: (NextContentFilter) -> Void
     let search: () -> Void
     let newCollection: () -> Void
+    let newZine: () -> Void
+    let zinesChanged: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -230,7 +286,11 @@ private struct NextLibraryPageContent: View {
             if let failure {
                 failureNote(failure).padding(.top, 24)
             }
-            recent.padding(.top, 34)
+            NextZineShelf(
+                zines: zines, columns: artColumns, side: grid.artWidth, client: client, cache: cache,
+                newZine: newZine, changed: zinesChanged)
+                .padding(.top, 34)
+            recent.padding(.top, 36)
             collections.padding(.top, 36)
         }
         .padding(.horizontal, grid.margin)
@@ -252,8 +312,7 @@ private struct NextLibraryPageContent: View {
             if showsActions {
                 NextLibraryCircleButton(symbol: "magnifyingglass", label: "Search your library", action: search)
                     .accessibilityIdentifier("library-search-button")
-                NextLibraryCircleButton(symbol: "plus", label: "New collection", action: newCollection)
-                    .accessibilityIdentifier("library-new-collection")
+                NextLibraryNewMenu(newZine: newZine, newCollection: newCollection)
             }
         }
         .frame(minHeight: NextHomeLayout.tabHeight)
@@ -599,6 +658,7 @@ private struct NextLibraryStripButtons: View {
     let centers: [CGPoint]
     let search: () -> Void
     let newCollection: () -> Void
+    let newZine: () -> Void
 
     var body: some View {
         GeometryReader { proxy in
@@ -607,11 +667,41 @@ private struct NextLibraryStripButtons: View {
                 NextLibraryCircleButton(symbol: "magnifyingglass", label: "Search your library", action: search)
                     .accessibilityIdentifier("library-search-button")
                     .position(x: centers[0].x - origin.x, y: centers[0].y - origin.y)
-                NextLibraryCircleButton(symbol: "plus", label: "New collection", action: newCollection)
-                    .accessibilityIdentifier("library-new-collection")
+                NextLibraryNewMenu(newZine: newZine, newCollection: newCollection)
                     .position(x: centers[1].x - origin.x, y: centers[1].y - origin.y)
             }
         }
         .ignoresSafeArea()
+    }
+}
+
+/// A zine the Library just made, opened in the editor.
+struct NextZineRoute: Hashable {
+    let id: String
+    let title: String
+}
+
+/// The Library's +: a new zine or a new collection.
+private struct NextLibraryNewMenu: View {
+    let newZine: () -> Void
+    let newCollection: () -> Void
+
+    var body: some View {
+        Menu {
+            Button("New zine", systemImage: "newspaper", action: newZine)
+                .accessibilityIdentifier("library-new-zine")
+            Button("New collection", systemImage: "rectangle.stack", action: newCollection)
+                .accessibilityIdentifier("library-new-collection")
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Ember.ink)
+                .frame(width: 44, height: 44)
+                .background(Ember.bubble, in: .circle)
+                .frame(width: NextHomeLayout.tabHeight, height: NextHomeLayout.tabHeight)
+                .contentShape(.circle)
+        }
+        .accessibilityLabel("New")
+        .accessibilityIdentifier("library-new")
     }
 }

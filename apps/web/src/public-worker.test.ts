@@ -34,7 +34,7 @@ describe('web host', () => {
           details: [
             {
               appIDs: ['TRA7965NM5.app.zine.native'],
-              components: [{ '/': '/item/*' }],
+              components: [{ '/': '/item/*' }, { '/': '/z/*' }],
             },
           ],
         },
@@ -43,6 +43,16 @@ describe('web host', () => {
       expect(env.ASSETS.fetch).not.toHaveBeenCalled();
     }
   );
+
+  test('answers a zine link opened outside the app without loading the zine', async () => {
+    const env = environment();
+    const response = await worker.fetch(new Request('https://myzine.app/z/abc234xyz9'), env);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/html');
+    expect(await response.text()).toContain('Zine app');
+    expect(env.API!.fetch).not.toHaveBeenCalled();
+    expect(env.ASSETS.fetch).not.toHaveBeenCalled();
+  });
 
   test('serves the authenticated web app shell for bookmark fallback links', async () => {
     const env = environment();
