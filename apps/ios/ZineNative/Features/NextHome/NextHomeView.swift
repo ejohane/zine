@@ -719,31 +719,9 @@ private struct NextHomePage: View, Equatable {
     /// sections and then the rest of the saves; without one, blocks with the rails between them.
     private func feed(_ elements: [NextHomeElement], layout: NextHomeLayout) -> some View {
         LazyVStack(alignment: .leading, spacing: layout.blockGap) {
-            ForEach(elements) { element in
-                switch element {
-                case let .rail(_, title, cards) where cards.isEmpty:
-                    // A rail whose cards are still on their way keeps its place.
-                    railPlaceholder(title, layout: layout)
-                case let .rail(_, title, cards):
-                    rail(title, cards: cards, layout: layout)
-                case let .section(_, title, blocks):
-                    VStack(alignment: .leading, spacing: Self.headingGap) {
-                        heading(title, layout: layout)
-                        VStack(alignment: .leading, spacing: layout.blockGap) {
-                            ForEach(blocks) { placed in
-                                block(placed.spread, layout: layout, index: placed.index)
-                            }
-                        }
-                    }
-                case let .block(placed, heading: title?):
-                    VStack(alignment: .leading, spacing: Self.headingGap) {
-                        heading(title, layout: layout)
-                        block(placed.spread, layout: layout, index: placed.index)
-                    }
-                case let .block(placed, heading: nil):
-                    block(placed.spread, layout: layout, index: placed.index)
-                }
-            }
+            NextHomeElementsView(
+                elements: elements, layout: layout, transition: transition, page: store.filter,
+                open: open.callAsFunction)
             more
         }
         // A fresh copy that differs from the one shown (the cached page refreshed, a finished card
@@ -760,22 +738,6 @@ private struct NextHomePage: View, Equatable {
         }
     }
 
-    /// Between a heading and what it titles.
-    private static let headingGap: CGFloat = 14
-
-    /// A section's or rail's heading. An edition's titles can be long, so it wraps rather than
-    /// cutting off.
-    private func heading(_ title: String, layout: NextHomeLayout) -> some View {
-        Text(title)
-            .font(.system(size: layout.pageWidth <= 520 ? 22 : 26, weight: .bold))
-            .tracking(-0.04 * 26)
-            .foregroundStyle(Ember.ink)
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityAddTraits(.isHeader)
-    }
-
     @ViewBuilder private var more: some View {
         if let error = store.loadMoreError {
             notice(error, action: "Try again") { Task { await store.loadMore() } }
@@ -784,94 +746,6 @@ private struct NextHomePage: View, Equatable {
                 .frame(maxWidth: .infinity, minHeight: 56)
                 .onAppear { Task { await store.loadMore() } }
         }
-    }
-
-    @ViewBuilder private func block(_ spread: NextSpread, layout: NextHomeLayout, index: Int) -> some View {
-        let block = layout.block(index)
-        let hero = NextCardView(
-            item: spread.hero,
-            size: .large(stage: layout.heroStage(block, rowCount: spread.rows.count)),
-            scale: block.heroScale, width: block.heroWidth, transition: transition, page: store.filter,
-            open: open.callAsFunction)
-        if spread.rows.isEmpty {
-            hero
-        } else if block.twoColumns {
-            HStack(alignment: .top, spacing: block.gap) {
-                if block.heroOnRight {
-                    rows(spread.rows, block: block, layout: layout)
-                    hero
-                } else {
-                    hero
-                    rows(spread.rows, block: block, layout: layout)
-                }
-            }
-        } else {
-            VStack(alignment: .leading, spacing: block.gap) {
-                hero
-                rows(spread.rows, block: block, layout: layout)
-            }
-        }
-    }
-
-    /// The short list beside the big card, with a rule between rows.
-    private func rows(_ items: [NextCardItem], block: NextHomeLayout.Block, layout: NextHomeLayout) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                if index > 0 {
-                    Rectangle()
-                        .fill(Ember.line)
-                        .frame(height: 1)
-                        .padding(.bottom, layout.rowTop)
-                }
-                NextCardView(item: item, size: .row, scale: block.rowScale, width: block.rowsWidth,
-                             transition: transition, page: store.filter, open: open.callAsFunction)
-                    .padding(.bottom, index < items.count - 1 ? layout.rowBottom : 0)
-            }
-        }
-        .frame(width: block.rowsWidth, alignment: .topLeading)
-    }
-
-    /// A sideways rail of tiles running off the right edge of the page: what waits in the inbox, or
-    /// old saves you missed.
-    private func rail(_ title: String, cards: [NextCardItem], layout: NextHomeLayout) -> some View {
-        let scale = layout.tileScale
-        let tileHeight = NextTileDesign.railHeight(cards)
-        return VStack(alignment: .leading, spacing: Self.headingGap) {
-            heading(title, layout: layout)
-            ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: 20 * scale) {
-                    ForEach(cards) { item in
-                        NextCardView(item: item, size: .tile, scale: scale,
-                                     width: NextCardDesign.tileWidth * scale, transition: transition,
-                                     page: store.filter, tileHeight: tileHeight, open: open.callAsFunction)
-                    }
-                }
-                .scrollTargetLayout()
-                .padding(.trailing, layout.margin)
-            }
-            .scrollIndicators(.hidden)
-            .scrollTargetBehavior(.viewAligned)
-            .padding(.trailing, -layout.margin)
-        }
-    }
-
-    /// A rail's heading over empty tiles of the rail's height.
-    private func railPlaceholder(_ title: String, layout: NextHomeLayout) -> some View {
-        let scale = layout.tileScale
-        return VStack(alignment: .leading, spacing: Self.headingGap) {
-            heading(title, layout: layout)
-            HStack(alignment: .top, spacing: 20 * scale) {
-                ForEach(0..<3, id: \.self) { _ in
-                    RoundedRectangle(cornerRadius: 12 * scale)
-                        .fill(Ember.bubble)
-                        .frame(width: NextCardDesign.tileWidth * scale, height: NextCardDesign.tileHeight * scale)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .clipped()
-            .padding(.trailing, -layout.margin)
-        }
-        .accessibilityHidden(true)
     }
 
     private func notice(_ message: String, action: String? = nil, perform: @escaping () -> Void = {}) -> some View {

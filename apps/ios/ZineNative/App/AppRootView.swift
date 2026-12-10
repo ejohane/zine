@@ -44,6 +44,7 @@ struct AppRootView: View {
     @Environment(Clerk.self) private var clerk
     @State private var pendingBookmarkLink: BookmarkLinkRequest?
     @State private var pendingWidgetURL: URL?
+    @State private var pendingZineLink: NextZineLinkRequest?
     @State private var showsWidgetAppearance = false
 
     var body: some View {
@@ -55,7 +56,8 @@ struct AppRootView: View {
                     userID: user.id,
                     userCreatedAt: user.createdAt,
                     userEmail: user.primaryEmailAddress?.emailAddress,
-                    pendingWidgetURL: $pendingWidgetURL
+                    pendingWidgetURL: $pendingWidgetURL,
+                    pendingZineLink: $pendingZineLink
                 )
                 .id("\(user.id)-\(user.primaryEmailAddress?.emailAddress ?? "")-\(configuration.apiBaseURL.absoluteString)")
             } else {
@@ -77,14 +79,20 @@ struct AppRootView: View {
             }
         }
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
-            if let url = activity.webpageURL, let bookmarkID = BookmarkLink.bookmarkID(from: url) {
+            if let url = activity.webpageURL, let code = NextZineLink.code(from: url) {
+                showsWidgetAppearance = false
+                pendingZineLink = NextZineLinkRequest(code: code)
+            } else if let url = activity.webpageURL, let bookmarkID = BookmarkLink.bookmarkID(from: url) {
                 showsWidgetAppearance = false
                 pendingWidgetURL = nil
                 pendingBookmarkLink = BookmarkLinkRequest(bookmarkID: bookmarkID)
             }
         }
         .onOpenURL { url in
-            if let bookmarkID = BookmarkLink.bookmarkID(from: url) {
+            if let code = NextZineLink.code(from: url) {
+                showsWidgetAppearance = false
+                pendingZineLink = NextZineLinkRequest(code: code)
+            } else if let bookmarkID = BookmarkLink.bookmarkID(from: url) {
                 showsWidgetAppearance = false
                 pendingWidgetURL = nil
                 pendingBookmarkLink = BookmarkLinkRequest(bookmarkID: bookmarkID)
@@ -130,6 +138,8 @@ struct AuthenticatedAppView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Binding private var pendingWidgetURL: URL?
     @State private var widgetOpenError: String?
+    /// A zine link opened from Messages or Safari, shown over everything.
+    @Binding private var pendingZineLink: NextZineLinkRequest?
 
     private let configuration: AppConfiguration
     private let userID: String
@@ -179,8 +189,9 @@ struct AuthenticatedAppView: View {
     /// The Search tab's own stack with new Home on; the older Home's Search shares the shell's.
     @State private var searchPath = NavigationPath()
 
-    init(configuration: AppConfiguration, pendingBookmarkLink: Binding<BookmarkLinkRequest?> = .constant(nil), userID: String, userCreatedAt: Date, userEmail: String?, initialSession: AuthenticatedAppSession? = nil, pendingWidgetURL: Binding<URL?> = .constant(nil)) {
+    init(configuration: AppConfiguration, pendingBookmarkLink: Binding<BookmarkLinkRequest?> = .constant(nil), userID: String, userCreatedAt: Date, userEmail: String?, initialSession: AuthenticatedAppSession? = nil, pendingWidgetURL: Binding<URL?> = .constant(nil), pendingZineLink: Binding<NextZineLinkRequest?> = .constant(nil)) {
         self.configuration = configuration
+        _pendingZineLink = pendingZineLink
         self._pendingBookmarkLink = pendingBookmarkLink
         self.userID = userID
         _pendingWidgetURL = pendingWidgetURL
@@ -309,6 +320,9 @@ struct AuthenticatedAppView: View {
     private var tabStack: some View {
         shellStack
         .environment(\.nativeCommandSession, commandSession)
+        .fullScreenCover(item: $pendingZineLink) { request in
+            NextZineReaderView(code: request.code, client: nextClient, saved: markBookmarkContentChanged)
+        }
         .sheet(isPresented: $isShowingAddBookmark) {
             AddBookmarkSheet(
                 client: BookmarkShareClient.live(

@@ -25,6 +25,16 @@ function hasClerkSession(request: Request): boolean {
     .some(([name, value]) => /^__client_uat(_|$)/.test(name ?? '') && !!value && value !== '0');
 }
 
+// A zine link opened outside the app (no app installed, or a long press in Safari). Zines are
+// read in the iPhone app only; this page says so without showing the zine or spending the link.
+function zineLinkPage(): string {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>A zine for you</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0a0a0b;color:#f5f5f3;font:17px/1.45 -apple-system,system-ui,sans-serif}main{max-width:22rem;padding:2rem}h1{font-size:2rem;line-height:1.05;margin:0 0 .75rem}p{color:#a3a3a8;margin:0}</style>
+</head><body><main><h1>Someone sent you a zine.</h1><p>Zines open in the Zine app for iPhone. Install it, then tap the link again.</p></main></body></html>`;
+}
+
 function robotsTxt(origin: string): string {
   return [
     'User-agent: *',
@@ -53,7 +63,12 @@ export async function publicWorkerFetch(request: Request, env: PublicWorkerEnv):
     return Response.json(
       {
         applinks: {
-          details: [{ appIDs: ['TRA7965NM5.app.zine.native'], components: [{ '/': '/item/*' }] }],
+          details: [
+            {
+              appIDs: ['TRA7965NM5.app.zine.native'],
+              components: [{ '/': '/item/*' }, { '/': '/z/*' }],
+            },
+          ],
         },
       },
       { headers: { 'Cache-Control': 'public, max-age=3600' } }
@@ -85,6 +100,11 @@ export async function publicWorkerFetch(request: Request, env: PublicWorkerEnv):
     headers.set('Cache-Control', 'no-store');
     headers.append('Vary', 'Cookie');
     return new Response(about.body, { status: about.status, headers });
+  }
+  if (/^\/z\/[a-z0-9]{6,32}\/?$/.test(url.pathname) && ['GET', 'HEAD'].includes(request.method)) {
+    return new Response(zineLinkPage(), {
+      headers: { 'Content-Type': 'text/html; charset=utf-8', ...noStore },
+    });
   }
   if (/^\/(p|i)(\/|$)/.test(url.pathname)) {
     return new Response(null, { status: 404, headers: noStore });

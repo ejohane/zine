@@ -1,0 +1,175 @@
+import SwiftUI
+
+private typealias Ember = ZineNextTokens.Colors
+
+/// Home's elements as Home draws them: headed sections of blocks (a big card beside its rows),
+/// sideways rails of tiles, and loose blocks. Home's pages use it, and so do zines, which are laid
+/// out like Home. Its body is a `ForEach`, so inside a lazy stack each element is laid out lazily.
+///
+/// An editor can put a control on each card (`cardAccessory`, top trailing) and beside each
+/// section's or rail's heading (`headingAccessory`, given the element's id).
+struct NextHomeElementsView<CardAccessory: View, HeadingAccessory: View>: View {
+    let elements: [NextHomeElement]
+    let layout: NextHomeLayout
+    let transition: Namespace.ID?
+    let page: NextContentFilter
+    let open: (NextCardItem, NextCardSourceID) -> Void
+    @ViewBuilder var cardAccessory: (NextCardItem) -> CardAccessory
+    @ViewBuilder var headingAccessory: (String) -> HeadingAccessory
+
+    var body: some View {
+        ForEach(elements) { element in
+            switch element {
+            case let .rail(_, title, cards) where cards.isEmpty:
+                // A rail whose cards are still on their way keeps its place.
+                railPlaceholder(title, layout: layout)
+            case let .rail(id, title, cards):
+                rail(id, title, cards: cards, layout: layout)
+            case let .section(id, title, blocks):
+                VStack(alignment: .leading, spacing: Self.headingGap) {
+                    headed(id, title, layout: layout)
+                    VStack(alignment: .leading, spacing: layout.blockGap) {
+                        ForEach(blocks) { placed in
+                            block(placed.spread, layout: layout, index: placed.index)
+                        }
+                    }
+                }
+            case let .block(placed, heading: title?):
+                VStack(alignment: .leading, spacing: Self.headingGap) {
+                    heading(title, layout: layout)
+                    block(placed.spread, layout: layout, index: placed.index)
+                }
+            case let .block(placed, heading: nil):
+                block(placed.spread, layout: layout, index: placed.index)
+            }
+        }
+    }
+
+    /// A heading with the editor's control, if any, at its end.
+    private func headed(_ id: String, _ title: String, layout: NextHomeLayout) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            heading(title, layout: layout)
+            headingAccessory(id)
+        }
+    }
+
+    /// Between a heading and what it titles.
+    static var headingGap: CGFloat { 14 }
+
+    /// A section's or rail's heading. An edition's titles can be long, so it wraps rather than
+    /// cutting off.
+    private func heading(_ title: String, layout: NextHomeLayout) -> some View {
+        Text(title)
+            .font(.system(size: layout.pageWidth <= 520 ? 22 : 26, weight: .bold))
+            .tracking(-0.04 * 26)
+            .foregroundStyle(Ember.ink)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+
+    @ViewBuilder private func block(_ spread: NextSpread, layout: NextHomeLayout, index: Int) -> some View {
+        let block = layout.block(index)
+        let hero = NextCardView(
+            item: spread.hero,
+            size: .large(stage: layout.heroStage(block, rowCount: spread.rows.count)),
+            scale: block.heroScale, width: block.heroWidth, transition: transition, page: page,
+            open: open)
+            .overlay(alignment: .topTrailing) { cardAccessory(spread.hero) }
+        if spread.rows.isEmpty {
+            hero
+        } else if block.twoColumns {
+            HStack(alignment: .top, spacing: block.gap) {
+                if block.heroOnRight {
+                    rows(spread.rows, block: block, layout: layout)
+                    hero
+                } else {
+                    hero
+                    rows(spread.rows, block: block, layout: layout)
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: block.gap) {
+                hero
+                rows(spread.rows, block: block, layout: layout)
+            }
+        }
+    }
+
+    /// The short list beside the big card, with a rule between rows.
+    private func rows(_ items: [NextCardItem], block: NextHomeLayout.Block, layout: NextHomeLayout) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                if index > 0 {
+                    Rectangle()
+                        .fill(Ember.line)
+                        .frame(height: 1)
+                        .padding(.bottom, layout.rowTop)
+                }
+                NextCardView(item: item, size: .row, scale: block.rowScale, width: block.rowsWidth,
+                             transition: transition, page: page, open: open)
+                    .overlay(alignment: .topTrailing) { cardAccessory(item) }
+                    .padding(.bottom, index < items.count - 1 ? layout.rowBottom : 0)
+            }
+        }
+        .frame(width: block.rowsWidth, alignment: .topLeading)
+    }
+
+    /// A sideways rail of tiles running off the right edge of the page: what waits in the inbox, or
+    /// old saves you missed.
+    private func rail(_ id: String, _ title: String, cards: [NextCardItem], layout: NextHomeLayout) -> some View {
+        let scale = layout.tileScale
+        let tileHeight = NextTileDesign.railHeight(cards)
+        return VStack(alignment: .leading, spacing: Self.headingGap) {
+            headed(id, title, layout: layout)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 20 * scale) {
+                    ForEach(cards) { item in
+                        NextCardView(item: item, size: .tile, scale: scale,
+                                     width: NextCardDesign.tileWidth * scale, transition: transition,
+                                     page: page, tileHeight: tileHeight, open: open)
+                            .overlay(alignment: .topTrailing) { cardAccessory(item) }
+                    }
+                }
+                .scrollTargetLayout()
+                .padding(.trailing, layout.margin)
+            }
+            .scrollIndicators(.hidden)
+            .scrollTargetBehavior(.viewAligned)
+            .padding(.trailing, -layout.margin)
+        }
+    }
+
+    /// A rail's heading over empty tiles of the rail's height.
+    private func railPlaceholder(_ title: String, layout: NextHomeLayout) -> some View {
+        let scale = layout.tileScale
+        return VStack(alignment: .leading, spacing: Self.headingGap) {
+            heading(title, layout: layout)
+            HStack(alignment: .top, spacing: 20 * scale) {
+                ForEach(0..<3, id: \.self) { _ in
+                    RoundedRectangle(cornerRadius: 12 * scale)
+                        .fill(Ember.bubble)
+                        .frame(width: NextCardDesign.tileWidth * scale, height: NextCardDesign.tileHeight * scale)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .clipped()
+            .padding(.trailing, -layout.margin)
+        }
+        .accessibilityHidden(true)
+    }
+
+}
+
+extension NextHomeElementsView where CardAccessory == EmptyView, HeadingAccessory == EmptyView {
+    init(
+        elements: [NextHomeElement], layout: NextHomeLayout, transition: Namespace.ID?, page: NextContentFilter,
+        open: @escaping (NextCardItem, NextCardSourceID) -> Void
+    ) {
+        self.init(
+            elements: elements, layout: layout, transition: transition, page: page, open: open,
+            cardAccessory: { _ in EmptyView() }, headingAccessory: { _ in EmptyView() })
+    }
+}
