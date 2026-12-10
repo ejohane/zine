@@ -41,6 +41,7 @@ import { importRoutes } from './imports';
 import { accessRoutes } from './access';
 import { operationsRoutes } from './operations';
 import { eventRoutes } from './events';
+import { circleRoutes, sharedZine, zineRoutes } from './zines';
 import { inspector } from './inspector';
 import { ProviderError } from './remote';
 import { diagnostic } from './diagnostics';
@@ -102,6 +103,10 @@ app.get('/architecture', (c) => c.html(architectureGuide()));
 // Public by design: an <img> cannot send a bearer token. The route only ever fetches the
 // image already stored for that item, never a caller-supplied URL (see image-proxy.ts).
 app.get('/v1/img/items/:itemId/:kind', imageProxy);
+// Public by design: a published zine is for anyone holding its link (see zines.ts).
+app.get('/v1/shared/zines/:slug', async (c) =>
+  c.json(await clientImages(c, await sharedZine(c.env, c.req.param('slug'))))
+);
 app.use('/v1/*', authenticate);
 app.use('/v1/*', accountRequestUsage);
 app.use('/v1/*', authorizeScopes);
@@ -402,6 +407,8 @@ app.route('/v1', connectionRoutes);
 app.route('/v1', importRoutes);
 app.route('/v1', portabilityRoutes);
 app.route('/v1', memberRoutes);
+app.route('/v1', zineRoutes);
+app.route('/v1', circleRoutes);
 app.notFound((c) =>
   c.json(
     { error: { code: 'not_found', message: 'Route not found', requestId: c.get('requestId') } },

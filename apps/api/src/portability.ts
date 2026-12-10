@@ -22,6 +22,10 @@ const sections: Record<string, string> = {
   homeEdition:
     'SELECT id,generated_at,sections_json,id AS exportKey FROM home_editions WHERE owner_id=?',
   collections: 'SELECT d.*,d.id AS exportKey FROM collections d WHERE d.owner_id=?',
+  zines: 'SELECT d.*,d.id AS exportKey FROM zines d WHERE d.owner_id=?',
+  zineInvites: 'SELECT d.*,d.code AS exportKey FROM zine_invites d WHERE d.owner_id=?',
+  circle:
+    "SELECT d.*,d.owner_id||':'||d.member_id AS exportKey FROM circle_members d WHERE d.owner_id=?",
   collectionMembers:
     "SELECT d.*,d.collection_id||':'||d.item_id AS exportKey FROM collection_members d JOIN collections c ON c.id=d.collection_id WHERE c.owner_id=?",
   collectionNotes:
@@ -172,10 +176,16 @@ export async function eraseAccountData(env: Env, owner: string) {
       'contributions',
       'enrichment_components',
       'collections',
+      'zine_invites',
+      'zines',
+      'circle_members',
       'item_opens',
       'personal_items',
       'subscriptions',
     ].map((table) => stmt(env.DB, `DELETE FROM ${table} WHERE owner_id=?`, owner)),
+    stmt(env.DB, 'DELETE FROM circle_members WHERE member_id=?', owner),
+    // A link they spent stays spent, without saying who spent it.
+    stmt(env.DB, "UPDATE zine_invites SET claimed_by='erased' WHERE claimed_by=?", owner),
     stmt(env.DB, 'DELETE FROM service_events WHERE owner_id=?', owner),
     stmt(env.DB, "DELETE FROM service_state WHERE name='ops_cursor' AND value=?", owner),
     stmt(
