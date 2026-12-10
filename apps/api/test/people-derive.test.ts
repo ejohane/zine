@@ -1,0 +1,184 @@
+import { describe, expect, it } from 'vitest';
+import {
+  creatorFacts,
+  derivePeople,
+  emptyEdits,
+  handleMatches,
+  sameNameSuggestions,
+  socialProfile,
+  type CreatorInput,
+} from '../src/people-derive';
+
+const senraNotes = `Show notes\nX: https://x.com/davidsenra\nInstagram: https://www.instagram.com/davidsenra\nThreads: https://www.threads.com/@davidsenra\nSponsor: https://ramp.com`;
+const creator = (overrides: Partial<CreatorInput>): CreatorInput => ({
+  name: 'Someone',
+  platform: 'youtube',
+  kind: 'channel',
+  url: null,
+  image: null,
+  total: 3,
+  latestAt: '2026-12-01T00:00:00.000Z',
+  following: false,
+  samples: [],
+  ...overrides,
+});
+const allIn = creator({
+  name: 'All-In Podcast',
+  following: true,
+  total: 40,
+  samples: [1, 2, 3, 4, 5].map((n) => ({
+    description: `Episode ${n}\nhttps://x.com/chamath\nhttps://x.com/Jason\nhttps://x.com/DavidSacks\nhttps://x.com/friedberg\nhttps://x.com/theallinpod\nGuest: https://x.com/guest${n}`,
+    entities: [
+      { name: 'Chamath Palihapitiya', kind: 'person' },
+      { name: 'Jason Calacanis', kind: 'Person' },
+      { name: n === 1 ? 'DavidSacks' : 'David Sacks', kind: 'person' },
+      { name: 'David Friedberg', kind: 'person' },
+      { name: `Guest ${n}`, kind: 'person' },
+      { name: 'Nvidia', kind: 'company' },
+    ],
+  })),
+});
+const senraYouTube = creator({
+  name: 'David Senra',
+  following: true,
+  total: 12,
+  image: 'itm_1\nhttps://img/senra.jpg',
+  samples: [1, 2, 3].map(() => ({ description: senraNotes, entities: [] })),
+});
+const founders = creator({
+  name: 'Founders Podcast',
+  platform: 'spotify',
+  kind: 'show',
+  total: 30,
+  samples: [1, 2].map(() => ({ description: senraNotes, entities: [] })),
+});
+
+describe('working out people', () => {
+  it('reads profile links, not posts or company pages', () => {
+    expect(socialProfile('https://x.com/davidsenra')).toMatchObject({
+      platform: 'x',
+      handle: 'davidsenra',
+    });
+    expect(socialProfile('https://x.com/chamath/status/123')).toBeNull();
+    expect(socialProfile('https://www.linkedin.com/company/allinpod')).toBeNull();
+    expect(socialProfile('https://www.threads.com/@davidsenra')).toMatchObject({
+      platform: 'threads',
+    });
+    expect(socialProfile('https://www.instagram.com/p/abc')).toBeNull();
+  });
+
+  it('matches handles to names', () => {
+    expect(handleMatches('chamath', 'Chamath Palihapitiya')).toBe(true);
+    expect(handleMatches('DavidSacks', 'David Sacks')).toBe(true);
+    expect(handleMatches('friedberg', 'David Friedberg')).toBe(true);
+    expect(handleMatches('theallinpod', 'David Sacks')).toBe(false);
+  });
+
+  it('turns a show whose episodes keep naming the same people into those people', () => {
+    const people = derivePeople([creatorFacts(allIn)]);
+    expect(people.map((person) => person.name).sort()).toEqual([
+      'Chamath Palihapitiya',
+      'David Friedberg',
+      'David Sacks',
+      'Jason Calacanis',
+    ]);
+    const sacks = people.find((person) => person.name === 'David Sacks')!;
+    expect(sacks.makes).toEqual([{ creator: 'All-In Podcast', role: 'host' }]);
+    expect(sacks.links.map((link) => link.handle)).toEqual(['davidsacks']);
+    expect(sacks.following).toBe(true);
+  });
+
+  it('joins one person across platforms by a shared social account', () => {
+    const people = derivePeople([creatorFacts(senraYouTube), creatorFacts(founders)]);
+    expect(people).toHaveLength(1);
+    expect(people[0].name).toBe('David Senra');
+    expect(people[0].makes.map((make) => make.creator)).toEqual([
+      'Founders Podcast',
+      'David Senra',
+    ]);
+    expect(people[0].links.map((link) => link.platform).sort()).toEqual([
+      'instagram',
+      'threads',
+      'x',
+    ]);
+    expect(people[0].image).toBe('itm_1\nhttps://img/senra.jpg');
+    expect(people[0].total).toBe(42);
+  });
+
+  it("keeps a guest's link off the creator", () => {
+    const facts = creatorFacts(
+      creator({
+        name: 'Interviews',
+        samples: [1, 2, 3, 4].map((n) => ({ description: `Guest https://x.com/guest${n}` })),
+      })
+    );
+    expect(facts.own).toEqual([]);
+  });
+
+  it('applies merges, splits, renames, hides and link changes', () => {
+    const facts = [
+      creatorFacts(senraYouTube),
+      creatorFacts(founders),
+      creatorFacts(creator({ name: 'Dr. Imani Hart' })),
+      creatorFacts(creator({ name: 'Imani Hart', platform: 'spotify', kind: 'show' })),
+    ];
+    const merged = derivePeople(facts);
+    expect(merged.map((person) => person.name).sort()).toEqual(['David Senra', 'Imani Hart']);
+
+    const edits = emptyEdits();
+    edits.splits.push(['c:davidsenra', 'c:founderspodcast']);
+    edits.people.set('c:davidsenra', { name: 'David S.', hidden: false });
+    edits.links.push({
+      key: 'c:davidsenra',
+      platform: 'x',
+      handle: 'davidsenra',
+      action: 'remove',
+    });
+    edits.links.push({ key: 'c:davidsenra', platform: 'tiktok', handle: 'senra', action: 'add' });
+    const split = derivePeople(facts, edits);
+    const senra = split.find((person) => person.parts.includes('c:davidsenra'))!;
+    expect(senra.name).toBe('David S.');
+    expect(senra.parts).toEqual(['c:davidsenra']);
+    expect(senra.links.map((link) => `${link.platform}:${link.handle}`).sort()).toEqual([
+      'instagram:davidsenra',
+      'threads:davidsenra',
+      'tiktok:senra',
+    ]);
+    expect(split.find((person) => person.parts.includes('c:founderspodcast'))).toBeTruthy();
+
+    edits.people.set('c:founderspodcast', { name: null, hidden: true });
+    expect(
+      derivePeople(facts, edits).some((person) => person.parts.includes('c:founderspodcast'))
+    ).toBe(false);
+  });
+
+  it('suggests likely duplicates unless the owner said they are not the same', () => {
+    const facts = [
+      creatorFacts(creator({ name: 'Imani Hart' })),
+      creatorFacts(creator({ name: 'Hart, Imani J.', platform: 'web', kind: 'publication' })),
+    ];
+    const people = derivePeople(facts);
+    expect(people).toHaveLength(2);
+    const imani = people.find((person) => person.name === 'Imani Hart')!;
+    expect(sameNameSuggestions(imani, people, []).map((person) => person.name)).toEqual([
+      'Hart, Imani J.',
+    ]);
+    expect(sameNameSuggestions(imani, people, [['c:imanihart', 'c:hartimanij']])).toEqual([]);
+  });
+
+  it('links and unlinks shows by hand', () => {
+    const facts = [creatorFacts(allIn), creatorFacts(creator({ name: 'BG2 Pod', total: 5 }))];
+    const edits = emptyEdits();
+    edits.creators.push({ key: 'h:davidsacks', creator: 'BG2 Pod', action: 'add' });
+    const people = derivePeople(facts, edits);
+    const sacks = people.find((person) => person.parts.includes('h:davidsacks'))!;
+    expect(sacks.makes.map((make) => make.creator).sort()).toEqual(['All-In Podcast', 'BG2 Pod']);
+
+    edits.creators.push({ key: 'h:davidsacks', creator: 'BG2 Pod', action: 'remove' });
+    const after = derivePeople(facts, edits);
+    expect(after.find((person) => person.parts.includes('h:davidsacks'))!.makes).toEqual([
+      { creator: 'All-In Podcast', role: 'host' },
+    ]);
+    expect(after.find((person) => person.parts.includes('c:bg2pod'))).toBeTruthy();
+  });
+});

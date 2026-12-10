@@ -37,5 +37,5 @@ erasing a reader removes them from circles and leaves links they spent spent.
 
 ## Not yet
 
-The People tab (designed separately); agent drafting ("Draft one for me");
+Agent drafting ("Draft one for me");
 a web reading page (the link opens the app; without the app it shows a small page).

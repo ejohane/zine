@@ -1,0 +1,493 @@
+/**
+ * Working out the people behind an owner's library (docs/people.md). Pure: it takes the owner's
+ * creators with a few recent items each and the owner's own corrections, and returns people.
+ *
+ * - A creator (a channel, show, publication or account, grouped by the name items show) whose
+ *   recent items keep naming the same person or people is a show hosted by them; those people
+ *   are its hosts. Any other creator is a person in their own right.
+ * - Socials come from links in the creator's own items: a profile link that most of its recent
+ *   items carry is the creator's own (a guest's link turns up once). A show's profile links go to
+ *   the host whose name matches the handle.
+ * - People with the same name, or the same social account, are one person.
+ *
+ * The owner's corrections are applied on top and outlive rebuilds: they are keyed by the stable
+ * keys of the parts a person is made of (`c:<creator>` or `h:<host name>`), never by person id.
+ */
+
+export type CreatorKind = 'channel' | 'show' | 'publication' | 'account' | null;
+export type SocialPlatform = 'x' | 'instagram' | 'threads' | 'linkedin' | 'tiktok';
+
+export interface CreatorSample {
+  description?: string | null;
+  links?: string[];
+  entities?: { name: string; kind: string }[];
+}
+export interface CreatorInput {
+  name: string;
+  platform: string | null;
+  kind: CreatorKind;
+  url: string | null;
+  /** Opaque image reference passed through to the person (the item image proxy input). */
+  image: string | null;
+  total: number;
+  latestAt: string | null;
+  following: boolean;
+  samples: CreatorSample[];
+}
+/** A creator with the parts of it that are kept between rebuilds (no item text). */
+export interface CreatorFacts {
+  name: string;
+  platform: string | null;
+  kind: CreatorKind;
+  url: string | null;
+  image: string | null;
+  total: number;
+  inbox: number;
+  latestAt: string | null;
+  following: boolean;
+  own: Social[];
+  hosts: { key: string; name: string }[];
+}
+export function creatorFacts(creator: CreatorInput & { inbox?: number }): CreatorFacts {
+  return {
+    name: creator.name,
+    platform: creator.platform,
+    kind: creator.kind,
+    url: creator.url,
+    image: creator.image,
+    total: creator.total,
+    inbox: creator.inbox ?? 0,
+    latestAt: creator.latestAt,
+    following: creator.following,
+    own: ownProfiles(creator),
+    hosts: hostsOf(creator),
+  };
+}
+export interface Social {
+  platform: SocialPlatform;
+  handle: string;
+  url: string;
+  /** `notes` (found in their items' descriptions and links), `account` (the creator is that account) or `owner`. */
+  source: 'notes' | 'account' | 'owner';
+}
+export interface PersonEdits {
+  /** Pairs of part keys the owner merged. */
+  merges: [string, string][];
+  /** Pairs of part keys the owner said are not the same person. */
+  splits: [string, string][];
+  /** Part key → name the owner gave, or hidden. */
+  people: Map<string, { name: string | null; hidden: boolean }>;
+  /** Part key → creator names the owner linked (`add`) or unlinked (`remove`). */
+  creators: { key: string; creator: string; action: 'add' | 'remove' }[];
+  /** Part key → social links the owner added or removed. */
+  links: { key: string; platform: SocialPlatform; handle: string; action: 'add' | 'remove' }[];
+}
+export interface Person {
+  /** The key of the part that names this person; corrections are stored against it. */
+  key: string;
+  /** Every part this person is made of. */
+  parts: string[];
+  name: string;
+  image: string | null;
+  makes: { creator: string; role: 'maker' | 'host' }[];
+  links: Social[];
+  following: boolean;
+  total: number;
+  latestAt: string | null;
+}
+
+export const emptyEdits = (): PersonEdits => ({
+  merges: [],
+  splits: [],
+  people: new Map(),
+  creators: [],
+  links: [],
+});
+
+/** Lowercase letters and digits only, titles and honorifics dropped. */
+export function normName(name: string) {
+  return name
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/\b(dr|prof|mr|mrs|ms|sir)\b\.?/g, ' ')
+    .replace(/[^a-z0-9]+/g, '');
+}
+const tokens = (name: string) =>
+  name
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/\b(dr|prof|mr|mrs|ms|sir)\b\.?/g, ' ')
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+
+/** Whether a social handle plausibly belongs to someone with this name. */
+export function handleMatches(handle: string, name: string) {
+  const h = handle.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const parts = tokens(name);
+  if (!h || !parts.length) return false;
+  if (h.includes(parts.join('')) || parts.includes(h)) return true;
+  // A surname at either end ("friedberg", "realfriedberg"); a first name only on its own, since
+  // co-hosts often share one.
+  const last = parts[parts.length - 1];
+  return parts.length > 1 && last.length >= 4 && (h.startsWith(last) || h.endsWith(last));
+}
+
+const RESERVED = new Set([
+  'home',
+  'share',
+  'intent',
+  'search',
+  'hashtag',
+  'i',
+  'explore',
+  'p',
+  'reel',
+  'reels',
+  'stories',
+  'tv',
+  'company',
+  'school',
+  'login',
+  'signup',
+  'settings',
+  'about',
+]);
+/** The profile a URL points at, if it is a profile page (not a post, company page or search). */
+export function socialProfile(raw: string): Social | null {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  const host = url.hostname.toLowerCase().replace(/^(www\.|m\.|mobile\.)/, '');
+  const path = url.pathname.split('/').filter(Boolean);
+  const clean = (value: string | undefined) =>
+    value && /^@?[A-Za-z0-9_.]{2,30}$/.test(value) ? value.replace(/^@/, '') : null;
+  const make = (platform: SocialPlatform, handle: string | null, href: (h: string) => string) =>
+    handle && !RESERVED.has(handle.toLowerCase())
+      ? { platform, handle: handle.toLowerCase(), url: href(handle), source: 'notes' as const }
+      : null;
+  if (host === 'x.com' || host === 'twitter.com') {
+    if (path.length !== 1) return null;
+    return make('x', clean(path[0]), (h) => `https://x.com/${h}`);
+  }
+  if (host === 'instagram.com') {
+    if (path.length !== 1) return null;
+    return make('instagram', clean(path[0]), (h) => `https://www.instagram.com/${h}`);
+  }
+  if (host === 'threads.net' || host === 'threads.com') {
+    if (path.length !== 1 || !path[0].startsWith('@')) return null;
+    return make('threads', clean(path[0]), (h) => `https://www.threads.com/@${h}`);
+  }
+  if (host === 'linkedin.com') {
+    if (path.length !== 2 || path[0] !== 'in') return null;
+    const handle = /^[A-Za-z0-9-]{3,60}$/.test(path[1]) ? path[1] : null;
+    return make('linkedin', handle, (h) => `https://www.linkedin.com/in/${h}`);
+  }
+  if (host === 'tiktok.com') {
+    if (path.length !== 1 || !path[0].startsWith('@')) return null;
+    return make('tiktok', clean(path[0]), (h) => `https://www.tiktok.com/@${h}`);
+  }
+  return null;
+}
+
+const URL_IN_TEXT = /https?:\/\/[^\s<>"')\]]+/g;
+function sampleProfiles(sample: CreatorSample) {
+  const found = new Map<string, Social>();
+  const urls = [...(sample.links ?? []), ...(sample.description?.match(URL_IN_TEXT) ?? [])];
+  for (const url of urls) {
+    const profile = socialProfile(url.replace(/[.,;:!?]+$/, ''));
+    if (profile) found.set(`${profile.platform}:${profile.handle}`, profile);
+  }
+  return [...found.values()];
+}
+
+/** Profile links most of a creator's recent items carry: theirs, not a guest's. */
+export function ownProfiles(creator: CreatorInput) {
+  const counts = new Map<string, { social: Social; n: number }>();
+  for (const sample of creator.samples)
+    for (const social of sampleProfiles(sample)) {
+      const key = `${social.platform}:${social.handle}`;
+      const entry = counts.get(key) ?? { social, n: 0 };
+      entry.n++;
+      counts.set(key, entry);
+    }
+  const n = creator.samples.length;
+  const own = [...counts.values()]
+    .filter(
+      ({ social, n: seen }) =>
+        (seen >= 2 && seen >= n / 2) || (n <= 2 && handleMatches(social.handle, creator.name))
+    )
+    .map(({ social }) => social);
+  // An X account is its own profile.
+  const account = creator.url ? socialProfile(creator.url) : null;
+  if (account && creator.platform === 'x') own.unshift({ ...account, source: 'account' as const });
+  return dedupe(own);
+}
+function dedupe(socials: Social[]) {
+  const seen = new Set<string>();
+  return socials.filter((social) => {
+    const key = `${social.platform}:${social.handle}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** People the creator's recent items keep naming: a show's hosts. */
+export function hostsOf(creator: CreatorInput) {
+  const n = creator.samples.length;
+  if (n < 3) return [];
+  const counts = new Map<string, { names: Map<string, number>; n: number }>();
+  for (const sample of creator.samples) {
+    const seen = new Set<string>();
+    for (const entity of sample.entities ?? []) {
+      if (entity.kind.toLowerCase() !== 'person') continue;
+      const key = normName(entity.name);
+      if (key.length < 3 || seen.has(key)) continue;
+      seen.add(key);
+      const entry = counts.get(key) ?? { names: new Map(), n: 0 };
+      entry.n++;
+      entry.names.set(entity.name, (entry.names.get(entity.name) ?? 0) + 1);
+      counts.set(key, entry);
+    }
+  }
+  const creatorKey = normName(creator.name);
+  return [...counts.entries()]
+    .filter(([key, entry]) => entry.n >= Math.max(3, Math.ceil(n * 0.6)) && key !== creatorKey)
+    .map(([key, entry]) => ({ key, name: bestName([...entry.names.entries()]) }))
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+/** The most used spelling, preferring one with a space ("David Sacks" over "DavidSacks"). */
+function bestName(names: [string, number][]) {
+  return names.sort(
+    (a, b) =>
+      Number(b[0].includes(' ')) - Number(a[0].includes(' ')) ||
+      b[1] - a[1] ||
+      (a[0] < b[0] ? -1 : 1)
+  )[0][0];
+}
+
+type Part = {
+  key: string;
+  name: string;
+  /** Host parts name people; creator parts are a channel or account standing for a person. */
+  host: boolean;
+  image: string | null;
+  makes: { creator: string; role: 'maker' | 'host' }[];
+  links: Social[];
+  following: boolean;
+  total: number;
+  latestAt: string | null;
+  kind: CreatorKind;
+};
+
+const TITLED = /^\s*(dr|prof|mr|mrs|ms|sir)\b/i;
+const later = (a: string | null, b: string | null) => (!a ? b : !b ? a : a > b ? a : b);
+
+/** The people behind the owner's creators, with the owner's corrections applied. */
+export function derivePeople(creators: CreatorFacts[], input: PersonEdits = emptyEdits()) {
+  const edits = { ...input, merges: [...input.merges], splits: [...input.splits] };
+  const parts = new Map<string, Part>();
+  const byCreator = new Map(creators.map((creator) => [creator.name, creator]));
+  const addPart = (part: Part) => {
+    const existing = parts.get(part.key);
+    if (!existing) return parts.set(part.key, part);
+    if (TITLED.test(existing.name) && !TITLED.test(part.name)) existing.name = part.name;
+    existing.makes.push(...part.makes);
+    existing.links = dedupe([...existing.links, ...part.links]);
+    existing.following ||= part.following;
+    existing.total += part.total;
+    existing.latestAt = later(existing.latestAt, part.latestAt);
+    existing.image ??= part.image;
+  };
+  for (const creator of creators) {
+    const own = creator.own;
+    const hosts = creator.hosts;
+    if (!hosts.length) {
+      addPart({
+        key: `c:${normName(creator.name) || creator.name}`,
+        name: creator.name,
+        host: false,
+        image: creator.image,
+        makes: [{ creator: creator.name, role: 'maker' }],
+        links: own,
+        following: creator.following,
+        total: creator.total,
+        latestAt: creator.latestAt,
+        kind: creator.kind,
+      });
+      continue;
+    }
+    for (const host of hosts)
+      addPart({
+        key: `h:${host.key}`,
+        name: host.name,
+        host: true,
+        // A show with one host: its picture is usually theirs.
+        image: hosts.length === 1 ? creator.image : null,
+        makes: [{ creator: creator.name, role: 'host' }],
+        links: own.filter((social) => handleMatches(social.handle, host.name)),
+        following: creator.following,
+        total: creator.total,
+        latestAt: creator.latestAt,
+        kind: null,
+      });
+  }
+
+  // The owner's last word on each person and creator wins.
+  const latest = new Map<string, PersonEdits['creators'][number]>();
+  for (const edit of edits.creators) latest.set(`${edit.key}\n${edit.creator}`, edit);
+  const creatorEdits = [...latest.values()];
+  // Owner links: a creator added to someone becomes theirs as a host when it is not a person.
+  for (const edit of creatorEdits) {
+    if (edit.action !== 'add' || !parts.has(edit.key)) continue;
+    const creatorKey = `c:${normName(edit.creator) || edit.creator}`;
+    if (parts.has(creatorKey)) edits.merges.push([edit.key, creatorKey]);
+    else {
+      const part = parts.get(edit.key)!;
+      const creator = byCreator.get(edit.creator);
+      if (!creator || part.makes.some((make) => make.creator === edit.creator)) continue;
+      part.makes.push({ creator: edit.creator, role: 'host' });
+      part.following ||= creator.following;
+      part.total += creator.total;
+      part.latestAt = later(part.latestAt, creator.latestAt);
+    }
+  }
+  for (const edit of creatorEdits) {
+    if (edit.action !== 'remove' || !parts.has(edit.key)) continue;
+    const creatorKey = `c:${normName(edit.creator) || edit.creator}`;
+    if (creatorKey !== edit.key && parts.has(creatorKey)) edits.splits.push([edit.key, creatorKey]);
+    const part = parts.get(edit.key)!;
+    const creator = byCreator.get(edit.creator);
+    if (part.host && part.makes.some((make) => make.creator === edit.creator)) {
+      part.makes = part.makes.filter((make) => make.creator !== edit.creator);
+      if (creator) part.total = Math.max(0, part.total - creator.total);
+      part.following = part.makes.some((make) => byCreator.get(make.creator)?.following);
+    }
+  }
+
+  // Union: owner merges first, then same name or same account, never across an owner split.
+  const parent = new Map([...parts.keys()].map((key) => [key, key]));
+  const find = (key: string): string => {
+    let root = key;
+    while (parent.get(root) !== root) root = parent.get(root)!;
+    parent.set(key, root);
+    return root;
+  };
+  const members = (root: string) => [...parts.keys()].filter((key) => find(key) === root);
+  const split = new Set(edits.splits.map(([a, b]) => [a, b].sort().join('|')));
+  const blocked = (a: string, b: string) => {
+    const left = members(find(a));
+    const right = members(find(b));
+    return left.some((x) => right.some((y) => split.has([x, y].sort().join('|'))));
+  };
+  const union = (a: string, b: string, forced: boolean) => {
+    if (!parts.has(a) || !parts.has(b)) return;
+    const ra = find(a);
+    const rb = find(b);
+    if (ra === rb || (!forced && blocked(a, b))) return;
+    parent.set(rb, ra);
+  };
+  for (const [a, b] of edits.merges) union(a, b, true);
+  const byName = new Map<string, string>();
+  const byAccount = new Map<string, string>();
+  for (const part of parts.values()) {
+    const name = part.key.slice(2);
+    if (byName.has(name)) union(byName.get(name)!, part.key, false);
+    else byName.set(name, part.key);
+    for (const social of part.links) {
+      const account = `${social.platform}:${social.handle}`;
+      if (byAccount.has(account)) union(byAccount.get(account)!, part.key, false);
+      else byAccount.set(account, part.key);
+    }
+  }
+
+  const groups = new Map<string, Part[]>();
+  for (const part of parts.values()) {
+    const root = find(part.key);
+    groups.set(root, [...(groups.get(root) ?? []), part]);
+  }
+  const people: Person[] = [];
+  for (const group of groups.values()) {
+    // The part that names the person: a host (a named person), else a channel or account, else
+    // the creator with the most items.
+    const rank = (part: Part) =>
+      (part.host ? 4 : 0) +
+      (part.kind === 'channel' || part.kind === 'account' ? 2 : 0) -
+      (TITLED.test(part.name) ? 3 : 0);
+    group.sort((a, b) => rank(b) - rank(a) || b.total - a.total || (a.key < b.key ? -1 : 1));
+    const lead = group[0];
+    const edit = group.map((part) => edits.people.get(part.key)).find(Boolean);
+    if (edit?.hidden) continue;
+    let links = dedupe(group.flatMap((part) => part.links));
+    const keys = new Set(group.map((part) => part.key));
+    for (const change of edits.links)
+      if (keys.has(change.key)) {
+        links = links.filter(
+          (social) => !(social.platform === change.platform && social.handle === change.handle)
+        );
+        if (change.action === 'add') {
+          const url = socialUrl(change.platform, change.handle);
+          links.push({ platform: change.platform, handle: change.handle, url, source: 'owner' });
+        }
+      }
+    const makes = new Map<string, 'maker' | 'host'>();
+    for (const part of group)
+      for (const make of part.makes)
+        if (!makes.has(make.creator) || make.role === 'maker') makes.set(make.creator, make.role);
+    people.push({
+      key: lead.key,
+      parts: group.map((part) => part.key).sort(),
+      name: edit?.name || lead.name,
+      image: group.find((part) => part.image)?.image ?? null,
+      makes: [...makes.entries()]
+        .map(([creator, role]) => ({ creator, role }))
+        .sort(
+          (a, b) =>
+            (byCreator.get(b.creator)?.total ?? 0) - (byCreator.get(a.creator)?.total ?? 0) ||
+            (a.creator < b.creator ? -1 : 1)
+        ),
+      links,
+      following: group.some((part) => part.following),
+      total: group.reduce((sum, part) => sum + part.total, 0),
+      latestAt: group.reduce<string | null>((at, part) => later(at, part.latestAt), null),
+    });
+  }
+  return people.filter((person) => person.makes.length > 0);
+}
+
+export function socialUrl(platform: SocialPlatform, handle: string) {
+  switch (platform) {
+    case 'x':
+      return `https://x.com/${handle}`;
+    case 'instagram':
+      return `https://www.instagram.com/${handle}`;
+    case 'threads':
+      return `https://www.threads.com/@${handle}`;
+    case 'linkedin':
+      return `https://www.linkedin.com/in/${handle}`;
+    case 'tiktok':
+      return `https://www.tiktok.com/@${handle}`;
+  }
+}
+
+/** Likely duplicates of a person among the others: the same name once titles and order are set aside. */
+export function sameNameSuggestions(person: Person, people: Person[], splits: [string, string][]) {
+  const split = new Set(splits.map(([a, b]) => [a, b].sort().join('|')));
+  const mine = new Set(tokens(person.name));
+  return people.filter((other) => {
+    if (other.key === person.key) return false;
+    if (person.parts.some((a) => other.parts.some((b) => split.has([a, b].sort().join('|')))))
+      return false;
+    const theirs = tokens(other.name);
+    if (theirs.length < 2 || mine.size < 2) return false;
+    const shared = theirs.filter((token) => mine.has(token));
+    return (
+      shared.length >= 2 || (shared.length === 1 && normName(other.name) === normName(person.name))
+    );
+  });
+}

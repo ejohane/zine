@@ -1,0 +1,260 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { runtimeHarness } from '../scripts/runtime-harness';
+import { save, saveSchema } from '../src/items';
+import { requiredScope } from '../src/permissions';
+import { responseContract } from '../src/openapi';
+import type { Env } from '../src/types';
+
+const ORIGIN = 'https://api.test';
+const OWNER = { userId: 'people-owner', contributor: 'fixture' };
+type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+const senraNotes =
+  'Show notes https://x.com/davidsenra https://www.instagram.com/davidsenra https://www.threads.com/@davidsenra';
+
+describe('people', () => {
+  let runtime: Awaited<ReturnType<typeof runtimeHarness>>;
+  let env: Env;
+  let token: string;
+  let readerToken: string;
+  let sequence = 0;
+
+  async function call(path: string, method = 'GET', body?: unknown, bearer = token) {
+    const response = await runtime.mf.dispatchFetch(`${ORIGIN}/v1${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${bearer}`,
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await response.text();
+    return { status: response.status, body: (text ? JSON.parse(text) : null) as Json };
+  }
+  const contract = (method: string, path: string, status: number, body: unknown) =>
+    expect(responseContract(method, path, status)!.safeParse(body).error?.issues ?? []).toEqual([]);
+  async function sql(query: string, ...params: unknown[]) {
+    await runtime.db
+      .prepare(query)
+      .bind(...params)
+      .run();
+  }
+  async function item(url: string, fields: Record<string, unknown>) {
+    const saved = await save(env, OWNER, saveSchema.parse({ url }));
+    for (const [field, value] of Object.entries(fields)) {
+      const at = new Date(Date.UTC(2026, 0, 1, 0, 0, ++sequence)).toISOString();
+      await sql(
+        'INSERT INTO contributions(id,content_id,owner_id,field,value_json,artifact_key,provenance_json,contributor,category,priority,created_at,updated_at) VALUES(?,?,NULL,?,?,NULL,?,?,?,0,?,?)',
+        `enr_ppl${String(sequence).padStart(4, '0')}`,
+        saved.body.item.contentId,
+        field,
+        JSON.stringify(value),
+        JSON.stringify({ method: 'fixture' }),
+        'fixture',
+        'source',
+        at,
+        at
+      );
+    }
+    return saved.body.item.id as string;
+  }
+
+  beforeAll(async () => {
+    runtime = await runtimeHarness();
+    env = {
+      DB: runtime.db,
+      ARTIFACTS: await runtime.mf.getR2Bucket('ARTIFACTS'),
+    } as unknown as Env;
+    token = await runtime.token(OWNER.userId);
+    readerToken = await runtime.token('people-friend');
+    const now = new Date().toISOString();
+
+    // A show hosted by two people, which the owner subscribes to.
+    const show: string[] = [];
+    for (const n of [1, 2, 3])
+      show.push(
+        await item(`https://example.com/two-hosts-${n}`, {
+          creator: 'Two Hosts Pod',
+          description: `Ep ${n} https://x.com/annalee https://x.com/bomartin`,
+          entities: [
+            { name: 'Anna Lee', kind: 'person' },
+            { name: 'Bo Martin', kind: 'person' },
+            { name: `Guest ${n}`, kind: 'person' },
+          ],
+        })
+      );
+    await sql(
+      "INSERT INTO sources(id,owner_id,identity_key,platform,url,name,created_at) VALUES('src_ppl',?,'url:feed','web','https://pod.example/feed','Two Hosts Pod',?)",
+      OWNER.userId,
+      now
+    );
+    await sql(
+      "INSERT INTO source_routes(id,source_id,url,kind) VALUES('route_ppl','src_ppl','https://pod.example/feed','feed')"
+    );
+    await sql(
+      "INSERT INTO subscriptions(id,owner_id,source_id,route_id,auto_save,filters_json,status,next_poll_at,created_at,updated_at) VALUES('sub_ppl',?,'src_ppl','route_ppl',0,'{}','active',?,?,?)",
+      OWNER.userId,
+      now,
+      now,
+      now
+    );
+    await sql(
+      "INSERT INTO save_occurrences(id,owner_id,item_id,contributor,route,subscription_id,created_at) VALUES('occ_ppl',?,?,'zine:subscription','subscription','sub_ppl',?)",
+      OWNER.userId,
+      show[0],
+      now
+    );
+    // One person on two platforms, joined by the same X account in their notes.
+    for (const n of [1, 2])
+      await item(`https://example.com/senra-${n}`, {
+        creator: 'David Senra',
+        description: senraNotes,
+      });
+    for (const n of [1, 2])
+      await item(`https://example.com/founders-${n}`, {
+        creator: 'Founders Podcast',
+        description: senraNotes,
+      });
+    await item('https://example.com/imani-1', { creator: 'Imani Hart' });
+    await item('https://example.com/imani-2', { creator: 'Hart, Imani' });
+  });
+  afterAll(async () => runtime?.close());
+
+  it('uses library scopes', () => {
+    expect(requiredScope('GET', '/v1/people')).toBe('library:read');
+    expect(requiredScope('POST', '/v1/people/per_x/merge')).toBe('library:write');
+  });
+
+  it('lists your circle, the people you follow and the rest of your network', async () => {
+    // A friend opens a personal link of the owner's.
+    const zine = await call('/zines', 'POST', { title: 'For you' });
+    await call(`/zines/${zine.body.id}`, 'PATCH', {
+      sections: [
+        {
+          id: 's1',
+          title: 'Start',
+          layout: 'lead',
+          items: [{ itemId: (await call('/items?limit=1')).body.items[0].id }],
+        },
+      ],
+    });
+    await call(`/zines/${zine.body.id}/publish`, 'POST', {});
+    const invite = await call(`/zines/${zine.body.id}/invites`, 'POST');
+    expect(
+      (await call(`/zine-links/${invite.body.code}/open`, 'POST', { name: 'Sam' }, readerToken))
+        .status
+    ).toBe(200);
+
+    const overview = await call('/people');
+    expect(overview.status).toBe(200);
+    contract('GET', '/v1/people', 200, overview.body);
+    expect(overview.body.circle.members).toMatchObject([{ name: 'Sam', opened: 1, received: 0 }]);
+    expect(overview.body.circle.activity).toMatchObject([
+      { kind: 'opened', name: 'Sam', zineTitle: 'For you' },
+    ]);
+    expect(overview.body.following.people.map((p: Json) => p.name).sort()).toEqual([
+      'Anna Lee',
+      'Bo Martin',
+    ]);
+    const anna = overview.body.following.people.find((p: Json) => p.name === 'Anna Lee');
+    expect(anna.makes).toMatchObject([{ creator: 'Two Hosts Pod', role: 'host', following: true }]);
+    expect(anna.links).toMatchObject([{ platform: 'x', handle: 'annalee' }]);
+    const network = overview.body.network.people.map((p: Json) => p.name);
+    expect(network).toContain('David Senra');
+    expect(network).not.toContain('Founders Podcast');
+
+    // And the other side sees the owner in their circle, with the zine they received.
+    const theirs = await call('/people', 'GET', undefined, readerToken);
+    expect(theirs.body.circle.activity).toMatchObject([
+      { kind: 'received', zineTitle: 'For you', code: invite.body.code },
+    ]);
+
+    const page = await call('/people?section=network&limit=1');
+    contract('GET', '/v1/people', 200, page.body);
+    expect(page.body.people).toHaveLength(1);
+    expect(page.body.nextCursor).toBe('1');
+    const hosts = await call(`/people?creator=${encodeURIComponent('Two Hosts Pod')}`);
+    expect(hosts.body.people.map((p: Json) => p.name).sort()).toEqual(['Anna Lee', 'Bo Martin']);
+  });
+
+  it('shows a person, and lets the owner merge, rename, fix links and unlink shows', async () => {
+    const network = (await call('/people?section=network')).body.people as Json[];
+    const senra = network.find((p) => p.name === 'David Senra')!;
+    const page = await call(`/people/${senra.id}`);
+    expect(page.status).toBe(200);
+    contract('GET', '/v1/people/{personId}', 200, page.body);
+    expect(page.body.person.makes.map((m: Json) => m.creator).sort()).toEqual([
+      'David Senra',
+      'Founders Podcast',
+    ]);
+    expect(page.body.person.links.map((l: Json) => l.platform).sort()).toEqual([
+      'instagram',
+      'threads',
+      'x',
+    ]);
+
+    const removed = await call(`/people/${senra.id}/links`, 'POST', {
+      url: 'https://x.com/davidsenra',
+      action: 'remove',
+    });
+    expect(removed.body.person.links.map((l: Json) => l.platform).sort()).toEqual([
+      'instagram',
+      'threads',
+    ]);
+    expect(
+      (
+        await call(`/people/${senra.id}/links`, 'POST', {
+          url: 'https://example.com',
+          action: 'add',
+        })
+      ).status
+    ).toBe(422);
+
+    const renamed = await call(`/people/${senra.id}`, 'PATCH', { name: 'David S.' });
+    expect(renamed.body.person.name).toBe('David S.');
+
+    const unlinked = await call(`/people/${senra.id}/creators`, 'POST', {
+      creator: 'Founders Podcast',
+      action: 'remove',
+    });
+    expect(unlinked.status).toBe(200);
+    expect(unlinked.body.person.makes.map((m: Json) => m.creator)).toEqual(['David Senra']);
+    expect(
+      (
+        await call(`/people/${senra.id}/creators`, 'POST', {
+          creator: 'David Senra',
+          action: 'remove',
+        })
+      ).status
+    ).toBe(422);
+
+    const imani = (await call('/people?section=network')).body.people.find(
+      (p: Json) => p.name === 'Imani Hart'
+    );
+    const detail = await call(`/people/${imani.id}`);
+    expect(detail.body.suggestions.map((p: Json) => p.name)).toEqual(['Hart, Imani']);
+    const merged = await call(`/people/${imani.id}/merge`, 'POST', {
+      personId: detail.body.suggestions[0].id,
+    });
+    expect(merged.body.person.makes.map((m: Json) => m.creator).sort()).toEqual([
+      'Hart, Imani',
+      'Imani Hart',
+    ]);
+    expect((await call(`/people/${imani.id}`)).body.suggestions).toEqual([]);
+
+    const hidden = await call(`/people/${imani.id}`, 'PATCH', { hidden: true });
+    expect(hidden.body.person).toBeNull();
+    expect((await call(`/people/${imani.id}`)).status).toBe(404);
+    expect((await call('/people/per_bogus')).status).toBe(404);
+  });
+
+  it('is private to its owner and part of export and erasure', async () => {
+    const network = (await call('/people?section=network')).body.people as Json[];
+    expect((await call(`/people/${network[0].id}`, 'GET', undefined, readerToken)).status).toBe(
+      404
+    );
+    const exported = await call('/export/personEdits');
+    expect(exported.status).toBe(200);
+    expect(exported.body.records?.length ?? exported.body.items?.length).toBeGreaterThan(0);
+  });
+});

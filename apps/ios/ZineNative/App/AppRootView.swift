@@ -124,6 +124,7 @@ struct AuthenticatedAppView: View {
     private enum AppTab: Hashable {
         case home
         case library
+        case people
         case inbox
         case search
     }
@@ -186,6 +187,8 @@ struct AuthenticatedAppView: View {
     @State private var nextHomePath = NavigationPath()
     /// New Library's own stack inside the Library tab.
     @State private var nextLibraryPath = NavigationPath()
+    /// The People tab's own stack (new Home only).
+    @State private var nextPeoplePath = NavigationPath()
     /// The Search tab's own stack with new Home on; the older Home's Search shares the shell's.
     @State private var searchPath = NavigationPath()
 
@@ -380,12 +383,13 @@ struct AuthenticatedAppView: View {
                 back: {
                     if !nextHomePath.isEmpty { nextHomePath.removeLast() }
                     else if !nextLibraryPath.isEmpty { nextLibraryPath.removeLast() }
+                    else if !nextPeoplePath.isEmpty { nextPeoplePath.removeLast() }
                     else if !searchPath.isEmpty { searchPath.removeLast() }
                     else if !navigationPath.isEmpty { navigationPath.removeLast() }
                 },
                 pathCounts: { (navigationPath.count, nextHomePath.count, nextLibraryPath.count) },
                 selectTab: { name in
-                    let tabs: [String: AppTab] = ["home": .home, "library": .library, "search": .search, "inbox": .inbox]
+                    let tabs: [String: AppTab] = ["home": .home, "library": .library, "people": .people, "search": .search, "inbox": .inbox]
                     if let tab = tabs[name] { tabSelection.wrappedValue = tab }
                 })
             #endif
@@ -474,6 +478,8 @@ struct AuthenticatedAppView: View {
             if !usesNextHome && !nextHomePath.isEmpty { navigationPath = nextHomePath }
             nextHomePath = NavigationPath()
             nextLibraryPath = NavigationPath()
+            nextPeoplePath = NavigationPath()
+            if !usesNextHome && selectedTab == .people { selectedTab = .home }
             searchPath = NavigationPath()
             // Turned on in Settings: SwiftUI drops the shell's pushed pages when Home's own stack
             // appears under them and shows new Home. Keep the path the same, or the next push
@@ -590,6 +596,12 @@ struct AuthenticatedAppView: View {
                     )
                 }
                 .tint(ZineTheme.brandAccent)
+                }
+            }
+
+            if usesNextHome {
+                Tab("People", systemImage: "person.2", value: AppTab.people) {
+                    nextPeople
                 }
             }
 
@@ -765,6 +777,16 @@ struct AuthenticatedAppView: View {
         .environment(\.zineTabStackPageTabBar, .hidden)
     }
 
+    /// The People tab on the new API, in its own stack inside the tab (as new Library).
+    private var nextPeople: some View {
+        NavigationStack(path: $nextPeoplePath) {
+            NextPeopleView(client: nextClient, cache: nextItemCache)
+                .toolbarVisibility(.hidden, for: .navigationBar)
+                .transform { shellDestinations($0) }
+        }
+        .environment(\.zineTabStackPageTabBar, .hidden)
+    }
+
     /// Every pushed page. Declared on the tab view for the shell's path (the older Home) and inside
     /// each tab's own stack with new Home on.
     private func shellDestinations<Content: View>(_ content: Content) -> some View {
@@ -854,6 +876,7 @@ struct AuthenticatedAppView: View {
         switch selectedTab {
         case .home: nextHomePath.append(value)
         case .library: nextLibraryPath.append(value)
+        case .people: nextPeoplePath.append(value)
         case .search: searchPath.append(value)
         case .inbox: navigationPath.append(value)
         }
@@ -868,6 +891,7 @@ struct AuthenticatedAppView: View {
         switch tab {
         case .home: nextHomePath = NavigationPath()
         case .library: nextLibraryPath = NavigationPath()
+        case .people: nextPeoplePath = NavigationPath()
         case .search: searchPath = NavigationPath()
         case .inbox: navigationPath = NavigationPath()
         }
@@ -901,7 +925,7 @@ struct AuthenticatedAppView: View {
 
     private var selectedRootTitle: String {
         switch selectedTab {
-        case .home, .library, .inbox:
+        case .home, .library, .people, .inbox:
             ""
         case .search:
             ""
@@ -912,7 +936,7 @@ struct AuthenticatedAppView: View {
         switch selectedTab {
         case .home: homeTitleCollapseState
         case .inbox: inboxTitleCollapseState
-        case .library: libraryTitleCollapseState
+        case .library, .people: libraryTitleCollapseState
         case .search: searchTitleCollapseState
         }
     }
@@ -926,6 +950,8 @@ struct AuthenticatedAppView: View {
             ("Inbox", 0)
         case .library:
             usesNextHome ? nil : ("Library", 0)
+        case .people:
+            nil
         case .search:
             ("Search", 0)
         }
@@ -974,6 +1000,8 @@ struct AuthenticatedAppView: View {
             } else {
                 libraryTabReselection += 1
             }
+        case .people:
+            if !nextPeoplePath.isEmpty { nextPeoplePath = NavigationPath() }
         case .search:
             if usesNextHome && !searchPath.isEmpty {
                 searchPath = NavigationPath()

@@ -42,6 +42,7 @@ import { accessRoutes } from './access';
 import { operationsRoutes } from './operations';
 import { eventRoutes } from './events';
 import { circleRoutes, sharedZine, zineRoutes } from './zines';
+import { peopleRoutes } from './people';
 import { inspector } from './inspector';
 import { ProviderError } from './remote';
 import { diagnostic } from './diagnostics';
@@ -409,6 +410,7 @@ app.route('/v1', portabilityRoutes);
 app.route('/v1', memberRoutes);
 app.route('/v1', zineRoutes);
 app.route('/v1', circleRoutes);
+app.route('/v1', peopleRoutes);
 app.notFound((c) =>
   c.json(
     { error: { code: 'not_found', message: 'Route not found', requestId: c.get('requestId') } },

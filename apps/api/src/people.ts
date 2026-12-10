@@ -1,0 +1,438 @@
+import { Hono, type Context } from 'hono';
+import { z } from 'zod4';
+import { clientImages } from './image-proxy';
+import { libraryDigest, peopleCreators } from './library';
+import { ApiError, all, atomicOwnerWrite, id, now, parseBody, stmt } from './lib';
+import {
+  creatorFacts,
+  derivePeople,
+  emptyEdits,
+  sameNameSuggestions,
+  socialProfile,
+  type CreatorFacts,
+  type Person,
+  type PersonEdits,
+  type SocialPlatform,
+} from './people-derive';
+import type { AppEnv, Env } from './types';
+
+/**
+ * The People tab (docs/people.md): your inner circle (people you exchanged zines with), the people
+ * behind your subscriptions (Following) and everyone else behind your saves (Network). People are
+ * worked out from the library by `people-derive.ts`, cached per owner until the library changes,
+ * and corrected by the owner (merge, "not them", rename, hide, link or unlink a show or a social).
+ */
+
+type Build = { creators: CreatorFacts[] };
+
+async function build(env: Env, owner: string): Promise<Build> {
+  const digest = await libraryDigest(env, owner);
+  const cached = await stmt(
+    env.DB,
+    'SELECT library_digest,data_json FROM people_builds WHERE owner_id=?',
+    owner
+  ).first<{ library_digest: string; data_json: string }>();
+  if (cached?.library_digest === digest) return JSON.parse(cached.data_json) as Build;
+  const creators = (await peopleCreators(env, owner)).map(creatorFacts);
+  const data: Build = { creators };
+  await stmt(
+    env.DB,
+    `INSERT INTO people_builds(owner_id,library_digest,built_at,data_json) VALUES(?,?,?,?)
+      ON CONFLICT(owner_id) DO UPDATE SET library_digest=excluded.library_digest,built_at=excluded.built_at,data_json=excluded.data_json`,
+    owner,
+    digest,
+    now(),
+    JSON.stringify(data)
+  ).run();
+  return data;
+}
+
+type EditRow = {
+  kind: 'merge' | 'split' | 'person' | 'creator' | 'link';
+  part_key: string;
+  other_key: string | null;
+  action: 'add' | 'remove' | null;
+  value_json: string | null;
+};
+async function edits(env: Env, owner: string): Promise<PersonEdits> {
+  const rows = await all<EditRow>(
+    env.DB,
+    'SELECT kind,part_key,other_key,action,value_json FROM person_edits WHERE owner_id=? ORDER BY created_at,id',
+    owner
+  );
+  const result = emptyEdits();
+  for (const row of rows) {
+    const value = row.value_json ? (JSON.parse(row.value_json) as Record<string, unknown>) : {};
+    if (row.kind === 'merge' && row.other_key) result.merges.push([row.part_key, row.other_key]);
+    if (row.kind === 'split' && row.other_key) result.splits.push([row.part_key, row.other_key]);
+    if (row.kind === 'person') {
+      const before = result.people.get(row.part_key) ?? { name: null, hidden: false };
+      result.people.set(row.part_key, {
+        name: 'name' in value ? ((value.name as string | null) ?? null) : before.name,
+        hidden: 'hidden' in value ? Boolean(value.hidden) : before.hidden,
+      });
+    }
+    if (row.kind === 'creator' && row.action)
+      result.creators.push({
+        key: row.part_key,
+        creator: String(value.creator),
+        action: row.action,
+      });
+    if (row.kind === 'link' && row.action)
+      result.links.push({
+        key: row.part_key,
+        platform: value.platform as SocialPlatform,
+        handle: String(value.handle),
+        action: row.action,
+      });
+  }
+  return result;
+}
+
+async function people(env: Env, owner: string) {
+  const [data, corrections] = await Promise.all([build(env, owner), edits(env, owner)]);
+  return {
+    creators: data.creators,
+    edits: corrections,
+    people: derivePeople(data.creators, corrections),
+  };
+}
+
+const toBase64Url = (bytes: Uint8Array) =>
+  btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+/** A person's id: their naming part's key, so ids stay put as the library changes. */
+export const personId = (key: string) => `per_${toBase64Url(new TextEncoder().encode(key))}`;
+function keyOf(value: string) {
+  if (!/^per_[A-Za-z0-9_-]{2,600}$/.test(value)) return null;
+  try {
+    const base64 = value.slice(4).replace(/-/g, '+').replace(/_/g, '/');
+    const binary = atob(base64 + '='.repeat((4 - (base64.length % 4)) % 4));
+    return new TextDecoder('utf-8', { fatal: true }).decode(
+      Uint8Array.from(binary, (char) => char.charCodeAt(0))
+    );
+  } catch {
+    return null;
+  }
+}
+function find(list: Person[], personIdValue: string) {
+  const key = keyOf(personIdValue);
+  const person = key ? list.find((candidate) => candidate.parts.includes(key)) : undefined;
+  if (!person) throw new ApiError(404, 'not_found', 'Person not found');
+  return person;
+}
+
+type Image = (stored: string | null) => Promise<string | null>;
+/** A stored `itemId\nimage` reference, through that item's image proxy. */
+function imageFor(c: Context<AppEnv>): Image {
+  return async (stored) => {
+    if (!stored) return null;
+    const at = stored.indexOf('\n');
+    if (at < 0) return stored;
+    const { content } = await clientImages(c, {
+      id: stored.slice(0, at),
+      content: { creatorImageUrl: stored.slice(at + 1) },
+    });
+    return content.creatorImageUrl ?? null;
+  };
+}
+
+async function summary(person: Person, creators: Map<string, CreatorFacts>, image: Image) {
+  return {
+    id: personId(person.key),
+    name: person.name,
+    imageUrl: await image(person.image),
+    makes: person.makes.map((make) => {
+      const creator = creators.get(make.creator);
+      return {
+        creator: make.creator,
+        role: make.role,
+        platform: creator?.platform ?? null,
+        kind: creator?.kind ?? null,
+        following: creator?.following ?? false,
+      };
+    }),
+    links: person.links.map(({ platform, handle, url, source }) => ({
+      platform,
+      handle,
+      url,
+      source,
+    })),
+    following: person.following,
+    total: person.total,
+    newCount: person.makes.reduce((n, make) => n + (creators.get(make.creator)?.inbox ?? 0), 0),
+    latestAt: person.latestAt,
+  };
+}
+async function detail(
+  person: Person,
+  all: Person[],
+  creators: Map<string, CreatorFacts>,
+  corrections: PersonEdits,
+  image: Image
+) {
+  const base = await summary(person, creators, image);
+  return {
+    person: {
+      ...base,
+      makes: await Promise.all(
+        person.makes.map(async (make) => {
+          const creator = creators.get(make.creator);
+          return {
+            creator: make.creator,
+            role: make.role,
+            platform: creator?.platform ?? null,
+            kind: creator?.kind ?? null,
+            url: creator?.url ?? null,
+            imageUrl: await image(creator?.image ?? null),
+            following: creator?.following ?? false,
+            total: creator?.total ?? 0,
+            newCount: creator?.inbox ?? 0,
+            // Who else makes it with them (a show with several hosts).
+            with: all
+              .filter(
+                (other) =>
+                  other.key !== person.key && other.makes.some((m) => m.creator === make.creator)
+              )
+              .map((other) => ({ id: personId(other.key), name: other.name })),
+          };
+        })
+      ),
+    },
+    suggestions: await Promise.all(
+      sameNameSuggestions(person, all, corrections.splits)
+        .slice(0, 5)
+        .map((other) => summary(other, creators, image))
+    ),
+  };
+}
+
+const byLatest = (a: Person, b: Person) =>
+  (b.latestAt ?? '').localeCompare(a.latestAt ?? '') || a.name.localeCompare(b.name);
+const byTotal = (a: Person, b: Person) => b.total - a.total || byLatest(a, b);
+
+/** Your inner circle and what passed between you: zines they sent you and yours they opened. */
+async function circle(env: Env, owner: string) {
+  const [members, received, opened] = await Promise.all([
+    all<{ memberId: string; name: string | null; joinedAt: string }>(
+      env.DB,
+      'SELECT member_id AS memberId,name,joined_at AS joinedAt FROM circle_members WHERE owner_id=? ORDER BY joined_at DESC LIMIT 500',
+      owner
+    ),
+    all<{ memberId: string; code: string; title: string; at: string }>(
+      env.DB,
+      `SELECT i.owner_id AS memberId,i.code,z.title,i.claimed_at AS at FROM zine_invites i JOIN zines z ON z.id=i.zine_id
+        WHERE i.claimed_by=? AND z.published_json IS NOT NULL ORDER BY i.claimed_at DESC LIMIT 200`,
+      owner
+    ),
+    all<{ memberId: string; title: string; at: string }>(
+      env.DB,
+      `SELECT i.claimed_by AS memberId,z.title,i.claimed_at AS at FROM zine_invites i JOIN zines z ON z.id=i.zine_id
+        WHERE i.owner_id=? AND i.claimed_by IS NOT NULL AND i.claimed_by!='erased' ORDER BY i.claimed_at DESC LIMIT 200`,
+      owner
+    ),
+  ]);
+  const names = new Map(members.map((member) => [member.memberId, member.name]));
+  const activity = [
+    ...received.map((row) => ({ kind: 'received' as const, ...row })),
+    ...opened.map((row) => ({ kind: 'opened' as const, code: null, ...row })),
+  ]
+    .filter((row) => names.has(row.memberId))
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .map((row) => ({
+      kind: row.kind,
+      memberId: row.memberId,
+      name: names.get(row.memberId) ?? null,
+      zineTitle: row.title,
+      code: row.code,
+      at: row.at,
+    }));
+  return {
+    members: members
+      .map((member) => {
+        const mine = activity.filter((row) => row.memberId === member.memberId);
+        return {
+          memberId: member.memberId,
+          name: member.name,
+          joinedAt: member.joinedAt,
+          received: mine.filter((row) => row.kind === 'received').length,
+          opened: mine.filter((row) => row.kind === 'opened').length,
+          lastAt: mine[0]?.at ?? member.joinedAt,
+        };
+      })
+      .sort((a, b) => b.lastAt.localeCompare(a.lastAt)),
+    activity: activity.slice(0, 20),
+  };
+}
+
+const listQuery = z.object({
+  section: z.enum(['following', 'network']).optional(),
+  creator: z.string().min(1).max(300).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  cursor: z
+    .string()
+    .regex(/^\d{1,6}$/)
+    .optional(),
+});
+
+export const peopleRoutes = new Hono<AppEnv>();
+
+peopleRoutes.get('/people', async (c) => {
+  const owner = c.get('principal').userId;
+  const query = listQuery.parse(c.req.query());
+  const image = imageFor(c);
+  const { creators, people: list } = await people(c.env, owner);
+  const byName = new Map(creators.map((creator) => [creator.name, creator]));
+  const pick = async (chosen: Person[]) =>
+    Promise.all(chosen.map((person) => summary(person, byName, image)));
+  if (query.creator)
+    return c.json({
+      people: await pick(
+        list
+          .filter((person) => person.makes.some((make) => make.creator === query.creator))
+          .sort(byTotal)
+      ),
+      nextCursor: null,
+    });
+  const following = list.filter((person) => person.following).sort(byLatest);
+  const network = list.filter((person) => !person.following).sort(byTotal);
+  if (query.section) {
+    const chosen = query.section === 'following' ? following : network;
+    const start = Number(query.cursor ?? 0);
+    const end = start + query.limit;
+    return c.json({
+      people: await pick(chosen.slice(start, end)),
+      nextCursor: end < chosen.length ? String(end) : null,
+    });
+  }
+  return c.json({
+    circle: await circle(c.env, owner),
+    following: { total: following.length, people: await pick(following.slice(0, 8)) },
+    network: { total: network.length, people: await pick(network.slice(0, 12)) },
+  });
+});
+
+async function respond(c: Context<AppEnv>, owner: string, partKey: string) {
+  const { creators, edits: corrections, people: list } = await people(c.env, owner);
+  const person = list.find((candidate) => candidate.parts.includes(partKey));
+  if (!person) return { person: null, suggestions: [] };
+  return detail(
+    person,
+    list,
+    new Map(creators.map((creator) => [creator.name, creator])),
+    corrections,
+    imageFor(c)
+  );
+}
+
+peopleRoutes.get('/people/:personId', async (c) => {
+  const owner = c.get('principal').userId;
+  const { creators, edits: corrections, people: list } = await people(c.env, owner);
+  const person = find(list, c.req.param('personId'));
+  return c.json(
+    await detail(
+      person,
+      list,
+      new Map(creators.map((creator) => [creator.name, creator])),
+      corrections,
+      imageFor(c)
+    )
+  );
+});
+
+async function record(
+  env: Env,
+  owner: string,
+  kind: EditRow['kind'],
+  partKey: string,
+  values: { other?: string; action?: 'add' | 'remove'; value?: unknown }
+) {
+  await atomicOwnerWrite(env, owner, [
+    stmt(
+      env.DB,
+      'INSERT INTO person_edits(id,owner_id,kind,part_key,other_key,action,value_json,created_at) VALUES(?,?,?,?,?,?,?,?)',
+      id('ped'),
+      owner,
+      kind,
+      partKey,
+      values.other ?? null,
+      values.action ?? null,
+      values.value === undefined ? null : JSON.stringify(values.value),
+      now()
+    ),
+  ]);
+}
+
+const personUpdate = z
+  .object({
+    name: z.string().trim().min(1).max(200).nullable().optional(),
+    hidden: z.boolean().optional(),
+  })
+  .strict();
+peopleRoutes.patch('/people/:personId', async (c) => {
+  const owner = c.get('principal').userId;
+  const input = await parseBody(c.req.raw, personUpdate);
+  const person = find((await people(c.env, owner)).people, c.req.param('personId'));
+  await record(c.env, owner, 'person', person.key, { value: input });
+  if (input.hidden) return c.json({ person: null, suggestions: [] });
+  return c.json(await respond(c, owner, person.key));
+});
+
+const otherPerson = z.object({ personId: z.string().min(1).max(700) }).strict();
+for (const kind of ['merge', 'split'] as const)
+  peopleRoutes.post(`/people/:personId/${kind}`, async (c) => {
+    const owner = c.get('principal').userId;
+    const input = await parseBody(c.req.raw, otherPerson);
+    const list = (await people(c.env, owner)).people;
+    const person = find(list, c.req.param('personId'));
+    const other = find(list, input.personId);
+    if (other.key === person.key) throw new ApiError(422, 'same_person', 'That is the same person');
+    await record(c.env, owner, kind, person.key, { other: other.key });
+    return c.json(await respond(c, owner, person.key));
+  });
+
+const creatorChange = z
+  .object({ creator: z.string().min(1).max(300), action: z.enum(['add', 'remove']) })
+  .strict();
+peopleRoutes.post('/people/:personId/creators', async (c) => {
+  const owner = c.get('principal').userId;
+  const input = await parseBody(c.req.raw, creatorChange);
+  const { creators, people: list } = await people(c.env, owner);
+  const person = find(list, c.req.param('personId'));
+  if (input.action === 'add' && !creators.some((creator) => creator.name === input.creator))
+    throw new ApiError(404, 'not_found', 'No creator by that name in your library');
+  if (input.action === 'remove' && person.makes.length <= 1)
+    throw new ApiError(
+      422,
+      'last_creator',
+      'Merge or hide this person instead of unlinking their only show'
+    );
+  await record(c.env, owner, 'creator', person.key, {
+    action: input.action,
+    value: { creator: input.creator },
+  });
+  return c.json(await respond(c, owner, person.key));
+});
+
+const linkChange = z
+  .object({ url: z.string().url().max(500), action: z.enum(['add', 'remove']) })
+  .strict();
+peopleRoutes.post('/people/:personId/links', async (c) => {
+  const owner = c.get('principal').userId;
+  const input = await parseBody(c.req.raw, linkChange);
+  const profile = socialProfile(input.url);
+  if (!profile)
+    throw new ApiError(
+      422,
+      'unsupported_link',
+      'Use a profile link on X, Instagram, Threads, LinkedIn or TikTok'
+    );
+  const person = find((await people(c.env, owner)).people, c.req.param('personId'));
+  await record(c.env, owner, 'link', person.key, {
+    action: input.action,
+    value: { platform: profile.platform, handle: profile.handle },
+  });
+  return c.json(await respond(c, owner, person.key));
+});
