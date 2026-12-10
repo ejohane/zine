@@ -149,9 +149,10 @@ enum NextCardDesign {
     static var tileHeight: CGFloat { NextTileDesign.height }
 }
 
-/// A rail tile, part by part, in designed units. Every tile on a rail is one height and its text
-/// sits at the same place on each: the title keeps room for `titleLines` however short it is, the
-/// description for `summaryLines` whether or not there is one, then the footer (Erik, 4 Dec 2026:
+/// A rail tile, part by part, in designed units. Every tile on a rail is one height with its footer
+/// at the foot. The height holds `titleLines` of title and `summaryLines` of description; a shorter
+/// title gives its spare room to the description, under the creator line that follows the title
+/// directly (Erik, 10 Dec 2026), and a tile with no description leaves that room empty (Erik, 4 Dec 2026:
 /// a four-line title pushed the footer out of the tile). The web tile (`cards.css`, 188 x 258) lets
 /// its content take whatever the title leaves; native fixes it at the web's own split for a
 /// three-line title, so the height is the sum of the parts below and cannot drift from them.
@@ -178,6 +179,13 @@ enum NextTileDesign {
     static func drawnLine(size: CGFloat, line: CGFloat) -> CGFloat { max(line, size * 1.2) }
 
     static var title: CGFloat { CGFloat(titleLines) * drawnLine(size: titleSize, line: titleLine) }
+
+    /// The description's line limit under a title of `titleLines` lines: its own line plus as many
+    /// as fit in the title room the title leaves empty, so the footer never moves.
+    static func summaryLines(afterTitleLines lines: Int) -> Int {
+        let spare = CGFloat(titleLines - min(max(lines, 1), titleLines)) * drawnLine(size: titleSize, line: titleLine)
+        return summaryLines + Int(spare / drawnLine(size: summarySize, line: summaryLine))
+    }
     static var summary: CGFloat { CGFloat(summaryLines) * drawnLine(size: summarySize, line: summaryLine) }
 
     /// Everything under the picture. A post tile has no picture and gives its text this and the

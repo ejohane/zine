@@ -1,5 +1,6 @@
 import Nuke
 import SwiftUI
+import UIKit
 
 // Native item cards for screens on the new API, after `packages/next-ui` (ItemCard, cards.css) and
 // the rules in `packages/next-design/DESIGN.md`. Every size is designed at a fixed outer size and
@@ -155,10 +156,15 @@ struct NextCardView: View {
         }
     }
 
-    /// A rail tile: every part keeps its room in `NextTileDesign` whether it fills it or not, so
-    /// all tiles are one height and their title, creator, description and footer line up.
+    /// A rail tile: the creator sits right under the title however many lines it takes, then the
+    /// description, then the footer at the tile's foot (Erik, 10 Dec 2026: no gap between a short
+    /// title and the creator). The room a short title leaves goes to the description, which shows
+    /// more lines; with no description it stays empty above the footer. All tiles stay one height
+    /// with their footers level.
     private var tileContent: some View {
         let stage = width * 9 / 16
+        let titleLines = NextTileTitleMeasure.titleLines(of: item.title ?? "", width: width, scale: scale)
+        let summaryLines = NextTileDesign.summaryLines(afterTitleLines: titleLines)
         return VStack(alignment: .leading, spacing: 0) {
             NextCardStage(item: item, scale: scale, radius: 12, size: CGSize(width: width, height: stage))
                 .frame(width: width, height: stage)
@@ -168,21 +174,23 @@ struct NextCardView: View {
                 .foregroundStyle(Ember.ink)
                 .lineLimit(NextTileDesign.titleLines)
                 .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, maxHeight: NextTileDesign.title * scale, alignment: .topLeading)
+                // Asked for no height, the capped frame hugs the title's own lines; otherwise the
+                // VStack would stretch it to the whole three-line room and gap the creator line.
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: NextTileDesign.title * scale,
-                       maxHeight: NextTileDesign.title * scale, alignment: .topLeading)
                 .padding(.bottom, NextTileDesign.titleGap * scale)
             NextCreatorLine(creator: item.creator, avatar: NextCardPictures.avatar(size), scale: scale)
                 .frame(height: NextTileDesign.creator * scale)
-            Text(item.description ?? "")
-                .card(summaryFont, scale)
-                .foregroundStyle(Ember.muted)
-                .lineLimit(NextTileDesign.summaryLines)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: NextTileDesign.summary * scale,
-                       maxHeight: NextTileDesign.summary * scale, alignment: .topLeading)
-                .padding(.top, NextTileDesign.summaryTop * scale)
+            if let description = item.description, !description.isEmpty {
+                Text(description)
+                    .card(summaryFont, scale)
+                    .foregroundStyle(Ember.muted)
+                    .lineLimit(summaryLines)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .padding(.top, NextTileDesign.summaryTop * scale)
+            }
+            Spacer(minLength: 0)
             footer
         }
     }
@@ -471,5 +479,26 @@ enum NextCardPictures {
         return wanted.compactMap { url, points, fit in
             AppImagePipeline.request(for: url, points: points, fit: fit, scale: displayScale, priority: .low)
         }
+    }
+}
+
+/// A tile title's wrapped line count, measured with UIKit (kept out of `NextTileDesign`, which the
+/// headless macOS core tests compile).
+enum NextTileTitleMeasure {
+    /// How many lines (1 to `titleLines`) a tile's title wraps to at this width and scale, measured
+    /// with the font the tile draws it in.
+    static func titleLines(of title: String, width: CGFloat, scale: CGFloat) -> Int {
+        guard !title.isEmpty, width > 0 else { return 1 }
+        let size = NextTileDesign.titleSize * scale
+        let font = UIFont.systemFont(ofSize: size, weight: .bold)
+        let spacing = max(0, NextTileDesign.titleLine - NextTileDesign.titleSize * 1.2) * scale
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = spacing
+        let box = (title as NSString).boundingRect(
+            with: CGSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font, .kern: -0.03 * size, .paragraphStyle: style], context: nil)
+        let lines = Int(((box.height + spacing) / (font.lineHeight + spacing)).rounded())
+        return min(max(lines, 1), NextTileDesign.titleLines)
     }
 }

@@ -23,6 +23,7 @@ final class NextRailTileLayoutTests: XCTestCase {
             + "and then some more words after that."
         return [
             item("one-line", title: "Short", description: summary, minutes: 92),
+            item("one-line-no-description", kind: .article, title: "Working with designers", description: nil, minutes: 8),
             item("five-plus", title: long, description: summary, minutes: 92),
             item("no-description", title: long, description: nil, minutes: 12),
             item("no-duration", kind: .article, title: "Middling title that takes two lines",
@@ -85,6 +86,22 @@ final class NextRailTileLayoutTests: XCTestCase {
             let meta = UIFont.systemFont(ofSize: ZineNextTokens.TypeScale.meta.size * scale).lineHeight
             XCTAssertLessThanOrEqual(meta, NextTileDesign.footer * scale)
         }
+    }
+
+    /// A short title takes one line and gives the room it leaves to the description, so the creator
+    /// sits right under it and the footer stays where it is.
+    func testShortTitleGivesItsRoomToTheDescription() {
+        for pageWidth: CGFloat in [390, 1000] {
+            let scale = NextHomeLayout(pageWidth: pageWidth).tileScale
+            let width = NextCardDesign.tileWidth * scale
+            XCTAssertEqual(NextTileTitleMeasure.titleLines(of: "Working with designers", width: width, scale: scale), 1)
+            XCTAssertEqual(NextTileTitleMeasure.titleLines(of: "The components of agent memory", width: width, scale: scale), 2)
+            XCTAssertEqual(NextTileTitleMeasure.titleLines(of: items.first { $0.id == "five-plus" }?.title ?? "", width: width, scale: scale),
+                           NextTileDesign.titleLines)
+        }
+        XCTAssertEqual(NextTileDesign.summaryLines(afterTitleLines: NextTileDesign.titleLines), NextTileDesign.summaryLines)
+        XCTAssertEqual(NextTileDesign.summaryLines(afterTitleLines: 2), NextTileDesign.summaryLines + 1)
+        XCTAssertEqual(NextTileDesign.summaryLines(afterTitleLines: 1), NextTileDesign.summaryLines + 2)
     }
 
     /// The first row at or after `from` holding a visible pixel, or -1 for none.
