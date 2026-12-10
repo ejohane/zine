@@ -85,8 +85,6 @@ struct NextPersonView: View {
             .ignoresSafeArea(.container, edges: .top)
         }
         .background(Ember.canvas.ignoresSafeArea())
-        .environment(\.colorScheme, .dark)
-        .toolbarColorScheme(.dark, for: .navigationBar)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -230,7 +228,7 @@ struct NextPersonView: View {
                 Image(systemName: "pencil")
                     .font(.system(size: 18, weight: .semibold))
                     .frame(width: 50, height: 50)
-                    .background(.white.opacity(0.16), in: .circle)
+                    .background(Ember.bubble, in: .circle)
             }
             .buttonStyle(.nextBookmark)
             .accessibilityLabel("Edit person")
@@ -241,10 +239,10 @@ struct NextPersonView: View {
                 } label: {
                     Label("Latest", systemImage: "play.fill")
                         .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(Color(red: 0.055, green: 0.055, blue: 0.063))
+                        .foregroundStyle(Ember.canvas)
                         .padding(.horizontal, 30)
                         .frame(height: 52)
-                        .background(.white, in: .capsule)
+                        .background(Ember.ink, in: .capsule)
                 }
                 .buttonStyle(.nextBookmark)
             }
@@ -253,7 +251,7 @@ struct NextPersonView: View {
                     Image(systemName: "arrow.up.right")
                         .font(.system(size: 18, weight: .semibold))
                         .frame(width: 50, height: 50)
-                        .background(.white.opacity(0.16), in: .circle)
+                        .background(Ember.bubble, in: .circle)
                 }
                 .buttonStyle(.nextBookmark)
                 .accessibilityLabel("Open \(link.platformName)")
@@ -368,7 +366,7 @@ private struct NextPersonMakeCard: View {
                 .foregroundStyle(Ember.muted)
         }
         .padding(14)
-        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Ember.bubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .contentShape(.rect)
     }
 }
@@ -391,7 +389,7 @@ struct NextPersonChips: View {
                     .foregroundStyle(Ember.ink)
                     .padding(.horizontal, 13)
                     .frame(height: 38)
-                    .background(.white.opacity(0.1), in: .capsule)
+                    .background(Ember.bubble, in: .capsule)
                 }
                 .buttonStyle(.nextBookmark)
                 .accessibilityLabel("\(link.platformName) \(link.shownHandle)")
@@ -423,10 +421,10 @@ private struct NextPersonSuggestionCard: View {
                     .font(.system(size: 14, weight: .semibold))
                     .padding(.horizontal, 14)
                     .frame(height: 34)
-                    .background(.white.opacity(0.1), in: .capsule)
+                    .background(Ember.bubble, in: .capsule)
                 Button("Merge") { decide(true) }
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color(red: 0.055, green: 0.055, blue: 0.063))
+                    .foregroundStyle(Ember.canvas)
                     .padding(.horizontal, 14)
                     .frame(height: 34)
                     .background(Ember.accent, in: .capsule)
@@ -436,7 +434,7 @@ private struct NextPersonSuggestionCard: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Ember.bubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }
 
@@ -614,7 +612,6 @@ struct NextPersonEditSheet: View {
                 }
             }
         }
-        .environment(\.colorScheme, .dark)
     }
 
     private func rename() {

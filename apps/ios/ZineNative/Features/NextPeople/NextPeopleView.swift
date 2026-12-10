@@ -69,7 +69,6 @@ struct NextPeopleView: View {
             }
         }
         .background(Ember.canvas.ignoresSafeArea())
-        .environment(\.colorScheme, .dark)
         .navigationDestination(for: NextPersonRoute.self) { route in
             NextPersonView(id: route.id, name: route.name, client: client, cache: cache)
                 .zineTabStackPage()
@@ -234,7 +233,7 @@ struct NextPeopleView: View {
                     Image(systemName: "newspaper").font(.system(size: 16, weight: .semibold))
                     Text("Send a zine").font(.system(size: 16, weight: .semibold))
                 }
-                .foregroundStyle(Color(red: 0.055, green: 0.055, blue: 0.063))
+                .foregroundStyle(Ember.canvas)
                 .padding(.horizontal, 18)
                 .frame(height: 44)
                 .background(Ember.ink, in: .capsule)
@@ -565,7 +564,6 @@ struct NextPeopleListView: View {
             .scrollIndicators(.hidden)
         }
         .background(Ember.canvas.ignoresSafeArea())
-        .environment(\.colorScheme, .dark)
         .navigationTitle(section.title)
         .navigationBarTitleDisplayMode(.large)
         .toolbarVisibility(.visible, for: .navigationBar)
