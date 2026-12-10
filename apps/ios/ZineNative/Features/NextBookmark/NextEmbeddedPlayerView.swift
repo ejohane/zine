@@ -1,12 +1,12 @@
 import SwiftUI
 import WebKit
 
-// Prototype: YouTube's own embedded player, inline on a video's bookmark page. Ads, YouTube's
-// branding and its controls stay as YouTube draws them; the video never leaves the player.
-// Playback stops when the app goes to the background (a web view has no background audio).
+// Prototype: YouTube's or Spotify's own embedded player, inline on a bookmark page. Ads, the
+// service's branding and its controls stay as the service draws them. Playback stops when the
+// app goes to the background (a web view has no background audio).
 
 /// What the player page reports back.
-enum NextYouTubePlayerEvent: Equatable {
+enum NextEmbeddedPlayerEvent: Equatable {
     case ready
     case playing
     case paused
@@ -14,10 +14,10 @@ enum NextYouTubePlayerEvent: Equatable {
     case failed(Int)
 }
 
-struct NextYouTubePlayerView: UIViewRepresentable {
-    let videoID: String
+struct NextEmbeddedPlayerView: UIViewRepresentable {
+    let player: NextInlinePlayer
     let start: Int
-    var onEvent: (NextYouTubePlayerEvent) -> Void = { _ in }
+    var onEvent: (NextEmbeddedPlayerEvent) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator(onEvent: onEvent) }
 
@@ -30,25 +30,30 @@ struct NextYouTubePlayerView: UIViewRepresentable {
         configuration.userContentController.add(WeakMessageHandler(context.coordinator), name: "zinePlayer")
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
+        let backing: UIColor = if case .youtube = player { .black } else { .clear }
         webView.isOpaque = false
-        webView.backgroundColor = .black
-        webView.scrollView.backgroundColor = .black
+        webView.backgroundColor = backing
+        webView.scrollView.backgroundColor = backing
         webView.scrollView.isScrollEnabled = false
         webView.scrollView.bounces = false
         webView.navigationDelegate = context.coordinator
-        webView.accessibilityIdentifier = "next-bookmark-youtube-player"
-        context.coordinator.loadedID = videoID
-        webView.loadHTMLString(
-            NextYouTubeEmbed.html(videoID: videoID, start: start), baseURL: URL(string: NextYouTubeEmbed.origin))
+        webView.accessibilityIdentifier = "next-bookmark-embedded-player"
+        context.coordinator.loaded = player
+        load(webView)
         return webView
     }
 
     func updateUIView(_ webView: WKWebView, context: Context) {
         context.coordinator.onEvent = onEvent
-        guard context.coordinator.loadedID != videoID else { return }
-        context.coordinator.loadedID = videoID
-        webView.loadHTMLString(
-            NextYouTubeEmbed.html(videoID: videoID, start: start), baseURL: URL(string: NextYouTubeEmbed.origin))
+        guard context.coordinator.loaded != player else { return }
+        context.coordinator.loaded = player
+        load(webView)
+    }
+
+    /// The page is given an https origin naming the app: YouTube refuses a player with no
+    /// referrer (error 153), and Spotify's player expects a secure page.
+    private func load(_ webView: WKWebView) {
+        webView.loadHTMLString(player.html(start: start), baseURL: URL(string: NextYouTubeEmbed.origin))
     }
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
@@ -59,10 +64,10 @@ struct NextYouTubePlayerView: UIViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
-        var onEvent: (NextYouTubePlayerEvent) -> Void
-        var loadedID: String?
+        var onEvent: (NextEmbeddedPlayerEvent) -> Void
+        var loaded: NextInlinePlayer?
 
-        init(onEvent: @escaping (NextYouTubePlayerEvent) -> Void) {
+        init(onEvent: @escaping (NextEmbeddedPlayerEvent) -> Void) {
             self.onEvent = onEvent
         }
 

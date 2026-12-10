@@ -2,7 +2,7 @@ import Foundation
 
 // Prototype: plays a saved YouTube video on its bookmark page through YouTube's own embedded
 // (IFrame) player, instead of leaving for the YouTube app. Foundation only, so the rules are
-// tested headless; `NextYouTubePlayerView` draws it in a web view.
+// tested headless; `NextEmbeddedPlayerView` draws it in a web view.
 //
 // The page is loaded with an https base address that names the app, as YouTube asks of apps that
 // embed the player in a web view: without a referrer the player refuses with error 153.
@@ -43,16 +43,6 @@ enum NextYouTubeEmbed {
     static func videoID(for item: NextItem) -> String? {
         guard NextBookmarkText.kindOf(item.content.type) == .video else { return nil }
         return videoID(from: item.content.url)
-    }
-
-    /// Where to start: the saved position in whole seconds, when one was recorded in seconds and
-    /// the item is not finished.
-    static func startSeconds(for item: NextItem) -> Int {
-        guard item.progress.completedAt == nil, item.progress.unit == "seconds",
-              let position = item.progress.position, position >= 1
-        else { return 0 }
-        if let duration = item.content.durationSeconds, duration > 0, position >= duration - 5 { return 0 }
-        return Int(position)
     }
 
     /// YouTube's player errors (`onError`): what the page says before offering the YouTube app.
