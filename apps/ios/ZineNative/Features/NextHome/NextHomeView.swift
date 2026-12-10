@@ -50,18 +50,22 @@ struct NextHomeView: View {
     private let openSettings: (() -> Void)?
     /// The namespace the bookmark page zooms in, so each card is a zoom source.
     private let transition: Namespace.ID?
+    /// Bumped each time the Home tab is tapped while Home is already showing: the page shown
+    /// scrolls back to its top.
+    private let tabReselection: Int
 
     /// `cache`: the signed-in user's copy of Home's last answers, shown before anything loads.
     init(
         client: NextAPIClient, cache: NextHomeCache? = nil, transition: Namespace.ID? = nil,
         openBookmark: ((NextCardItem, NextCardSourceID) -> Void)? = nil,
-        openSettings: (() -> Void)? = nil
+        openSettings: (() -> Void)? = nil, tabReselection: Int = 0
     ) {
         // Cheap: the stores themselves are made on first use, once per `@State`.
         _stores = State(initialValue: NextHomeStores(client: client, cache: cache))
         self.transition = transition
         self.openBookmark = openBookmark
         self.openSettings = openSettings
+        self.tabReselection = tabReselection
     }
 
     var body: some View {
@@ -125,6 +129,8 @@ struct NextHomeView: View {
             isVisible = true
         }
         .onDisappear { isVisible = false }
+        // The Home tab tapped again: the page shown (whichever filter) goes back to its top.
+        .onChange(of: tabReselection) { stores[pager.selected]?.requestScrollToTop() }
         // Back in the foreground: the same, if Home is the screen showing. Under a pushed page Home
         // does nothing until it appears again.
         .onChange(of: scenePhase) { _, phase in
@@ -668,6 +674,11 @@ struct NextHomeSidesOnly: Shape {
     }
 }
 
+/// The top of a Home page, for a second tap on the Home tab to scroll back to.
+private enum NextHomePageTop {
+    static let id = "next-home-page-top"
+}
+
 /// One filter's page of Home: its own vertical scroll, pull to refresh and paging.
 /// Equatable on its inputs, none of which change while the pager scrolls, so a drag never redraws
 /// a feed. It does not know whether it is selected; Home loads it.
@@ -684,15 +695,28 @@ private struct NextHomePage: View, Equatable {
     }
 
     var body: some View {
-        ScrollView {
-            page(layout)
-                .padding(.horizontal, layout.margin)
-                .padding(.top, layout.tabsBottom)
-                .padding(.bottom, 44)
+        ScrollViewReader { reader in
+            ScrollView {
+                VStack(spacing: 0) {
+                    // Where a second tap on the Home tab scrolls back to.
+                    Color.clear.frame(height: 0).id(NextHomePageTop.id)
+                    page(layout)
+                        .padding(.horizontal, layout.margin)
+                        .padding(.top, layout.tabsBottom)
+                        .padding(.bottom, 44)
+                }
+            }
+            .scrollIndicators(.hidden)
+            .modifier(NextHomeNoTopEdgeEffect())
+            .refreshable { await store.load() }
+            .onChange(of: store.scrollToTopRequests) {
+                if reduceMotion {
+                    reader.scrollTo(NextHomePageTop.id, anchor: .top)
+                } else {
+                    withAnimation(.smooth) { reader.scrollTo(NextHomePageTop.id, anchor: .top) }
+                }
+            }
         }
-        .scrollIndicators(.hidden)
-        .modifier(NextHomeNoTopEdgeEffect())
-        .refreshable { await store.load() }
     }
 
     /// A spinner only before anything is known (no cached copy and no answer yet); once a page

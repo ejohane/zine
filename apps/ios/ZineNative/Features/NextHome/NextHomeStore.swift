@@ -36,6 +36,9 @@ final class NextHomeStore {
     private(set) var layoutRevision = 0
     /// The inbox rail's cards (at most `NextHomeFeed.inboxRailLimit`).
     private(set) var inboxCards: [NextCardItem] = []
+    /// Counts requests for this filter's page to scroll back to its top (a second tap on the Home
+    /// tab while the page is shown). The page reads only this, so a request redraws nothing else.
+    private(set) var scrollToTopRequests = 0
     /// When this process last had the server's answer; nil while the page shows only its cached
     /// copy, or nothing.
     @ObservationIgnored private(set) var fetchedAt: Date?
@@ -100,6 +103,11 @@ final class NextHomeStore {
 
     /// Whether the page should be read again: never read in this process, or read longer than
     /// `maxAge` ago. A load on its way counts as fresh.
+    /// Asks the page to scroll back to its top (see `scrollToTopRequests`).
+    func requestScrollToTop() {
+        scrollToTopRequests += 1
+    }
+
     func needsRefresh(maxAge: TimeInterval = freshness, now: Date = Date()) -> Bool {
         guard inFlight == nil else { return false }
         guard let fetchedAt else { return true }

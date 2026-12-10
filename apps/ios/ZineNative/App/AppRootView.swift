@@ -736,7 +736,8 @@ struct AuthenticatedAppView: View {
                 cache: NextHomeCache.shared(for: userID),
                 transition: navigationTransition,
                 openBookmark: usesNextBookmark ? openNextBookmark : nil,
-                openSettings: openSettings
+                openSettings: openSettings,
+                tabReselection: homeTabReselection
             )
             .toolbarVisibility(.hidden, for: .navigationBar)
             .transform { shellDestinations($0) }
