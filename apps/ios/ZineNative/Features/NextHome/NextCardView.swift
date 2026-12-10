@@ -174,8 +174,10 @@ struct NextCardView: View {
                 .foregroundStyle(Ember.ink)
                 .lineLimit(NextTileDesign.titleLines)
                 .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, maxHeight: NextTileDesign.title * scale, alignment: .topLeading)
+                // Asked for no height, the capped frame hugs the title's own lines; otherwise the
+                // VStack would stretch it to the whole three-line room and gap the creator line.
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, NextTileDesign.titleGap * scale)
             NextCreatorLine(creator: item.creator, avatar: NextCardPictures.avatar(size), scale: scale)
                 .frame(height: NextTileDesign.creator * scale)
