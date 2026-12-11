@@ -3,7 +3,7 @@ import { runtimeHarness } from '../scripts/runtime-harness';
 import { save, saveSchema } from '../src/items';
 import { requiredScope } from '../src/permissions';
 import { responseContract } from '../src/openapi';
-import { largerAvatar, refreshXAvatars } from '../src/people-avatars';
+import { AvatarLimited, largerAvatar, refreshXAvatars } from '../src/people-avatars';
 import { lookUpPendingProfiles, type ProfileContext } from '../src/people-profiles';
 import { resolvePendingSources, type SourceFacts } from '../src/people-sources';
 import type { Env } from '../src/types';
@@ -536,31 +536,40 @@ describe('people', () => {
     const senra = before.body.people.find((p: Json) => p.name === 'David Senra');
     expect(senra.imageUrl ?? '').not.toContain('/v1/img/x/');
 
-    // Without the app's X credentials nothing is fetched.
-    expect(await refreshXAvatars(env)).toEqual({ checked: 0, found: 0 });
-    // A failed call backs off and marks the batch.
+    // A rate-limited lookup marks the handle and waits; one lookup an hour at most.
     expect(
       await refreshXAvatars(env, async () => {
-        throw new Error('boom');
+        throw new AvatarLimited();
       })
     ).toEqual({ checked: 0, found: 0 });
-    await sql("DELETE FROM provider_budgets WHERE scope='provider:x:people-avatars'");
-    await sql('UPDATE people_x_avatars SET checked_at=NULL,attempts=0');
-    const asked: string[][] = [];
-    const result = await refreshXAvatars(env, async (batch) => {
-      asked.push(batch);
-      return [
-        {
-          id: '1',
-          name: 'David Senra',
-          username: 'DavidSenra',
-          profile_image_url: 'https://pbs.twimg.com/profile_images/1/senra_normal.jpg',
-        },
-      ];
-    });
-    expect(asked).toHaveLength(1);
-    expect(asked[0]).toEqual(expect.arrayContaining(['davidsenra']));
-    expect(result).toEqual({ checked: handles.results.length, found: 1 });
+    expect(
+      await refreshXAvatars(env, async () => {
+        throw new Error('should not run within the hour');
+      })
+    ).toEqual({ checked: 0, found: 0 });
+    await sql("UPDATE people_x_avatars SET checked_at=NULL,attempts=0 WHERE handle!='davidsenra'");
+    await sql(
+      "UPDATE people_x_avatars SET checked_at=?,attempts=0 WHERE handle='davidsenra'",
+      new Date(Date.now() - 15 * 86_400_000).toISOString()
+    );
+    // Never-checked handles go first; give them all an hour apart.
+    const asked: string[] = [];
+    const lookup = async (handle: string) => {
+      asked.push(handle);
+      return handle === 'davidsenra'
+        ? 'https://pbs.twimg.com/profile_images/1/senra_normal.jpg'
+        : null;
+    };
+    for (let round = 0; round < handles.results.length; round++) {
+      const result = await refreshXAvatars(env, lookup);
+      expect(result.checked).toBe(1);
+      await sql(
+        'UPDATE people_x_avatars SET checked_at=? WHERE checked_at>?',
+        new Date(Date.now() - 2 * 3_600_000).toISOString(),
+        new Date(Date.now() - 60_000).toISOString()
+      );
+    }
+    expect(asked.at(-1)).toBe('davidsenra');
     expect(
       await runtime.db
         .prepare("SELECT url FROM people_x_avatars WHERE handle='davidsenra'")
@@ -575,7 +584,7 @@ describe('people', () => {
     const missing = await runtime.mf.dispatchFetch(`${ORIGIN}/v1/img/x/nobody_here`);
     expect(missing.status).toBe(404);
     await missing.text();
-    // Checked handles wait two weeks before the next call.
+    // Everyone checked: nothing is due for two weeks.
     expect(
       await refreshXAvatars(env, async () => {
         throw new Error('should not run');

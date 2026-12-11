@@ -65,10 +65,13 @@ first, else the first found in show notes, the account itself or the web lookup)
 channel or account picture; then the photo the web lookup found; then a host's single show's
 artwork. X avatars live in `people_x_avatars` (migration `0038`, shared, keyed by lowercase
 handle). `src/people-avatars.ts` records the handles People shows (writing only new ones, or ones
-not marked seen for a day); each cron run fetches up to 100 never-checked handles, newest seen first,
-then any checked more than two weeks ago, with one `users/by` X API call on the app's X credentials,
-under its own budget scope (`provider:x:people-avatars`; a 429 backs off for its `retry-after`).
-`_normal` avatars are stored at 400×400. A failed call marks the batch and retries a day later.
+not marked seen for a day). Avatars come free from [unavatar.io](https://unavatar.io) (no X API, per
+Erik on Dec 11): its anonymous tier allows 25 requests a day per IP and requires a visible credit,
+which the app shows under "Behind the scenes". So at most one lookup an hour: a never-checked handle
+(newest seen first), else one checked more than two weeks ago, else a failure from over a day ago.
+It asks for JSON and stores the avatar's own URL, so views never spend requests. `_normal` X
+avatars are stored at 400×400. Cloudflare Workers share egress IPs, so the free allowance can run
+out early; a 429 marks the handle and it is retried a day later.
 Served by `GET /v1/img/x/{handle}`. Handles no People list has shown for 180 days are deleted.
 
 ## Progress and redoing

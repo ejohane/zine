@@ -845,7 +845,7 @@ async function maintenance(env: Env) {
     console.warn(JSON.stringify({ event: 'people_profiles_failed', ...diagnostic(error) }))
   );
   await collectPeopleProfiles(env);
-  // People's X avatars: one X API call of up to 100 handles per run, under its own budget.
+  // People's X avatars, free from unavatar.io: at most one lookup an hour.
   await refreshXAvatars(env).catch((error) =>
     console.warn(JSON.stringify({ event: 'people_x_avatars_failed', ...diagnostic(error) }))
   );

@@ -23,10 +23,12 @@ for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run d
 
 - Migration `0038_people_x_avatars.sql` (`people_x_avatars`, shared). A person with an X link
   now shows their X avatar first (Erik, Dec 11: X takes priority), then their own channel picture,
-  then the web-found photo. `src/people-avatars.ts`; one X API call (100 handles) per cron run on
-  the existing X credentials, refreshed every two weeks. Served by `GET /v1/img/x/{handle}`. No app
-  change needed. Rules: [people.md](people.md).
-- Tests: `test/people.test.ts` (handles recorded, batch fetch, failure backoff, avatar wins).
+  then the web-found photo. Avatars come free from unavatar.io (Erik wanted no X API), one lookup
+  an hour to stay within its 25-a-day anonymous tier, refreshed every two weeks; served by
+  `GET /v1/img/x/{handle}`. The free tier requires a credit, shown in the People footer (iOS, next
+  TestFlight build). Watch for `people_x_avatar_failed` with `rate_limited` in Worker logs: shared
+  Cloudflare egress IPs may exhaust the free allowance. Rules: [people.md](people.md).
+- Tests: `test/people.test.ts` (handles recorded, hourly pacing, rate limit, avatar wins).
 
 ## People progress and redoing (2026-12-11, released 2026-12-11)
 

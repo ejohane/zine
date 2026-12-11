@@ -1,22 +1,19 @@
-import { acquireBudget, releaseBudget } from './budgets';
 import { creatorImageReference } from './identity';
-import { all, digest, id, now, stmt } from './lib';
-import { xRequest, type XUser } from './providers/x';
-import { ProviderError } from './remote';
+import { all, digest, now, stmt } from './lib';
 import type { Env } from './types';
 
 /**
  * X profile pictures for People (docs/people.md, "Pictures"). A person's picture comes from their
  * X account when they have one: X first, then their own channel or account picture, then a photo
- * found on the web. Avatars are shared by every account, keyed by handle, fetched with the app's
- * X credentials in batches of 100 and refreshed every two weeks.
+ * found on the web. Avatars are shared by every account, keyed by handle, fetched free from
+ * unavatar.io (no X API) one an hour and refreshed every two weeks.
  */
 
 const REFRESH_MS = 14 * 86_400_000;
 const RETRY_MS = 86_400_000;
 const NOTE_EVERY_MS = 86_400_000;
-const BATCH = 100;
-const SCOPE = 'provider:x:people-avatars';
+/** One lookup an hour stays inside unavatar.io's 25 free requests a day. */
+const PACE_MS = 60 * 60_000;
 export const X_HANDLE = /^[a-z0-9_]{1,15}$/;
 
 /**
@@ -62,84 +59,89 @@ export async function xAvatars(env: Env, handles: string[]) {
 /** The larger version of an X avatar (`_normal` is 48 pixels). */
 export const largerAvatar = (url: string) => url.replace(/_normal(\.[a-z]+)$/i, '_400x400$1');
 
-export type XUserLookup = (handles: string[]) => Promise<XUser[]>;
-const apiLookup =
-  (env: Env): XUserLookup =>
-  async (handles) =>
-    (
-      await xRequest<{ data?: XUser[] }>(env, 'users/by', {
-        usernames: handles.join(','),
-        'user.fields': 'profile_image_url',
-      })
-    ).data ?? [];
+/** One handle's avatar URL, `null` when the account has none, or a thrown error. */
+export type AvatarLookup = (handle: string) => Promise<string | null>;
+
+export class AvatarLimited extends Error {
+  constructor() {
+    super('rate_limited');
+  }
+}
 
 /**
- * Fetches avatars for handles never checked (newest seen first), then those checked two weeks
- * ago, one X API call of up to 100 per cron run. Only with the app's X credentials.
+ * unavatar.io's free tier: no keys, 25 requests a day per IP, attribution required (shown in the
+ * app). Asked for JSON so we store the avatar's own URL and serve it ourselves, never spending a
+ * request per view.
  */
-export async function refreshXAvatars(env: Env, lookup?: XUserLookup) {
-  const fetchUsers =
-    lookup ??
-    (env.X_BEARER_TOKEN || (env.X_CLIENT_ID && env.X_CLIENT_SECRET) ? apiLookup(env) : null);
-  if (!fetchUsers) return { checked: 0, found: 0 };
-  const rows = await all<{ handle: string }>(
+export const unavatarLookup: AvatarLookup = async (handle) => {
+  const response = await fetch(
+    `https://unavatar.io/x/${encodeURIComponent(handle)}?json&fallback=false`,
+    {
+      headers: { accept: 'application/json', 'user-agent': 'Zine/1.0 (+https://myzine.app)' },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(15000),
+    }
+  );
+  if (response.status === 429) {
+    await response.body?.cancel();
+    throw new AvatarLimited();
+  }
+  if (response.status === 404) {
+    await response.body?.cancel();
+    return null;
+  }
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`unavatar_http_${response.status}`);
+  }
+  const body = (await response.json()) as { url?: unknown };
+  return typeof body.url === 'string' ? body.url : null;
+};
+
+/**
+ * Fetches one avatar an hour (inside the free daily allowance): a handle never checked (newest
+ * seen first), else one checked two weeks ago, else a failure from over a day ago.
+ */
+export async function refreshXAvatars(env: Env, lookup: AvatarLookup = unavatarLookup) {
+  const recent = await stmt(
+    env.DB,
+    'SELECT 1 AS yes FROM people_x_avatars WHERE checked_at>? LIMIT 1',
+    new Date(Date.now() - PACE_MS).toISOString()
+  ).first<{ yes: number }>();
+  if (recent) return { checked: 0, found: 0 };
+  const row = await stmt(
     env.DB,
     `SELECT handle FROM people_x_avatars
-      WHERE checked_at IS NULL OR checked_at<? OR (attempts>0 AND checked_at<?)
-      ORDER BY checked_at IS NOT NULL, seen_at DESC LIMIT ?`,
+      WHERE checked_at IS NULL OR (attempts=0 AND checked_at<?) OR (attempts>0 AND checked_at<?)
+      ORDER BY checked_at IS NOT NULL, seen_at DESC LIMIT 1`,
     new Date(Date.now() - REFRESH_MS).toISOString(),
-    new Date(Date.now() - RETRY_MS).toISOString(),
-    BATCH
-  );
-  if (!rows.length) return { checked: 0, found: 0 };
-  const token = id('xav');
-  const budget = await acquireBudget(env, SCOPE, token);
-  if (!budget.acquired) return { checked: 0, found: 0 };
+    new Date(Date.now() - RETRY_MS).toISOString()
+  ).first<{ handle: string }>();
+  if (!row) return { checked: 0, found: 0 };
   const at = now();
   try {
-    const users = await fetchUsers(rows.map((row) => row.handle));
-    const byHandle = new Map(users.map((user) => [user.username.toLowerCase(), user]));
-    let found = 0;
-    await env.DB.batch(
-      rows.map((row) => {
-        const raw = byHandle.get(row.handle)?.profile_image_url;
-        const url = raw ? (creatorImageReference(largerAvatar(raw)) ?? null) : null;
-        if (url) found++;
-        // A handle X does not know (renamed, suspended) keeps no picture until it is seen again.
-        return stmt(
-          env.DB,
-          'UPDATE people_x_avatars SET url=?,checked_at=?,attempts=0,error=NULL WHERE handle=?',
-          url,
-          at,
-          row.handle
-        );
-      })
-    );
-    await releaseBudget(env, SCOPE, token);
-    console.log(JSON.stringify({ event: 'people_x_avatars', checked: rows.length, found }));
-    return { checked: rows.length, found };
+    const raw = await lookup(row.handle);
+    const url = raw ? (creatorImageReference(largerAvatar(raw)) ?? null) : null;
+    // A handle with no avatar (renamed, suspended) keeps none until its next check.
+    await stmt(
+      env.DB,
+      'UPDATE people_x_avatars SET url=COALESCE(?,url),checked_at=?,attempts=0,error=NULL WHERE handle=?',
+      url,
+      at,
+      row.handle
+    ).run();
+    console.log(JSON.stringify({ event: 'people_x_avatar', found: Boolean(url) }));
+    return { checked: 1, found: url ? 1 : 0 };
   } catch (error) {
-    const code = error instanceof ProviderError ? error.code : 'processing_error';
-    await releaseBudget(
-      env,
-      SCOPE,
-      token,
-      error instanceof ProviderError && error.code === 'rate_limited'
-        ? error.retryAfterSeconds
-        : 900
-    );
-    await env.DB.batch(
-      rows.map((row) =>
-        stmt(
-          env.DB,
-          'UPDATE people_x_avatars SET attempts=attempts+1,checked_at=?,error=? WHERE handle=?',
-          at,
-          code,
-          row.handle
-        )
-      )
-    );
-    console.warn(JSON.stringify({ event: 'people_x_avatars_failed', code }));
+    const code = error instanceof AvatarLimited ? 'rate_limited' : 'lookup_failed';
+    await stmt(
+      env.DB,
+      'UPDATE people_x_avatars SET attempts=attempts+1,checked_at=?,error=? WHERE handle=?',
+      at,
+      code,
+      row.handle
+    ).run();
+    console.warn(JSON.stringify({ event: 'people_x_avatar_failed', code }));
     return { checked: 0, found: 0 };
   }
 }
