@@ -3,6 +3,17 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## People from resolved sources (2026-12-10, not yet released)
+
+- Migration `0035_people_sources.sql` (`people_sources`, shared, no owner). `src/people-sources.ts`
+  records each source's public facts when People is rebuilt; the cron resolves up to 24 a run with
+  Claude (`@anthropic-ai/sdk`, `claude-sonnet-5-5`). People then lists only the real people Claude
+  named, by full name; shows and brands are no longer people, and first names never join.
+- **Needs** the `ANTHROPIC_API_KEY` secret on `zine-api-next` (Erik adds it); until then People
+  works as before, minus first-name hosts and first-name joins. Rules: [people.md](people.md).
+- Tests: `test/people-sources.test.ts` (request shape, validation, refusals),
+  `test/people.test.ts` (sources recorded, resolved, retried, applied), `test/people-derive.test.ts`.
+
 ## People tab (2026-12-10, not yet released)
 
 - Migration `0034_people.sql` (`people_builds`, `person_edits`). Routes in `src/people.ts`:

@@ -3,6 +3,7 @@ import { runtimeHarness } from '../scripts/runtime-harness';
 import { save, saveSchema } from '../src/items';
 import { requiredScope } from '../src/permissions';
 import { responseContract } from '../src/openapi';
+import { resolvePendingSources, type SourceFacts } from '../src/people-sources';
 import type { Env } from '../src/types';
 
 const ORIGIN = 'https://api.test';
@@ -256,5 +257,82 @@ describe('people', () => {
     const exported = await call('/export/personEdits');
     expect(exported.status).toBe(200);
     expect(exported.body.records?.length ?? exported.body.items?.length).toBeGreaterThan(0);
+  });
+
+  it('builds people from resolved sources, shared across accounts', async () => {
+    await call('/people');
+    const sources = await runtime.db
+      .prepare('SELECT key,name,facts_json,resolved_at FROM people_sources ORDER BY key')
+      .all<{ key: string; name: string; facts_json: string; resolved_at: string | null }>();
+    const pod = sources.results.find((row) => row.name === 'Two Hosts Pod')!;
+    expect(pod.resolved_at).toBeNull();
+    const facts = JSON.parse(pod.facts_json) as SourceFacts;
+    expect(facts.items).toHaveLength(3);
+    expect(facts.profiles).toEqual(['https://x.com/annalee', 'https://x.com/bomartin']);
+    expect(JSON.stringify(facts)).not.toContain(OWNER.userId);
+
+    // Without the app's Claude key nothing is resolved.
+    expect(await resolvePendingSources(env)).toEqual({ resolved: 0, failed: 0 });
+    const seen: string[] = [];
+    const result = await resolvePendingSources(env, async (fact) => {
+      seen.push(fact.name);
+      if (fact.name === 'Founders Podcast') throw new Error('overloaded');
+      if (fact.name === 'Two Hosts Pod')
+        return {
+          model: 'fixture',
+          resolution: {
+            kind: 'show',
+            people: [
+              { name: 'Anna Lee', role: 'host', evidence: 'Hosts every episode.' },
+              { name: 'Zed Quinn', role: 'cohost', evidence: 'Co-hosts.' },
+              { name: 'Zed', role: 'cohost', evidence: 'First name only.' },
+            ],
+          },
+        };
+      return { model: 'fixture', resolution: { kind: 'other', people: [] } };
+    });
+    expect(result).toEqual({ resolved: sources.results.length - 1, failed: 1 });
+    expect(seen.sort()).toEqual(sources.results.map((row) => row.name).sort());
+    const failed = await runtime.db
+      .prepare("SELECT attempts,error FROM people_sources WHERE name='Founders Podcast'")
+      .first<{ attempts: number; error: string }>();
+    expect(failed).toEqual({ attempts: 1, error: 'overloaded' });
+
+    const overview = await call('/people');
+    const following = overview.body.following.people.map((p: Json) => p.name);
+    expect(following).toContain('Zed Quinn');
+    expect(following).not.toContain('Bo Martin');
+    expect(following).not.toContain('Zed');
+    // A source resolved as nobody's adds no one.
+    expect(overview.body.network.people.map((p: Json) => p.name)).not.toContain('Imani Hart');
+    // Resolved sources are not asked about again for a month.
+    expect(
+      await resolvePendingSources(env, async () => {
+        throw new Error('should not run');
+      })
+    ).toEqual({ resolved: 0, failed: 1 });
+    // After three failures in a row a source waits a day, then is tried again.
+    await sql(
+      "UPDATE people_sources SET attempts=3,failed_at=? WHERE name='Founders Podcast'",
+      new Date().toISOString()
+    );
+    expect(
+      await resolvePendingSources(env, async () => {
+        throw new Error('should not run');
+      })
+    ).toEqual({ resolved: 0, failed: 0 });
+    await sql(
+      "UPDATE people_sources SET failed_at=? WHERE name='Founders Podcast'",
+      new Date(Date.now() - 2 * 86_400_000).toISOString()
+    );
+    expect(
+      await resolvePendingSources(env, async () => ({
+        model: 'fixture',
+        resolution: {
+          kind: 'person',
+          people: [{ name: 'David Senra', role: 'owner', evidence: 'His show.' }],
+        },
+      }))
+    ).toEqual({ resolved: 1, failed: 0 });
   });
 });

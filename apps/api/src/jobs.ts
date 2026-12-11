@@ -1,3 +1,4 @@
+import { collectPeopleSources, resolvePendingSources } from './people-sources';
 import { reserveSourceJob, UsageLimitError } from './usage';
 import { processUnderstanding, scheduleUnderstanding } from './understanding';
 import type { UnderstandingPayload } from './understanding';
@@ -824,6 +825,11 @@ async function maintenance(env: Env) {
   // Shared public lookups with the app's own key: at most one channels.list and one
   // videos.list call (50 ids each) per cron run, under a separate budget.
   await refreshCreators(env);
+  // Who is behind each source (People), with the app's own Claude key; a few per run.
+  await resolvePendingSources(env).catch((error) =>
+    console.warn(JSON.stringify({ event: 'people_sources_failed', ...diagnostic(error) }))
+  );
+  await collectPeopleSources(env);
   await backfillVideoChannels(env);
   await scheduleYouTubeRetrofit(env);
   await scheduleSubscriptions(env);

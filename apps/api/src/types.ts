@@ -27,6 +27,10 @@ export interface Env {
   EMBEDDING_MODEL: string;
   CREDENTIAL_KEY?: string;
   YOUTUBE_API_KEY?: string;
+  /** The app's own Claude key, for resolving who is behind each source (People). */
+  ANTHROPIC_API_KEY?: string;
+  /** Overrides the model that resolves sources (default claude-sonnet-5-5). */
+  PEOPLE_MODEL?: string;
   /** Zine's Google OAuth client (the native app's iOS client id); a secret only for a web client. */
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;

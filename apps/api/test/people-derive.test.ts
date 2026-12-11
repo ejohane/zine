@@ -182,3 +182,79 @@ describe('working out people', () => {
     expect(after.find((person) => person.parts.includes('c:bg2pod'))).toBeTruthy();
   });
 });
+
+describe('people from resolved sources', () => {
+  const resolved = (
+    overrides: Partial<CreatorInput>,
+    resolution: {
+      kind: 'person' | 'show' | 'publication' | 'company' | 'other';
+      people: { name: string; role: 'owner' | 'host' | 'cohost' | 'author' }[];
+    }
+  ) => ({ ...creatorFacts(creator(overrides)), resolution });
+
+  it('keeps shows, publications and companies out, and names their real people', () => {
+    const people = derivePeople([
+      resolved({ name: 'Acquired', kind: 'show' }, { kind: 'show', people: [] }),
+      resolved({ name: 'Jane Street', kind: 'channel' }, { kind: 'company', people: [] }),
+      resolved(
+        { name: 'Sharp Tech with Ben Thompson', kind: 'show', following: true, total: 12 },
+        {
+          kind: 'show',
+          people: [
+            { name: 'Ben Thompson', role: 'host' },
+            { name: 'Andrew Sharp', role: 'cohost' },
+            { name: 'Ben', role: 'host' },
+          ],
+        }
+      ),
+      resolved(
+        { name: 'Dithering', kind: 'show', total: 20 },
+        {
+          kind: 'show',
+          people: [
+            { name: 'Ben Thompson', role: 'host' },
+            { name: 'John Gruber', role: 'host' },
+          ],
+        }
+      ),
+      resolved(
+        { name: 'Stratechery', platform: 'web', kind: 'publication', total: 5 },
+        { kind: 'publication', people: [{ name: 'Ben Thompson', role: 'author' }] }
+      ),
+      resolved(
+        { name: 'PowerfulJRE', kind: 'channel', total: 2 },
+        { kind: 'person', people: [{ name: 'Joe Rogan', role: 'owner' }] }
+      ),
+    ]);
+    expect(people.map((person) => person.name).sort()).toEqual([
+      'Andrew Sharp',
+      'Ben Thompson',
+      'Joe Rogan',
+      'John Gruber',
+    ]);
+    const ben = people.find((person) => person.name === 'Ben Thompson')!;
+    expect(ben.makes).toEqual([
+      { creator: 'Dithering', role: 'host' },
+      { creator: 'Sharp Tech with Ben Thompson', role: 'host' },
+      { creator: 'Stratechery', role: 'maker' },
+    ]);
+    expect(ben.following).toBe(true);
+    expect(people.find((person) => person.name === 'Joe Rogan')!.makes).toEqual([
+      { creator: 'PowerfulJRE', role: 'maker' },
+    ]);
+  });
+
+  it('never joins two people on a first name, and drops first-name hosts', () => {
+    const show = (name: string, host: string) =>
+      creatorFacts(
+        creator({
+          name,
+          kind: 'show',
+          samples: [1, 2, 3].map(() => ({ entities: [{ name: host, kind: 'person' }] })),
+        })
+      );
+    expect(
+      derivePeople([show('Two Shows A', 'Ben'), show('Two Shows B', 'Ben')]).map((p) => p.name)
+    ).toEqual(['Two Shows A', 'Two Shows B']);
+  });
+});

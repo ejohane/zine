@@ -14,6 +14,7 @@ import {
   type PersonEdits,
   type SocialPlatform,
 } from './people-derive';
+import { noteSources, resolutionStamp, sourceFacts, sourceKey } from './people-sources';
 import type { AppEnv, Env } from './types';
 
 /**
@@ -26,14 +27,21 @@ import type { AppEnv, Env } from './types';
 type Build = { creators: CreatorFacts[] };
 
 async function build(env: Env, owner: string): Promise<Build> {
-  const digest = await libraryDigest(env, owner);
+  // Rebuilt when the library changes or any source is newly resolved.
+  const [library, stamp] = await Promise.all([libraryDigest(env, owner), resolutionStamp(env)]);
+  const digest = `${library}|${stamp}`;
   const cached = await stmt(
     env.DB,
     'SELECT library_digest,data_json FROM people_builds WHERE owner_id=?',
     owner
   ).first<{ library_digest: string; data_json: string }>();
   if (cached?.library_digest === digest) return JSON.parse(cached.data_json) as Build;
-  const creators = (await peopleCreators(env, owner)).map(creatorFacts);
+  const inputs = await peopleCreators(env, owner);
+  const resolved = await noteSources(env, inputs.map(sourceFacts));
+  const creators = inputs.map((input) => ({
+    ...creatorFacts(input),
+    resolution: resolved.get(sourceKey(input.platform, input.name)) ?? null,
+  }));
   const data: Build = { creators };
   await stmt(
     env.DB,
