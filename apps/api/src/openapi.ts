@@ -435,6 +435,23 @@ const schemaSources: Record<string, z.ZodType> = {
         total: z.number().int(),
         people: z.array(z.looseObject({ id: z.string() })),
       }),
+      // How far Claude has got with your shows and people (docs/people.md, "Progress").
+      status: z.object({
+        sources: z.object({
+          total: z.number().int(),
+          resolved: z.number().int(),
+          failing: z.number().int(),
+        }),
+        people: z.object({
+          total: z.number().int(),
+          lookedUp: z.number().int(),
+          withSocials: z.number().int(),
+          withPhoto: z.number().int(),
+          failing: z.number().int(),
+        }),
+        today: z.object({ lookups: z.number().int(), cap: z.number().int() }),
+        lastActivityAt: nullableString,
+      }),
     }),
     z.object({
       people: z.array(z.looseObject({ id: z.string(), name: z.string() })),
@@ -1096,6 +1113,13 @@ op(
   `${p}/people/{personId}/creators`,
   'Link a show, channel or blog in your library to this person, or unlink one',
   'PersonCreatorChange',
+  'PersonDetail'
+);
+op(
+  'post',
+  `${p}/people/{personId}/refresh`,
+  'Look again: ask Claude to redo this person and the shows they make on the next background run (socials within the daily cap)',
+  undefined,
   'PersonDetail'
 );
 op(

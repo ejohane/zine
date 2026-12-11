@@ -19,7 +19,18 @@ for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run d
 - Tests: `test/reader.test.ts`; `apps/ios/CoreTests/NextReaderTests.swift`.
 - Next: decide whether to backfill blocks for older saves in a job instead of on open.
 
-## People's socials from web search (2026-12-11, not yet released)
+## People progress and redoing (2026-12-11, not yet released)
+
+- Migration `0037_people_refresh.sql` adds `prompt_version` and `requested_at` to `people_sources`
+  and `people_profiles`. Raise `SOURCE_PROMPT_VERSION` / `PROFILE_PROMPT_VERSION` after a prompt
+  change to redo older answers gradually. `POST /v1/people/{id}/refresh` ("Look again" on the
+  person page) puts that person and their shows first in line. The overview's `status` feeds a
+  "Behind the scenes" line at the bottom of People. Rules: [people.md](people.md).
+- iOS: `NextPeopleView` footer, `NextPersonView` "Look again" menu item, `CoreTests/NextPeopleTests`
+  `testProgressLine` (not compiled in the cloud session; first compiled by the TestFlight build).
+- Tests: `test/people.test.ts` (status, look again, prompt version redo).
+
+## People's socials from web search (2026-12-11, released 2026-12-11)
 
 - Migration `0036_people_profiles.sql` (`people_profiles`, shared, no owner). `src/people-profiles.ts`
   records every full-name person resolved sources name; the end of each cron run looks up to 6 of

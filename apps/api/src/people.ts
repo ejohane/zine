@@ -15,7 +15,7 @@ import {
   type PersonEdits,
   type SocialPlatform,
 } from './people-derive';
-import { noteProfiles, profileKey, profileStamp } from './people-profiles';
+import { DEFAULT_LOOKUPS_PER_DAY, noteProfiles, profileKey, profileStamp } from './people-profiles';
 import { noteSources, resolutionStamp, sourceFacts, sourceKey } from './people-sources';
 import type { AppEnv, Env } from './types';
 
@@ -252,6 +252,73 @@ async function detail(
   };
 }
 
+/** The profile keys of the real people resolved sources name. */
+function profileKeys(creators: CreatorFacts[]) {
+  return [
+    ...new Set(
+      creators.flatMap((creator) =>
+        (creator.resolution?.people ?? [])
+          .filter((person) => fullName(person.name))
+          .map((person) => profileKey(person.name))
+      )
+    ),
+  ];
+}
+
+/** How far Claude has got with this owner's shows and the people in them. */
+async function progress(env: Env, creators: CreatorFacts[]) {
+  const sourceKeys = creators.map((creator) => sourceKey(creator.platform, creator.name));
+  const day = new Date(Date.now() - 86_400_000).toISOString();
+  const [sources, people, today] = await Promise.all([
+    stmt(
+      env.DB,
+      `SELECT COUNT(*) AS total,COALESCE(SUM(s.resolved_at IS NOT NULL),0) AS resolved,
+        COALESCE(SUM(s.resolved_at IS NULL AND s.attempts>0),0) AS failing,MAX(s.resolved_at) AS lastAt
+        FROM json_each(?) j JOIN people_sources s ON s.key=j.value`,
+      JSON.stringify(sourceKeys)
+    ).first<{ total: number; resolved: number; failing: number; lastAt: string | null }>(),
+    stmt(
+      env.DB,
+      `SELECT COUNT(*) AS total,COALESCE(SUM(p.looked_up_at IS NOT NULL),0) AS lookedUp,
+        COALESCE(SUM(COALESCE(json_array_length(p.profile_json,'$.socials'),0)>0),0) AS withSocials,
+        COALESCE(SUM(json_extract(p.profile_json,'$.photo.url') IS NOT NULL),0) AS withPhoto,
+        COALESCE(SUM(p.looked_up_at IS NULL AND p.attempts>0),0) AS failing,MAX(p.looked_up_at) AS lastAt
+        FROM json_each(?) j JOIN people_profiles p ON p.key=j.value`,
+      JSON.stringify(profileKeys(creators))
+    ).first<{
+      total: number;
+      lookedUp: number;
+      withSocials: number;
+      withPhoto: number;
+      failing: number;
+      lastAt: string | null;
+    }>(),
+    stmt(env.DB, 'SELECT COUNT(*) AS n FROM people_profiles WHERE claimed_at>?', day).first<{
+      n: number;
+    }>(),
+  ]);
+  const last = [sources?.lastAt, people?.lastAt].filter(Boolean).sort().at(-1) ?? null;
+  return {
+    sources: {
+      total: sources?.total ?? 0,
+      resolved: sources?.resolved ?? 0,
+      failing: sources?.failing ?? 0,
+    },
+    people: {
+      total: people?.total ?? 0,
+      lookedUp: people?.lookedUp ?? 0,
+      withSocials: people?.withSocials ?? 0,
+      withPhoto: people?.withPhoto ?? 0,
+      failing: people?.failing ?? 0,
+    },
+    today: {
+      lookups: today?.n ?? 0,
+      cap: Number(env.PEOPLE_LOOKUPS_PER_DAY) || DEFAULT_LOOKUPS_PER_DAY,
+    },
+    lastActivityAt: last,
+  };
+}
+
 const byLatest = (a: Person, b: Person) =>
   (b.latestAt ?? '').localeCompare(a.latestAt ?? '') || a.name.localeCompare(b.name);
 const byTotal = (a: Person, b: Person) => b.total - a.total || byLatest(a, b);
@@ -354,6 +421,7 @@ peopleRoutes.get('/people', async (c) => {
     circle: await circle(c.env, owner),
     following: { total: following.length, people: await pick(following.slice(0, 8)) },
     network: { total: network.length, people: await pick(network.slice(0, 12)) },
+    status: await progress(c.env, creators),
   });
 });
 
@@ -456,6 +524,45 @@ peopleRoutes.post('/people/:personId/creators', async (c) => {
     action: input.action,
     value: { creator: input.creator },
   });
+  return c.json(await respond(c, owner, person.key));
+});
+
+/**
+ * Look again: the person's shows and the person are first in line on the next background run,
+ * whatever their age or failures. Socials still count against the daily cap.
+ */
+peopleRoutes.post('/people/:personId/refresh', async (c) => {
+  const owner = c.get('principal').userId;
+  const { creators, people: list } = await people(c.env, owner);
+  const person = find(list, c.req.param('personId'));
+  const byName = new Map(creators.map((creator) => [creator.name, creator]));
+  const made = person.makes.flatMap((make) => byName.get(make.creator) ?? []);
+  const sourceKeys = made.map((creator) => sourceKey(creator.platform, creator.name));
+  const names = new Set([person.name, ...person.parts.filter((part) => part.startsWith('h:'))]);
+  for (const creator of made)
+    for (const named of creator.resolution?.people ?? [])
+      if (
+        creator.resolution?.kind === 'person' ||
+        person.parts.includes(`h:${profileKey(named.name)}`) ||
+        named.name === person.name
+      )
+        names.add(named.name);
+  const keys = [...names].map((name) => (name.startsWith('h:') ? name.slice(2) : profileKey(name)));
+  const at = now();
+  await c.env.DB.batch([
+    stmt(
+      c.env.DB,
+      'UPDATE people_sources SET requested_at=? WHERE key IN (SELECT value FROM json_each(?))',
+      at,
+      JSON.stringify(sourceKeys)
+    ),
+    stmt(
+      c.env.DB,
+      'UPDATE people_profiles SET requested_at=? WHERE key IN (SELECT value FROM json_each(?))',
+      at,
+      JSON.stringify(keys)
+    ),
+  ]);
   return c.json(await respond(c, owner, person.key));
 });
 
