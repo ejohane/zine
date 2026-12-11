@@ -97,11 +97,15 @@ final class NextReaderTests: XCTestCase {
         await store.waitForPendingPosition()
         store.flush()
         await store.waitForPendingPosition()
-        XCTAssertEqual(NextBookmarkServer.log, [
-            .init("PATCH", "/v1/items/itm_1/progress", body: #"{"position":0.02,"unit":"fraction"}"#),
-            .init("PATCH", "/v1/items/itm_1/progress", body: #"{"position":0.2,"unit":"fraction"}"#),
-            .init("PATCH", "/v1/items/itm_1/progress", body: #"{"position":0.22,"unit":"fraction"}"#),
-        ])
+        // The test server re-serializes bodies with JSONSerialization, which may print 0.2 as
+        // 0.20000000000000001, so compare the decoded values rather than the text.
+        let log = NextBookmarkServer.log
+        XCTAssertEqual(log.map { "\($0.method) \($0.path)" }, Array(repeating: "PATCH /v1/items/itm_1/progress", count: 3))
+        let bodies = log.compactMap { request in
+            request.body.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+        }
+        XCTAssertEqual(bodies.compactMap { $0["position"] as? Double }, [0.02, 0.2, 0.22])
+        XCTAssertEqual(bodies.compactMap { $0["unit"] as? String }, ["fraction", "fraction", "fraction"])
     }
 
     func testDeleteRemovesTheItemAndShowsThePageAsGone() async throws {
