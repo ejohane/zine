@@ -29,6 +29,8 @@ struct NextReaderView: View {
     @State private var confirmingDelete = false
     @State private var lastOffset: CGFloat = 0
 
+    /// Room under the status bar for the floating controls and a gap below them.
+    static let controlsClearance: CGFloat = 4 + 48 + 20
     static let textSizeKey = "nextReaderTextSize"
     static let defaultTextSize = 19.0
     static let textSizes = [16.0, 17.5, 19.0, 21.0, 23.5, 26.0]
@@ -96,6 +98,10 @@ struct NextReaderView: View {
     private func article(_ document: NextReaderDocument) -> some View {
         GeometryReader { proxy in
             let columnWidth = min(proxy.size.width - 2 * horizontalMargin, 700)
+            // The title starts below the status bar and the floating controls (4 pt down, 48 pt
+            // tall), even though the page runs under them. The status bar's height is floored so
+            // the text does not jump when it hides with the controls (an iPad's drops to zero).
+            let topInset = max(proxy.safeAreaInsets.top, 24) + Self.controlsClearance
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     header(document)
@@ -115,7 +121,7 @@ struct NextReaderView: View {
                 }
                 .frame(width: max(0, columnWidth), alignment: .leading)
                 .frame(maxWidth: .infinity)
-                .padding(.top, 72)
+                .padding(.top, topInset)
                 .padding(.bottom, 120)
                 .contentShape(Rectangle())
                 .onTapGesture { chromeVisible.toggle() }
