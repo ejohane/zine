@@ -16,6 +16,7 @@ import {
   type SocialPlatform,
 } from './people-derive';
 import { DEFAULT_LOOKUPS_PER_DAY, noteProfiles, profileKey, profileStamp } from './people-profiles';
+import { xAvatars } from './people-avatars';
 import { noteSources, resolutionStamp, sourceFacts, sourceKey } from './people-sources';
 import type { AppEnv, Env } from './types';
 
@@ -126,13 +127,27 @@ async function edits(env: Env, owner: string): Promise<PersonEdits> {
   return result;
 }
 
+/** The X handle a person's picture comes from: one they added, else the first X link. */
+const xHandleOf = (person: Person) =>
+  (
+    person.links.find((link) => link.platform === 'x' && link.source === 'owner') ??
+    person.links.find((link) => link.platform === 'x')
+  )?.handle.toLowerCase();
+
 async function people(env: Env, owner: string) {
   const [data, corrections] = await Promise.all([build(env, owner), edits(env, owner)]);
-  return {
-    creators: data.creators,
-    edits: corrections,
-    people: derivePeople(data.creators, corrections),
-  };
+  const list = derivePeople(data.creators, corrections);
+  // Pictures: their X avatar first, then their own channel or account picture, then the web.
+  const avatars = await xAvatars(
+    env,
+    list.flatMap((person) => xHandleOf(person) ?? [])
+  );
+  for (const person of list) {
+    const handle = xHandleOf(person);
+    const avatar = handle ? avatars.get(handle) : undefined;
+    if (avatar) person.image = avatar;
+  }
+  return { creators: data.creators, edits: corrections, people: list };
 }
 
 const toBase64Url = (bytes: Uint8Array) =>
@@ -166,6 +181,12 @@ type Image = (stored: string | null) => Promise<string | null>;
 function imageFor(c: Context<AppEnv>): Image {
   return async (stored) => {
     if (!stored) return null;
+    // An X avatar: `xavatar:<handle>:<hash>`, served by the X avatar image route.
+    const avatar = /^xavatar:([a-z0-9_]{1,15}):([a-f0-9]{8})$/.exec(stored);
+    if (avatar) {
+      const url = new URL(c.req.url);
+      return `${url.origin}/v1/img/x/${avatar[1]}?v=${avatar[2]}`;
+    }
     // A photo found on the web: `person:<key>:<hash>`, served by the people image route.
     const photo = /^person:([a-z0-9]+):([a-f0-9]{8})$/.exec(stored);
     if (photo) {

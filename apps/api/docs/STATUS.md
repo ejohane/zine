@@ -19,7 +19,16 @@ for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run d
 - Tests: `test/reader.test.ts`; `apps/ios/CoreTests/NextReaderTests.swift`.
 - Next: decide whether to backfill blocks for older saves in a job instead of on open.
 
-## People progress and redoing (2026-12-11, not yet released)
+## People pictures from X (2026-12-11, not yet released)
+
+- Migration `0038_people_x_avatars.sql` (`people_x_avatars`, shared). A person with an X link
+  now shows their X avatar first (Erik, Dec 11: X takes priority), then their own channel picture,
+  then the web-found photo. `src/people-avatars.ts`; one X API call (100 handles) per cron run on
+  the existing X credentials, refreshed every two weeks. Served by `GET /v1/img/x/{handle}`. No app
+  change needed. Rules: [people.md](people.md).
+- Tests: `test/people.test.ts` (handles recorded, batch fetch, failure backoff, avatar wins).
+
+## People progress and redoing (2026-12-11, released 2026-12-11)
 
 - Migration `0037_people_refresh.sql` adds `prompt_version` and `requested_at` to `people_sources`
   and `people_profiles`. Raise `SOURCE_PROMPT_VERSION` / `PROFILE_PROMPT_VERSION` after a prompt

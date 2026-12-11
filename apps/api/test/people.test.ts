@@ -3,6 +3,7 @@ import { runtimeHarness } from '../scripts/runtime-harness';
 import { save, saveSchema } from '../src/items';
 import { requiredScope } from '../src/permissions';
 import { responseContract } from '../src/openapi';
+import { largerAvatar, refreshXAvatars } from '../src/people-avatars';
 import { lookUpPendingProfiles, type ProfileContext } from '../src/people-profiles';
 import { resolvePendingSources, type SourceFacts } from '../src/people-sources';
 import type { Env } from '../src/types';
@@ -517,5 +518,68 @@ describe('people', () => {
         .prepare("SELECT prompt_version AS v FROM people_sources WHERE name='Two Hosts Pod'")
         .first<{ v: number }>()
     ).toEqual({ v: 1 });
+  });
+
+  it("uses people's X profile pictures first, fetched in batches for everyone", async () => {
+    expect(largerAvatar('https://pbs.twimg.com/profile_images/1/a_normal.jpg')).toBe(
+      'https://pbs.twimg.com/profile_images/1/a_400x400.jpg'
+    );
+    const everyone = async () => [
+      ...(await call('/people?section=following')).body.people,
+      ...(await call('/people?section=network')).body.people,
+    ];
+    const before = { body: { people: await everyone() } };
+    const handles = await runtime.db
+      .prepare('SELECT handle FROM people_x_avatars ORDER BY handle')
+      .all<{ handle: string }>();
+    expect(handles.results.map((row) => row.handle)).toContain('davidsenra');
+    const senra = before.body.people.find((p: Json) => p.name === 'David Senra');
+    expect(senra.imageUrl ?? '').not.toContain('/v1/img/x/');
+
+    // Without the app's X credentials nothing is fetched.
+    expect(await refreshXAvatars(env)).toEqual({ checked: 0, found: 0 });
+    // A failed call backs off and marks the batch.
+    expect(
+      await refreshXAvatars(env, async () => {
+        throw new Error('boom');
+      })
+    ).toEqual({ checked: 0, found: 0 });
+    await sql("DELETE FROM provider_budgets WHERE scope='provider:x:people-avatars'");
+    await sql('UPDATE people_x_avatars SET checked_at=NULL,attempts=0');
+    const asked: string[][] = [];
+    const result = await refreshXAvatars(env, async (batch) => {
+      asked.push(batch);
+      return [
+        {
+          id: '1',
+          name: 'David Senra',
+          username: 'DavidSenra',
+          profile_image_url: 'https://pbs.twimg.com/profile_images/1/senra_normal.jpg',
+        },
+      ];
+    });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toEqual(expect.arrayContaining(['davidsenra']));
+    expect(result).toEqual({ checked: handles.results.length, found: 1 });
+    expect(
+      await runtime.db
+        .prepare("SELECT url FROM people_x_avatars WHERE handle='davidsenra'")
+        .first<{ url: string }>()
+    ).toEqual({ url: 'https://pbs.twimg.com/profile_images/1/senra_400x400.jpg' });
+
+    // Their X avatar now wins over the channel picture.
+    const after = await call('/people?section=following');
+    const person = (await everyone()).find((p: Json) => p.name === 'David Senra');
+    expect(person.imageUrl).toMatch(/\/v1\/img\/x\/davidsenra\?v=[a-f0-9]{8}$/);
+    contract('GET', '/v1/people', 200, after.body);
+    const missing = await runtime.mf.dispatchFetch(`${ORIGIN}/v1/img/x/nobody_here`);
+    expect(missing.status).toBe(404);
+    await missing.text();
+    // Checked handles wait two weeks before the next call.
+    expect(
+      await refreshXAvatars(env, async () => {
+        throw new Error('should not run');
+      })
+    ).toEqual({ checked: 0, found: 0 });
   });
 });

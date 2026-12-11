@@ -1,3 +1,4 @@
+import { collectXAvatars, refreshXAvatars } from './people-avatars';
 import { collectPeopleProfiles, lookUpPendingProfiles } from './people-profiles';
 import { collectPeopleSources, resolvePendingSources } from './people-sources';
 import { reserveSourceJob, UsageLimitError } from './usage';
@@ -844,6 +845,11 @@ async function maintenance(env: Env) {
     console.warn(JSON.stringify({ event: 'people_profiles_failed', ...diagnostic(error) }))
   );
   await collectPeopleProfiles(env);
+  // People's X avatars: one X API call of up to 100 handles per run, under its own budget.
+  await refreshXAvatars(env).catch((error) =>
+    console.warn(JSON.stringify({ event: 'people_x_avatars_failed', ...diagnostic(error) }))
+  );
+  await collectXAvatars(env);
 }
 
 /** Quarantine uncertain uploads; a database acknowledgement failure may follow a successful commit. */
