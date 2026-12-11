@@ -21,6 +21,10 @@ struct NextBookmarkHero: View {
 
     @Environment(\.openURL) private var openURL
     @Environment(\.recordNextOpen) private var recordOpen
+    /// The article open in the full-screen reader.
+    @State private var readingItem: NextItem?
+    /// Where the article opens instead once the reader closes, when it had no reader version.
+    @State private var webFallback: URL?
 
     var body: some View {
         let artwork = NextBookmarkView.artworkURL(of: item)
@@ -67,6 +71,15 @@ struct NextBookmarkHero: View {
             } ?? 0)
         }
         .frame(maxWidth: .infinity)
+        .fullScreenCover(item: $readingItem, onDismiss: {
+            guard let url = webFallback else { return }
+            webFallback = nil
+            InAppBrowser.open(url, reader: true)
+        }) { reading in
+            NextReaderView(item: reading, page: store) { url in
+                webFallback = url
+            }
+        }
     }
 
     // MARK: Title, creator and facts
@@ -152,7 +165,10 @@ struct NextBookmarkHero: View {
             Button {
                 guard let url = URL(string: item.content.url) else { return }
                 recordOpen(item)
-                if page.kind == .article {
+                if page.kind == .article, item.content.platform == nil || item.content.platform == "web" {
+                    // Zine's own reader; it hands back to Safari's Reader when it has no version.
+                    readingItem = item
+                } else if page.kind == .article {
                     InAppBrowser.open(url, reader: true)
                 } else {
                     openURL(url)

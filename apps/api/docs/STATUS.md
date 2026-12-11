@@ -3,6 +3,22 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Reader mode (2026-12-11, not yet released)
+
+- Why: a native full-screen reader in the iOS app. Web extraction kept only Readability's
+  `textContent`, which runs paragraphs together and loses headings.
+- `src/reader.ts` turns Readability's content into typed blocks (paragraph, heading, quote, list,
+  image, code, rule; spans with em, strong, code and http(s) links; https images only). No HTML
+  leaves the API. `extractWeb` now keeps them as `article.blocks` and writes `article.text` with
+  paragraph breaks. No migration.
+- `GET /v1/items/{itemId}/reader` (`src/reader-document.ts`) returns the blocks. Saves extracted
+  before this have none: the source is read again on open, under the host's provider budget,
+  and the result is returned without being stored (the app keeps it for the session).
+- iOS: `Features/NextReader` (reader, read aloud with the system voice, position as a `fraction`),
+  opened from the bookmark page's Open button for web articles; falls back to Safari Reader.
+- Tests: `test/reader.test.ts`; `apps/ios/CoreTests/NextReaderTests.swift`.
+- Next: decide whether to backfill blocks for older saves in a job instead of on open.
+
 ## People from resolved sources (2026-12-10, not yet released)
 
 - Migration `0035_people_sources.sql` (`people_sources`, shared, no owner). `src/people-sources.ts`

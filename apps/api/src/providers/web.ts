@@ -4,6 +4,7 @@ import { creatorImageReference, publicUrl, strongRedirect, unrelatedRedirect } f
 import { fetchPublic, ProviderError } from '../remote';
 import { parseFeed } from './feed';
 import type { ContributionInput } from '../enrichment';
+import { safeReaderBlocks, readerText } from '../reader';
 
 export interface Extraction {
   resolvedUrl?: string;
@@ -221,12 +222,20 @@ export function extractWebDocument(response: {
     })
     .find(Boolean);
   add('creatorImageUrl', creatorImage);
-  // HTML is never returned as trusted executable markup. Article rendering clients
-  // should use plain text; source HTML is omitted until a sanitizer is installed.
+  // HTML is never returned as trusted executable markup. Readers get typed blocks
+  // (`readerBlocks`): text, emphasis, http(s) links and https images only.
   const article = new Readability(document as unknown as Document, { charThreshold: 100 }).parse();
-  const text = article?.textContent?.trim();
+  const blocks = article?.content
+    ? safeReaderBlocks(article.content, response.url, article.title ?? undefined)
+    : [];
+  // Paragraphs stay apart in the text when the structure is known.
+  const text = (blocks.length ? readerText(blocks) : '') || article?.textContent?.trim();
   if (text && text.length > 80) {
-    add('article', { text, coverage: paywalled ? 'partial' : 'unknown' });
+    add('article', {
+      text,
+      ...(blocks.length ? { blocks } : {}),
+      coverage: paywalled ? 'partial' : 'unknown',
+    });
     if (article?.byline && !contributions.some((c) => c.field === 'creator'))
       add('creator', article.byline);
   }

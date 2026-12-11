@@ -360,6 +360,29 @@ final class NextBookmarkStore {
         notice = nil
     }
 
+    /// The client the page reads through, for the reader it opens.
+    var apiClient: NextAPIClient { client }
+
+    /// Deletes the item for good (`DELETE /v1/items/{id}`), then shows the page as gone and tells
+    /// the pages behind it to drop the card. Returns false on a failure (`failure` says why).
+    @discardableResult
+    func deleteItem() async -> Bool {
+        guard item != nil, phase != .gone, !isWorking else { return false }
+        let id = itemID
+        isWorking = true
+        defer { isWorking = false }
+        failure = nil
+        do {
+            try await client.deleteItem(itemID: id)
+        } catch where !Self.isGone(error) {
+            failure = Self.message(error)
+            return false
+        } catch {}
+        NextItemChange(id: id, isOpenSave: false, isWaitingInInbox: false, isSaved: false).post(to: changes)
+        markGone()
+        return true
+    }
+
     private func act(
         _ operation: () async throws -> Void, success: String, isPageItem: Bool = false
     ) async -> Bool {

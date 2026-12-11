@@ -31,6 +31,7 @@ import { reconciliationRoutes } from './reconciliation';
 import { enrichmentRoutes } from './enrichment';
 import { filterSchema, listItems, listTags, material, searchItems, searchSchema } from './query';
 import { savePreview, savePreviewSchema } from './save-preview';
+import { readerDocument } from './reader-document';
 import { creatorQuerySchema, libraryOverview, libraryQuerySchema, listCreators } from './library';
 import { subscriptionRoutes } from './subscriptions';
 import { queue, scheduled, dispatchOutbox } from './jobs';
@@ -391,6 +392,14 @@ app.patch('/v1/items/:itemId/progress', async (c) =>
         await parseBody(c.req.raw, progressSchema)
       )
     )
+  )
+);
+// The article laid out for the native reader; older saves are read from the source on demand.
+app.get('/v1/items/:itemId/reader', async (c) =>
+  c.json(
+    await readerDocument(c.env, c.get('principal').userId, c.req.param('itemId'), {
+      waitUntil: (promise) => c.executionCtx.waitUntil(promise),
+    })
   )
 );
 for (const field of ['transcript', 'article', 'thread'] as const)
