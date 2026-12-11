@@ -19,7 +19,21 @@ for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run d
 - Tests: `test/reader.test.ts`; `apps/ios/CoreTests/NextReaderTests.swift`.
 - Next: decide whether to backfill blocks for older saves in a job instead of on open.
 
-## People from resolved sources (2026-12-10, not yet released)
+## People's socials from web search (2026-12-11, not yet released)
+
+- Migration `0036_people_profiles.sql` (`people_profiles`, shared, no owner). `src/people-profiles.ts`
+  records every full-name person resolved sources name; the end of each cron run looks up to 6 of
+  them with Claude Sonnet 5.5 and server-side web search/fetch, capped at `PEOPLE_LOOKUPS_PER_DAY`
+  (default 60) a day. A profile is kept only if a page retrieved in that lookup backs it. Shown with
+  `source: "web"`; the iOS person page labels them "Found on the web". The same lookup finds a
+  photo (checked against the retrieved page and loaded once), served at `GET /v1/img/people/{key}`
+  and used as the person's picture. Rules: [people.md](people.md).
+- Uses the existing `ANTHROPIC_API_KEY` secret. Not yet run against the live API: the first real
+  lookups happen after release; check `people_profiles_looked_up` logs and a few people's socials.
+- Tests: `test/people-profiles.test.ts` (request shape, pause/resume, verification, refusals),
+  `test/people.test.ts` (people recorded, cap, retries, socials on the person).
+
+## People from resolved sources (2026-12-10, released 2026-12-11)
 
 - Migration `0035_people_sources.sql` (`people_sources`, shared, no owner). `src/people-sources.ts`
   records each source's public facts when People is rebuilt; the cron resolves up to 24 a run with

@@ -7,6 +7,7 @@ import {
   creatorFacts,
   derivePeople,
   emptyEdits,
+  fullName,
   sameNameSuggestions,
   socialProfile,
   type CreatorFacts,
@@ -14,6 +15,7 @@ import {
   type PersonEdits,
   type SocialPlatform,
 } from './people-derive';
+import { noteProfiles, profileKey, profileStamp } from './people-profiles';
 import { noteSources, resolutionStamp, sourceFacts, sourceKey } from './people-sources';
 import type { AppEnv, Env } from './types';
 
@@ -27,9 +29,13 @@ import type { AppEnv, Env } from './types';
 type Build = { creators: CreatorFacts[] };
 
 async function build(env: Env, owner: string): Promise<Build> {
-  // Rebuilt when the library changes or any source is newly resolved.
-  const [library, stamp] = await Promise.all([libraryDigest(env, owner), resolutionStamp(env)]);
-  const digest = `${library}|${stamp}`;
+  // Rebuilt when the library changes, any source is newly resolved or anyone's socials are found.
+  const [library, stamp, profiles] = await Promise.all([
+    libraryDigest(env, owner),
+    resolutionStamp(env),
+    profileStamp(env),
+  ]);
+  const digest = `${library}|${stamp}|${profiles}`;
   const cached = await stmt(
     env.DB,
     'SELECT library_digest,data_json FROM people_builds WHERE owner_id=?',
@@ -38,10 +44,33 @@ async function build(env: Env, owner: string): Promise<Build> {
   if (cached?.library_digest === digest) return JSON.parse(cached.data_json) as Build;
   const inputs = await peopleCreators(env, owner);
   const resolved = await noteSources(env, inputs.map(sourceFacts));
-  const creators = inputs.map((input) => ({
-    ...creatorFacts(input),
-    resolution: resolved.get(sourceKey(input.platform, input.name)) ?? null,
-  }));
+  const resolutionOf = (input: (typeof inputs)[number]) =>
+    resolved.get(sourceKey(input.platform, input.name)) ?? null;
+  // The real people resolved sources name, so their socials get looked up (once, for everyone).
+  const socials = await noteProfiles(
+    env,
+    inputs.flatMap((input) =>
+      (resolutionOf(input)?.people ?? [])
+        .filter((person) => fullName(person.name))
+        .map((person) => ({
+          name: person.name,
+          source: { name: input.name, platform: input.platform, url: input.url, role: person.role },
+        }))
+    )
+  );
+  const creators = inputs.map((input) => {
+    const resolution = resolutionOf(input);
+    return {
+      ...creatorFacts(input),
+      resolution: resolution && {
+        ...resolution,
+        people: resolution.people.map((person) => {
+          const found = socials.get(profileKey(person.name));
+          return { ...person, socials: found?.socials ?? [], photo: found?.photo ?? null };
+        }),
+      },
+    };
+  });
   const data: Build = { creators };
   await stmt(
     env.DB,
@@ -137,6 +166,12 @@ type Image = (stored: string | null) => Promise<string | null>;
 function imageFor(c: Context<AppEnv>): Image {
   return async (stored) => {
     if (!stored) return null;
+    // A photo found on the web: `person:<key>:<hash>`, served by the people image route.
+    const photo = /^person:([a-z0-9]+):([a-f0-9]{8})$/.exec(stored);
+    if (photo) {
+      const url = new URL(c.req.url);
+      return `${url.origin}/v1/img/people/${photo[1]}?v=${photo[2]}`;
+    }
     const at = stored.indexOf('\n');
     if (at < 0) return stored;
     const { content } = await clientImages(c, {

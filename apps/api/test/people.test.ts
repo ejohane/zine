@@ -3,6 +3,7 @@ import { runtimeHarness } from '../scripts/runtime-harness';
 import { save, saveSchema } from '../src/items';
 import { requiredScope } from '../src/permissions';
 import { responseContract } from '../src/openapi';
+import { lookUpPendingProfiles, type ProfileContext } from '../src/people-profiles';
 import { resolvePendingSources, type SourceFacts } from '../src/people-sources';
 import type { Env } from '../src/types';
 
@@ -334,5 +335,104 @@ describe('people', () => {
         },
       }))
     ).toEqual({ resolved: 1, failed: 0 });
+  });
+
+  it("finds resolved people's socials on the web, once for everyone, within the daily cap", async () => {
+    await call('/people');
+    const rows = await runtime.db
+      .prepare('SELECT key,name,context_json,looked_up_at FROM people_profiles ORDER BY key')
+      .all<{ key: string; name: string; context_json: string; looked_up_at: string | null }>();
+    // Only full names from resolved sources, with the sources as public context.
+    expect(rows.results.map((row) => row.name).sort()).toEqual([
+      'Anna Lee',
+      'David Senra',
+      'Zed Quinn',
+    ]);
+    const anna = JSON.parse(rows.results.find((row) => row.name === 'Anna Lee')!.context_json);
+    expect(anna).toEqual({
+      name: 'Anna Lee',
+      sources: [expect.objectContaining({ name: 'Two Hosts Pod', role: 'host' })],
+    });
+    expect(JSON.stringify(rows.results)).not.toContain(OWNER.userId);
+
+    // Without the app's Claude key nobody is looked up.
+    expect(await lookUpPendingProfiles(env)).toEqual({ found: 0, failed: 0 });
+    // The daily cap holds lookups back.
+    expect(
+      await lookUpPendingProfiles({ ...env, PEOPLE_LOOKUPS_PER_DAY: '1' }, async () => ({
+        model: 'fixture',
+        searches: 1,
+        profile: { socials: [], dropped: 0 },
+      }))
+    ).toEqual({ found: 1, failed: 0 });
+    expect(
+      await lookUpPendingProfiles({ ...env, PEOPLE_LOOKUPS_PER_DAY: '1' }, async () => {
+        throw new Error('over the cap');
+      })
+    ).toEqual({ found: 0, failed: 0 });
+
+    const asked: ProfileContext[] = [];
+    const result = await lookUpPendingProfiles(env, async (context) => {
+      asked.push(context);
+      if (context.name === 'Zed Quinn') throw new Error('overloaded');
+      return {
+        model: 'fixture',
+        searches: 2,
+        profile: {
+          socials: [
+            {
+              platform: 'linkedin',
+              handle: 'annalee',
+              url: 'https://www.linkedin.com/in/annalee',
+              evidence: 'https://twohosts.example/about',
+            },
+          ],
+          dropped: 1,
+        },
+      };
+    });
+    expect(result).toEqual({ found: 1, failed: 1 });
+    // The one looked up under the cap is not asked again.
+    expect(asked).toHaveLength(2);
+    expect(asked.map((context) => context.name)).toContain('Zed Quinn');
+
+    // Found socials show on the person, marked as found on the web.
+    await sql(
+      "UPDATE people_profiles SET profile_json=?,looked_up_at=? WHERE name='Anna Lee'",
+      JSON.stringify({
+        socials: [
+          {
+            platform: 'linkedin',
+            handle: 'annalee',
+            url: 'https://www.linkedin.com/in/annalee',
+            evidence: 'https://twohosts.example/about',
+          },
+        ],
+        photo: { url: 'https://twohosts.example/anna.jpg', page: 'https://twohosts.example/about' },
+        dropped: 0,
+      }),
+      new Date().toISOString()
+    );
+    const list = await call('/people?section=following');
+    const person = list.body.people.find((p: Json) => p.name === 'Anna Lee');
+    expect(person.links).toContainEqual({
+      platform: 'linkedin',
+      handle: 'annalee',
+      url: 'https://www.linkedin.com/in/annalee',
+      source: 'web',
+    });
+    contract('GET', '/v1/people', 200, list.body);
+    // Their photo from the web, through the people image route.
+    expect(person.imageUrl).toMatch(/\/v1\/img\/people\/annalee\?v=[a-f0-9]{8}$/);
+    const missing = await runtime.mf.dispatchFetch(`${ORIGIN}/v1/img/people/nobodyhere`);
+    expect(missing.status).toBe(404);
+    await missing.text();
+    // Looked-up people wait three months; a failure is retried once its claim lapses.
+    expect(
+      await lookUpPendingProfiles(env, async (context) => {
+        expect(context.name).toBe('Zed Quinn');
+        throw new Error('still overloaded');
+      })
+    ).toEqual({ found: 0, failed: 0 });
   });
 });

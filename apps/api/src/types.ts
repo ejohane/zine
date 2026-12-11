@@ -31,6 +31,8 @@ export interface Env {
   ANTHROPIC_API_KEY?: string;
   /** Overrides the model that resolves sources (default claude-sonnet-5-5). */
   PEOPLE_MODEL?: string;
+  /** Web-search socials lookups allowed in any 24 hours (default 60). */
+  PEOPLE_LOOKUPS_PER_DAY?: string;
   /** Zine's Google OAuth client (the native app's iOS client id); a secret only for a web client. */
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;

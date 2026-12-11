@@ -29,6 +29,35 @@ publication or account. `src/people-sources.ts` keeps one record per source for 
   source is retried on later runs, up to 3 times. Sources no library has shown for 180 days are
   deleted.
 
+## Finding socials
+
+`src/people-profiles.ts` looks up the personal socials of every real person a resolved source
+names (full names only), once for every account, in `people_profiles` (migration `0036`), keyed by
+normalised name. Context is public only: the name and up to 5 sources that name them (name,
+platform, URL, role).
+
+- **Lookup:** Claude (`claude-sonnet-5-5`, `PEOPLE_MODEL` overrides; effort low; server-side
+  fallback) with Anthropic's server-side web search (at most 4 searches) and web fetch (at most 3),
+  both called directly so every result comes back to us, and a `record_socials` tool for the answer:
+  X, Instagram, Threads, LinkedIn and TikTok profiles, each with the page that confirms it.
+  Paused turns are resumed, up to 4 requests.
+- **Verification:** a profile is kept only when it parses as a profile on the platform claimed and
+  the confirming page, or the profile itself, actually came back from that lookup's searches or
+  fetches. One per platform. Everything else is dropped and counted. Kept socials show on the person
+  with `source: "web"` and join people like any other social.
+- **Photo:** the same lookup asks for one clear photo of the person (a portrait or their avatar)
+  and the page that shows it. It is kept only when that page came back from the lookup, the image
+  is https on that page's own site or a known avatar host (Wikimedia, X, YouTube, Substack,
+  LinkedIn, Spotify, Gravatar, GitHub), and it loads as an image within the proxy's limits. People
+  serves it through `GET /v1/img/people/{key}` (public like the item image route; it fetches only
+  the stored photo). A host's photo replaces show artwork; a person's own channel picture is kept,
+  with the photo filling in when there is none.
+- **When and how much:** at the end of each cron run, up to 6 lookups (3 at a time), never-looked-up
+  first (newest seen first), then any looked up more than 90 days ago. At most
+  `PEOPLE_LOOKUPS_PER_DAY` (default 60) start in any 24 hours, across everyone. A search costs
+  $0.01; a lookup is roughly 5 to 12 cents with tokens. A failure is retried on later runs, then
+  weekly after 3 in a row. People no library has shown for 180 days are deleted.
+
 ## How people are worked out
 
 `src/people-derive.ts` is pure; `src/people.ts` reads the library, records its sources and caches
@@ -70,5 +99,6 @@ Edits are part of the owner export (`personEdits`) and erased with the account.
 
 Planned in [the People pipeline proposal](https://claude.ai/artifact/2fVbEBEv53jnyxbqMSAgP1):
 roles per item (host, guest, mentioned) so a person page lists what they appear on and are
-mentioned in; socials from platforms, Wikidata and a cited search. Guests who appear more than once
+mentioned in. Socials for people whose sources are not yet resolved (they keep show-notes links
+only). Guests who appear more than once
 will count toward Network (Erik, Dec 10). People not in the library (X follows) and people from tags are not planned.

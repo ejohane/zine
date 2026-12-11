@@ -51,7 +51,7 @@ import { mcpHandler } from './mcp';
 import { oauthChallenge, protectedResourceMetadata } from './oauth';
 import { openApiDocument } from './openapi';
 import { apiReference } from './docs';
-import { clientImages, imageProxy, RAW_IMAGES_HEADER } from './image-proxy';
+import { clientImages, imageProxy, personPhotoProxy, RAW_IMAGES_HEADER } from './image-proxy';
 import { architectureGuide } from './architecture';
 import type { AppEnv } from './types';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
@@ -105,6 +105,8 @@ app.get('/architecture', (c) => c.html(architectureGuide()));
 // Public by design: an <img> cannot send a bearer token. The route only ever fetches the
 // image already stored for that item, never a caller-supplied URL (see image-proxy.ts).
 app.get('/v1/img/items/:itemId/:kind', imageProxy);
+// Public for the same reason: a person's photo found on the web, from the shared People profiles.
+app.get('/v1/img/people/:key', personPhotoProxy);
 // Public by design: a published zine is for anyone holding its link (see zines.ts).
 app.get('/v1/shared/zines/:slug', async (c) =>
   c.json(await clientImages(c, await sharedZine(c.env, c.req.param('slug'))))
