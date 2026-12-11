@@ -393,7 +393,7 @@ const schemaSources: Record<string, z.ZodType> = {
         platform: z.enum(['x', 'instagram', 'threads', 'linkedin', 'tiktok']),
         handle: z.string(),
         url: z.string(),
-        source: z.enum(['notes', 'account', 'owner']),
+        source: z.enum(['notes', 'account', 'web', 'owner']),
       })
     ),
     following: z.boolean(),
@@ -910,6 +910,24 @@ Object.assign(
         schema: { type: 'string' },
         description:
           'Cache-buster issued in API responses (a hash prefix of the stored image URL). Ignored by the route.',
+      },
+    ],
+  } satisfies Partial<Operation>
+);
+Object.assign(
+  op(
+    'get',
+    `${p}/img/people/{key}`,
+    "Fetch a person's photo, found on the web for the shared People profiles, through the image proxy. Public, because an <img> cannot send a bearer token: only the photo already stored for that person is fetched. 404 when there is none"
+  ),
+  {
+    public: true,
+    binary: 'image/*',
+    query: [
+      {
+        name: 'v',
+        schema: { type: 'string' },
+        description: 'Cache-buster issued in API responses. Ignored by the route.',
       },
     ],
   } satisfies Partial<Operation>

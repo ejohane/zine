@@ -267,7 +267,7 @@ struct NextPersonView: View {
             VStack(alignment: .leading, spacing: 10) {
                 heading("Elsewhere")
                 NextPersonChips(links: person.links)
-                Text(person.links.contains { $0.source == "notes" } ? "Found in their show notes and channel links" : "Added by you")
+                Text(person.links.contains { $0.source == "notes" } ? "Found in their show notes and channel links" : person.links.contains { $0.source == "web" } ? "Found on the web, checked against their sites" : "Added by you")
                     .font(.system(size: 13))
                     .foregroundStyle(Ember.muted)
             }
@@ -563,7 +563,7 @@ struct NextPersonEditSheet: View {
                                 NextPlatformMark(platform: link.platform, size: 16)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(link.shownHandle)
-                                    Text(link.source == "owner" ? "Added by you" : "From their show notes")
+                                    Text(link.source == "owner" ? "Added by you" : link.source == "web" ? "Found on the web" : "From their show notes")
                                         .font(.footnote).foregroundStyle(.secondary)
                                 }
                                 Spacer()

@@ -56,7 +56,14 @@ export interface CreatorFacts {
 }
 export interface SourceResolution {
   kind: 'person' | 'show' | 'publication' | 'company' | 'other';
-  people: { name: string; role: 'owner' | 'host' | 'cohost' | 'author' }[];
+  people: {
+    name: string;
+    role: 'owner' | 'host' | 'cohost' | 'author';
+    /** Their own socials, found on the web and backed by a retrieved page (`people-profiles.ts`). */
+    socials?: Social[];
+    /** A photo of them found on the web, as an image reference (`person:<key>:<hash>`). */
+    photo?: string | null;
+  }[];
 }
 /** A full name: at least two words, so a bare first name never names or joins anyone. */
 export const fullName = (name: string) => tokens(name).length >= 2;
@@ -79,8 +86,11 @@ export interface Social {
   platform: SocialPlatform;
   handle: string;
   url: string;
-  /** `notes` (found in their items' descriptions and links), `account` (the creator is that account) or `owner`. */
-  source: 'notes' | 'account' | 'owner';
+  /**
+   * `notes` (found in their items' descriptions and links), `account` (the creator is that
+   * account), `web` (found by a web search, confirmed by a page it retrieved) or `owner`.
+   */
+  source: 'notes' | 'account' | 'web' | 'owner';
 }
 export interface PersonEdits {
   /** Pairs of part keys the owner merged. */
@@ -330,9 +340,10 @@ export function derivePeople(creators: CreatorFacts[], input: PersonEdits = empt
             key: `c:${normName(creator.name) || creator.name}`,
             name: self.name,
             host: false,
-            image: creator.image,
+            // Their own channel or account picture is them; a photo from the web fills a gap.
+            image: creator.image ?? self.photo ?? null,
             makes: [{ creator: creator.name, role: 'maker' }],
-            links: own,
+            links: dedupe([...own, ...(self.socials ?? [])]),
             following: creator.following,
             total: creator.total,
             latestAt: creator.latestAt,
@@ -345,14 +356,18 @@ export function derivePeople(creators: CreatorFacts[], input: PersonEdits = empt
           key: `h:${normName(person.name)}`,
           name: person.name,
           host: true,
-          image: named.length === 1 ? creator.image : null,
+          // A host's own photo beats show artwork; a show with one host otherwise lends its own.
+          image: person.photo ?? (named.length === 1 ? creator.image : null),
           makes: [
             {
               creator: creator.name,
               role: person.role === 'owner' || person.role === 'author' ? 'maker' : 'host',
             },
           ],
-          links: own.filter((social) => handleMatches(social.handle, person.name)),
+          links: dedupe([
+            ...own.filter((social) => handleMatches(social.handle, person.name)),
+            ...(person.socials ?? []),
+          ]),
           following: creator.following,
           total: creator.total,
           latestAt: creator.latestAt,

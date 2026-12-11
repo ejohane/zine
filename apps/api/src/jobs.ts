@@ -1,3 +1,4 @@
+import { collectPeopleProfiles, lookUpPendingProfiles } from './people-profiles';
 import { collectPeopleSources, resolvePendingSources } from './people-sources';
 import { reserveSourceJob, UsageLimitError } from './usage';
 import { processUnderstanding, scheduleUnderstanding } from './understanding';
@@ -838,6 +839,11 @@ async function maintenance(env: Env) {
   await scheduleIndexes(env);
   await stmt(env.DB, 'DELETE FROM search_sessions WHERE expires_at<?', now()).run();
   await dispatchOutbox(env);
+  // People's socials, found by Claude with web search: slow, so last, a few per run, daily cap.
+  await lookUpPendingProfiles(env).catch((error) =>
+    console.warn(JSON.stringify({ event: 'people_profiles_failed', ...diagnostic(error) }))
+  );
+  await collectPeopleProfiles(env);
 }
 
 /** Quarantine uncertain uploads; a database acknowledgement failure may follow a successful commit. */

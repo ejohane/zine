@@ -252,7 +252,41 @@ export async function imageProxy(c: Context<AppEnv>) {
       : undefined;
   // One answer for a malformed id, an unknown or deleted item and an item with no image.
   if (!source) return failure(c, 404, 'image_not_found', NOT_RETRIEVED, 'public, max-age=60');
+  return serveImage(c, source);
+}
 
+/** A People profile key: a normalised full name (`people-profiles.ts`). */
+const PERSON_KEY = /^[a-z0-9]{2,160}$/;
+/**
+ * `GET /v1/img/people/:key`: the photo found on the web for a person in the shared People
+ * profiles, which are public facts about public figures. Like the item route, it takes no URL
+ * from the caller and serves only the photo already stored, verified when it was found.
+ */
+export async function personPhotoProxy(c: Context<AppEnv>) {
+  const key = c.req.param('key') ?? '';
+  const row = PERSON_KEY.test(key)
+    ? await stmt(
+        c.env.DB,
+        "SELECT json_extract(profile_json,'$.photo.url') AS url FROM people_profiles WHERE key=?",
+        key
+      ).first<{ url: string | null }>()
+    : null;
+  if (!row?.url) return failure(c, 404, 'image_not_found', NOT_RETRIEVED, 'public, max-age=60');
+  return serveImage(c, row.url);
+}
+
+/** Whether a URL serves a public image within the proxy's limits (checked before storing one). */
+export async function isPublicImage(url: string) {
+  try {
+    await fetchImage(url);
+    return true;
+  } catch (error) {
+    if (error instanceof ImageFailure) return false;
+    throw error;
+  }
+}
+
+async function serveImage(c: Context<AppEnv>, source: string) {
   // Keyed on the upstream URL, not the route: when the stored image changes the next request
   // misses and fetches the new one, and items sharing an image share one cached copy.
   // Headers go through c.header so they replace the API-wide `no-store` default.
