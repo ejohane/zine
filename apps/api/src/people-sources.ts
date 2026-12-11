@@ -40,6 +40,8 @@ export interface SourceFacts {
 
 const RESOLVE_EVERY_MS = 30 * 86_400_000;
 const MAX_ATTEMPTS = 3;
+/** A source that failed three times in a row is tried again a day later, so none is left behind. */
+const RETRY_AFTER_MS = 86_400_000;
 const DESCRIPTION_CHARS = 600;
 
 export const sourceKey = (platform: string | null, name: string) =>
@@ -152,7 +154,7 @@ export type Resolver = (facts: SourceFacts) => Promise<{ resolution: Resolution;
 /**
  * Resolves sources that were never resolved (newest seen first), then month-old ones, a few per
  * cron run. Runs only where the app has its own Claude key. A failed source is retried on later
- * runs, at most three times until its facts are seen again.
+ * runs, then daily after three failures in a row.
  */
 export async function resolvePendingSources(env: Env, resolver?: Resolver, limit = 24) {
   const resolve = resolver ?? (env.ANTHROPIC_API_KEY ? claudeResolver(env) : null);
@@ -161,10 +163,11 @@ export async function resolvePendingSources(env: Env, resolver?: Resolver, limit
   const rows = await all<{ key: string; facts_json: string }>(
     env.DB,
     `SELECT key,facts_json FROM people_sources
-      WHERE (resolved_at IS NULL OR resolved_at<?) AND attempts<?
-      ORDER BY resolved_at IS NOT NULL, seen_at DESC LIMIT ?`,
+      WHERE (resolved_at IS NULL OR resolved_at<?) AND (attempts<? OR failed_at<?)
+      ORDER BY resolved_at IS NOT NULL, attempts, seen_at DESC LIMIT ?`,
     stale,
     MAX_ATTEMPTS,
+    new Date(Date.now() - RETRY_AFTER_MS).toISOString(),
     limit
   );
   let resolved = 0;

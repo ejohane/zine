@@ -311,5 +311,28 @@ describe('people', () => {
         throw new Error('should not run');
       })
     ).toEqual({ resolved: 0, failed: 1 });
+    // After three failures in a row a source waits a day, then is tried again.
+    await sql(
+      "UPDATE people_sources SET attempts=3,failed_at=? WHERE name='Founders Podcast'",
+      new Date().toISOString()
+    );
+    expect(
+      await resolvePendingSources(env, async () => {
+        throw new Error('should not run');
+      })
+    ).toEqual({ resolved: 0, failed: 0 });
+    await sql(
+      "UPDATE people_sources SET failed_at=? WHERE name='Founders Podcast'",
+      new Date(Date.now() - 2 * 86_400_000).toISOString()
+    );
+    expect(
+      await resolvePendingSources(env, async () => ({
+        model: 'fixture',
+        resolution: {
+          kind: 'person',
+          people: [{ name: 'David Senra', role: 'owner', evidence: 'His show.' }],
+        },
+      }))
+    ).toEqual({ resolved: 1, failed: 0 });
   });
 });
