@@ -23,6 +23,7 @@ import {
   collectionNoteSchema,
 } from './personal';
 import { contributionSchema, fieldValueSchemas } from './enrichment';
+import { readerBlocksSchema } from './reader';
 import { subscribeSchema, subscriptionFiltersSchema } from './subscriptions';
 import { relationshipSchema, relationshipUpdateSchema } from './relationships';
 import { reconciliationSchema } from './reconciliation';
@@ -574,6 +575,19 @@ const schemaSources: Record<string, z.ZodType> = {
     ),
   }),
   Material: material,
+  ReaderDocument: z.object({
+    itemId: z.string(),
+    url: z.string(),
+    title: z.string().optional(),
+    creator: z.string().optional(),
+    publishedAt: z.string().optional(),
+    readMinutes: z.number().int().positive().optional(),
+    status: z.enum(['available', 'unavailable']),
+    reasonCode: z.string().optional(),
+    source: z.enum(['saved', 'fetched']).optional(),
+    coverage: z.enum(['complete', 'partial', 'unknown']).optional(),
+    blocks: readerBlocksSchema,
+  }),
   ReconciliationInput: reconciliationSchema,
   ReconciliationResult: z.object({
     outcome: z.enum(['merged', 'unchanged', 'suppressed']),
@@ -1312,6 +1326,13 @@ op(
   'Page retained private reconciliation evidence and state-resolution receipts',
   undefined,
   'ReconciliationEvents'
+);
+op(
+  'get',
+  `${p}/items/{itemId}/reader`,
+  'The article as typed reader blocks for a full-screen reader; older saves are read from the source on demand',
+  undefined,
+  'ReaderDocument'
 );
 for (const field of ['transcript', 'article', 'thread'])
   op(

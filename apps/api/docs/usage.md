@@ -117,6 +117,11 @@ or `/thread`, or the corresponding `include` options on item retrieval. Inspect
 provenance and coverage: a metadata-only summary does not establish what a video
 or podcast actually discusses.
 
+`GET /v1/items/{itemId}/reader` returns a web article as typed blocks for a reader
+(paragraphs, headings, quotes, lists, https images, code; spans with emphasis and
+links), never as HTML. Older saves without blocks are read from the source on
+request; `status: "unavailable"` with a `reasonCode` means there is no reader version.
+
 ## Subscribe without importing history
 
 1. `POST /v1/sources/resolve` with `{ "url": "https://publisher.example/feed" }`.

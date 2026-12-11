@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod4';
+import { readerBlocksSchema } from './reader';
 import {
   all,
   ApiError,
@@ -96,6 +97,8 @@ const articleSchema = z
   .object({
     text: z.string().min(1).max(900000),
     html: z.string().max(900000).optional(),
+    /** The article's structure for a native reader (`src/reader.ts`). */
+    blocks: readerBlocksSchema.optional(),
     coverage: z.enum(['complete', 'partial', 'unknown']).optional(),
   })
   .strict();
