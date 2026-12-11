@@ -42,6 +42,7 @@ struct NextPeopleView: View {
                             VStack(alignment: .leading, spacing: 0) {
                                 followingSection.padding(.top, 52)
                                 networkSection(columns: 4)
+                                progressFooter
                             }
                             .frame(maxWidth: .infinity, alignment: .topLeading)
                         }
@@ -52,6 +53,7 @@ struct NextPeopleView: View {
                             circleSection(tile: width >= 588 ? 96 : 76)
                             followingSection
                             networkSection(columns: width >= 588 ? 6 : 4)
+                            progressFooter
                         }
                         .frame(maxWidth: width >= 588 ? 760 : .infinity, alignment: .topLeading)
                         .frame(maxWidth: .infinity)
@@ -277,6 +279,25 @@ struct NextPeopleView: View {
             }
         }
         .padding(.top, 36)
+    }
+
+    /// Behind the scenes: how far Claude has got checking your shows and finding people's socials.
+    @ViewBuilder private var progressFooter: some View {
+        if let status = overview?.status, status.sources.total > 0 {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Behind the scenes")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Ember.muted)
+                Text(NextPeopleText.progress(status))
+                    .font(.system(size: 13))
+                    .foregroundStyle(Ember.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 36)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("people-progress")
+        }
     }
 
     @ViewBuilder private func networkSection(columns: Int) -> some View {

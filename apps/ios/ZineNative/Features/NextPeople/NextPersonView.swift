@@ -19,6 +19,7 @@ struct NextPersonView: View {
     @State private var failure: String?
     @State private var editing = false
     @State private var hidden = false
+    @State private var lookingAgain = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -92,6 +93,7 @@ struct NextPersonView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("Edit person", systemImage: "pencil") { editing = true }
+                        Button("Look again", systemImage: "arrow.clockwise") { lookAgain() }
                         Button("Hide from People", systemImage: "eye.slash", role: .destructive) { hide() }
                     } label: {
                         Label("More", systemImage: "ellipsis")
@@ -107,6 +109,11 @@ struct NextPersonView: View {
                     apply(changed)
                 }
             }
+        }
+        .alert("Looking again", isPresented: $lookingAgain) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Claude will check them and their shows again in the next few minutes. Pull to refresh People to see the result.")
         }
         .task { await load() }
         .accessibilityIdentifier("next-person-page")
@@ -152,6 +159,16 @@ struct NextPersonView: View {
             .sorted { ($0.savedAt ?? "") > ($1.savedAt ?? "") }
             .prefix(12)
             .map { $0 }
+    }
+
+    /// Claude redoes them and their shows on the next background run, within a few minutes.
+    private func lookAgain() {
+        Task {
+            if let answer = try? await client.lookAgain(id: currentID) {
+                apply(answer)
+                lookingAgain = true
+            }
+        }
     }
 
     private func hide() {

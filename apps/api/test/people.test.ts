@@ -375,6 +375,8 @@ describe('people', () => {
     const result = await lookUpPendingProfiles(env, async (context) => {
       asked.push(context);
       if (context.name === 'Zed Quinn') throw new Error('overloaded');
+      if (context.name !== 'Anna Lee')
+        return { model: 'fixture', searches: 1, profile: { socials: [], dropped: 0 } };
       return {
         model: 'fixture',
         searches: 2,
@@ -434,5 +436,86 @@ describe('people', () => {
         throw new Error('still overloaded');
       })
     ).toEqual({ found: 0, failed: 0 });
+  });
+
+  it('shows progress, looks again on request and redoes answers from older prompts', async () => {
+    const overview = await call('/people');
+    contract('GET', '/v1/people', 200, overview.body);
+    const { status } = overview.body;
+    const sourceRows = await runtime.db
+      .prepare('SELECT COUNT(*) AS n, SUM(resolved_at IS NOT NULL) AS done FROM people_sources')
+      .first<{ n: number; done: number }>();
+    expect(status.sources.total).toBe(sourceRows!.n);
+    expect(status.sources.resolved).toBe(sourceRows!.done);
+    expect(status.people.total).toBe(3);
+    expect(status.people.withSocials).toBeGreaterThanOrEqual(1);
+    expect(status.people.withPhoto).toBe(1);
+    expect(status.today.cap).toBe(60);
+    expect(status.lastActivityAt).toEqual(expect.any(String));
+
+    // Look again: Anna Lee and Two Hosts Pod jump the queue, whatever their age.
+    const anna = overview.body.following.people.find((p: Json) => p.name === 'Anna Lee');
+    const refreshed = await call(`/people/${anna.id}/refresh`, 'POST');
+    expect(refreshed.status).toBe(200);
+    contract('POST', '/v1/people/{personId}/refresh', 200, refreshed.body);
+    const requested = await runtime.db
+      .prepare(
+        `SELECT 'source:'||name AS what FROM people_sources WHERE requested_at IS NOT NULL
+          UNION ALL SELECT 'person:'||name FROM people_profiles WHERE requested_at IS NOT NULL`
+      )
+      .all<{ what: string }>();
+    expect(requested.results.map((row) => row.what).sort()).toEqual([
+      'person:Anna Lee',
+      'source:Two Hosts Pod',
+    ]);
+    const redone: string[] = [];
+    await resolvePendingSources(
+      env,
+      async (fact) => {
+        redone.push(fact.name);
+        return {
+          model: 'fixture',
+          resolution: {
+            kind: 'show',
+            people: [
+              { name: 'Anna Lee', role: 'host', evidence: 'Hosts.' },
+              { name: 'Zed Quinn', role: 'cohost', evidence: 'Co-hosts.' },
+            ],
+          },
+        };
+      },
+      1
+    );
+    expect(redone).toEqual(['Two Hosts Pod']);
+    await sql('UPDATE people_profiles SET claimed_at=NULL');
+    const looked: string[] = [];
+    await lookUpPendingProfiles(
+      env,
+      async (context) => {
+        looked.push(context.name);
+        return { model: 'fixture', searches: 0, profile: { socials: [], dropped: 0 } };
+      },
+      1
+    );
+    expect(looked).toEqual(['Anna Lee']);
+    expect(
+      await runtime.db
+        .prepare('SELECT COUNT(*) AS n FROM people_profiles WHERE requested_at IS NOT NULL')
+        .first<{ n: number }>()
+    ).toEqual({ n: 0 });
+
+    // An answer from an older prompt is redone, after anything new or requested.
+    await sql("UPDATE people_sources SET prompt_version=0 WHERE name='Two Hosts Pod'");
+    const again: string[] = [];
+    await resolvePendingSources(env, async (fact) => {
+      again.push(fact.name);
+      return { model: 'fixture', resolution: { kind: 'other', people: [] } };
+    });
+    expect(again).toContain('Two Hosts Pod');
+    expect(
+      await runtime.db
+        .prepare("SELECT prompt_version AS v FROM people_sources WHERE name='Two Hosts Pod'")
+        .first<{ v: number }>()
+    ).toEqual({ v: 1 });
   });
 });

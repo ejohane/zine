@@ -92,9 +92,24 @@ struct NextPeopleOverview: Decodable, Sendable {
         var people: [NextPersonSummary]
     }
 
+    /// How far Claude has got with your shows and the people in them.
+    struct Status: Decodable, Sendable {
+        struct Sources: Decodable, Sendable { var total: Int; var resolved: Int; var failing: Int }
+        struct People: Decodable, Sendable {
+            var total: Int; var lookedUp: Int; var withSocials: Int; var withPhoto: Int; var failing: Int
+        }
+        struct Today: Decodable, Sendable { var lookups: Int; var cap: Int }
+        var sources: Sources
+        var people: People
+        var today: Today
+        var lastActivityAt: String?
+    }
+
     var circle: Circle
     var following: Section
     var network: Section
+    /// Missing from older API builds.
+    var status: Status?
 }
 
 struct NextPeoplePage: Decodable, Sendable {
@@ -215,6 +230,11 @@ extension NextAPIClient {
             body: Body(creator: creator, action: add ? "add" : "remove"))
     }
 
+    /// "Look again": Claude redoes this person and their shows on the next background run.
+    func lookAgain(id: String) async throws -> NextPersonDetail {
+        try await send("POST", "/v1/people/" + Self.pathSegment(id) + "/refresh")
+    }
+
     func changePersonLink(id: String, url: String, add: Bool) async throws -> NextPersonDetail {
         struct Body: Encodable, Sendable { var url: String; var action: String }
         return try await send(
@@ -223,6 +243,21 @@ extension NextAPIClient {
 }
 
 enum NextPeopleText {
+    /// "Checked 312 of 340 shows · Looked up 85 of 290 people (41 of 60 today) · 3 to retry · Last update: Today".
+    static func progress(_ status: NextPeopleOverview.Status, now: Date = Date()) -> String {
+        var parts = [
+            "Checked \(status.sources.resolved) of \(status.sources.total) shows",
+            "Looked up \(status.people.lookedUp) of \(status.people.total) people (\(status.today.lookups) of \(status.today.cap) today)",
+        ]
+        if status.people.lookedUp > 0 {
+            parts.append("\(status.people.withSocials) with socials, \(status.people.withPhoto) with a photo")
+        }
+        let failing = status.sources.failing + status.people.failing
+        if failing > 0 { parts.append("\(failing) to retry") }
+        if let last = status.lastActivityAt { parts.append("Last update: " + ago(last, now: now)) }
+        return parts.joined(separator: " · ")
+    }
+
     /// "2 days ago", "Last week", for circle activity.
     static func ago(_ iso: String, now: Date = Date()) -> String {
         guard let date = NextPeopleText.date(iso) else { return "" }

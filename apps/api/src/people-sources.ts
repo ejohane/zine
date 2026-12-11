@@ -39,6 +39,11 @@ export interface SourceFacts {
 }
 
 const RESOLVE_EVERY_MS = 30 * 86_400_000;
+/**
+ * The version of the resolving prompt and schema. Raise it whenever they change: sources resolved
+ * under an older version are then resolved again, a few per run, after new ones.
+ */
+export const SOURCE_PROMPT_VERSION = 1;
 const MAX_ATTEMPTS = 3;
 /** A source that failed three times in a row is tried again a day later, so none is left behind. */
 const RETRY_AFTER_MS = 86_400_000;
@@ -163,11 +168,15 @@ export async function resolvePendingSources(env: Env, resolver?: Resolver, limit
   const rows = await all<{ key: string; facts_json: string }>(
     env.DB,
     `SELECT key,facts_json FROM people_sources
-      WHERE (resolved_at IS NULL OR resolved_at<?) AND (attempts<? OR failed_at<?)
-      ORDER BY resolved_at IS NOT NULL, attempts, seen_at DESC LIMIT ?`,
+      WHERE requested_at IS NOT NULL
+        OR ((resolved_at IS NULL OR resolved_at<? OR prompt_version<?) AND (attempts<? OR failed_at<?))
+      ORDER BY requested_at IS NULL, resolved_at IS NOT NULL, prompt_version>=?, attempts, seen_at DESC
+      LIMIT ?`,
     stale,
+    SOURCE_PROMPT_VERSION,
     MAX_ATTEMPTS,
     new Date(Date.now() - RETRY_AFTER_MS).toISOString(),
+    SOURCE_PROMPT_VERSION,
     limit
   );
   let resolved = 0;
@@ -179,10 +188,12 @@ export async function resolvePendingSources(env: Env, resolver?: Resolver, limit
           const { resolution, model } = await resolve(JSON.parse(row.facts_json) as SourceFacts);
           await stmt(
             env.DB,
-            `UPDATE people_sources SET resolution_json=?,model=?,resolved_at=?,attempts=0,error=NULL WHERE key=?`,
+            `UPDATE people_sources SET resolution_json=?,model=?,resolved_at=?,attempts=0,error=NULL,
+              prompt_version=?,requested_at=NULL WHERE key=?`,
             JSON.stringify(resolution),
             model,
             now(),
+            SOURCE_PROMPT_VERSION,
             row.key
           ).run();
           resolved++;
@@ -190,7 +201,7 @@ export async function resolvePendingSources(env: Env, resolver?: Resolver, limit
           failed++;
           await stmt(
             env.DB,
-            'UPDATE people_sources SET attempts=attempts+1,failed_at=?,error=? WHERE key=?',
+            'UPDATE people_sources SET attempts=attempts+1,failed_at=?,error=?,requested_at=NULL WHERE key=?',
             now(),
             error instanceof Error ? error.message.slice(0, 300) : 'unknown',
             row.key

@@ -58,6 +58,21 @@ platform, URL, role).
   $0.01; a lookup is roughly 5 to 12 cents with tokens. A failure is retried on later runs, then
   weekly after 3 in a row. People no library has shown for 180 days are deleted.
 
+## Progress and redoing
+
+- **Progress:** `GET /v1/people` (the overview) carries `status`: of your sources, how many are
+  resolved and how many are failing; of the people they name, how many were looked up, how many
+  have socials or a photo and how many are failing; lookups started across everyone in the last 24
+  hours against the cap; and when anything of yours last changed. The app shows it as a "Behind the
+  scenes" line at the bottom of People.
+- **Prompt versions:** each source and person row stores the `prompt_version` its answer came from
+  (`SOURCE_PROMPT_VERSION` in `people-sources.ts`, `PROFILE_PROMPT_VERSION` in `people-profiles.ts`).
+  Raise the constant whenever the prompt, schema, tools or checks change: older answers are then
+  redone after new rows and requests, within the same per-run limits and daily cap.
+- **Look again:** `POST /v1/people/{id}/refresh` sets `requested_at` on the person's sources and
+  their own profile row(s). Requested rows go first on the next run, whatever their age or failures
+  (socials still within the daily cap); the request clears once the redo succeeds or fails.
+
 ## How people are worked out
 
 `src/people-derive.ts` is pure; `src/people.ts` reads the library, records its sources and caches

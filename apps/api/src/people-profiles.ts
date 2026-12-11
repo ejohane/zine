@@ -46,6 +46,11 @@ export interface Profile {
 }
 
 const LOOK_UP_EVERY_MS = 90 * 86_400_000;
+/**
+ * The version of the lookup prompt, tools and checks. Raise it whenever they change: people
+ * looked up under an older version are looked up again, after new ones, within the daily cap.
+ */
+export const PROFILE_PROMPT_VERSION = 1;
 const MAX_ATTEMPTS = 3;
 const RETRY_AFTER_MS = 7 * 86_400_000;
 /** A lookup that runs longer than this is assumed lost and may be claimed again. */
@@ -278,13 +283,17 @@ export async function lookUpPendingProfiles(env: Env, finder?: ProfileFinder, li
   const rows = await all<{ key: string; context_json: string }>(
     env.DB,
     `SELECT key,context_json FROM people_profiles
-      WHERE (looked_up_at IS NULL OR looked_up_at<?) AND (attempts<? OR failed_at<?)
+      WHERE (requested_at IS NOT NULL
+          OR ((looked_up_at IS NULL OR looked_up_at<? OR prompt_version<?) AND (attempts<? OR failed_at<?)))
         AND (claimed_at IS NULL OR claimed_at<?)
-      ORDER BY looked_up_at IS NOT NULL, attempts, seen_at DESC LIMIT ?`,
+      ORDER BY requested_at IS NULL, looked_up_at IS NOT NULL, prompt_version>=?, attempts, seen_at DESC
+      LIMIT ?`,
     new Date(Date.now() - LOOK_UP_EVERY_MS).toISOString(),
+    PROFILE_PROMPT_VERSION,
     MAX_ATTEMPTS,
     new Date(Date.now() - RETRY_AFTER_MS).toISOString(),
     new Date(Date.now() - CLAIM_MS).toISOString(),
+    PROFILE_PROMPT_VERSION,
     take
   );
   if (!rows.length) return { found: 0, failed: 0 };
@@ -306,11 +315,13 @@ export async function lookUpPendingProfiles(env: Env, finder?: ProfileFinder, li
           searches += result.searches;
           await stmt(
             env.DB,
-            `UPDATE people_profiles SET profile_json=?,model=?,searches=?,looked_up_at=?,attempts=0,error=NULL WHERE key=?`,
+            `UPDATE people_profiles SET profile_json=?,model=?,searches=?,looked_up_at=?,attempts=0,error=NULL,
+              prompt_version=?,requested_at=NULL WHERE key=?`,
             JSON.stringify(result.profile),
             result.model,
             result.searches,
             now(),
+            PROFILE_PROMPT_VERSION,
             row.key
           ).run();
           found++;
@@ -318,7 +329,7 @@ export async function lookUpPendingProfiles(env: Env, finder?: ProfileFinder, li
           failed++;
           await stmt(
             env.DB,
-            'UPDATE people_profiles SET attempts=attempts+1,failed_at=?,error=? WHERE key=?',
+            'UPDATE people_profiles SET attempts=attempts+1,failed_at=?,error=?,requested_at=NULL WHERE key=?',
             now(),
             error instanceof Error ? error.message.slice(0, 300) : 'unknown',
             row.key
