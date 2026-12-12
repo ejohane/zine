@@ -292,10 +292,6 @@ struct NextPeopleView: View {
                     .font(.system(size: 13))
                     .foregroundStyle(Ember.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                // unavatar.io's free tier asks for this credit wherever its avatars show.
-                Link("X profile pictures provided by Unavatar", destination: URL(string: "https://unavatar.io")!)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Ember.muted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 36)

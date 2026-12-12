@@ -69,8 +69,8 @@ export class AvatarLimited extends Error {
 }
 
 /**
- * unavatar.io's free tier: no keys, 25 requests a day per IP, attribution required (shown in the
- * app). Asked for JSON so we store the avatar's own URL and serve it ourselves, never spending a
+ * unavatar.io's free tier: no keys, 25 requests a day per IP, attribution required (a link in the
+ * web app, still to add; not in the iOS app). Asked for JSON so we store the avatar's own URL and serve it ourselves, never spending a
  * request per view.
  */
 export const unavatarLookup: AvatarLookup = async (handle) => {

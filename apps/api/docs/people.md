@@ -66,8 +66,8 @@ channel or account picture; then the photo the web lookup found; then a host's s
 artwork. X avatars live in `people_x_avatars` (migration `0038`, shared, keyed by lowercase
 handle). `src/people-avatars.ts` records the handles People shows (writing only new ones, or ones
 not marked seen for a day). Avatars come free from [unavatar.io](https://unavatar.io) (no X API, per
-Erik on Dec 11): its anonymous tier allows 25 requests a day per IP and requires a visible credit,
-which the app shows under "Behind the scenes". So at most one lookup an hour: a never-checked handle
+Erik on Dec 11): its anonymous tier allows 25 requests a day per IP and requires a visible credit
+(to add to the web app, not the iOS app; per Erik on Dec 12, later). So at most one lookup an hour: a never-checked handle
 (newest seen first), else one checked more than two weeks ago, else a failure from over a day ago.
 It asks for JSON and stores the avatar's own URL, so views never spend requests. `_normal` X
 avatars are stored at 400×400. Cloudflare Workers share egress IPs, so the free allowance can run
