@@ -5,6 +5,11 @@ import SwiftUI
 /// aloud, share and more at the top right, delete and archive at the bottom right. They hide
 /// themselves once you start scrolling down. The status bar hides with them.
 ///
+/// On an iPhone Duo, whose status items sit in a side strip at the right edge (where the tab bar
+/// stands on the app's main screens), the controls move into that strip instead of floating over
+/// the text: back, then read aloud, share and more, under the status items, and delete and
+/// archive at its foot (Erik, 12 Dec 2026: "move the controls to the right side").
+///
 /// The words come from `GET /v1/items/{id}/reader` (`NextReaderStore`). When there is no reader
 /// version the reader closes and `onUnavailable` opens the article on its site instead.
 struct NextReaderView: View {
@@ -31,6 +36,8 @@ struct NextReaderView: View {
 
     /// Room under the status bar for the floating controls and a gap below them.
     static let controlsClearance: CGFloat = 4 + 48 + 20
+    /// Above the title when the controls are in a side strip and nothing floats over the text.
+    static let stripClearance: CGFloat = 28
     static let textSizeKey = "nextReaderTextSize"
     static let defaultTextSize = 19.0
     static let textSizes = [16.0, 17.5, 19.0, 21.0, 23.5, 26.0]
@@ -45,11 +52,33 @@ struct NextReaderView: View {
     private var url: URL? { URL(string: item.content.url) }
 
     var body: some View {
+        GeometryReader { proxy in
+            let strip = Self.sideStrip(trailingInset: proxy.safeAreaInsets.trailing, height: proxy.size.height)
+            screen(strip: strip ? proxy.safeAreaInsets : nil)
+        }
+    }
+
+    /// A trailing safe area this wide on a screen this tall is a side strip with room for the
+    /// controls: the Duo's, which holds its status items (and the tab bar on the main screens),
+    /// as Home's Settings button reads it. A phone on its side has a wide trailing inset by its
+    /// camera but is too short to stack them, so it keeps the floating controls.
+    static func sideStrip(trailingInset: CGFloat, height: CGFloat) -> Bool {
+        trailingInset >= NextHomeLayout.tabHeight && height >= stripMinHeight
+    }
+
+    /// The least height that stacks every control under the status items: back, the three
+    /// reading buttons and the two item buttons, with their gaps.
+    static var stripMinHeight: CGFloat {
+        NextHomeLayout.stripSettingsTop + 48 + 12 + (3 * 48 + 12) + 12 + (2 * 48 + 12) + 16 + 40
+    }
+
+    /// `strip` is the screen's safe area when the controls go in its side strip.
+    private func screen(strip: EdgeInsets?) -> some View {
         ZStack {
             ZineTheme.canvas.ignoresSafeArea()
             switch reader.phase {
             case let .ready(document):
-                article(document)
+                article(document, inStrip: strip != nil)
             case .loading:
                 ProgressView()
                     .controlSize(.large)
@@ -61,8 +90,9 @@ struct NextReaderView: View {
                 Color.clear
             }
         }
-        .overlay(alignment: .top) { if chromeVisible { topControls.transition(.opacity) } }
-        .overlay(alignment: .bottomTrailing) { if chromeVisible { bottomControls.transition(.opacity) } }
+        .overlay(alignment: .top) { if chromeVisible, strip == nil { topControls.transition(.opacity) } }
+        .overlay(alignment: .bottomTrailing) { if chromeVisible, strip == nil { bottomControls.transition(.opacity) } }
+        .overlay { if chromeVisible, let strip { stripControls(insets: strip).transition(.opacity) } }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: chromeVisible)
         .statusBarHidden(!chromeVisible)
         .persistentSystemOverlays(chromeVisible ? .automatic : .hidden)
@@ -95,13 +125,14 @@ struct NextReaderView: View {
 
     // MARK: Article
 
-    private func article(_ document: NextReaderDocument) -> some View {
+    private func article(_ document: NextReaderDocument, inStrip: Bool) -> some View {
         GeometryReader { proxy in
             let columnWidth = min(proxy.size.width - 2 * horizontalMargin, 700)
             // The title starts below the status bar and the floating controls (4 pt down, 48 pt
             // tall), even though the page runs under them. The status bar's height is floored so
             // the text does not jump when it hides with the controls (an iPad's drops to zero).
-            let topInset = max(proxy.safeAreaInsets.top, 24) + Self.controlsClearance
+            // With the controls in a side strip only a margin is left above it.
+            let topInset = max(proxy.safeAreaInsets.top, 24) + (inStrip ? Self.stripClearance : Self.controlsClearance)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     header(document)
@@ -238,44 +269,75 @@ struct NextReaderView: View {
 
     private var topControls: some View {
         HStack(alignment: .top) {
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 19, weight: .semibold))
-                    .frame(width: 48, height: 48)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .modifier(Glass(shape: Circle(), reduceTransparency: reduceTransparency))
-            .accessibilityLabel("Back")
-            .accessibilityIdentifier("next-reader-back")
+            backButton
 
             Spacer()
 
-            HStack(spacing: 4) {
-                if let document = reader.document {
-                    Button {
-                        speech.toggle(blocks: document.blocks, from: firstVisibleBlock)
-                    } label: {
-                        controlSymbol(speech.state == .speaking ? "pause.fill" : "play.fill")
-                    }
-                    .accessibilityLabel(speech.state == .speaking ? "Pause reading aloud" : "Read aloud")
-                    .accessibilityIdentifier("next-reader-play")
-                }
-                if let url {
-                    ShareLink(item: url) { controlSymbol("square.and.arrow.up") }
-                        .accessibilityLabel("Share")
-                }
-                moreMenu
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 6)
-            .modifier(Glass(shape: Capsule(), reduceTransparency: reduceTransparency))
+            HStack(spacing: 4) { readingButtons }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 6)
+                .modifier(Glass(shape: Capsule(), reduceTransparency: reduceTransparency))
         }
         .foregroundStyle(ZineTheme.primaryText)
         .padding(.horizontal, 16)
         .padding(.top, 4)
+    }
+
+    /// The controls stacked in a Duo's side strip, centred across it: back, then read aloud,
+    /// share and more just under the status items (where Home puts Settings), and delete and
+    /// archive at the foot, where the tab bar stands on the main screens.
+    private func stripControls(insets: EdgeInsets) -> some View {
+        VStack(spacing: NextHomeLayout.stripButtonGap) {
+            backButton
+            VStack(spacing: 4) { readingButtons }
+                .buttonStyle(.plain)
+                .padding(.vertical, 6)
+                .modifier(Glass(shape: Capsule(), reduceTransparency: reduceTransparency))
+            Spacer(minLength: NextHomeLayout.stripButtonGap)
+            VStack(spacing: 4) { itemButtons }
+                .buttonStyle(.plain)
+                .padding(.vertical, 6)
+                .modifier(Glass(shape: Capsule(), reduceTransparency: reduceTransparency))
+        }
+        .foregroundStyle(ZineTheme.primaryText)
+        .frame(width: insets.trailing)
+        .padding(.top, max(insets.top, NextHomeLayout.stripSettingsTop))
+        .padding(.bottom, max(insets.bottom, 8) + 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+        .ignoresSafeArea()
+    }
+
+    private var backButton: some View {
+        Button {
+            dismiss()
+        } label: {
+            Image(systemName: "chevron.left")
+                .font(.system(size: 19, weight: .semibold))
+                .frame(width: 48, height: 48)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .modifier(Glass(shape: Circle(), reduceTransparency: reduceTransparency))
+        .accessibilityLabel("Back")
+        .accessibilityIdentifier("next-reader-back")
+    }
+
+    /// Read aloud, share and more.
+    @ViewBuilder private var readingButtons: some View {
+        if let document = reader.document {
+            Button {
+                speech.toggle(blocks: document.blocks, from: firstVisibleBlock)
+            } label: {
+                controlSymbol(speech.state == .speaking ? "pause.fill" : "play.fill")
+            }
+            .accessibilityLabel(speech.state == .speaking ? "Pause reading aloud" : "Read aloud")
+            .accessibilityIdentifier("next-reader-play")
+        }
+        if let url {
+            ShareLink(item: url) { controlSymbol("square.and.arrow.up") }
+                .accessibilityLabel("Share")
+        }
+        moreMenu
     }
 
     private var moreMenu: some View {
@@ -323,31 +385,34 @@ struct NextReaderView: View {
     }
 
     private var bottomControls: some View {
-        HStack(spacing: 4) {
-            Button {
-                confirmingDelete = true
-            } label: {
-                controlSymbol("trash")
-            }
-            .accessibilityLabel("Delete")
-            .accessibilityIdentifier("next-reader-delete")
-            if NextBookmarkPage.canArchive(status: page.item?.status, isBookmarked: page.isBookmarked) {
-                Button {
-                    page.setBookmarked(false)
-                    dismiss()
-                } label: {
-                    controlSymbol("archivebox")
-                }
-                .accessibilityLabel("Archive")
-                .accessibilityIdentifier("next-reader-archive")
-            }
+        HStack(spacing: 4) { itemButtons }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 6)
+            .modifier(Glass(shape: Capsule(), reduceTransparency: reduceTransparency))
+            .foregroundStyle(ZineTheme.primaryText)
+            .padding(.trailing, 16)
+            .padding(.bottom, 8)
+    }
+
+    /// Delete and archive.
+    @ViewBuilder private var itemButtons: some View {
+        Button {
+            confirmingDelete = true
+        } label: {
+            controlSymbol("trash")
         }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 6)
-        .modifier(Glass(shape: Capsule(), reduceTransparency: reduceTransparency))
-        .foregroundStyle(ZineTheme.primaryText)
-        .padding(.trailing, 16)
-        .padding(.bottom, 8)
+        .accessibilityLabel("Delete")
+        .accessibilityIdentifier("next-reader-delete")
+        if NextBookmarkPage.canArchive(status: page.item?.status, isBookmarked: page.isBookmarked) {
+            Button {
+                page.setBookmarked(false)
+                dismiss()
+            } label: {
+                controlSymbol("archivebox")
+            }
+            .accessibilityLabel("Archive")
+            .accessibilityIdentifier("next-reader-archive")
+        }
     }
 
     private func controlSymbol(_ name: String) -> some View {
