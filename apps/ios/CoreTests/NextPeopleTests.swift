@@ -41,6 +41,14 @@ final class NextPeopleTests: XCTestCase {
             "Checked 312 of 340 shows · Looked up 85 of 290 people (41 of 60 today) · 60 with socials, 51 with a photo · 3 to retry")
     }
 
+    func testProgressLineWithPictures() throws {
+        let json = #"{"sources":{"total":2,"resolved":2,"failing":0},"people":{"total":3,"lookedUp":3,"withSocials":1,"withPhoto":0,"failing":0},"today":{"lookups":3,"cap":60},"lastActivityAt":null,"pictures":{"total":4,"checked":2,"found":1,"failing":1,"lastError":"rate_limited"}}"#
+        let status = try JSONDecoder().decode(NextPeopleOverview.Status.self, from: Data(json.utf8))
+        XCTAssertEqual(
+            NextPeopleText.progress(status),
+            "Checked 2 of 2 shows · Looked up 3 of 3 people (3 of 60 today) · 1 with socials, 0 with a photo · X pictures for 1 of 4 · 1 to retry")
+    }
+
     func testInitials() {
         XCTAssertEqual(NextPeopleText.initial("imani hart"), "I")
         XCTAssertEqual(NextPeopleText.initial(""), "•")

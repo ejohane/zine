@@ -12,8 +12,10 @@ import type { Env } from './types';
 const REFRESH_MS = 14 * 86_400_000;
 const RETRY_MS = 86_400_000;
 const NOTE_EVERY_MS = 86_400_000;
-/** One lookup an hour stays inside unavatar.io's 25 free requests a day. */
-const PACE_MS = 60 * 60_000;
+/** The background queue: one lookup every 90 minutes (16 a day)... */
+const PACE_MS = 90 * 60_000;
+/** ...and with on-demand lookups, at most 22 a day: inside unavatar.io's 25 free requests. */
+const DAILY_CHECKS = 22;
 export const X_HANDLE = /^[a-z0-9_]{1,15}$/;
 
 /**
@@ -99,7 +101,7 @@ export const unavatarLookup: AvatarLookup = async (handle) => {
 };
 
 /**
- * Fetches one avatar an hour (inside the free daily allowance): a handle never checked (newest
+ * Fetches one avatar every 90 minutes (inside the free daily allowance): a handle never checked (newest
  * seen first), else one checked two weeks ago, else a failure from over a day ago.
  */
 export async function refreshXAvatars(env: Env, lookup: AvatarLookup = unavatarLookup) {
@@ -118,9 +120,14 @@ export async function refreshXAvatars(env: Env, lookup: AvatarLookup = unavatarL
     new Date(Date.now() - RETRY_MS).toISOString()
   ).first<{ handle: string }>();
   if (!row) return { checked: 0, found: 0 };
+  return checkHandle(env, row.handle, lookup);
+}
+
+/** Looks one handle up and stores the answer, or the failure. */
+async function checkHandle(env: Env, handle: string, lookup: AvatarLookup) {
   const at = now();
   try {
-    const raw = await lookup(row.handle);
+    const raw = await lookup(handle);
     const url = raw ? (creatorImageReference(largerAvatar(raw)) ?? null) : null;
     // A handle with no avatar (renamed, suspended) keeps none until its next check.
     await stmt(
@@ -128,22 +135,58 @@ export async function refreshXAvatars(env: Env, lookup: AvatarLookup = unavatarL
       'UPDATE people_x_avatars SET url=COALESCE(?,url),checked_at=?,attempts=0,error=NULL WHERE handle=?',
       url,
       at,
-      row.handle
+      handle
     ).run();
     console.log(JSON.stringify({ event: 'people_x_avatar', found: Boolean(url) }));
     return { checked: 1, found: url ? 1 : 0 };
   } catch (error) {
-    const code = error instanceof AvatarLimited ? 'rate_limited' : 'lookup_failed';
+    const code =
+      error instanceof AvatarLimited
+        ? 'rate_limited'
+        : error instanceof Error
+          ? error.message.slice(0, 120)
+          : 'lookup_failed';
     await stmt(
       env.DB,
       'UPDATE people_x_avatars SET attempts=attempts+1,checked_at=?,error=? WHERE handle=?',
       at,
       code,
-      row.handle
+      handle
     ).run();
     console.warn(JSON.stringify({ event: 'people_x_avatar_failed', code }));
     return { checked: 0, found: 0 };
   }
+}
+
+/**
+ * Right away for one person (opening their page for the first time, or "Look again"), outside the
+ * hourly pace: only while fewer than `DAILY_CHECKS` handles were checked in the last 24 hours, so
+ * the background queue and these together stay inside the free allowance. `force` re-checks a
+ * handle already checked (Look again); otherwise only a never-checked handle is looked up.
+ */
+export async function xAvatarNow(
+  env: Env,
+  rawHandle: string,
+  { force = false, lookup = unavatarLookup }: { force?: boolean; lookup?: AvatarLookup } = {}
+) {
+  const handle = rawHandle.toLowerCase();
+  if (!X_HANDLE.test(handle)) return false;
+  const row = await stmt(
+    env.DB,
+    'SELECT checked_at FROM people_x_avatars WHERE handle=?',
+    handle
+  ).first<{ checked_at: string | null }>();
+  if (!row || (row.checked_at && !force)) return false;
+  const used =
+    (
+      await stmt(
+        env.DB,
+        'SELECT COUNT(*) AS n FROM people_x_avatars WHERE checked_at>?',
+        new Date(Date.now() - 86_400_000).toISOString()
+      ).first<{ n: number }>()
+    )?.n ?? 0;
+  if (used >= DAILY_CHECKS) return false;
+  return (await checkHandle(env, handle, lookup)).found > 0;
 }
 
 /** Forgets handles no People list has shown for 180 days. */

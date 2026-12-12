@@ -19,7 +19,16 @@ for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run d
 - Tests: `test/reader.test.ts`; `apps/ios/CoreTests/NextReaderTests.swift`.
 - Next: decide whether to backfill blocks for older saves in a job instead of on open.
 
-## People pictures from X (2026-12-11, not yet released)
+## People pictures right away (2026-12-12, in review)
+
+- Erik opened Chamath and pressed Look again but saw no X picture: background lookups ran one an
+  hour and Look again didn't touch pictures. Now opening a person fetches their never-checked X
+  picture right away, Look again always re-checks it, both capped at 22 lookups a day; the
+  background pace is one every 90 minutes. `GET /v1/people` `status.pictures`
+  (`total`, `checked`, `found`, `failing`, `lastError`) and the iOS footer ("X pictures for N of M")
+  show whether unavatar.io is answering from Cloudflare. Tests: `test/people.test.ts`.
+
+## People pictures from X (2026-12-11, released Dec 12)
 
 - Migration `0038_people_x_avatars.sql` (`people_x_avatars`, shared). A person with an X link
   now shows their X avatar first (Erik, Dec 11: X takes priority), then their own channel picture,
