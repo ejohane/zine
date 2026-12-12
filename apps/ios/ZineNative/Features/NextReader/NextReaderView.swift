@@ -20,6 +20,7 @@ struct NextReaderView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage(Self.textSizeKey) private var textSize = Self.defaultTextSize
 
     @State private var chromeVisible = true
@@ -81,6 +82,10 @@ struct NextReaderView: View {
         .onDisappear {
             speech.stop()
             reader.flush()
+        }
+        // Leaving the app: the position goes now, so a relaunch after iOS stops Zine reopens here.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { reader.flush() }
         }
         .confirmationDialog("Delete this article from Zine?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {

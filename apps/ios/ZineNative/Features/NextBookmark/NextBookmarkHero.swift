@@ -21,7 +21,9 @@ struct NextBookmarkHero: View {
 
     @Environment(\.openURL) private var openURL
     @Environment(\.recordNextOpen) private var recordOpen
-    /// The article open in the full-screen reader.
+    /// The signed-in app's reader, which stays open while the app is away (`NextReaderPresenter`).
+    @Environment(\.openNextReader) private var openReader
+    /// The article open in the full-screen reader, where there is no app reader (fixtures).
     @State private var readingItem: NextItem?
     /// Where the article opens instead once the reader closes, when it had no reader version.
     @State private var webFallback: URL?
@@ -167,7 +169,11 @@ struct NextBookmarkHero: View {
                 recordOpen(item)
                 if page.kind == .article, item.content.platform == nil || item.content.platform == "web" {
                     // Zine's own reader; it hands back to Safari's Reader when it has no version.
-                    readingItem = item
+                    if let openReader {
+                        openReader(NextReading(item: item, page: store))
+                    } else {
+                        readingItem = item
+                    }
                 } else if page.kind == .article {
                     InAppBrowser.open(url, reader: true)
                 } else {
