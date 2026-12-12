@@ -33,6 +33,11 @@ struct NextReaderView: View {
     @State private var restored = false
     @State private var confirmingDelete = false
     @State private var lastOffset: CGFloat = 0
+    /// A finger is moving the page, or it is still gliding from one. Only then does scrolling
+    /// down hide the controls: the page also "moves" when the status bar comes back with them
+    /// (its inset changes) or lays out again, and that used to hide them again at once, so a tap
+    /// only flashed them (Erik, 12 Dec 2026).
+    @State private var userScrolling = false
 
     /// Room under the status bar for the floating controls and a gap below them.
     static let controlsClearance: CGFloat = 4 + 48 + 20
@@ -168,6 +173,9 @@ struct NextReaderView: View {
             } action: { _, scroll in
                 scrolled(scroll)
             }
+            .onScrollPhaseChange { _, phase in
+                userScrolling = phase == .interacting || phase == .decelerating
+            }
         }
     }
 
@@ -253,7 +261,9 @@ struct NextReaderView: View {
             return
         }
         // Down hides the controls (as Safari does); they come back with a tap or at the very top.
-        if scroll.offset > lastOffset + 24, scroll.offset > 60, chromeVisible, speech.state == .idle {
+        // Only your own scrolling counts: any other move just becomes the new starting point.
+        if !userScrolling { lastOffset = scroll.offset }
+        if userScrolling, scroll.offset > lastOffset + 24, scroll.offset > 60, chromeVisible, speech.state == .idle {
             chromeVisible = false
         } else if scroll.offset < 8, !chromeVisible {
             chromeVisible = true
