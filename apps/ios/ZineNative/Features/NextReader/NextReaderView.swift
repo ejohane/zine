@@ -27,14 +27,17 @@ struct NextReaderView: View {
     @State private var position = ScrollPosition(idType: Int.self)
     @State private var visibleBlocks = Set<Int>()
     @State private var restored = false
-    /// The block the reader is moving to on open; no position is sent until it is on screen.
+    /// The block the reader is moving to on open; no position is sent until the page is there.
     @State private var restoreTarget: Int?
+    /// Where each block laid out so far starts, down the page (`contentSpace`).
+    @State private var blockTops = BlockTops()
     @State private var confirmingDelete = false
     @State private var lastOffset: CGFloat = 0
 
     /// Room under the status bar for the floating controls and a gap below them.
     static let controlsClearance: CGFloat = 4 + 48 + 20
     static let textSizeKey = "nextReaderTextSize"
+    static let contentSpace = "nextReaderContent"
     static let defaultTextSize = 19.0
     static let textSizes = [16.0, 17.5, 19.0, 21.0, 23.5, 26.0]
 
@@ -89,6 +92,8 @@ struct NextReaderView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { reader.flush() }
         }
+        // The blocks move with a new text size; those laid out again report where they are now.
+        .onChange(of: textSize) { blockTops.tops = [:] }
         .confirmationDialog("Delete this article from Zine?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
                 Task {
@@ -119,7 +124,11 @@ struct NextReaderView: View {
                                 .id(index)
                                 .onScrollVisibilityChange(threshold: 0.2) { visible in
                                     if visible { visibleBlocks.insert(index) } else { visibleBlocks.remove(index) }
-                                    if visible, index == restoreTarget { restoreTarget = nil }
+                                }
+                                .onGeometryChange(for: CGFloat.self) { proxy in
+                                    proxy.frame(in: .named(Self.contentSpace)).minY
+                                } action: { top in
+                                    blockTops.tops[index] = top
                                 }
                         }
                     }
@@ -131,6 +140,7 @@ struct NextReaderView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.top, topInset)
                 .padding(.bottom, 120)
+                .coordinateSpace(.named(Self.contentSpace))
                 .contentShape(Rectangle())
                 .onTapGesture { chromeVisible.toggle() }
             }
@@ -211,7 +221,12 @@ struct NextReaderView: View {
 
     // MARK: Scrolling
 
-    private struct ReaderScroll: Equatable {
+    /// Block positions, kept outside SwiftUI's state so a block's layout does not redraw the page.
+private final class BlockTops {
+    var tops: [Int: CGFloat] = [:]
+}
+
+private struct ReaderScroll: Equatable {
         var offset: CGFloat
         var content: CGFloat
         var visible: CGFloat
@@ -232,7 +247,7 @@ struct NextReaderView: View {
                 restoreTarget = block
                 position.scrollTo(id: block, anchor: .top)
                 chromeVisible = false
-                // Should the block never report itself on screen, positions resume anyway.
+                // Should the page never get there, positions resume anyway.
                 Task {
                     try? await Task.sleep(for: .seconds(1.5))
                     restoreTarget = nil
@@ -249,17 +264,28 @@ struct NextReaderView: View {
         }
         if abs(scroll.offset - lastOffset) > 24 { lastOffset = scroll.offset }
         // Not while moving to the saved place, which would send where the page passed through.
-        guard restoreTarget == nil else { return }
-        reader.reached(Self.fraction(
-            firstVisibleBlock: visibleBlocks.min(), blockCount: count,
-            atTop: scroll.offset <= 0, atEnd: scroll.offset >= travel - 4))
+        if let target = restoreTarget {
+            guard let top = blockTops.tops[target], abs(scroll.offset - top) < 40 || scroll.offset >= travel - 4
+            else { return }
+            restoreTarget = nil
+        }
+        let atTop = scroll.offset <= 0, atEnd = scroll.offset >= travel - 4
+        let first = Self.firstBlock(at: scroll.offset, tops: blockTops.tops)
+        // No block known at the top yet (just after a new text size): nothing to send.
+        guard first != nil || atTop || atEnd else { return }
+        reader.reached(Self.fraction(firstBlock: first, blockCount: count, atTop: atTop, atEnd: atEnd))
     }
 
-    /// How far through the article: the first block on screen over the number of blocks, 0 at
-    /// the top and 1 at the end.
-    static func fraction(firstVisibleBlock: Int?, blockCount: Int, atTop: Bool, atEnd: Bool) -> Double {
+    /// The block at the top of the screen: the last one starting at or above `offset`.
+    static func firstBlock(at offset: CGFloat, tops: [Int: CGFloat]) -> Int? {
+        tops.filter { $0.value <= offset + 1 }.max { $0.value < $1.value }?.key
+    }
+
+    /// How far through the article: the block at the top of the screen over the number of
+    /// blocks, 0 at the top and 1 at the end.
+    static func fraction(firstBlock: Int?, blockCount: Int, atTop: Bool, atEnd: Bool) -> Double {
         if atEnd { return 1 }
-        guard !atTop, blockCount > 0, let first = firstVisibleBlock else { return 0 }
+        guard !atTop, blockCount > 0, let first = firstBlock else { return 0 }
         return Double(first) / Double(blockCount)
     }
 
