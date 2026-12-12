@@ -41,6 +41,15 @@ console.log(
     criticalConditions: critical,
   })
 );
+// People X pictures (shared lookups): counts and error codes only; informational, never fails the job.
+const pictures = await fetch(origin + '/v1/ops/people-pictures', {
+  redirect: 'error',
+  signal: AbortSignal.timeout(20000),
+  headers: { authorization: 'Bearer ' + token },
+})
+  .then((response) => (response.ok ? response.json() : { status: response.status }))
+  .catch((error: Error) => ({ error: error.message }));
+console.log(JSON.stringify({ peoplePictures: pictures }));
 const expires = Date.parse(process.env.ZINE_API_NEXT_OPS_TOKEN_EXPIRES_AT ?? '');
 if (!Number.isFinite(expires) || expires < Date.now() + 14 * 86400000)
   console.log(
