@@ -29,7 +29,11 @@ for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run d
 - Tests: `test/reader.test.ts`; `apps/ios/CoreTests/NextReaderTests.swift`.
 - Next: decide whether to backfill blocks for older saves in a job instead of on open.
 
-## People X pictures from the X API (2026-12-12, in review)
+## People X pictures from the X API (2026-12-12, released)
+
+- First run on production: 94 of 107 lookups refused by X (`provider_access_denied`, 403: no
+  credits) and 12 rate limited. Erik added credits; migration `0040_people_x_avatars_retry.sql`
+  re-queues every handle without a picture so the next cron run checks them.
 
 - unavatar.io's keyless tier stalled (most people stayed as initials; Chamath was the one that got
   through). Erik chose the X API (about $3 to fill ~340 people, then about $7 a month). With the
