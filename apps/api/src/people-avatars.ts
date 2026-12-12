@@ -96,9 +96,25 @@ export const unavatarLookup: AvatarLookup = async (handle) => {
     await response.body?.cancel();
     throw new Error(`unavatar_http_${response.status}`);
   }
-  const body = (await response.json()) as { url?: unknown };
-  return typeof body.url === 'string' ? body.url : null;
+  return unavatarUrl(await response.json().catch(() => null));
 };
+
+/**
+ * Reads unavatar.io's JSON answer: `{status:'success', data:{url}}` (its documented shape), or the
+ * older bare `{url}`. `fail` means no avatar; anything else is an error, so it is retried and shows
+ * as failing in the People status rather than passing for "no picture".
+ */
+export function unavatarUrl(body: unknown): string | null {
+  const value = (body ?? {}) as { status?: unknown; code?: unknown; url?: unknown; data?: unknown };
+  const data = value.data as { url?: unknown } | string | undefined;
+  const url =
+    typeof data === 'string' ? data : typeof data?.url === 'string' ? data.url : value.url;
+  if (typeof url === 'string' && url) return url;
+  if (value.status === 'fail') return null;
+  throw new Error(
+    `unavatar_${typeof value.code === 'string' ? value.code.slice(0, 60) : 'unexpected_body'}`
+  );
+}
 
 /**
  * Fetches one avatar every 90 minutes (inside the free daily allowance): a handle never checked (newest

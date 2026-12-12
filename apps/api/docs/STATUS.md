@@ -19,7 +19,15 @@ for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run d
 - Tests: `test/reader.test.ts`; `apps/ios/CoreTests/NextReaderTests.swift`.
 - Next: decide whether to backfill blocks for older saves in a job instead of on open.
 
-## People pictures right away (2026-12-12, in review)
+## People X pictures: read unavatar's answer (2026-12-12, in review)
+
+- Erik still saw no picture for Chamath after build 2026121202. unavatar.io answers
+  `{status, data:{url}}`, but the first release read a top-level `url`, so every lookup counted as
+  "no avatar". `unavatarUrl` now reads both shapes, treats `fail` as no avatar and anything else as
+  an error (shown in `status.pictures`). Migration `0039_people_x_avatars_recheck.sql` re-queues
+  every handle checked without a picture. Tests: `test/unavatar.test.ts`, `test/people.test.ts`.
+
+## People pictures right away (2026-12-12, released Dec 12)
 
 - Erik opened Chamath and pressed Look again but saw no X picture: background lookups ran one an
   hour and Look again didn't touch pictures. Now opening a person fetches their never-checked X

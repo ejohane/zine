@@ -74,7 +74,7 @@ Erik on Dec 11): its anonymous tier allows 25 requests a day per IP and requires
   kind) were made in the last 24 hours.
 - **Background:** the cron makes at most one lookup every 90 minutes: a never-checked handle
   (newest seen first), else one checked more than two weeks ago, else a failure from over a day ago.
-  It asks for JSON and stores the avatar's own URL, so views never spend requests. `_normal` X
+  It asks for JSON (`{status, data:{url}}`; `fail` is no avatar, any other answer an error to retry) and stores the avatar's own URL, so views never spend requests. `_normal` X
   avatars are stored at 400×400. Cloudflare Workers share egress IPs, so the free allowance can run
   out early; a 429 marks the handle and it is retried a day later.
   Served by `GET /v1/img/x/{handle}`. Handles no People list has shown for 180 days are deleted.

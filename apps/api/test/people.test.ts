@@ -74,7 +74,10 @@ describe('people', () => {
           const handle = url.pathname.split('/').pop()!;
           unavatarAsked.push(handle);
           return unavatarHas.has(handle)
-            ? Response.json({ url: `https://pbs.twimg.com/profile_images/2/${handle}_normal.png` })
+            ? Response.json({
+                status: 'success',
+                data: { url: `https://pbs.twimg.com/profile_images/2/${handle}_normal.png` },
+              })
             : new Response('not found', { status: 404 });
         }
         return new Response('offline', { status: 503 });
