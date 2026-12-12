@@ -222,11 +222,15 @@ struct NextReaderView: View {
     // MARK: Scrolling
 
     /// Block positions, kept outside SwiftUI's state so a block's layout does not redraw the page.
-private final class BlockTops {
-    var tops: [Int: CGFloat] = [:]
-}
+    private final class BlockTops {
+        var tops: [Int: CGFloat] = [:]
+        /// The latest scroll offset.
+        var offset: CGFloat = 0
+        /// Waiting to see that the page stays at the block it opened at.
+        var settling = false
+    }
 
-private struct ReaderScroll: Equatable {
+    private struct ReaderScroll: Equatable {
         var offset: CGFloat
         var content: CGFloat
         var visible: CGFloat
@@ -249,8 +253,8 @@ private struct ReaderScroll: Equatable {
                 chromeVisible = false
                 // Should the page never get there, positions resume anyway.
                 Task {
-                    try? await Task.sleep(for: .seconds(1.5))
-                    restoreTarget = nil
+                    try? await Task.sleep(for: .seconds(4))
+                    if restoreTarget == block { restoreTarget = nil }
                 }
             }
             lastOffset = scroll.offset
@@ -263,11 +267,20 @@ private struct ReaderScroll: Equatable {
             chromeVisible = true
         }
         if abs(scroll.offset - lastOffset) > 24 { lastOffset = scroll.offset }
-        // Not while moving to the saved place, which would send where the page passed through.
+        blockTops.offset = scroll.offset
+        // Not while moving to the saved place, which would send where the page passed through
+        // (it lands on an estimate, goes back to the top and then moves down): only once it has
+        // stayed at the saved block for a moment.
         if let target = restoreTarget {
-            guard let top = blockTops.tops[target], abs(scroll.offset - top) < 40 || scroll.offset >= travel - 4
-            else { return }
-            restoreTarget = nil
+            if !blockTops.settling, isAt(target, travel: travel) {
+                blockTops.settling = true
+                Task {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    blockTops.settling = false
+                    if restoreTarget == target, isAt(target, travel: travel) { restoreTarget = nil }
+                }
+            }
+            return
         }
         let atTop = scroll.offset <= 0, atEnd = scroll.offset >= travel - 4
         let first = Self.firstBlock(at: scroll.offset, tops: blockTops.tops)
@@ -276,17 +289,23 @@ private struct ReaderScroll: Equatable {
         reader.reached(Self.fraction(firstBlock: first, blockCount: count, atTop: atTop, atEnd: atEnd))
     }
 
+    /// Whether the page is at `block`'s top, as far as it last scrolled (or at its very end).
+    private func isAt(_ block: Int, travel: CGFloat) -> Bool {
+        guard let top = blockTops.tops[block] else { return false }
+        return abs(blockTops.offset - top) < 40 || blockTops.offset >= travel - 4
+    }
+
     /// The block at the top of the screen: the last one starting at or above `offset`.
     static func firstBlock(at offset: CGFloat, tops: [Int: CGFloat]) -> Int? {
         tops.filter { $0.value <= offset + 1 }.max { $0.value < $1.value }?.key
     }
 
-    /// How far through the article: the block at the top of the screen over the number of
-    /// blocks, 0 at the top and 1 at the end.
+    /// How far through the article, in blocks: 0 at the top and 1 at the end.
     static func fraction(firstBlock: Int?, blockCount: Int, atTop: Bool, atEnd: Bool) -> Double {
         if atEnd { return 1 }
         guard !atTop, blockCount > 0, let first = firstBlock else { return 0 }
-        return Double(first) / Double(blockCount)
+        // The block's middle, so a fraction rounded by the server still opens on this block.
+        return (Double(first) + 0.5) / Double(blockCount)
     }
 
     /// The first block on screen, where read aloud starts.
