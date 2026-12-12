@@ -281,6 +281,8 @@ struct AuthenticatedAppView: View {
                     hasVerticalFold = $1
                 }
         }
+        // The full-screen reader opens over the whole shell, so it stays open while the app is away.
+        .modifier(NextReaderPresenter(client: nextClient, cache: nextItemCache))
         .environment(\.nativeCommandSession, commandSession)
         .environment(\.nextAPIClient, nextClient)
         .environment(\.nextItemCache, nextItemCache)
