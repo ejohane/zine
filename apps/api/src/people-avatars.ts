@@ -205,6 +205,29 @@ export async function xAvatarNow(
   return (await checkHandle(env, handle, lookup)).found > 0;
 }
 
+/** How the shared X-picture lookups are going: counts and error codes only, never handles. */
+export async function xAvatarHealth(env: Env) {
+  const day = new Date(Date.now() - 86_400_000).toISOString();
+  const totals = await stmt(
+    env.DB,
+    `SELECT COUNT(*) AS handles,
+       SUM(CASE WHEN checked_at IS NULL THEN 1 ELSE 0 END) AS never,
+       SUM(CASE WHEN url IS NOT NULL THEN 1 ELSE 0 END) AS found,
+       SUM(CASE WHEN attempts>0 THEN 1 ELSE 0 END) AS failing,
+       SUM(CASE WHEN checked_at IS NOT NULL AND url IS NULL AND attempts=0 THEN 1 ELSE 0 END) AS none,
+       SUM(CASE WHEN checked_at>? THEN 1 ELSE 0 END) AS checked24h,
+       MAX(checked_at) AS lastCheckedAt
+     FROM people_x_avatars`,
+    day
+  ).first<Record<string, number | string | null>>();
+  const errors = await all<{ error: string; n: number }>(
+    env.DB,
+    `SELECT error, COUNT(*) AS n FROM people_x_avatars WHERE error IS NOT NULL
+      GROUP BY error ORDER BY n DESC LIMIT 10`
+  );
+  return { ...totals, dailyCap: DAILY_CHECKS, errors };
+}
+
 /** Forgets handles no People list has shown for 180 days. */
 export async function collectXAvatars(env: Env) {
   const cutoff = new Date(Date.now() - 180 * 86_400_000).toISOString();

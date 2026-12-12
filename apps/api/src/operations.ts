@@ -1,3 +1,4 @@
+import { xAvatarHealth } from './people-avatars';
 import { Hono } from 'hono';
 import { z } from 'zod4';
 import { all, ApiError, atomicOwnerWrite, now, operationGeneration, stmt } from './lib';
@@ -165,6 +166,8 @@ operationsRoutes.get('/ops/alerts', async (c) =>
 operationsRoutes.post('/ops/check', async (c) =>
   c.json(await checkOperations(c.env, c.get('principal').userId))
 );
+// Shared X-picture lookups (docs/people.md, "Pictures"): counts and error codes only, no handles.
+operationsRoutes.get('/ops/people-pictures', async (c) => c.json(await xAvatarHealth(c.env)));
 operationsRoutes.get('/ops/legacy-sync', async (c) =>
   c.json(await legacySyncStatus(c.env, c.get('principal').userId))
 );
