@@ -31,6 +31,11 @@ final class NextBookmarkStore {
     /// Whether the three lists above have an answer (possibly empty). False while loading, and
     /// when the item has no creator or platform to look for.
     private(set) var siblingsLoaded = false
+    /// The People tab's people who make the creator or whom the item names, so the people row
+    /// opens their pages. Empty until read, and when the read fails.
+    private(set) var people: [NextPersonSummary] = []
+    /// What `people` was last asked for: the creator and the names.
+    @ObservationIgnored private var peopleKey: String?
     /// What the toggles show while their change is on its way; nil once the last one lands.
     private(set) var shownBookmarked: Bool?
     private(set) var shownFinished: Bool?
@@ -110,7 +115,7 @@ final class NextBookmarkStore {
         let start = NextPerf.isLogging ? NextPerf.now() : 0
         let made = NextBookmarkLayout(
             item: item, isFinished: isFinished, siblingsLoaded: siblingsLoaded, saved: savedSiblings,
-            feed: feedSiblings, finished: finishedSiblings)
+            feed: feedSiblings, finished: finishedSiblings, people: people)
         // `-next-perf-log`: each time the layout is worked out, and what it costs.
         if NextPerf.isLogging {
             NextPerf.event("bookmark.layout", ms: NextPerf.now() - start, detail: "siblings=\(made.everythingCount)")
@@ -130,8 +135,10 @@ final class NextBookmarkStore {
         // A shown item (preview, kept or preloaded) already names its creator, so the lists need
         // not wait for the item.
         let early: Task<Void, Never>? = currentSiblingKey == nil ? nil : Task { await self.loadSiblings() }
+        let earlyPeople: Task<Void, Never>? = item == nil ? nil : Task { await self.loadPeople() }
         let result = await fetchItem(itemID)
         await early?.value
+        await earlyPeople?.value
         guard ticket == generation else { return }
         switch result {
         case .success:
@@ -149,6 +156,25 @@ final class NextBookmarkStore {
             phase = .loaded
         }
         if siblingKey != currentSiblingKey { await loadSiblings() }
+        // The whole item names more people than a preview did.
+        await loadPeople()
+    }
+
+    /// Reads who in the People tab makes the item's creator or is named by it, unless that was
+    /// already asked for. A failure leaves the row as it was: it stands without links.
+    func loadPeople() async {
+        guard let item else { return }
+        let creator = item.creatorName
+        let names = (item.content.entities ?? []).filter { $0.kind == "person" }.map(\.name)
+        let key = ([creator ?? ""] + names).joined(separator: "\u{1F}")
+        guard key != peopleKey, creator != nil || !names.isEmpty else { return }
+        peopleKey = key
+        guard let found = try? await client.people(making: creator, named: names), peopleKey == key else {
+            if peopleKey == key { peopleKey = nil }
+            return
+        }
+        people = found
+        layoutVersion += 1
     }
 
     /// Reads the creator's other items again. Skipped without a creator or platform; a failure

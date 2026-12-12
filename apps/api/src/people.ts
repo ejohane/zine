@@ -8,6 +8,7 @@ import {
   derivePeople,
   emptyEdits,
   fullName,
+  normName,
   sameNameSuggestions,
   socialProfile,
   type CreatorFacts,
@@ -442,11 +443,23 @@ peopleRoutes.get('/people', async (c) => {
   const byName = new Map(creators.map((creator) => [creator.name, creator]));
   const pick = async (chosen: Person[]) =>
     Promise.all(chosen.map((person) => summary(person, byName, image)));
-  if (query.creator)
+  // `name` (repeatable): the people an item names, so a bookmark page can open their pages.
+  const names = new Set(
+    c.req
+      .queries('name')
+      ?.slice(0, 40)
+      .map((name) => normName(name.slice(0, 300)))
+      .filter(Boolean) ?? []
+  );
+  if (query.creator || names.size)
     return c.json({
       people: await pick(
         list
-          .filter((person) => person.makes.some((make) => make.creator === query.creator))
+          .filter(
+            (person) =>
+              (query.creator && person.makes.some((make) => make.creator === query.creator)) ||
+              names.has(normName(person.name))
+          )
           .sort(byTotal)
       ),
       nextCursor: null,

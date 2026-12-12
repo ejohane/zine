@@ -549,9 +549,11 @@ final class NextBookmarkStoreTests: XCTestCase {
         await toggled?.value
         await loading.value
         XCTAssertEqual(
-            requests.filter { !$0.hasPrefix("GET /v1/items ") && $0 != "GET /v1/items" },
+            requests.filter {
+                !$0.hasPrefix("GET /v1/items ") && $0 != "GET /v1/items" && !$0.hasPrefix("GET /v1/people")
+            },
             ["GET /v1/items/itm_1", #"PATCH /v1/items/itm_1 {"status":"saved"}"#, "GET /v1/items/itm_1"],
-            "The lists aside, one read before the change and one after")
+            "The lists and people aside, one read before the change and one after")
         XCTAssertTrue(store.isBookmarked)
         XCTAssertEqual(store.item?.status, "saved")
     }

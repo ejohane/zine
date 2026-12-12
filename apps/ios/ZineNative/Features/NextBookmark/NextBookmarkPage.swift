@@ -48,6 +48,9 @@ struct NextBookmarkPage: Sendable {
     var links: [NextEpisodeLink]
     /// Whether "More from {creator}" has, or may still get, rows.
     var expectSiblings: Bool
+    /// The people in your People tab who make the creator or whom the item names, so their
+    /// circles open their person pages. Empty until they are read.
+    var known: [NextPersonSummary] = []
 
     init(item: NextItem, isFinished: Bool, siblingsLoaded: Bool, siblingCount: Int, now: Date = Date()) {
         let content = item.content
@@ -137,7 +140,7 @@ struct NextBookmarkPage: Sendable {
     /// - post: more from the account as cards, people, the glance, topics.
     var bandSections: [NextBookmarkSection] {
         let side = sideSections
-        let mentions: NextBookmarkSection? = !people.isEmpty || !mentioned.isEmpty ? .people : nil
+        let mentions: NextBookmarkSection? = !people.isEmpty || !mentioned.isEmpty || !makers.isEmpty ? .people : nil
         let cards: NextBookmarkSection? = expectSiblings && !side.contains(.siblings) ? .siblingCards : nil
         let glanceBelow: NextBookmarkSection? = glance != nil && !side.contains(.glance) ? .glance : nil
         let topicsBelow: NextBookmarkSection? = !topics.isEmpty && !side.contains(.topics) ? .topics : nil
@@ -209,16 +212,51 @@ struct NextBookmarkPage: Sendable {
     }
 
     /// The people and things mentioned, people first, each with the line under its avatar. The
-    /// item's own creator is marked, so their circle can show the creator's picture; entities
-    /// carry no picture of their own, so everyone else keeps initials.
+    /// people who make the creator lead, when the item does not name them itself. Anyone known
+    /// from the People tab opens their person page and shows their photo; the item's own creator
+    /// shows the creator's picture otherwise; everyone else keeps initials.
     var mentions: [NextBookmarkMention] {
-        (people + mentioned).map { entity in
-            NextBookmarkMention(
-                name: entity.name, initials: NextBookmarkText.initials(entity.name),
-                role: Self.role(entity, creator: creator, kind: kind),
-                isCreator: Self.isCreator(entity, creator: creator))
+        let byName = Dictionary(known.map { (Self.nameKey($0.name), $0) }, uniquingKeysWith: { first, _ in first })
+        let leading = makers.map { person in
+            let make = person.makes.first { $0.creator == creator }
+            return NextBookmarkMention(
+                name: person.name, initials: NextBookmarkText.initials(person.name),
+                role: make?.role == "host" ? "Host" : Self.creatorRole(kind),
+                isCreator: make?.role != "host", personID: person.id, imageURL: person.imageUrl)
+        }
+        return leading + (people + mentioned).map { entity in
+            let person = Self.trimmed(entity.kind)?.lowercased() == "person" ? byName[Self.nameKey(entity.name)] : nil
+            let isCreator = Self.isCreator(entity, creator: creator)
+            var role = Self.role(entity, creator: creator, kind: kind)
+            if !isCreator, let make = person?.makes.first(where: { $0.creator == creator }) {
+                role = make.role == "host" ? "Host" : Self.creatorRole(kind)
+            }
+            return NextBookmarkMention(
+                name: entity.name, initials: NextBookmarkText.initials(entity.name), role: role,
+                isCreator: isCreator, personID: person?.id, imageURL: person?.imageUrl)
         }
     }
+
+    /// The known people who make the creator and whom the item does not name itself.
+    var makers: [NextPersonSummary] {
+        guard let creator else { return [] }
+        let named = Set(people.map { Self.nameKey($0.name) })
+        return known.filter { person in
+            person.makes.contains { $0.creator == creator } && !named.contains(Self.nameKey(person.name))
+        }
+    }
+
+    /// A name as the API joins people by it: letters and digits only, case, accents and titles
+    /// ("Dr.") ignored (`normName` in `apps/api/src/people-derive.ts`).
+    static func nameKey(_ name: String) -> String {
+        let folded = name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
+        let untitled = folded.replacingOccurrences(
+            of: #"\b(dr|prof|mr|mrs|ms|sir)\b\.?"#, with: " ", options: .regularExpression)
+        return String(untitled.unicodeScalars.filter { ("a"..."z").contains($0) || ("0"..."9").contains($0) })
+    }
+
+    /// The person names an item gives, to look up in the People tab.
+    var personNames: [String] { people.map(\.name) }
 
     /// A person named as the item's creator, ignoring case and accents.
     static func isCreator(_ entity: NextEntity, creator: String?) -> Bool {
@@ -227,7 +265,7 @@ struct NextBookmarkPage: Sendable {
     }
 
     var mentionsHeading: String {
-        switch (people.isEmpty, mentioned.isEmpty) {
+        switch (people.isEmpty && makers.isEmpty, mentioned.isEmpty) {
         case (false, true): kind == .podcast ? "Hosts & Guests" : "People"
         case (true, false): "Mentioned"
         default: "People & Mentions"
@@ -244,16 +282,20 @@ struct NextBookmarkPage: Sendable {
     static func role(_ entity: NextEntity, creator: String?, kind: NextBookmarkKind) -> String {
         let entityKind = trimmed(entity.kind)?.lowercased()
         if entityKind == "person" {
-            guard isCreator(entity, creator: creator) else { return "Mentioned" }
-            switch kind {
-            case .podcast: return "Host"
-            case .video: return "Creator"
-            case .article, .post: return "Author"
-            }
+            return isCreator(entity, creator: creator) ? creatorRole(kind) : "Mentioned"
         }
         guard let entityKind else { return "Mentioned" }
         let words = entityKind.replacingOccurrences(of: "_", with: " ")
         return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
+    /// What the person who makes the creator is on it.
+    static func creatorRole(_ kind: NextBookmarkKind) -> String {
+        switch kind {
+        case .podcast: "Host"
+        case .video: "Creator"
+        case .article, .post: "Author"
+        }
     }
 
     /// The "more" menu offers Archive only for a save that is not archived yet; it does what the
@@ -395,7 +437,7 @@ struct NextBookmarkLayout: Sendable {
 
     init(
         item: NextItem, isFinished: Bool, siblingsLoaded: Bool, saved: [NextItem], feed: [NextItem],
-        finished: [NextItem], now: Date = Date()
+        finished: [NextItem], people: [NextPersonSummary] = [], now: Date = Date()
     ) {
         let newFirst = NextBookmarkText.kindOf(item.content.type) == .podcast
         let all = NextBookmarkSiblings.orderSiblings(
@@ -405,6 +447,7 @@ struct NextBookmarkLayout: Sendable {
             newFirst: newFirst)
         let count = all.reduce(0) { $0 + $1.items.count }
         page = NextBookmarkPage(item: item, isFinished: isFinished, siblingsLoaded: siblingsLoaded, siblingCount: count, now: now)
+        page.known = people
         let creator = page.creator
         var rows: [String: NextSiblingRow] = [:]
         func groups(_ list: [NextSiblingGroup]) -> [NextSiblingRowGroup] {
@@ -464,6 +507,10 @@ struct NextBookmarkMention: Equatable, Sendable {
     var role: String
     /// The item's own creator, whose circle shows the creator's picture when there is one.
     var isCreator = false
+    /// Their person page, when the People tab knows them.
+    var personID: String? = nil
+    /// Their photo from the People tab.
+    var imageURL: String? = nil
 }
 
 /// The hero's type, as on an album or show page: type carries the hierarchy (Erik, 6 Dec 2026:

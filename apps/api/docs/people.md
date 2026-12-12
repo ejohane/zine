@@ -123,7 +123,9 @@ All under `library:read` / `library:write`:
 
 - `GET /v1/people`: circle (members and recent activity), following and network previews.
   `?section=following|network&cursor=&limit=` pages one group; `?creator=` lists the people who
-  make that creator.
+  make that creator; `?name=` (repeatable, at most 40) adds the people of those names, matched
+  as people are joined (case, accents and titles ignored), so a bookmark page can open the
+  people its item names.
 - `GET /v1/people/{personId}`: the person, what they make (with co-hosts), links, and same-name
   suggestions to merge.
 - `PATCH /v1/people/{personId}` `{name?, hidden?}`; `POST .../merge` and `.../split`
