@@ -29,6 +29,17 @@ for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run d
 - Tests: `test/reader.test.ts`; `apps/ios/CoreTests/NextReaderTests.swift`.
 - Next: decide whether to backfill blocks for older saves in a job instead of on open.
 
+## People X pictures from the X API (2026-12-12, in review)
+
+- unavatar.io's keyless tier stalled (most people stayed as initials; Chamath was the one that got
+  through). Erik chose the X API (about $3 to fill ~340 people, then about $7 a month). With the
+  app's X credentials, each cron run checks every due handle in one `users/by` call (100 max) under
+  the `provider:x:people-avatars` budget; opening a never-checked person or Look again checks theirs
+  right away. Without credentials it falls back to unavatar.io as before.
+- `GET /v1/ops/people-pictures` (ops:read) reports source, counts and error codes (no handles); the
+  scheduled API monitor logs it, so lookups can be checked without production access.
+- Tests: `test/people.test.ts` (X API batch, Look again, rate limit), `test/operations.test.ts`.
+
 ## People X pictures: read unavatar's answer (2026-12-12, in review)
 
 - Erik still saw no picture for Chamath after build 2026121202. unavatar.io answers

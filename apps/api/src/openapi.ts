@@ -850,6 +850,18 @@ const schemaSources: Record<string, z.ZodType> = {
   }),
   OperationalAlerts: z.object({ alerts: z.array(alertSchema) }),
   LegacySyncStatus: z.object({ configured: z.boolean() }).loose(),
+  PeoplePictures: z.object({
+    handles: z.number().int(),
+    never: z.number().int().nullable(),
+    found: z.number().int().nullable(),
+    failing: z.number().int().nullable(),
+    none: z.number().int().nullable(),
+    checked24h: z.number().int().nullable(),
+    lastCheckedAt: z.string().nullable(),
+    source: z.enum(['x_api', 'unavatar']),
+    dailyCap: z.number().int(),
+    errors: z.array(z.object({ error: z.string(), n: z.number().int() })),
+  }),
   LegacySyncInput: z.object({
     dryRun: z.boolean().default(true),
     after: z.object({ updatedAt: z.string(), id: z.string() }).optional(),
@@ -1234,6 +1246,13 @@ op(
   'OperationalStatus'
 );
 op('get', `${p}/ops/usage`, 'Current owner and caller usage windows', undefined, 'Usage');
+op(
+  'get',
+  `${p}/ops/people-pictures`,
+  'Shared X-picture lookups: counts and error codes, no handles',
+  undefined,
+  'PeoplePictures'
+);
 op('get', `${p}/ops/alerts`, 'Durable owner alert lifecycle', undefined, 'OperationalAlerts');
 op('post', `${p}/ops/check`, 'Evaluate and persist owner alerts', undefined, 'OperationalCheck');
 op(

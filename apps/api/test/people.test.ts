@@ -3,7 +3,14 @@ import { runtimeHarness } from '../scripts/runtime-harness';
 import { save, saveSchema } from '../src/items';
 import { requiredScope } from '../src/permissions';
 import { responseContract } from '../src/openapi';
-import { AvatarLimited, largerAvatar, refreshXAvatars } from '../src/people-avatars';
+import {
+  AvatarLimited,
+  largerAvatar,
+  refreshXAvatars,
+  xAvatarNow,
+  type XUserLookup,
+} from '../src/people-avatars';
+import { ProviderError } from '../src/remote';
 import { lookUpPendingProfiles, type ProfileContext } from '../src/people-profiles';
 import { resolvePendingSources, type SourceFacts } from '../src/people-sources';
 import type { Env } from '../src/types';
@@ -648,5 +655,53 @@ describe('people', () => {
       );
     await call(`/people/${someone.id}/refresh`, 'POST');
     expect(unavatarAsked).toHaveLength(2);
+  });
+
+  it('uses the X API for everyone at once when the app has X credentials', async () => {
+    await sql('UPDATE people_x_avatars SET checked_at=NULL,attempts=0,url=NULL,error=NULL');
+    await sql("DELETE FROM provider_budgets WHERE scope='provider:x:people-avatars'");
+    const all = (
+      await runtime.db.prepare('SELECT handle FROM people_x_avatars').all<{ handle: string }>()
+    ).results.map((row) => row.handle);
+    const calls: string[][] = [];
+    const users: XUserLookup = async (handles) => {
+      calls.push(handles);
+      return handles.map((handle) => ({
+        id: handle,
+        name: handle,
+        username: handle.toUpperCase(),
+        profile_image_url: `https://pbs.twimg.com/profile_images/9/${handle}_normal.jpg`,
+      }));
+    };
+    const unavatar = async () => {
+      throw new Error('unavatar is not used with X credentials');
+    };
+    // One call for every due handle, no hourly pace and no daily cap.
+    expect(await refreshXAvatars(env, unavatar, users)).toEqual({
+      checked: all.length,
+      found: all.length,
+    });
+    expect(calls).toHaveLength(1);
+    expect([...calls[0]].sort()).toEqual([...all].sort());
+    expect(await refreshXAvatars(env, unavatar, users)).toEqual({ checked: 0, found: 0 });
+    // Look again re-checks one handle straight away.
+    expect(await xAvatarNow(env, all[0], { force: true, lookup: unavatar, users })).toBe(true);
+    expect(calls.at(-1)).toEqual([all[0]]);
+    // A rate limit marks the handles and backs the scope off.
+    expect(
+      await xAvatarNow(env, all[0], {
+        force: true,
+        lookup: unavatar,
+        users: async () => {
+          throw new ProviderError('rate_limited', true, 120);
+        },
+      })
+    ).toBe(false);
+    expect(
+      await runtime.db
+        .prepare('SELECT attempts,error FROM people_x_avatars WHERE handle=?')
+        .bind(all[0])
+        .first()
+    ).toEqual({ attempts: 1, error: 'rate_limited' });
   });
 });

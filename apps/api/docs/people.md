@@ -65,19 +65,17 @@ first, else the first found in show notes, the account itself or the web lookup)
 channel or account picture; then the photo the web lookup found; then a host's single show's
 artwork. X avatars live in `people_x_avatars` (migration `0038`, shared, keyed by lowercase
 handle). `src/people-avatars.ts` records the handles People shows (writing only new ones, or ones
-not marked seen for a day). Avatars come free from [unavatar.io](https://unavatar.io) (no X API, per
-Erik on Dec 11): its anonymous tier allows 25 requests a day per IP and requires a visible credit
-(to add to the web app, not the iOS app; per Erik on Dec 12, later). The allowance is split:
-
-- **On demand:** opening a person whose picture isn't an X avatar yet looks up their never-checked
-  handle right away, and **Look again** always looks it up again. Both stop once 22 lookups (any
-  kind) were made in the last 24 hours.
-- **Background:** the cron makes at most one lookup every 90 minutes: a never-checked handle
-  (newest seen first), else one checked more than two weeks ago, else a failure from over a day ago.
-  It asks for JSON (`{status, data:{url}}`; `fail` is no avatar, any other answer an error to retry) and stores the avatar's own URL, so views never spend requests. `_normal` X
-  avatars are stored at 400×400. Cloudflare Workers share egress IPs, so the free allowance can run
-  out early; a 429 marks the handle and it is retried a day later.
-  Served by `GET /v1/img/x/{handle}`. Handles no People list has shown for 180 days are deleted.
+not marked seen for a day). **With the app's X credentials** (`X_BEARER_TOKEN`, or `X_CLIENT_ID` and `X_CLIENT_SECRET`)
+avatars come from the X API (`users/by`, up to 100 handles a call, $0.01 a profile; Erik chose this
+on Dec 12 after unavatar.io's shared free tier stalled): each cron run checks every due handle (never
+checked first, newest seen first; then those checked two weeks ago; then failures from over a day
+ago) under the `provider:x:people-avatars` budget, and opening a never-checked person or **Look
+again** checks theirs right away. **Without them** avatars come from [unavatar.io](https://unavatar.io)'s
+free tier (25 a day per IP, shared by Cloudflare Workers; a visible credit is owed in the web app):
+one every 90 minutes, plus on-demand lookups, at most 22 a day. Either way the avatar's own URL is
+stored, so views never spend lookups, and `_normal` X avatars are stored at 400×400.
+`GET /v1/ops/people-pictures` (ops:read; logged by the scheduled API monitor) reports the source,
+counts and error codes, never handles. Served by `GET /v1/img/x/{handle}`. Handles no People list has shown for 180 days are deleted.
 
 ## Progress and redoing
 
