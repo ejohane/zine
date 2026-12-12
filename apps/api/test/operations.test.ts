@@ -87,7 +87,12 @@ describe('owner operations and durable alert lifecycle', () => {
     expect((await call(read.body.token, '/ops/usage')).status).toBe(200);
     const pictures = await call(read.body.token, '/ops/people-pictures');
     expect(pictures.status).toBe(200);
-    expect(pictures.body).toMatchObject({ handles: expect.any(Number), dailyCap: 22, errors: [] });
+    expect(pictures.body).toMatchObject({
+      handles: expect.any(Number),
+      source: 'unavatar',
+      dailyCap: 22,
+      errors: [],
+    });
     expect((await call(read.body.token, '/ops/check', 'POST')).status).toBe(403);
     const otherSession = await runtime.token('ops-unrelated');
     expect((await call(otherSession, '/ops/status')).body.jobs.total).toBe(0);

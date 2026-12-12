@@ -858,6 +858,7 @@ const schemaSources: Record<string, z.ZodType> = {
     none: z.number().int().nullable(),
     checked24h: z.number().int().nullable(),
     lastCheckedAt: z.string().nullable(),
+    source: z.enum(['x_api', 'unavatar']),
     dailyCap: z.number().int(),
     errors: z.array(z.object({ error: z.string(), n: z.number().int() })),
   }),

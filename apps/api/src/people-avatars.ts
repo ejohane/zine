@@ -1,12 +1,16 @@
+import { acquireBudget, releaseBudget } from './budgets';
 import { creatorImageReference } from './identity';
-import { all, digest, now, stmt } from './lib';
+import { all, digest, id, now, stmt } from './lib';
+import { xRequest, type XUser } from './providers/x';
+import { ProviderError } from './remote';
 import type { Env } from './types';
 
 /**
  * X profile pictures for People (docs/people.md, "Pictures"). A person's picture comes from their
  * X account when they have one: X first, then their own channel or account picture, then a photo
- * found on the web. Avatars are shared by every account, keyed by handle, fetched free from
- * unavatar.io (no X API) one an hour and refreshed every two weeks.
+ * found on the web. Avatars are shared by every account, keyed by handle, and refreshed every two
+ * weeks. With the app's X credentials they come from the X API (`users/by`, up to 100 handles a
+ * call, $0.01 a profile); without them, from unavatar.io's free tier, one every 90 minutes.
  */
 
 const REFRESH_MS = 14 * 86_400_000;
@@ -17,6 +21,8 @@ const PACE_MS = 90 * 60_000;
 /** ...and with on-demand lookups, at most 22 a day: inside unavatar.io's 25 free requests. */
 const DAILY_CHECKS = 22;
 export const X_HANDLE = /^[a-z0-9_]{1,15}$/;
+const BATCH = 100;
+const SCOPE = 'provider:x:people-avatars';
 
 /**
  * Records the X handles People is showing (new ones, or not seen for a day) and returns the
@@ -120,7 +126,12 @@ export function unavatarUrl(body: unknown): string | null {
  * Fetches one avatar every 90 minutes (inside the free daily allowance): a handle never checked (newest
  * seen first), else one checked two weeks ago, else a failure from over a day ago.
  */
-export async function refreshXAvatars(env: Env, lookup: AvatarLookup = unavatarLookup) {
+export async function refreshXAvatars(
+  env: Env,
+  lookup: AvatarLookup = unavatarLookup,
+  users: XUserLookup | null = xUsersLookup(env)
+) {
+  if (users) return refreshFromX(env, users);
   const recent = await stmt(
     env.DB,
     'SELECT 1 AS yes FROM people_x_avatars WHERE checked_at>? LIMIT 1',
@@ -183,7 +194,11 @@ async function checkHandle(env: Env, handle: string, lookup: AvatarLookup) {
 export async function xAvatarNow(
   env: Env,
   rawHandle: string,
-  { force = false, lookup = unavatarLookup }: { force?: boolean; lookup?: AvatarLookup } = {}
+  {
+    force = false,
+    lookup = unavatarLookup,
+    users = xUsersLookup(env),
+  }: { force?: boolean; lookup?: AvatarLookup; users?: XUserLookup | null } = {}
 ) {
   const handle = rawHandle.toLowerCase();
   if (!X_HANDLE.test(handle)) return false;
@@ -193,6 +208,8 @@ export async function xAvatarNow(
     handle
   ).first<{ checked_at: string | null }>();
   if (!row || (row.checked_at && !force)) return false;
+  // On the X API there is no shared daily allowance; each look-up costs a cent.
+  if (users) return (await checkWithX(env, [handle], users)).found > 0;
   const used =
     (
       await stmt(
@@ -203,6 +220,97 @@ export async function xAvatarNow(
     )?.n ?? 0;
   if (used >= DAILY_CHECKS) return false;
   return (await checkHandle(env, handle, lookup)).found > 0;
+}
+
+export type XUserLookup = (handles: string[]) => Promise<XUser[]>;
+
+/** The X API's `users/by`, on the app's X credentials; null without them. */
+export function xUsersLookup(env: Env): XUserLookup | null {
+  if (!env.X_BEARER_TOKEN && !(env.X_CLIENT_ID && env.X_CLIENT_SECRET)) return null;
+  return async (handles) =>
+    (
+      await xRequest<{ data?: XUser[] }>(env, 'users/by', {
+        usernames: handles.join(','),
+        'user.fields': 'profile_image_url',
+      })
+    ).data ?? [];
+}
+
+/**
+ * Up to 100 due handles in one X API call per cron run: never checked (newest seen first), then
+ * those checked two weeks ago, then failures from over a day ago.
+ */
+async function refreshFromX(env: Env, users: XUserLookup) {
+  const rows = await all<{ handle: string }>(
+    env.DB,
+    `SELECT handle FROM people_x_avatars
+      WHERE checked_at IS NULL OR (attempts=0 AND checked_at<?) OR (attempts>0 AND checked_at<?)
+      ORDER BY checked_at IS NOT NULL, seen_at DESC LIMIT ?`,
+    new Date(Date.now() - REFRESH_MS).toISOString(),
+    new Date(Date.now() - RETRY_MS).toISOString(),
+    BATCH
+  );
+  if (!rows.length) return { checked: 0, found: 0 };
+  return checkWithX(
+    env,
+    rows.map((row) => row.handle),
+    users
+  );
+}
+
+/** Looks handles up on the X API under their own budget, and stores the answers or the failure. */
+async function checkWithX(env: Env, handles: string[], users: XUserLookup) {
+  const token = id('xav');
+  const budget = await acquireBudget(env, SCOPE, token);
+  if (!budget.acquired) return { checked: 0, found: 0 };
+  const at = now();
+  try {
+    const byHandle = new Map(
+      (await users(handles)).map((user) => [user.username.toLowerCase(), user])
+    );
+    let found = 0;
+    await env.DB.batch(
+      handles.map((handle) => {
+        const raw = byHandle.get(handle)?.profile_image_url;
+        const url = raw ? (creatorImageReference(largerAvatar(raw)) ?? null) : null;
+        if (url) found++;
+        // A handle X doesn't know (renamed, suspended) keeps no picture until its next check.
+        return stmt(
+          env.DB,
+          'UPDATE people_x_avatars SET url=?,checked_at=?,attempts=0,error=NULL WHERE handle=?',
+          url,
+          at,
+          handle
+        );
+      })
+    );
+    await releaseBudget(env, SCOPE, token);
+    console.log(JSON.stringify({ event: 'people_x_avatars', checked: handles.length, found }));
+    return { checked: handles.length, found };
+  } catch (error) {
+    const code = error instanceof ProviderError ? error.code : 'processing_error';
+    await releaseBudget(
+      env,
+      SCOPE,
+      token,
+      error instanceof ProviderError && error.code === 'rate_limited'
+        ? error.retryAfterSeconds
+        : 900
+    );
+    await env.DB.batch(
+      handles.map((handle) =>
+        stmt(
+          env.DB,
+          'UPDATE people_x_avatars SET attempts=attempts+1,checked_at=?,error=? WHERE handle=?',
+          at,
+          code,
+          handle
+        )
+      )
+    );
+    console.warn(JSON.stringify({ event: 'people_x_avatars_failed', code }));
+    return { checked: 0, found: 0 };
+  }
 }
 
 /** How the shared X-picture lookups are going: counts and error codes only, never handles. */
@@ -225,7 +333,12 @@ export async function xAvatarHealth(env: Env) {
     `SELECT error, COUNT(*) AS n FROM people_x_avatars WHERE error IS NOT NULL
       GROUP BY error ORDER BY n DESC LIMIT 10`
   );
-  return { ...totals, dailyCap: DAILY_CHECKS, errors };
+  return {
+    ...totals,
+    source: xUsersLookup(env) ? 'x_api' : 'unavatar',
+    dailyCap: DAILY_CHECKS,
+    errors,
+  };
 }
 
 /** Forgets handles no People list has shown for 180 days. */
