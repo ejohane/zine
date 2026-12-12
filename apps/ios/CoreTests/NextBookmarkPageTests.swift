@@ -202,6 +202,52 @@ final class NextBookmarkPageTests: XCTestCase {
         XCTAssertFalse(NextBookmarkPage.isCreator(NextEntity(name: "Ada", kind: "company"), creator: "Ada"))
     }
 
+    private func person(_ id: String, _ name: String, makes: [(String, String)] = [], image: String? = nil) -> NextPersonSummary {
+        NextPersonSummary(
+            id: id, name: name, imageUrl: image,
+            makes: makes.map { NextPersonMake(creator: $0.0, role: $0.1, platform: nil, kind: nil, following: false) },
+            links: [], following: false, total: 1, newCount: 0, latestAt: nil)
+    }
+
+    func testKnownPeopleOpenTheirPagesAndTheCreatorsPeopleLead() {
+        let podcast = item(#"{"id":"e","status":"saved","archived":false,"progress":{},"content":{"url":"https://example.com/e","type":"podcast_episode","creator":"Two Hosts Pod","entities":[{"name":"Dr. Anna Lée","kind":"person"},{"name":"Carl Pei","kind":"person"},{"name":"Rust","kind":"technology"}]}}"#)
+        var page = page(podcast)
+        XCTAssertNil(page.mentions.first?.personID)
+        page.known = [
+            person("per_anna", "Anna Lee", makes: [("Two Hosts Pod", "host")], image: "https://img/anna"),
+            person("per_bo", "Bo Martin", makes: [("Two Hosts Pod", "host")]),
+            person("per_owner", "Owner Person", makes: [("Two Hosts Pod", "maker")]),
+            // Named the same as a thing: only people are linked.
+            person("per_rust", "Rust"),
+        ]
+        XCTAssertEqual(page.mentions, [
+            NextBookmarkMention(name: "Bo Martin", initials: "BM", role: "Host", personID: "per_bo"),
+            NextBookmarkMention(name: "Owner Person", initials: "OP", role: "Host", isCreator: true, personID: "per_owner"),
+            NextBookmarkMention(name: "Dr. Anna Lée", initials: "DL", role: "Host", personID: "per_anna", imageURL: "https://img/anna"),
+            NextBookmarkMention(name: "Carl Pei", initials: "CP", role: "Mentioned"),
+            NextBookmarkMention(name: "Rust", initials: "R", role: "Technology"),
+        ])
+        XCTAssertEqual(page.mentionsHeading, "People & Mentions")
+        XCTAssertEqual(page.personNames, ["Dr. Anna Lée", "Carl Pei"])
+    }
+
+    func testTheCreatorsPeopleShowEvenWhenTheItemNamesNobody() {
+        var page = page(video())
+        XCTAssertFalse(page.bandSections.contains(.people))
+        page.known = [person("per_jeff", "Jeff Delaney", makes: [("Fireship", "maker")])]
+        XCTAssertTrue(page.bandSections.contains(.people))
+        XCTAssertEqual(page.mentionsHeading, "People")
+        XCTAssertEqual(page.mentions, [
+            NextBookmarkMention(name: "Jeff Delaney", initials: "JD", role: "Creator", isCreator: true, personID: "per_jeff"),
+        ])
+    }
+
+    func testNamesJoinAsTheAPIJoinsThem() {
+        XCTAssertEqual(NextBookmarkPage.nameKey("Dr. Anna Lée"), "annalee")
+        XCTAssertEqual(NextBookmarkPage.nameKey("ANNA  lee"), "annalee")
+        XCTAssertEqual(NextBookmarkPage.nameKey("Prof Ada O'Neil 2"), "adaoneil2")
+    }
+
     func testMentionsHeadingNamesWhatIsThere() {
         let people = video(extra: #","entities":[{"name":"Ada","kind":"person"}]"#)
         let things = video(extra: #","entities":[{"name":"Rust","kind":"technology"}]"#)

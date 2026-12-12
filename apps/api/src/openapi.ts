@@ -1076,7 +1076,7 @@ Object.assign(
   op(
     'get',
     `${p}/people`,
-    'The People tab: your inner circle and what passed between you, the people behind your subscriptions (Following) and everyone else behind your saves (Network). With `section`, one page of Following or Network; with `creator`, the people who make that show or channel',
+    'The People tab: your inner circle and what passed between you, the people behind your subscriptions (Following) and everyone else behind your saves (Network). With `section`, one page of Following or Network; with `creator`, the people who make that show or channel; with `name` (repeatable), the people of those names (with `creator`, either)',
     undefined,
     'People'
   ),
@@ -1091,6 +1091,12 @@ Object.assign(
         name: 'creator',
         schema: { type: 'string' },
         description: 'The people who make this creator (by the name items show)',
+      },
+      {
+        name: 'name',
+        schema: { type: 'string' },
+        description:
+          'A person by name, ignoring case, accents and titles; repeat for more (at most 40)',
       },
       {
         name: 'limit',

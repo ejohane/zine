@@ -202,6 +202,16 @@ extension NextAPIClient {
         return page.people
     }
 
+    /// The people who make a creator, and the people of these names (as an item names them), for
+    /// the bookmark page's people row. An API without `name` answers the creator's people only.
+    func people(making creator: String?, named names: [String]) async throws -> [NextPersonSummary] {
+        var query: [URLQueryItem] = creator.map { [URLQueryItem(name: "creator", value: $0)] } ?? []
+        query += names.prefix(40).map { URLQueryItem(name: "name", value: $0) }
+        guard !query.isEmpty else { return [] }
+        let page: NextPeoplePage = try await get("/v1/people", query: query)
+        return page.people
+    }
+
     func person(id: String) async throws -> NextPersonDetail {
         try await get("/v1/people/" + Self.pathSegment(id))
     }

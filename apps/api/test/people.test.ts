@@ -197,6 +197,20 @@ describe('people', () => {
     expect(page.body.nextCursor).toBe('1');
     const hosts = await call(`/people?creator=${encodeURIComponent('Two Hosts Pod')}`);
     expect(hosts.body.people.map((p: Json) => p.name).sort()).toEqual(['Anna Lee', 'Bo Martin']);
+    // The people an item names, by name (case, accents and titles aside), with or without a creator.
+    const named = await call(
+      `/people?name=${encodeURIComponent('dr. anna LEE')}&name=Nobody%20Here&name=${encodeURIComponent('Dávid Senra')}`
+    );
+    contract('GET', '/v1/people', 200, named.body);
+    expect(named.body.people.map((p: Json) => p.name).sort()).toEqual(['Anna Lee', 'David Senra']);
+    const both = await call(
+      `/people?creator=${encodeURIComponent('Two Hosts Pod')}&name=${encodeURIComponent('David Senra')}`
+    );
+    expect(both.body.people.map((p: Json) => p.name).sort()).toEqual([
+      'Anna Lee',
+      'Bo Martin',
+      'David Senra',
+    ]);
   });
 
   it('shows a person, and lets the owner merge, rename, fix links and unlink shows', async () => {
