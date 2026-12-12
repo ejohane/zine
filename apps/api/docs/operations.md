@@ -42,8 +42,8 @@ Release checks reject unrelated bindings, unknown remote migrations and changes 
 recorded migration checksums. The first ledger initialization establishes a
 reviewed baseline for migrations already applied before the ledger existed.
 Health reports `releaseSha` and the actual Worker `deploymentId`. A private release
-manifest records the predeployment backup receipt, bindings, migrations, prior
-versions and readiness checks in
+manifest records the D1 Time Travel restore point (or a forced backup receipt),
+bindings, migrations, prior versions and readiness checks in
 `zine-api-next-backups/releases/{environment}/{sha}/{version}.json`. Manifests do
 not establish provider behavior; run the appropriate authenticated acceptance too.
 
@@ -80,8 +80,9 @@ promotion; read the script and ensure the current staging release is reviewed.
 bun run scripts/backup.ts production
 ```
 
-The daily GitHub backup workflow runs this command, and so does every production
-release that applies a migration (or sets `ZINE_RELEASE_FORCE_BACKUP=1`).
+The daily GitHub backup workflow runs this command. Production releases do not:
+they record a D1 Time Travel bookmark as their restore point, migration or not,
+and archive first only with `ZINE_RELEASE_FORCE_BACKUP=1` (workflow input `backup`).
 Local operators need SQLite 3.50 or newer because native D1 dumps use `unistr()`.
 The workflows install official SQLite 3.54.1 with its published SHA3-256 checksum;
 the backup checks this capability before starting a native export.

@@ -85,29 +85,29 @@ const previous = await cloudflare<{
   deployments: { versions: { version_id: string; percentage: number }[] }[];
 }>('workers/scripts/' + target.worker + '/deployments');
 const previousVersions = previous.deployments[0]?.versions ?? [];
-// A native snapshot plus referenced material is archived before every production release that
-// applies a migration, because a migration cannot be undone by redeploying older code. A code-only
-// release changes no schema: its restore point is D1 Time Travel (recorded below), with the nightly
-// archive behind it. ZINE_RELEASE_FORCE_BACKUP=1 archives anyway.
+// Production releases do not archive first: the full native D1 and referenced-R2 archive took
+// about 10 to 15 minutes and was rate limited by Cloudflare. Every production release, with or
+// without a migration, records the current D1 Time Travel bookmark as its restore point instead;
+// Time Travel restores to that bookmark undo a migration's data changes too. The nightly archive
+// stays behind it. ZINE_RELEASE_FORCE_BACKUP=1 (workflow input `backup`) archives anyway.
 const pendingMigrations = migrations
   .map((m) => m.name)
   .filter((name) => !applied.some((a) => a.name === name));
 let preDeployBackup: Record<string, unknown> | null = null;
 let preDeployRestorePoint: { kind: 'd1-time-travel'; bookmark: string; at: string } | null = null;
-if (
-  environment === 'production' &&
-  !pendingMigrations.length &&
-  process.env.ZINE_RELEASE_FORCE_BACKUP !== '1'
-) {
+if (environment === 'production' && process.env.ZINE_RELEASE_FORCE_BACKUP !== '1') {
   const { bookmark } = await cloudflare<{ bookmark: string }>(
     'd1/database/' + target.databaseId + '/time_travel/bookmark'
   );
   assert.ok(bookmark, 'D1 Time Travel gave no bookmark to restore to');
   preDeployRestorePoint = { kind: 'd1-time-travel', bookmark, at: new Date().toISOString() };
-  console.log(`No pending migrations; restore point is D1 bookmark ${bookmark}`);
+  console.log(
+    `Restore point is D1 bookmark ${bookmark}` +
+      (pendingMigrations.length ? ` (before ${pendingMigrations.join(', ')})` : '')
+  );
 } else if (environment === 'production') {
   console.log(
-    `Archiving before ${pendingMigrations.length} migration(s): ${pendingMigrations.join(', ')}`
+    `Archiving before release (forced); ${pendingMigrations.length} pending migration(s)`
   );
   await quietCommand('bun', ['run', 'scripts/backup.ts', 'production']);
   preDeployBackup = JSON.parse(await readFile('evidence/backup-latest.json', 'utf8'));

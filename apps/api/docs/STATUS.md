@@ -3,6 +3,16 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Production releases no longer archive first, even before migrations (2026-12-12)
+
+- Why: releases with a migration still ran the full pre-deploy archive, about 10 minutes of a 20 to
+  25 minute release, and Cloudflare rate limited it on 2026-12-11. Erik asked for it to be skipped.
+- `scripts/release.ts`: every production release records the current D1 Time Travel bookmark as
+  `preDeployRestorePoint`, including when migrations are pending (listed in `pendingMigrations`).
+  A Time Travel restore to that bookmark also undoes a migration's data changes. The archive runs
+  only with `ZINE_RELEASE_FORCE_BACKUP=1` (workflow input `backup`); the nightly archive is unchanged.
+- Not verified: a production release with a migration taking the new path.
+
 ## Reader mode (2026-12-11, not yet released)
 
 - Why: a native full-screen reader in the iOS app. Web extraction kept only Readability's
