@@ -16,7 +16,7 @@ import {
   type SocialPlatform,
 } from './people-derive';
 import { DEFAULT_LOOKUPS_PER_DAY, noteProfiles, profileKey, profileStamp } from './people-profiles';
-import { xAvatars } from './people-avatars';
+import { xAvatarNow, xAvatars } from './people-avatars';
 import { noteSources, resolutionStamp, sourceFacts, sourceKey } from './people-sources';
 import type { AppEnv, Env } from './types';
 
@@ -287,10 +287,11 @@ function profileKeys(creators: CreatorFacts[]) {
 }
 
 /** How far Claude has got with this owner's shows and the people in them. */
-async function progress(env: Env, creators: CreatorFacts[]) {
+async function progress(env: Env, creators: CreatorFacts[], list: Person[]) {
   const sourceKeys = creators.map((creator) => sourceKey(creator.platform, creator.name));
   const day = new Date(Date.now() - 86_400_000).toISOString();
-  const [sources, people, today] = await Promise.all([
+  const handles = [...new Set(list.flatMap((person) => xHandleOf(person) ?? []))];
+  const [sources, people, today, pictures] = await Promise.all([
     stmt(
       env.DB,
       `SELECT COUNT(*) AS total,COALESCE(SUM(s.resolved_at IS NOT NULL),0) AS resolved,
@@ -317,6 +318,21 @@ async function progress(env: Env, creators: CreatorFacts[]) {
     stmt(env.DB, 'SELECT COUNT(*) AS n FROM people_profiles WHERE claimed_at>?', day).first<{
       n: number;
     }>(),
+    stmt(
+      env.DB,
+      `SELECT COUNT(*) AS total,COALESCE(SUM(a.url IS NOT NULL),0) AS found,
+        COALESCE(SUM(a.checked_at IS NOT NULL),0) AS checked,
+        COALESCE(SUM(a.attempts>0),0) AS failing,
+        (SELECT error FROM people_x_avatars WHERE error IS NOT NULL ORDER BY checked_at DESC LIMIT 1) AS lastError
+        FROM json_each(?) j JOIN people_x_avatars a ON a.handle=j.value`,
+      JSON.stringify(handles)
+    ).first<{
+      total: number;
+      found: number;
+      checked: number;
+      failing: number;
+      lastError: string | null;
+    }>(),
   ]);
   const last = [sources?.lastAt, people?.lastAt].filter(Boolean).sort().at(-1) ?? null;
   return {
@@ -337,6 +353,14 @@ async function progress(env: Env, creators: CreatorFacts[]) {
       cap: Number(env.PEOPLE_LOOKUPS_PER_DAY) || DEFAULT_LOOKUPS_PER_DAY,
     },
     lastActivityAt: last,
+    // X pictures (from unavatar.io) for the people you see with an X link.
+    pictures: {
+      total: pictures?.total ?? 0,
+      checked: pictures?.checked ?? 0,
+      found: pictures?.found ?? 0,
+      failing: pictures?.failing ?? 0,
+      lastError: pictures?.lastError ?? null,
+    },
   };
 }
 
@@ -442,7 +466,7 @@ peopleRoutes.get('/people', async (c) => {
     circle: await circle(c.env, owner),
     following: { total: following.length, people: await pick(following.slice(0, 8)) },
     network: { total: network.length, people: await pick(network.slice(0, 12)) },
-    status: await progress(c.env, creators),
+    status: await progress(c.env, creators, list),
   });
 });
 
@@ -461,8 +485,14 @@ async function respond(c: Context<AppEnv>, owner: string, partKey: string) {
 
 peopleRoutes.get('/people/:personId', async (c) => {
   const owner = c.get('principal').userId;
-  const { creators, edits: corrections, people: list } = await people(c.env, owner);
-  const person = find(list, c.req.param('personId'));
+  let { creators, edits: corrections, people: list } = await people(c.env, owner);
+  let person = find(list, c.req.param('personId'));
+  // First time anyone opens them: fetch their X picture now rather than wait for the queue.
+  const handle = xHandleOf(person);
+  if (handle && !person.image?.startsWith('xavatar:') && (await xAvatarNow(c.env, handle))) {
+    ({ creators, edits: corrections, people: list } = await people(c.env, owner));
+    person = find(list, c.req.param('personId'));
+  }
   return c.json(
     await detail(
       person,
@@ -584,6 +614,9 @@ peopleRoutes.post('/people/:personId/refresh', async (c) => {
       JSON.stringify(keys)
     ),
   ]);
+  // Their X picture is checked again right away.
+  const handle = xHandleOf(person);
+  if (handle) await xAvatarNow(c.env, handle, { force: true });
   return c.json(await respond(c, owner, person.key));
 });
 

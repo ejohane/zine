@@ -451,6 +451,13 @@ const schemaSources: Record<string, z.ZodType> = {
         }),
         today: z.object({ lookups: z.number().int(), cap: z.number().int() }),
         lastActivityAt: nullableString,
+        pictures: z.object({
+          total: z.number().int(),
+          checked: z.number().int(),
+          found: z.number().int(),
+          failing: z.number().int(),
+          lastError: nullableString,
+        }),
       }),
     }),
     z.object({

@@ -67,12 +67,17 @@ artwork. X avatars live in `people_x_avatars` (migration `0038`, shared, keyed b
 handle). `src/people-avatars.ts` records the handles People shows (writing only new ones, or ones
 not marked seen for a day). Avatars come free from [unavatar.io](https://unavatar.io) (no X API, per
 Erik on Dec 11): its anonymous tier allows 25 requests a day per IP and requires a visible credit
-(to add to the web app, not the iOS app; per Erik on Dec 12, later). So at most one lookup an hour: a never-checked handle
-(newest seen first), else one checked more than two weeks ago, else a failure from over a day ago.
-It asks for JSON and stores the avatar's own URL, so views never spend requests. `_normal` X
-avatars are stored at 400×400. Cloudflare Workers share egress IPs, so the free allowance can run
-out early; a 429 marks the handle and it is retried a day later.
-Served by `GET /v1/img/x/{handle}`. Handles no People list has shown for 180 days are deleted.
+(to add to the web app, not the iOS app; per Erik on Dec 12, later). The allowance is split:
+
+- **On demand:** opening a person whose picture isn't an X avatar yet looks up their never-checked
+  handle right away, and **Look again** always looks it up again. Both stop once 22 lookups (any
+  kind) were made in the last 24 hours.
+- **Background:** the cron makes at most one lookup every 90 minutes: a never-checked handle
+  (newest seen first), else one checked more than two weeks ago, else a failure from over a day ago.
+  It asks for JSON and stores the avatar's own URL, so views never spend requests. `_normal` X
+  avatars are stored at 400×400. Cloudflare Workers share egress IPs, so the free allowance can run
+  out early; a 429 marks the handle and it is retried a day later.
+  Served by `GET /v1/img/x/{handle}`. Handles no People list has shown for 180 days are deleted.
 
 ## Progress and redoing
 

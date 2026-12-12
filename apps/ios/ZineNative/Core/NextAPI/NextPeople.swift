@@ -99,10 +99,15 @@ struct NextPeopleOverview: Decodable, Sendable {
             var total: Int; var lookedUp: Int; var withSocials: Int; var withPhoto: Int; var failing: Int
         }
         struct Today: Decodable, Sendable { var lookups: Int; var cap: Int }
+        struct Pictures: Decodable, Sendable {
+            var total: Int; var checked: Int; var found: Int; var failing: Int; var lastError: String?
+        }
         var sources: Sources
         var people: People
         var today: Today
         var lastActivityAt: String?
+        /// Missing from older API builds.
+        var pictures: Pictures?
     }
 
     var circle: Circle
@@ -252,7 +257,10 @@ enum NextPeopleText {
         if status.people.lookedUp > 0 {
             parts.append("\(status.people.withSocials) with socials, \(status.people.withPhoto) with a photo")
         }
-        let failing = status.sources.failing + status.people.failing
+        if let pictures = status.pictures, pictures.total > 0 {
+            parts.append("X pictures for \(pictures.found) of \(pictures.total)")
+        }
+        let failing = status.sources.failing + status.people.failing + (status.pictures?.failing ?? 0)
         if failing > 0 { parts.append("\(failing) to retry") }
         if let last = status.lastActivityAt { parts.append("Last update: " + ago(last, now: now)) }
         return parts.joined(separator: " · ")

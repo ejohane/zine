@@ -62,8 +62,24 @@ describe('people', () => {
     return saved.body.item.id as string;
   }
 
+  /** X handles unavatar.io was asked about, through the Worker's own fetch. */
+  const unavatarAsked: string[] = [];
+  /** Handles unavatar.io has a picture for; empty until a test adds one. */
+  const unavatarHas = new Set<string>();
   beforeAll(async () => {
-    runtime = await runtimeHarness();
+    runtime = await runtimeHarness({
+      outbound: async (request) => {
+        const url = new URL(request.url);
+        if (url.hostname === 'unavatar.io') {
+          const handle = url.pathname.split('/').pop()!;
+          unavatarAsked.push(handle);
+          return unavatarHas.has(handle)
+            ? Response.json({ url: `https://pbs.twimg.com/profile_images/2/${handle}_normal.png` })
+            : new Response('not found', { status: 404 });
+        }
+        return new Response('offline', { status: 503 });
+      },
+    });
     env = {
       DB: runtime.db,
       ARTIFACTS: await runtime.mf.getR2Bucket('ARTIFACTS'),
@@ -590,5 +606,44 @@ describe('people', () => {
         throw new Error('should not run');
       })
     ).toEqual({ checked: 0, found: 0 });
+  });
+
+  it("fetches someone's X picture right away on first open and on Look again", async () => {
+    await sql('UPDATE people_x_avatars SET checked_at=NULL,attempts=0,url=NULL');
+    const everyone = [
+      ...(await call('/people?section=following')).body.people,
+      ...(await call('/people?section=network')).body.people,
+    ];
+    const someone = everyone.find((p: Json) => p.links.some((link: Json) => link.platform === 'x'));
+    const handle = someone.links.find((link: Json) => link.platform === 'x').handle.toLowerCase();
+    unavatarHas.add(handle);
+    unavatarAsked.length = 0;
+    const page = await call(`/people/${someone.id}`);
+    expect(unavatarAsked).toEqual([handle]);
+    expect(page.body.person.imageUrl).toMatch(new RegExp(`/v1/img/x/${handle}\\?v=[a-f0-9]{8}$`));
+    // Opening again does not spend another lookup.
+    await call(`/people/${someone.id}`);
+    expect(unavatarAsked).toEqual([handle]);
+    // Look again checks it once more, right away.
+    await call(`/people/${someone.id}/refresh`, 'POST');
+    expect(unavatarAsked).toEqual([handle, handle]);
+    const overview = await call('/people');
+    contract('GET', '/v1/people', 200, overview.body);
+    expect(overview.body.status.pictures).toEqual(
+      expect.objectContaining({ found: expect.any(Number), checked: expect.any(Number) })
+    );
+    expect(overview.body.status.pictures.found).toBeGreaterThanOrEqual(1);
+    // Past the daily allowance nothing is looked up on demand.
+    const recent = new Date().toISOString();
+    for (let n = 0; n < 22; n++)
+      await sql(
+        'INSERT OR IGNORE INTO people_x_avatars(handle,checked_at,seen_at,created_at) VALUES(?,?,?,?)',
+        `filler${n}`,
+        recent,
+        recent,
+        recent
+      );
+    await call(`/people/${someone.id}/refresh`, 'POST');
+    expect(unavatarAsked).toHaveLength(2);
   });
 });
