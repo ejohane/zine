@@ -462,6 +462,40 @@ export async function peopleCreators(env: Env, owner: string) {
   });
 }
 
+/**
+ * Every item in the owner's library with the entities it names (the best contribution, the owner's
+ * correction first), newest first, for the people named across saves (`src/people.ts`).
+ */
+export async function peopleEntities(env: Env, owner: string) {
+  const rows = await all<{ item_id: string; at: string | null; value_json: string | null }>(
+    env.DB,
+    `SELECT item_id,at,value_json FROM (
+      SELECT p.id AS item_id,
+        CASE WHEN p.status='received' THEN COALESCE(p.ingested_at,p.created_at) ELSE COALESCE(p.saved_at,p.created_at) END AS at,
+        d.value_json,
+        ROW_NUMBER() OVER(PARTITION BY p.id ORDER BY CASE WHEN d.category='correction' AND d.owner_id=p.owner_id THEN 1 ELSE 0 END DESC,
+          d.priority DESC,d.created_at ASC,d.id ASC) AS n
+      FROM personal_items p
+      JOIN contributions d ON d.content_id=p.content_id AND (d.owner_id IS NULL OR d.owner_id=p.owner_id)
+      WHERE ${LIBRARY} AND d.field='entities'
+    ) WHERE n=1 ORDER BY at DESC,item_id ASC`,
+    owner
+  );
+  return rows.map((row) => {
+    const value = parse(row.value_json);
+    return {
+      itemId: row.item_id,
+      at: row.at,
+      entities: Array.isArray(value)
+        ? value.filter(
+            (entity): entity is { name: string; kind: string } =>
+              typeof entity?.name === 'string' && typeof entity?.kind === 'string'
+          )
+        : [],
+    };
+  });
+}
+
 /** A cheap fingerprint of the owner's library: people are rebuilt when it changes. */
 export async function libraryDigest(env: Env, owner: string) {
   const row = await env.DB.prepare(

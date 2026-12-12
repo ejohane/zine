@@ -116,6 +116,71 @@ export interface Person {
   following: boolean;
   total: number;
   latestAt: string | null;
+  /** Saves that name them (only people named on at least two), newest first, at most 24. */
+  mentionedIn: string[];
+  /** How many saves name them. */
+  mentioned: number;
+}
+
+const TITLED = /^\s*(dr|prof|mr|mrs|ms|sir)\b/i;
+const later = (a: string | null, b: string | null) => (!a ? b : !b ? a : a > b ? a : b);
+
+/** Someone named on the owner's saves (`mentionsOf`). */
+export interface Mention {
+  name: string;
+  /** The saves that name them, newest first, at most 24. */
+  items: string[];
+  total: number;
+  latestAt: string | null;
+}
+
+/** How many saves must name someone before they are a person of their own. */
+export const MENTION_MINIMUM = 2;
+const MENTION_ITEMS = 24;
+
+/**
+ * The people named on at least two saves, by full name (case, accents and titles aside), each
+ * under the spelling most saves use. Items come newest first.
+ */
+export function mentionsOf(
+  items: { itemId: string; at: string | null; entities: { name: string; kind: string }[] }[]
+): Mention[] {
+  const found = new Map<
+    string,
+    { spellings: Map<string, number>; items: string[]; latestAt: string | null }
+  >();
+  for (const item of items) {
+    const seen = new Set<string>();
+    for (const entity of item.entities) {
+      if (entity.kind.trim().toLowerCase() !== 'person') continue;
+      const name = entity.name.trim().replace(/\s+/g, ' ');
+      const key = normName(name);
+      if (!key || !fullName(name) || seen.has(key)) continue;
+      seen.add(key);
+      const entry = found.get(key) ?? {
+        spellings: new Map<string, number>(),
+        items: [] as string[],
+        latestAt: null as string | null,
+      };
+      entry.spellings.set(name, (entry.spellings.get(name) ?? 0) + 1);
+      entry.items.push(item.itemId);
+      entry.latestAt = later(entry.latestAt, item.at);
+      found.set(key, entry);
+    }
+  }
+  return [...found.values()]
+    .filter((entry) => entry.items.length >= MENTION_MINIMUM)
+    .map((entry) => ({
+      name: [...entry.spellings.entries()].sort(
+        (a, b) =>
+          b[1] - a[1] ||
+          Number(TITLED.test(a[0])) - Number(TITLED.test(b[0])) ||
+          (a[0] < b[0] ? -1 : 1)
+      )[0][0],
+      items: entry.items.slice(0, MENTION_ITEMS),
+      total: entry.items.length,
+      latestAt: entry.latestAt,
+    }));
 }
 
 export const emptyEdits = (): PersonEdits => ({
@@ -306,13 +371,16 @@ type Part = {
   total: number;
   latestAt: string | null;
   kind: CreatorKind;
+  /** A mention part: saves that name them. */
+  mention?: Mention;
 };
 
-const TITLED = /^\s*(dr|prof|mr|mrs|ms|sir)\b/i;
-const later = (a: string | null, b: string | null) => (!a ? b : !b ? a : a > b ? a : b);
-
 /** The people behind the owner's creators, with the owner's corrections applied. */
-export function derivePeople(creators: CreatorFacts[], input: PersonEdits = emptyEdits()) {
+export function derivePeople(
+  creators: CreatorFacts[],
+  input: PersonEdits = emptyEdits(),
+  mentions: Mention[] = []
+) {
   const edits = { ...input, merges: [...input.merges], splits: [...input.splits] };
   const parts = new Map<string, Part>();
   const byCreator = new Map(creators.map((creator) => [creator.name, creator]));
@@ -407,6 +475,22 @@ export function derivePeople(creators: CreatorFacts[], input: PersonEdits = empt
       });
   }
 
+  // People named on saves: a part `m:<name>` each, which joins whoever has the same full name.
+  for (const mention of mentions)
+    addPart({
+      key: `m:${normName(mention.name)}`,
+      name: mention.name,
+      host: false,
+      image: null,
+      makes: [],
+      links: [],
+      following: false,
+      total: 0,
+      latestAt: mention.latestAt,
+      kind: null,
+      mention,
+    });
+
   // The owner's last word on each person and creator wins.
   const latest = new Map<string, PersonEdits['creators'][number]>();
   for (const edit of edits.creators) latest.set(`${edit.key}\n${edit.creator}`, edit);
@@ -490,7 +574,9 @@ export function derivePeople(creators: CreatorFacts[], input: PersonEdits = empt
     const rank = (part: Part) =>
       (part.host ? 4 : 0) +
       (part.kind === 'channel' || part.kind === 'account' ? 2 : 0) -
-      (TITLED.test(part.name) ? 3 : 0);
+      (TITLED.test(part.name) ? 3 : 0) -
+      // A mention names someone only when nothing they make does, so their id stays put.
+      (part.mention ? 10 : 0);
     group.sort((a, b) => rank(b) - rank(a) || b.total - a.total || (a.key < b.key ? -1 : 1));
     const lead = group[0];
     const edit = group.map((part) => edits.people.get(part.key)).find(Boolean);
@@ -507,6 +593,7 @@ export function derivePeople(creators: CreatorFacts[], input: PersonEdits = empt
           links.push({ platform: change.platform, handle: change.handle, url, source: 'owner' });
         }
       }
+    const mention = group.find((part) => part.mention)?.mention;
     const makes = new Map<string, 'maker' | 'host'>();
     for (const part of group)
       for (const make of part.makes)
@@ -527,9 +614,13 @@ export function derivePeople(creators: CreatorFacts[], input: PersonEdits = empt
       following: group.some((part) => part.following),
       total: group.reduce((sum, part) => sum + part.total, 0),
       latestAt: group.reduce<string | null>((at, part) => later(at, part.latestAt), null),
+      mentionedIn: mention?.items ?? [],
+      mentioned: mention?.total ?? 0,
     });
+    // Someone only named on saves counts those saves.
+    if (!makes.size) people[people.length - 1].total = mention?.total ?? 0;
   }
-  return people.filter((person) => person.makes.length > 0);
+  return people.filter((person) => person.makes.length > 0 || person.mentioned > 0);
 }
 
 export function socialUrl(platform: SocialPlatform, handle: string) {

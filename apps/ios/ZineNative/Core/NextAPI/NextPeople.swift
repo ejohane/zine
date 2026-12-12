@@ -48,10 +48,14 @@ struct NextPersonSummary: Decodable, Hashable, Identifiable, Sendable {
     var total: Int
     var newCount: Int
     var latestAt: String?
+    /// How many saves name them; missing from older API builds.
+    var mentioned: Int? = nil
 
-    /// What they make, by name: "The Long Field · Imani Hart".
+    /// What they make, by name: "The Long Field · Imani Hart"; someone who makes nothing you
+    /// saved, by the saves that name them.
     var makesLine: String {
-        makes.prefix(2).map(\.creator).joined(separator: " · ") + (makes.count > 2 ? " +\(makes.count - 2)" : "")
+        if makes.isEmpty { return NextPeopleText.namedLine(mentioned ?? 0) }
+        return makes.prefix(2).map(\.creator).joined(separator: " · ") + (makes.count > 2 ? " +\(makes.count - 2)" : "")
     }
 }
 
@@ -170,6 +174,10 @@ struct NextPersonDetail: Decodable, Sendable {
         var total: Int
         var newCount: Int
         var latestAt: String?
+        /// How many saves name them, and the newest of those saves' ids. Missing from older API
+        /// builds.
+        var mentioned: Int? = nil
+        var mentionedIn: [String]? = nil
     }
 
     /// Nil once the person is hidden.
@@ -309,6 +317,11 @@ enum NextPeopleText {
     static func activity(_ row: NextCircleActivity) -> (who: String, verb: String, after: String) {
         let who = row.name?.isEmpty == false ? row.name! : "A friend"
         return row.kind == "received" ? (who, "sent you", "") : (who, "opened", "")
+    }
+
+    /// "Named on 3 saves".
+    static func namedLine(_ count: Int) -> String {
+        count == 1 ? "Named on 1 save" : "Named on \(count) saves"
     }
 
     /// One letter for a monogram.

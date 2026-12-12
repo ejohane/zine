@@ -107,6 +107,11 @@ the result.
 - A creator's own socials (X, Instagram, Threads, LinkedIn, TikTok profile pages) are profile links
   seen in at least two items and at least half of them, or whose handle matches the creator's name.
   A show's go to the host whose name matches the handle.
+- **Named on saves:** anyone the items' entities name as a person, by full name, on at least two
+  saves in the library is a part `m:<name>` (`mentionsOf`), under the spelling most saves use. It
+  joins whoever has the same full name (a host named on saves stays one person, under their
+  show's key); otherwise it is a person of their own with no shows, counted by those saves. Their
+  page lists the saves (`mentionedIn`, newest first). Builds read every item's entities for this.
 - Parts with the same full name (titles such as "Dr." ignored), or the same social account, are one
   person. A bare first name never joins anyone.
 - The owner's corrections win: merge, "not them" (split), rename, hide, add or remove a creator,
@@ -124,8 +129,9 @@ All under `library:read` / `library:write`:
   make that creator; `?name=` (repeatable, at most 40) adds the people of those names, matched
   as people are joined (case, accents and titles ignored), so a bookmark page can open the
   people its item names.
-- `GET /v1/people/{personId}`: the person, what they make (with co-hosts), links, and same-name
-  suggestions to merge.
+- `GET /v1/people/{personId}`: the person, what they make (with co-hosts), links, the saves that
+  name them (`mentionedIn`, at most 12), and same-name suggestions to merge. Summaries carry
+  `mentioned`, how many saves name them.
 - `PATCH /v1/people/{personId}` `{name?, hidden?}`; `POST .../merge` and `.../split`
   `{personId}`; `POST .../creators` `{creator, action}`; `POST .../links` `{url, action}`.
 

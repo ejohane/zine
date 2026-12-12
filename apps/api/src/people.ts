@@ -1,17 +1,19 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod4';
 import { clientImages } from './image-proxy';
-import { libraryDigest, peopleCreators } from './library';
+import { libraryDigest, peopleCreators, peopleEntities } from './library';
 import { ApiError, all, atomicOwnerWrite, id, now, parseBody, stmt } from './lib';
 import {
   creatorFacts,
   derivePeople,
   emptyEdits,
   fullName,
+  mentionsOf,
   normName,
   sameNameSuggestions,
   socialProfile,
   type CreatorFacts,
+  type Mention,
   type Person,
   type PersonEdits,
   type SocialPlatform,
@@ -28,7 +30,10 @@ import type { AppEnv, Env } from './types';
  * and corrected by the owner (merge, "not them", rename, hide, link or unlink a show or a social).
  */
 
-type Build = { creators: CreatorFacts[] };
+/** `mentions`: missing from builds cached before people named on saves. */
+type Build = { creators: CreatorFacts[]; mentions?: Mention[] };
+/** Bumped when what a build holds changes, so cached builds are made again. */
+const BUILD_VERSION = 2;
 
 async function build(env: Env, owner: string): Promise<Build> {
   // Rebuilt when the library changes, any source is newly resolved or anyone's socials are found.
@@ -37,14 +42,17 @@ async function build(env: Env, owner: string): Promise<Build> {
     resolutionStamp(env),
     profileStamp(env),
   ]);
-  const digest = `${library}|${stamp}|${profiles}`;
+  const digest = `v${BUILD_VERSION}|${library}|${stamp}|${profiles}`;
   const cached = await stmt(
     env.DB,
     'SELECT library_digest,data_json FROM people_builds WHERE owner_id=?',
     owner
   ).first<{ library_digest: string; data_json: string }>();
   if (cached?.library_digest === digest) return JSON.parse(cached.data_json) as Build;
-  const inputs = await peopleCreators(env, owner);
+  const [inputs, named] = await Promise.all([
+    peopleCreators(env, owner),
+    peopleEntities(env, owner),
+  ]);
   const resolved = await noteSources(env, inputs.map(sourceFacts));
   const resolutionOf = (input: (typeof inputs)[number]) =>
     resolved.get(sourceKey(input.platform, input.name)) ?? null;
@@ -73,7 +81,7 @@ async function build(env: Env, owner: string): Promise<Build> {
       },
     };
   });
-  const data: Build = { creators };
+  const data: Build = { creators, mentions: mentionsOf(named) };
   await stmt(
     env.DB,
     `INSERT INTO people_builds(owner_id,library_digest,built_at,data_json) VALUES(?,?,?,?)
@@ -137,7 +145,7 @@ const xHandleOf = (person: Person) =>
 
 async function people(env: Env, owner: string) {
   const [data, corrections] = await Promise.all([build(env, owner), edits(env, owner)]);
-  const list = derivePeople(data.creators, corrections);
+  const list = derivePeople(data.creators, corrections, data.mentions ?? []);
   // Pictures: their X avatar first, then their own channel or account picture, then the web.
   const avatars = await xAvatars(
     env,
@@ -229,6 +237,8 @@ async function summary(person: Person, creators: Map<string, CreatorFacts>, imag
     total: person.total,
     newCount: person.makes.reduce((n, make) => n + (creators.get(make.creator)?.inbox ?? 0), 0),
     latestAt: person.latestAt,
+    /** How many saves name them; someone with no shows is known only from these. */
+    mentioned: person.mentioned,
   };
 }
 async function detail(
@@ -242,6 +252,8 @@ async function detail(
   return {
     person: {
       ...base,
+      // The saves that name them, newest first.
+      mentionedIn: person.mentionedIn.slice(0, 12),
       makes: await Promise.all(
         person.makes.map(async (make) => {
           const creator = creators.get(make.creator);
