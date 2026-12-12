@@ -949,6 +949,24 @@ Object.assign(
     ],
   } satisfies Partial<Operation>
 );
+Object.assign(
+  op(
+    'get',
+    `${p}/img/x/{handle}`,
+    'Fetch the X profile picture stored for a handle People shows, through the image proxy. Public, because an <img> cannot send a bearer token: only the avatar already stored for that handle is fetched. 404 when there is none'
+  ),
+  {
+    public: true,
+    binary: 'image/*',
+    query: [
+      {
+        name: 'v',
+        schema: { type: 'string' },
+        description: 'Cache-buster issued in API responses. Ignored by the route.',
+      },
+    ],
+  } satisfies Partial<Operation>
+);
 op('get', `${p}/home`, 'Read the current personal Home edition', undefined, 'Home');
 op(
   'post',

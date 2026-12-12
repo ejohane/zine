@@ -19,7 +19,18 @@ for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run d
 - Tests: `test/reader.test.ts`; `apps/ios/CoreTests/NextReaderTests.swift`.
 - Next: decide whether to backfill blocks for older saves in a job instead of on open.
 
-## People progress and redoing (2026-12-11, not yet released)
+## People pictures from X (2026-12-11, not yet released)
+
+- Migration `0038_people_x_avatars.sql` (`people_x_avatars`, shared). A person with an X link
+  now shows their X avatar first (Erik, Dec 11: X takes priority), then their own channel picture,
+  then the web-found photo. Avatars come free from unavatar.io (Erik wanted no X API), one lookup
+  an hour to stay within its 25-a-day anonymous tier, refreshed every two weeks; served by
+  `GET /v1/img/x/{handle}`. The free tier requires a credit link on a public web page: to go in the
+  web app, not the iOS app (Erik, Dec 12); not done yet, an open follow-up. Watch for `people_x_avatar_failed` with `rate_limited` in Worker logs: shared
+  Cloudflare egress IPs may exhaust the free allowance. Rules: [people.md](people.md).
+- Tests: `test/people.test.ts` (handles recorded, hourly pacing, rate limit, avatar wins).
+
+## People progress and redoing (2026-12-11, released 2026-12-11)
 
 - Migration `0037_people_refresh.sql` adds `prompt_version` and `requested_at` to `people_sources`
   and `people_profiles`. Raise `SOURCE_PROMPT_VERSION` / `PROFILE_PROMPT_VERSION` after a prompt

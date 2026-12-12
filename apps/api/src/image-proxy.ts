@@ -275,6 +275,21 @@ export async function personPhotoProxy(c: Context<AppEnv>) {
   return serveImage(c, row.url);
 }
 
+/**
+ * `GET /v1/img/x/:handle`: the X avatar stored for a handle People shows (`people-avatars.ts`),
+ * public profile data. Takes no URL from the caller.
+ */
+export async function xAvatarProxy(c: Context<AppEnv>) {
+  const handle = c.req.param('handle') ?? '';
+  const row = /^[a-z0-9_]{1,15}$/.test(handle)
+    ? await stmt(c.env.DB, 'SELECT url FROM people_x_avatars WHERE handle=?', handle).first<{
+        url: string | null;
+      }>()
+    : null;
+  if (!row?.url) return failure(c, 404, 'image_not_found', NOT_RETRIEVED, 'public, max-age=60');
+  return serveImage(c, row.url);
+}
+
 /** Whether a URL serves a public image within the proxy's limits (checked before storing one). */
 export async function isPublicImage(url: string) {
   try {
