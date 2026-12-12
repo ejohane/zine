@@ -248,6 +248,9 @@ describe('people', () => {
 
     const renamed = await call(`/people/${senra.id}`, 'PATCH', { name: 'David S.' });
     expect(renamed.body.person.name).toBe('David S.');
+    // An item still naming him by his old name finds him.
+    const byOldName = await call(`/people?name=${encodeURIComponent('David Senra')}`);
+    expect(byOldName.body.people.map((p: Json) => p.name)).toEqual(['David S.']);
 
     const unlinked = await call(`/people/${senra.id}/creators`, 'POST', {
       creator: 'Founders Podcast',

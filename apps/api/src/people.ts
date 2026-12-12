@@ -458,7 +458,9 @@ peopleRoutes.get('/people', async (c) => {
           .filter(
             (person) =>
               (query.creator && person.makes.some((make) => make.creator === query.creator)) ||
-              names.has(normName(person.name))
+              names.has(normName(person.name)) ||
+              // Also by the names they were joined from, so a renamed or merged person still matches.
+              person.parts.some((part) => names.has(part.slice(2)))
           )
           .sort(byTotal)
       ),
