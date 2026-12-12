@@ -27,6 +27,8 @@ struct NextReaderView: View {
     @State private var position = ScrollPosition(idType: Int.self)
     @State private var visibleBlocks = Set<Int>()
     @State private var restored = false
+    /// The block the reader is moving to on open; no position is sent until it is on screen.
+    @State private var restoreTarget: Int?
     @State private var confirmingDelete = false
     @State private var lastOffset: CGFloat = 0
 
@@ -117,6 +119,7 @@ struct NextReaderView: View {
                                 .id(index)
                                 .onScrollVisibilityChange(threshold: 0.2) { visible in
                                     if visible { visibleBlocks.insert(index) } else { visibleBlocks.remove(index) }
+                                    if visible, index == restoreTarget { restoreTarget = nil }
                                 }
                         }
                     }
@@ -214,14 +217,26 @@ struct NextReaderView: View {
         var visible: CGFloat
     }
 
+    /// The position is kept as a fraction of the article's blocks, not of its height: a lazy
+    /// stack only estimates the height of what it has not laid out yet (and pictures change
+    /// size as they arrive), so a fraction of the height drifted each time it was saved and
+    /// reopened somewhere else.
     private func scrolled(_ scroll: ReaderScroll) {
         let travel = scroll.content - scroll.visible
-        guard travel > 0 else { return }
+        let count = reader.document?.blocks.count ?? 0
+        guard travel > 0, count > 0 else { return }
         if !restored {
             restored = true
             if let start = reader.startFraction {
-                position.scrollTo(y: start * travel)
+                let block = min(count - 1, max(0, Int(start * Double(count))))
+                restoreTarget = block
+                position.scrollTo(id: block, anchor: .top)
                 chromeVisible = false
+                // Should the block never report itself on screen, positions resume anyway.
+                Task {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    restoreTarget = nil
+                }
             }
             lastOffset = scroll.offset
             return
@@ -233,7 +248,19 @@ struct NextReaderView: View {
             chromeVisible = true
         }
         if abs(scroll.offset - lastOffset) > 24 { lastOffset = scroll.offset }
-        reader.reached(Double(max(0, scroll.offset) / travel))
+        // Not while moving to the saved place, which would send where the page passed through.
+        guard restoreTarget == nil else { return }
+        reader.reached(Self.fraction(
+            firstVisibleBlock: visibleBlocks.min(), blockCount: count,
+            atTop: scroll.offset <= 0, atEnd: scroll.offset >= travel - 4))
+    }
+
+    /// How far through the article: the first block on screen over the number of blocks, 0 at
+    /// the top and 1 at the end.
+    static func fraction(firstVisibleBlock: Int?, blockCount: Int, atTop: Bool, atEnd: Bool) -> Double {
+        if atEnd { return 1 }
+        guard !atTop, blockCount > 0, let first = firstVisibleBlock else { return 0 }
+        return Double(first) / Double(blockCount)
     }
 
     /// The first block on screen, where read aloud starts.
