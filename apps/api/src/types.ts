@@ -29,6 +29,8 @@ export interface Env {
   YOUTUBE_API_KEY?: string;
   /** The app's own Claude key, for resolving who is behind each source (People). */
   ANTHROPIC_API_KEY?: string;
+  /** unavatar.io's free key: 50 X-picture lookups a day for the app alone (docs/people.md). */
+  UNAVATAR_API_KEY?: string;
   /** Overrides the model that resolves sources (default claude-sonnet-5-5). */
   PEOPLE_MODEL?: string;
   /** Web-search socials lookups allowed in any 24 hours (default 60). */

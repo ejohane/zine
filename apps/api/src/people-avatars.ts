@@ -12,10 +12,18 @@ import type { Env } from './types';
 const REFRESH_MS = 14 * 86_400_000;
 const RETRY_MS = 86_400_000;
 const NOTE_EVERY_MS = 86_400_000;
-/** The background queue: one lookup every 90 minutes (16 a day)... */
-const PACE_MS = 90 * 60_000;
-/** ...and with on-demand lookups, at most 22 a day: inside unavatar.io's 25 free requests. */
-const DAILY_CHECKS = 22;
+/**
+ * Without a key, unavatar.io allows 25 requests a day per IP, and Cloudflare Workers share their IPs
+ * with every other Worker, so that allowance is often spent before we ask. With the app's own free
+ * key (`UNAVATAR_API_KEY`) the allowance is 50 a day for us alone; past that unavatar bills, so the
+ * cap stays under it. The background queue takes one lookup per pace; on-demand lookups (opening a
+ * person, Look again) share the same daily cap.
+ */
+export function avatarLimits(env: Env) {
+  return env.UNAVATAR_API_KEY
+    ? { paceMs: 30 * 60_000, daily: 48 }
+    : { paceMs: 90 * 60_000, daily: 22 };
+}
 export const X_HANDLE = /^[a-z0-9_]{1,15}$/;
 
 /**
@@ -75,29 +83,35 @@ export class AvatarLimited extends Error {
  * web app, still to add; not in the iOS app). Asked for JSON so we store the avatar's own URL and serve it ourselves, never spending a
  * request per view.
  */
-export const unavatarLookup: AvatarLookup = async (handle) => {
-  const response = await fetch(
-    `https://unavatar.io/x/${encodeURIComponent(handle)}?json&fallback=false`,
-    {
-      headers: { accept: 'application/json', 'user-agent': 'Zine/1.0 (+https://myzine.app)' },
-      redirect: 'follow',
-      signal: AbortSignal.timeout(15000),
+export const unavatarLookup =
+  (apiKey?: string): AvatarLookup =>
+  async (handle) => {
+    const response = await fetch(
+      `https://unavatar.io/x/${encodeURIComponent(handle)}?json&fallback=false`,
+      {
+        headers: {
+          accept: 'application/json',
+          'user-agent': 'Zine/1.0 (+https://myzine.app)',
+          ...(apiKey ? { 'x-api-key': apiKey } : {}),
+        },
+        redirect: 'follow',
+        signal: AbortSignal.timeout(15000),
+      }
+    );
+    if (response.status === 429) {
+      await response.body?.cancel();
+      throw new AvatarLimited();
     }
-  );
-  if (response.status === 429) {
-    await response.body?.cancel();
-    throw new AvatarLimited();
-  }
-  if (response.status === 404) {
-    await response.body?.cancel();
-    return null;
-  }
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new Error(`unavatar_http_${response.status}`);
-  }
-  return unavatarUrl(await response.json().catch(() => null));
-};
+    if (response.status === 404) {
+      await response.body?.cancel();
+      return null;
+    }
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error(`unavatar_http_${response.status}`);
+    }
+    return unavatarUrl(await response.json().catch(() => null));
+  };
 
 /**
  * Reads unavatar.io's JSON answer: `{status:'success', data:{url}}` (its documented shape), or the
@@ -120,11 +134,14 @@ export function unavatarUrl(body: unknown): string | null {
  * Fetches one avatar every 90 minutes (inside the free daily allowance): a handle never checked (newest
  * seen first), else one checked two weeks ago, else a failure from over a day ago.
  */
-export async function refreshXAvatars(env: Env, lookup: AvatarLookup = unavatarLookup) {
+export async function refreshXAvatars(
+  env: Env,
+  lookup: AvatarLookup = unavatarLookup(env.UNAVATAR_API_KEY)
+) {
   const recent = await stmt(
     env.DB,
     'SELECT 1 AS yes FROM people_x_avatars WHERE checked_at>? LIMIT 1',
-    new Date(Date.now() - PACE_MS).toISOString()
+    new Date(Date.now() - avatarLimits(env).paceMs).toISOString()
   ).first<{ yes: number }>();
   if (recent) return { checked: 0, found: 0 };
   const row = await stmt(
@@ -176,14 +193,17 @@ async function checkHandle(env: Env, handle: string, lookup: AvatarLookup) {
 
 /**
  * Right away for one person (opening their page for the first time, or "Look again"), outside the
- * hourly pace: only while fewer than `DAILY_CHECKS` handles were checked in the last 24 hours, so
+ * background pace: only while fewer than `avatarLimits(env).daily` handles were checked in the last 24 hours, so
  * the background queue and these together stay inside the free allowance. `force` re-checks a
  * handle already checked (Look again); otherwise only a never-checked handle is looked up.
  */
 export async function xAvatarNow(
   env: Env,
   rawHandle: string,
-  { force = false, lookup = unavatarLookup }: { force?: boolean; lookup?: AvatarLookup } = {}
+  {
+    force = false,
+    lookup = unavatarLookup(env.UNAVATAR_API_KEY),
+  }: { force?: boolean; lookup?: AvatarLookup } = {}
 ) {
   const handle = rawHandle.toLowerCase();
   if (!X_HANDLE.test(handle)) return false;
@@ -201,7 +221,7 @@ export async function xAvatarNow(
         new Date(Date.now() - 86_400_000).toISOString()
       ).first<{ n: number }>()
     )?.n ?? 0;
-  if (used >= DAILY_CHECKS) return false;
+  if (used >= avatarLimits(env).daily) return false;
   return (await checkHandle(env, handle, lookup)).found > 0;
 }
 

@@ -19,7 +19,17 @@ for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run d
 - Tests: `test/reader.test.ts`; `apps/ios/CoreTests/NextReaderTests.swift`.
 - Next: decide whether to backfill blocks for older saves in a job instead of on open.
 
-## People X pictures: read unavatar's answer (2026-12-12, in review)
+## People X pictures: unavatar key (2026-12-12, in review)
+
+- PR 533's diagnosis was wrong: unavatar answered `{url}` for @chamath from Erik's Mac (200, image
+  loads), which the code already read. Most likely cause: the keyless allowance is 25 a day per IP
+  and Cloudflare Workers share IPs, so our lookups are refused. Now an optional `UNAVATAR_API_KEY`
+  secret (unavatar's free key, 50 a day for the app alone) is sent as `x-api-key`; with it the cap
+  is 48 a day and the background pace one every 30 minutes (`avatarLimits`). **Needs** Erik to
+  create the free key and add it: `bunx wrangler@4.158.0 secret put UNAVATAR_API_KEY` in
+  `apps/api` (production `zine-api-next`). Tests: `test/unavatar.test.ts`.
+
+## People X pictures: read unavatar's answer (2026-12-12, released Dec 12)
 
 - Erik still saw no picture for Chamath after build 2026121202. unavatar.io answers
   `{status, data:{url}}`, but the first release read a top-level `url`, so every lookup counted as
