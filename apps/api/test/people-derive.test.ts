@@ -4,6 +4,7 @@ import {
   derivePeople,
   emptyEdits,
   handleMatches,
+  mentionsOf,
   sameNameSuggestions,
   socialProfile,
   type CreatorInput,
@@ -256,5 +257,41 @@ describe('people from resolved sources', () => {
     expect(
       derivePeople([show('Two Shows A', 'Ben'), show('Two Shows B', 'Ben')]).map((p) => p.name)
     ).toEqual(['Two Shows A', 'Two Shows B']);
+  });
+
+  it('makes people of those named on two or more saves, joined to anyone of the same name', () => {
+    const at = (day: number) => `2026-12-0${day}T00:00:00.000Z`;
+    const person = (name: string) => ({ name, kind: 'person' });
+    const mentions = mentionsOf([
+      { itemId: 'i3', at: at(3), entities: [person('Carla Ruiz'), person('Ben')] },
+      {
+        itemId: 'i2',
+        at: at(2),
+        entities: [person('carla ruiz'), person('Carla Ruiz'), person('Ben')],
+      },
+      {
+        itemId: 'i1',
+        at: at(1),
+        entities: [person('Carla Ruiz'), person('Once Only'), { name: 'Rust', kind: 'technology' }],
+      },
+      { itemId: 'i0', at: at(1), entities: [person('David Senra')] },
+      { itemId: 'i4', at: at(4), entities: [person('Dr. David Senra')] },
+    ]);
+    // Full names only, each save once, under the spelling most saves use.
+    expect(mentions.map((m) => [m.name, m.items, m.total])).toEqual([
+      ['Carla Ruiz', ['i3', 'i2', 'i1'], 3],
+      ['David Senra', ['i0', 'i4'], 2],
+    ]);
+    const people = derivePeople(
+      [creatorFacts(creator({ name: 'David Senra', kind: 'channel' }))],
+      emptyEdits(),
+      mentions
+    );
+    const carla = people.find((p) => p.name === 'Carla Ruiz')!;
+    expect(carla).toMatchObject({ key: 'm:carlaruiz', makes: [], total: 3, mentioned: 3 });
+    // Someone who makes something keeps their own key and count.
+    const senra = people.find((p) => p.name === 'David Senra')!;
+    expect(senra).toMatchObject({ key: 'c:davidsenra', total: 3, mentioned: 2 });
+    expect(senra.parts).toEqual(['c:davidsenra', 'm:davidsenra']);
   });
 });

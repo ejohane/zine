@@ -16,6 +16,8 @@ struct NextPersonView: View {
     @State private var currentID: String
     @State private var detail: NextPersonDetail?
     @State private var items: [NextItem] = []
+    /// The saves that name them, newest first.
+    @State private var namedIn: [NextItem] = []
     @State private var failure: String?
     @State private var editing = false
     @State private var hidden = false
@@ -159,6 +161,23 @@ struct NextPersonView: View {
             .sorted { ($0.savedAt ?? "") > ($1.savedAt ?? "") }
             .prefix(12)
             .map { $0 }
+        namedIn = await loadNamedIn(person)
+    }
+
+    /// The saves that name them, in the API's order (newest first), each read on its own.
+    private func loadNamedIn(_ person: NextPersonDetail.Person) async -> [NextItem] {
+        let ids = Array((person.mentionedIn ?? []).prefix(12))
+        guard !ids.isEmpty else { return [] }
+        var byID: [String: NextItem] = [:]
+        for id in ids { if let known = cache?.entry(id)?.item { byID[id] = known } }
+        let client = client
+        await withTaskGroup(of: NextItem?.self) { group in
+            for id in ids where byID[id] == nil {
+                group.addTask { try? await client.item(id: id) }
+            }
+            for await item in group { if let item { byID[item.id] = item } }
+        }
+        return ids.compactMap { byID[$0] }
     }
 
     /// Claude redoes them and their shows on the next background run, within a few minutes.
@@ -207,7 +226,8 @@ struct NextPersonView: View {
                 ForEach(Array(Set(person.makes.compactMap(\.platform))).sorted(), id: \.self) { platform in
                     NextPlatformMark(platform: platform, size: 16)
                 }
-                Text(shows == 1 ? "Person · 1 show" : "Person · \(shows) shows")
+                Text(shows == 0 ? "Person · " + NextPeopleText.namedLine(person.mentioned ?? 0)
+                    : shows == 1 ? "Person · 1 show" : "Person · \(shows) shows")
             }
             .font(.system(size: 17))
             .foregroundStyle(Ember.ink.opacity(0.9))
@@ -233,6 +253,7 @@ struct NextPersonView: View {
     }
 
     private func followLine(_ person: NextPersonDetail.Person) -> String {
+        if person.makes.isEmpty { return "Named on your saves. Nothing you've saved is theirs yet." }
         let followed = person.makes.filter(\.following).count
         if followed == 0 { return "You don't follow anything of theirs yet." }
         if followed == person.makes.count && followed > 1 { return "You follow all of it. New things arrive in your Inbox." }
@@ -249,7 +270,7 @@ struct NextPersonView: View {
             }
             .buttonStyle(.nextBookmark)
             .accessibilityLabel("Edit person")
-            if let latest = items.first {
+            if let latest = items.first ?? namedIn.first {
                 NavigationLink {
                     NextBookmarkView(itemID: latest.id, item: latest, client: client, cache: cache)
                         .zineTabStackPage()
@@ -294,15 +315,18 @@ struct NextPersonView: View {
 
     private func work(_ person: NextPersonDetail.Person, metrics: NextLibraryMetrics, socialsFirst: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            heading("Makes").padding(.bottom, 12)
-            VStack(spacing: 10) {
-                ForEach(person.makes) { make in
-                    NextCreatorLink(name: make.creator, imageURL: make.imageUrl, client: client) {
-                        NextPersonMakeCard(make: make)
+            if !person.makes.isEmpty {
+                heading("Makes").padding(.bottom, 12)
+                VStack(spacing: 10) {
+                    ForEach(person.makes) { make in
+                        NextCreatorLink(name: make.creator, imageURL: make.imageUrl, client: client) {
+                            NextPersonMakeCard(make: make)
+                        }
                     }
                 }
+                .padding(.bottom, 28)
             }
-            if socialsFirst { socials(person).padding(.top, 28) }
+            if socialsFirst && !person.links.isEmpty { socials(person).padding(.bottom, 28) }
             if let suggestions = detail?.suggestions, let first = suggestions.first {
                 NextPersonSuggestionCard(other: first) { merge in
                     Task {
@@ -313,10 +337,10 @@ struct NextPersonView: View {
                         }
                     }
                 }
-                .padding(.top, 28)
+                .padding(.bottom, 28)
             }
             if !items.isEmpty {
-                heading("Latest").padding(.top, 28)
+                heading("Latest")
                 VStack(spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         NextLibraryItemRow(
@@ -324,6 +348,19 @@ struct NextPersonView: View {
                             showsRule: index < items.count - 1)
                     }
                 }
+                .padding(.bottom, 28)
+            }
+            if !namedIn.isEmpty {
+                // The saves that name them: what a guest is known from.
+                heading("Named in")
+                VStack(spacing: 0) {
+                    ForEach(Array(namedIn.enumerated()), id: \.element.id) { index, item in
+                        NextLibraryItemRow(
+                            row: NextLibraryRow(item: item), metrics: metrics, client: client, cache: cache,
+                            showsRule: index < namedIn.count - 1)
+                    }
+                }
+                .padding(.bottom, 28)
             }
         }
         .padding(.bottom, 60)

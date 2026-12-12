@@ -583,40 +583,59 @@ struct NextBookmarkBand: View {
             margined(NextBookmarkHeading(text: page.mentionsHeading))
             carousel(spacing: metrics.isPhone ? 16 : 24, lazy: false) {
                 ForEach(Array(page.mentions.enumerated()), id: \.offset) { _, mention in
-                    VStack(spacing: 10) {
-                        // Only the item's creator has a picture in the data; the rest keep initials.
-                        if mention.isCreator, let picture = NextBookmarkView.https(item.content.creatorImageUrl) {
-                            NextBookmarkAvatar(url: picture, size: side, palette: palette)
-                        } else {
-                            Text(mention.initials)
-                                .font(.system(size: side * 0.3, weight: .medium))
-                                .foregroundStyle(palette.ink.opacity(0.85))
-                                .minimumScaleFactor(0.5)
-                                .lineLimit(1)
-                                .frame(width: side, height: side)
-                                .background(palette.avatarFill, in: .circle)
-                                .accessibilityHidden(true)
+                    if let personID = mention.personID {
+                        // Someone the People tab knows opens their person page.
+                        NavigationLink {
+                            NextPersonView(id: personID, name: mention.name, client: client, cache: store.itemCache)
+                                .zinePushedDestinationChrome()
+                        } label: {
+                            personCircle(mention, side: side)
                         }
-                        VStack(spacing: 2) {
-                            Text(mention.name)
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(palette.ink)
-                                .lineLimit(2)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Text(mention.role)
-                                .font(.system(size: 13))
-                                .foregroundStyle(palette.muted)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .buttonStyle(.nextBookmark)
+                        .accessibilityHint("Opens \(mention.name)'s page")
+                        .accessibilityIdentifier("next-bookmark-person")
+                    } else {
+                        personCircle(mention, side: side)
                     }
-                    .frame(width: side + 12)
-                    .accessibilityElement(children: .combine)
                 }
             }
         }
+    }
+
+    private func personCircle(_ mention: NextBookmarkMention, side: CGFloat) -> some View {
+        VStack(spacing: 10) {
+            // A person the People tab knows shows their photo; the item's creator the creator's
+            // picture; the rest keep initials.
+            if let picture = NextBookmarkView.https(mention.imageURL)
+                ?? (mention.isCreator ? NextBookmarkView.https(item.content.creatorImageUrl) : nil) {
+                NextBookmarkAvatar(url: picture, size: side, palette: palette)
+            } else {
+                Text(mention.initials)
+                    .font(.system(size: side * 0.3, weight: .medium))
+                    .foregroundStyle(palette.ink.opacity(0.85))
+                    .minimumScaleFactor(0.5)
+                    .lineLimit(1)
+                    .frame(width: side, height: side)
+                    .background(palette.avatarFill, in: .circle)
+                    .accessibilityHidden(true)
+            }
+            VStack(spacing: 2) {
+                Text(mention.name)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(palette.ink)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(mention.role)
+                    .font(.system(size: 13))
+                    .foregroundStyle(palette.muted)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(width: side + 12)
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: More from, as cards

@@ -146,6 +146,21 @@ describe('people', () => {
       });
     await item('https://example.com/imani-1', { creator: 'Imani Hart' });
     await item('https://example.com/imani-2', { creator: 'Hart, Imani' });
+    // A guest named on two saves from different makers; Anna Lee named once more elsewhere.
+    await item('https://example.com/carla-1', {
+      creator: 'Some Blog',
+      entities: [
+        { name: 'Carla Ruiz', kind: 'person' },
+        { name: 'Anna Lee', kind: 'person' },
+      ],
+    });
+    await item('https://example.com/carla-2', {
+      creator: 'Other Blog',
+      entities: [
+        { name: 'Dr. Carla Ruiz', kind: 'person' },
+        { name: 'Carla Ruiz', kind: 'person' },
+      ],
+    });
   });
   afterAll(async () => runtime?.close());
 
@@ -204,6 +219,41 @@ describe('people', () => {
     expect(page.body.nextCursor).toBe('1');
     const hosts = await call(`/people?creator=${encodeURIComponent('Two Hosts Pod')}`);
     expect(hosts.body.people.map((p: Json) => p.name).sort()).toEqual(['Anna Lee', 'Bo Martin']);
+    // The people an item names, by name (case, accents and titles aside), with or without a creator.
+    const named = await call(
+      `/people?name=${encodeURIComponent('dr. anna LEE')}&name=Nobody%20Here&name=${encodeURIComponent('Dávid Senra')}`
+    );
+    contract('GET', '/v1/people', 200, named.body);
+    expect(named.body.people.map((p: Json) => p.name).sort()).toEqual(['Anna Lee', 'David Senra']);
+    const both = await call(
+      `/people?creator=${encodeURIComponent('Two Hosts Pod')}&name=${encodeURIComponent('David Senra')}`
+    );
+    expect(both.body.people.map((p: Json) => p.name).sort()).toEqual([
+      'Anna Lee',
+      'Bo Martin',
+      'David Senra',
+    ]);
+  });
+
+  it('makes someone named on two saves a person, whose page lists those saves', async () => {
+    const [carla] = (await call(`/people?name=${encodeURIComponent('Carla Ruiz')}`)).body
+      .people as Json[];
+    expect(carla).toMatchObject({ name: 'Carla Ruiz', makes: [], mentioned: 2, total: 2 });
+    const page = await call(`/people/${carla.id}`);
+    contract('GET', '/v1/people/{personId}', 200, page.body);
+    expect(page.body.person.mentionedIn).toHaveLength(2);
+    const urls = await Promise.all(
+      page.body.person.mentionedIn.map(
+        async (id: string) => (await call(`/items/${id}`)).body.content.url as string
+      )
+    );
+    expect(urls.sort()).toEqual(['https://example.com/carla-1', 'https://example.com/carla-2']);
+    // A host named on saves too stays one person, under their show's id, with both counted.
+    const [anna] = (await call(`/people?name=${encodeURIComponent('Anna Lee')}`)).body
+      .people as Json[];
+    expect(anna).toMatchObject({ makes: [{ creator: 'Two Hosts Pod' }], mentioned: 4 });
+    // Named once is not enough.
+    expect((await call('/people?name=Guest%201')).body.people).toEqual([]);
   });
 
   it('shows a person, and lets the owner merge, rename, fix links and unlink shows', async () => {
@@ -241,6 +291,9 @@ describe('people', () => {
 
     const renamed = await call(`/people/${senra.id}`, 'PATCH', { name: 'David S.' });
     expect(renamed.body.person.name).toBe('David S.');
+    // An item still naming him by his old name finds him.
+    const byOldName = await call(`/people?name=${encodeURIComponent('David Senra')}`);
+    expect(byOldName.body.people.map((p: Json) => p.name)).toEqual(['David S.']);
 
     const unlinked = await call(`/people/${senra.id}/creators`, 'POST', {
       creator: 'Founders Podcast',

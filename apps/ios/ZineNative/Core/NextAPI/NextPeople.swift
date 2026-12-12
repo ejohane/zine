@@ -48,10 +48,14 @@ struct NextPersonSummary: Decodable, Hashable, Identifiable, Sendable {
     var total: Int
     var newCount: Int
     var latestAt: String?
+    /// How many saves name them; missing from older API builds.
+    var mentioned: Int? = nil
 
-    /// What they make, by name: "The Long Field · Imani Hart".
+    /// What they make, by name: "The Long Field · Imani Hart"; someone who makes nothing you
+    /// saved, by the saves that name them.
     var makesLine: String {
-        makes.prefix(2).map(\.creator).joined(separator: " · ") + (makes.count > 2 ? " +\(makes.count - 2)" : "")
+        if makes.isEmpty { return NextPeopleText.namedLine(mentioned ?? 0) }
+        return makes.prefix(2).map(\.creator).joined(separator: " · ") + (makes.count > 2 ? " +\(makes.count - 2)" : "")
     }
 }
 
@@ -170,6 +174,10 @@ struct NextPersonDetail: Decodable, Sendable {
         var total: Int
         var newCount: Int
         var latestAt: String?
+        /// How many saves name them, and the newest of those saves' ids. Missing from older API
+        /// builds.
+        var mentioned: Int? = nil
+        var mentionedIn: [String]? = nil
     }
 
     /// Nil once the person is hidden.
@@ -199,6 +207,16 @@ extension NextAPIClient {
     /// The people who make a show or channel (its hosts).
     func people(making creator: String) async throws -> [NextPersonSummary] {
         let page: NextPeoplePage = try await get("/v1/people", query: [URLQueryItem(name: "creator", value: creator)])
+        return page.people
+    }
+
+    /// The people who make a creator, and the people of these names (as an item names them), for
+    /// the bookmark page's people row. An API without `name` answers the creator's people only.
+    func people(making creator: String?, named names: [String]) async throws -> [NextPersonSummary] {
+        var query: [URLQueryItem] = creator.map { [URLQueryItem(name: "creator", value: $0)] } ?? []
+        query += names.prefix(40).map { URLQueryItem(name: "name", value: $0) }
+        guard !query.isEmpty else { return [] }
+        let page: NextPeoplePage = try await get("/v1/people", query: query)
         return page.people
     }
 
@@ -299,6 +317,11 @@ enum NextPeopleText {
     static func activity(_ row: NextCircleActivity) -> (who: String, verb: String, after: String) {
         let who = row.name?.isEmpty == false ? row.name! : "A friend"
         return row.kind == "received" ? (who, "sent you", "") : (who, "opened", "")
+    }
+
+    /// "Named on 3 saves".
+    static func namedLine(_ count: Int) -> String {
+        count == 1 ? "Named on 1 save" : "Named on \(count) saves"
     }
 
     /// One letter for a monogram.
