@@ -64,7 +64,9 @@ struct NextPersonView: View {
                         .frame(maxWidth: width >= 588 ? 720 : .infinity)
                         .frame(maxWidth: .infinity)
                         .padding(.horizontal, margin)
-                        .background(alignment: .top) { backdrop(person, height: 620, width: nil) }
+                        .background(alignment: .top) {
+                            backdrop(person, height: 620, width: nil, insets: proxy.safeAreaInsets)
+                        }
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 14) {
@@ -199,13 +201,17 @@ struct NextPersonView: View {
 
     // MARK: Hero
 
-    private func backdrop(_ person: NextPersonDetail.Person, height: CGFloat, width: CGFloat?) -> some View {
+    private func backdrop(
+        _ person: NextPersonDetail.Person, height: CGFloat, width: CGFloat?, insets: EdgeInsets = EdgeInsets()
+    ) -> some View {
         NextCreatorBackdrop(
             name: person.name, url: NextBookmarkView.https(person.imageUrl), fadesTrailing: width != nil, palette: palette)
             .frame(width: width, height: height)
             .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
             .mask(LinearGradient(colors: [.black, .black, .clear], startPoint: .top, endPoint: .bottom))
-            .padding(.horizontal, -60)
+            // The closed Duo's status and navigation area can extend beyond the usual artwork bleed.
+            .padding(.leading, -max(60, insets.leading))
+            .padding(.trailing, -max(60, insets.trailing))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
