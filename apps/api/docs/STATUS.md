@@ -3,6 +3,17 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Usage history (2026-12-13, in review)
+
+- Why: Erik asked for an observability and analytics plan before feed preferences; step one
+  is recording what he does. Migration `0041_activity.sql`, `src/activity.ts`, rules in
+  [activity.md](activity.md).
+- `POST /v1/activity` takes app batches (session, card shown, progress milestone, search);
+  saves, opens (with an optional where-from body), Inbox triage, archives, first finishes and
+  edition publishes are recorded by the API. Item delete and account erasure remove rows;
+  `GET /v1/export/activity` exports them.
+- Tests: `test/activity.test.ts`. Next: iOS client, legacy open import, stats and MCP tools.
+
 ## Production releases no longer archive first, even before migrations (2026-12-12)
 
 - Why: releases with a migration still ran the full pre-deploy archive, about 10 minutes of a 20 to

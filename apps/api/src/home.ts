@@ -1,3 +1,4 @@
+import { activityStatement, type ActivitySource } from './activity';
 import { z } from 'zod4';
 import { ApiError, all, id, now, operationGeneration, stmt } from './lib';
 import { shownFieldsFor, type ContributionRow, type Item } from './items';
@@ -638,7 +639,8 @@ export async function getHome(env: Env, owner: string, preview?: HomeDraft, at: 
 export async function publishHome(
   env: Env,
   owner: string,
-  { draft, expectedEditionId }: z.infer<typeof homePublishSchema>
+  { draft, expectedEditionId }: z.infer<typeof homePublishSchema>,
+  source?: ActivitySource
 ) {
   const epoch = await operationGeneration(env, owner);
   const editionId = id('hed');
@@ -676,6 +678,18 @@ export async function publishHome(
       'home_edition_changed',
       'Home or its candidate saves changed; rebuild the edition'
     );
+  // Usage history, after the edition is live: a publish that already succeeded is not undone
+  // by a failure to note it.
+  if (source)
+    await activityStatement(env, {
+      owner,
+      type: 'edition_published',
+      source,
+      props: { editionId, collections: draft.collections.length, items: ids.length },
+      at: timestamp,
+    })
+      .run()
+      .catch(() => undefined);
   return { editionId, generatedAt: timestamp };
 }
 

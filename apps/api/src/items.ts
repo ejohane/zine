@@ -1,3 +1,4 @@
+import { activitySource, activityStatement, type ActivitySource } from './activity';
 import { z } from 'zod4';
 import {
   all,
@@ -162,6 +163,14 @@ async function saveOnce(env: Env, principal: Principal, input: SaveInput, key?: 
           timestamp,
           input.url
         ),
+        activityStatement(env, {
+          owner,
+          type: 'item_saved',
+          itemId,
+          source: activitySource(contributor),
+          props: { outcome, fromInbox: existing?.status === 'received' },
+          at: timestamp,
+        }),
         stmt(
           env.DB,
           `INSERT INTO jobs(id,owner_id,item_id,kind,payload_json,status,available_at,created_at,updated_at)
@@ -640,17 +649,19 @@ export async function patchItem(
   env: Env,
   owner: string,
   itemId: string,
-  input: z.infer<typeof patchItemSchema>
+  input: z.infer<typeof patchItemSchema>,
+  source?: ActivitySource
 ) {
   return canonicalItemOperation(env, owner, itemId, (canonical) =>
-    patchCanonicalItem(env, owner, canonical, input)
+    patchCanonicalItem(env, owner, canonical, input, source)
   );
 }
 async function patchCanonicalItem(
   env: Env,
   owner: string,
   itemId: string,
-  input: z.infer<typeof patchItemSchema>
+  input: z.infer<typeof patchItemSchema>,
+  source?: ActivitySource
 ) {
   return atomicItemWrite(env, owner, itemId, async (row) => {
     assertPresent(row);
@@ -679,6 +690,32 @@ async function patchCanonicalItem(
         itemId
       ),
     ];
+    // Usage history: an Inbox decision, or a saved item archived or brought back.
+    if (source && row.status === 'received' && status !== row.status)
+      statements.push(
+        activityStatement(env, {
+          owner,
+          type: 'inbox_triaged',
+          itemId,
+          source,
+          props: {
+            action: status,
+            hoursInInbox:
+              Math.round((Date.parse(timestamp) - Date.parse(row.created_at)) / 36e5) || 0,
+          },
+          at: timestamp,
+        })
+      );
+    if (source && row.status === 'saved' && status === 'saved' && archived !== !!row.archived)
+      statements.push(
+        activityStatement(env, {
+          owner,
+          type: archived ? 'item_archived' : 'item_unarchived',
+          itemId,
+          source,
+          at: timestamp,
+        })
+      );
     if (input.tags) {
       statements.push(stmt(env.DB, 'DELETE FROM item_tags WHERE item_id=?', itemId));
       statements.push(
@@ -753,6 +790,7 @@ async function deleteCanonicalItem(env: Env, owner: string, itemId: string) {
         'annotations',
         'save_occurrences',
         'item_opens',
+        'activity',
       ].map((table) => stmt(env.DB, `DELETE FROM ${table} WHERE item_id=?`, itemId)),
       stmt(
         env.DB,
@@ -899,6 +937,26 @@ async function updateCanonicalProgress(
           timestamp,
           itemId
         ),
+        // Usage history: finishing, the first time it is marked or reached.
+        ...(completedAt && !current?.completed_at
+          ? [
+              activityStatement(env, {
+                owner: principal.userId,
+                type: 'item_finished',
+                itemId,
+                source: activitySource(principal.contributor),
+                props: {
+                  daysFromSave: row.saved_at
+                    ? Math.max(
+                        0,
+                        Math.round((Date.parse(timestamp) - Date.parse(row.saved_at)) / 864e5)
+                      )
+                    : null,
+                },
+                at: timestamp,
+              }),
+            ]
+          : []),
       ],
       result: { position, unit, completedAt, updatedAt: timestamp },
     };

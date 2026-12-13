@@ -4,6 +4,7 @@ import { z } from 'zod4';
 import { authenticate } from './auth';
 import { authorizeScopes } from './permissions';
 import { recentlyOpened, recordOpen } from './opens';
+import { activityRoutes, activitySource, openContextSchema } from './activity';
 import { accountRequestUsage, UsageLimitError } from './usage';
 import { ApiError, canonicalItemId, id, parseBody } from './lib';
 import {
@@ -295,7 +296,8 @@ app.put('/v1/home/edition', async (c) =>
       await publishHome(
         c.env,
         c.get('principal').userId,
-        await parseBody(c.req.raw, homePublishSchema)
+        await parseBody(c.req.raw, homePublishSchema),
+        activitySource(c.get('principal').contributor)
       )
     )
   )
@@ -350,9 +352,19 @@ app.get('/v1/items/opened', async (c) => {
     await clientImages(c, await recentlyOpened(c.env, c.get('principal').userId, limit))
   );
 });
-app.post('/v1/items/:itemId/opened', async (c) =>
-  c.json(await recordOpen(c.env, c.get('principal').userId, c.req.param('itemId')))
-);
+app.post('/v1/items/:itemId/opened', async (c) => {
+  const principal = c.get('principal');
+  // The body is optional: older apps send none.
+  const context = c.req.header('content-type')?.includes('application/json')
+    ? await parseBody(c.req.raw, openContextSchema)
+    : {};
+  return c.json(
+    await recordOpen(c.env, principal.userId, c.req.param('itemId'), undefined, {
+      source: activitySource(principal.contributor),
+      context,
+    })
+  );
+});
 app.get('/v1/items/:itemId', async (c) => {
   const include = c.req.query('include')?.split(',') ?? [];
   if (
@@ -381,7 +393,8 @@ app.patch('/v1/items/:itemId', async (c) =>
         c.env,
         c.get('principal').userId,
         c.req.param('itemId'),
-        await parseBody(c.req.raw, patchItemSchema)
+        await parseBody(c.req.raw, patchItemSchema),
+        activitySource(c.get('principal').contributor)
       )
     )
   )
@@ -415,6 +428,7 @@ for (const field of ['transcript', 'article', 'thread'] as const)
   app.get(`/v1/items/:itemId/${field}`, async (c) =>
     c.json(await material(c.env, c.get('principal').userId, c.req.param('itemId'), field))
   );
+app.route('/v1', activityRoutes);
 app.route('/v1', personalRoutes);
 app.route('/v1', relationshipRoutes);
 app.route('/v1', reconciliationRoutes);

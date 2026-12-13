@@ -6,12 +6,19 @@
  */
 import { all, canonicalItemOperation, now, ownedItem, stmt } from './lib';
 import { getItems } from './items';
+import { openActivityStatement, type ActivitySource, type OpenContext } from './activity';
 import type { Env } from './types';
 
-export async function recordOpen(env: Env, owner: string, itemId: string, at = now()) {
+export async function recordOpen(
+  env: Env,
+  owner: string,
+  itemId: string,
+  at = now(),
+  usage?: { source: ActivitySource; context: OpenContext }
+) {
   return canonicalItemOperation(env, owner, itemId, async (canonical) => {
     await ownedItem(env, owner, canonical);
-    const row = await stmt(
+    const open = stmt(
       env.DB,
       `INSERT INTO item_opens(item_id,owner_id,opened_at)
         SELECT id,owner_id,? FROM personal_items WHERE id=? AND owner_id=? AND status!='deleted'
@@ -20,7 +27,16 @@ export async function recordOpen(env: Env, owner: string, itemId: string, at = n
       at,
       canonical,
       owner
-    ).first<{ itemId: string; openedAt: string }>();
+    );
+    // Every open is kept in the usage history too, with where it came from; `item_opens` keeps
+    // only the latest.
+    const [result] = await env.DB.batch<{ itemId: string; openedAt: string }>([
+      open,
+      ...(usage
+        ? [openActivityStatement(env, owner, canonical, usage.source, usage.context, at)]
+        : []),
+    ]);
+    const row = result.results[0];
     if (!row) await ownedItem(env, owner, canonical);
     return row!;
   });

@@ -6,6 +6,7 @@ import { eventSchema, webhookSchema, webhookInputSchema, webhookPatchSchema } fr
 import { authorizationCodeSchema, googleCredentialSchema } from './connections';
 import { importSettingsSchema } from './imports';
 import { saveSchema, patchItemSchema, progressSchema } from './items';
+import { activityBatchSchema, openContextSchema } from './activity';
 import { savePreviewSchema } from './save-preview';
 import { homeDraftInputSchema, homePublishSchema } from './home';
 import {
@@ -277,6 +278,9 @@ const schemaSources: Record<string, z.ZodType> = {
   ItemList: z.object({ items: z.array(item), nextCursor: nullableString }),
   OpenedItemList: z.object({ items: z.array(item.extend({ openedAt: z.string() })) }),
   OpenRecorded: z.object({ itemId: z.string(), openedAt: z.string() }),
+  OpenContext: openContextSchema,
+  ActivityBatch: activityBatchSchema,
+  ActivityReceipt: z.object({ accepted: z.number().int(), ignored: z.number().int() }),
   SearchInput: searchSchema,
   HomeDraft: homeDraftInputSchema,
   HomeCandidates: z.object({
@@ -908,6 +912,8 @@ interface Operation {
   public?: boolean;
   /** Success body is binary with this media type instead of JSON. */
   binary?: string;
+  /** The request body may be left out. */
+  optionalInput?: boolean;
 }
 const operations: Operation[] = [];
 const op = (
@@ -1332,12 +1338,22 @@ const opened = op(
   undefined,
   'OpenedItemList'
 );
+Object.assign(
+  op(
+    'post',
+    `${p}/items/{itemId}/opened`,
+    'Record that the owner opened the item where it lives; the latest open is kept. An optional body says where it was opened from (surface, section, position, edition, destination) for usage history',
+    'OpenContext',
+    'OpenRecorded'
+  ),
+  { optionalInput: true }
+);
 op(
   'post',
-  `${p}/items/{itemId}/opened`,
-  'Record that the owner opened the item where it lives; the latest open is kept',
-  undefined,
-  'OpenRecorded'
+  `${p}/activity`,
+  'Record app usage events (session started, screen viewed, card shown, progress milestone, search run) in batches of up to 100. Event ids make retries safe; item events for items the owner does not have are ignored. Holds ids, labels and numbers only',
+  'ActivityBatch',
+  'ActivityReceipt'
 );
 op(
   'get',
@@ -1974,7 +1990,7 @@ export function openApiDocument(): Json {
       ...(operation.input
         ? {
             requestBody: {
-              required: true,
+              required: !operation.optionalInput,
               content: {
                 'application/json': { schema: { $ref: `#/components/schemas/${operation.input}` } },
               },
