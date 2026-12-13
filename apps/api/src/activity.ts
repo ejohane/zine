@@ -18,7 +18,8 @@ import { now, parseBody, stmt } from './lib';
 import type { AppEnv, Env } from './types';
 
 /** Where a change came from, by the caller's credential. */
-export type ActivitySource = 'app' | 'web' | 'mcp' | 'token';
+/** `legacy` marks history copied from the previous app (legacy-sync.ts). */
+export type ActivitySource = 'app' | 'web' | 'mcp' | 'token' | 'legacy';
 
 export function activitySource(contributor: string): ActivitySource {
   if (contributor === nativeAppContributor) return 'app';

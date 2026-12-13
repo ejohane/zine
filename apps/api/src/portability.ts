@@ -195,6 +195,7 @@ export async function eraseAccountData(env: Env, owner: string) {
     stmt(env.DB, "UPDATE zine_invites SET claimed_by='erased' WHERE claimed_by=?", owner),
     stmt(env.DB, 'DELETE FROM service_events WHERE owner_id=?', owner),
     stmt(env.DB, "DELETE FROM service_state WHERE name='ops_cursor' AND value=?", owner),
+    stmt(env.DB, 'DELETE FROM service_state WHERE name=?', 'legacy_activity_cursor:' + owner),
     stmt(
       env.DB,
       'DELETE FROM source_routes WHERE source_id IN(SELECT id FROM sources WHERE owner_id=?)',

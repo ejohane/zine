@@ -20,6 +20,13 @@ belongs to is the observability and analytics plan (Dec 13, 2026).
 | `item_finished`                    | API, first completion through `PATCH /v1/items/{id}/progress` | `daysFromSave`                                                      |
 | `edition_published`                | API, `PUT /v1/home/edition`                                   | `editionId`, `collections`, `items`                                 |
 
+History from the previous app (`user_item_consumption_events` in the legacy database) is copied
+by the legacy sync, 400 events per cron run, as `source` `legacy`: `OPENED` becomes
+`item_opened`, `SAVED` `item_saved`, `FINISHED` `item_finished`, `DISMISSED` `inbox_triaged`
+(`action: dismissed`), and `MORE_LIKE_THIS`, `LESS_LIKE_THIS`, `ALREADY_KNEW` become
+`item_feedback` with `signal` `more`, `less` or `already_knew`. Progress deltas and un-finishes
+are left out, as are events for items this API never imported.
+
 `source` says which credential wrote the row: `app` (native session), `web`, `mcp` (OAuth) or
 `token` (personal API token). API rows are written in the same D1 batch as the change, so a
 rolled-back change leaves no row; `edition_published` is written right after the publish.

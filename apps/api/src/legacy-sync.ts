@@ -7,6 +7,7 @@
  * sync last wrote, which lets a later run tell "the owner changed it here" from
  * "this is still what the previous app said".
  */
+import { diagnostic } from './diagnostics';
 import { all, ApiError, id, now, ownerGeneration, stableId, stmt } from './lib';
 import { contentIdentity } from './identity';
 import {
@@ -591,6 +592,11 @@ export async function syncLegacy(
       }
     }
     if (!dryRun) await copyLegacyOpens(env, owner, source, canonical);
+    // Usage history the previous app recorded; a failure here leaves the lifecycle sync intact.
+    if (!dryRun)
+      await copyLegacyActivity(env, owner, source, canonical).catch((error) =>
+        console.warn(JSON.stringify({ event: 'legacy_activity_failed', ...diagnostic(error) }))
+      );
     if (!dryRun)
       await saveCursor(
         ',lease_until=NULL,last_succeeded_at=?,last_error=NULL,last_counts_json=?',
@@ -672,6 +678,98 @@ async function copyLegacyOpens(
     );
   }
   if (statements.length) await env.DB.batch(statements);
+}
+
+/**
+ * The previous app's consumption events (`user_item_consumption_events`), copied into `activity`
+ * with source `legacy`, so stats and feed preferences start with history. Read in event order from
+ * a cursor kept in `service_state`, at most `LEGACY_ACTIVITY_BATCH` per run; ids are derived from
+ * the legacy event id, so a repeat writes nothing. Progress deltas and un-finishes are left out.
+ * Events for items this API never imported (or later deleted) are skipped.
+ */
+const LEGACY_ACTIVITY_BATCH = 400;
+const LEGACY_ACTIVITY_TYPES: Record<string, { type: string; props: Record<string, string> }> = {
+  OPENED: { type: 'item_opened', props: {} },
+  SAVED: { type: 'item_saved', props: {} },
+  FINISHED: { type: 'item_finished', props: {} },
+  DISMISSED: { type: 'inbox_triaged', props: { action: 'dismissed' } },
+  MORE_LIKE_THIS: { type: 'item_feedback', props: { signal: 'more' } },
+  LESS_LIKE_THIS: { type: 'item_feedback', props: { signal: 'less' } },
+  ALREADY_KNEW: { type: 'item_feedback', props: { signal: 'already_knew' } },
+};
+
+export async function copyLegacyActivity(
+  env: Env,
+  owner: string,
+  source: D1Database,
+  canonical: (itemId: string) => string
+) {
+  const cursorName = 'legacy_activity_cursor:' + owner;
+  const cursor = JSON.parse(
+    (await stmt(env.DB, 'SELECT value FROM service_state WHERE name=?', cursorName).first<string>(
+      'value'
+    )) ?? '{"at":0,"id":""}'
+  ) as { at: number; id: string };
+  const events = (
+    await source
+      .prepare(
+        `SELECT id,user_item_id,event_type,occurred_at FROM user_item_consumption_events
+        WHERE user_id=? AND (occurred_at>? OR (occurred_at=? AND id>?))
+        ORDER BY occurred_at,id LIMIT ?`
+      )
+      .bind(owner, cursor.at, cursor.at, cursor.id, LEGACY_ACTIVITY_BATCH)
+      .all<{ id: string; user_item_id: string; event_type: string; occurred_at: number }>()
+  ).results;
+  if (!events.length) return { copied: 0 };
+  const receipts = await all<{ legacy_id: string; item_id: string }>(
+    env.DB,
+    `SELECT legacy_id,item_id FROM legacy_import_records
+    WHERE owner_id=? AND section='items' AND legacy_id IN (SELECT value FROM json_each(?))`,
+    owner,
+    JSON.stringify([...new Set(events.map((event) => event.user_item_id))])
+  );
+  const itemFor = new Map(receipts.map((row) => [row.legacy_id, row.item_id]));
+  const recordedAt = new Date().toISOString();
+  const statements: D1PreparedStatement[] = [];
+  for (const event of events) {
+    const mapping = LEGACY_ACTIVITY_TYPES[event.event_type];
+    const itemId = itemFor.get(event.user_item_id);
+    if (!mapping || !itemId || !Number.isFinite(event.occurred_at)) continue;
+    let target: string;
+    try {
+      target = canonical(itemId);
+    } catch {
+      continue;
+    }
+    statements.push(
+      stmt(
+        env.DB,
+        `INSERT OR IGNORE INTO activity(id,owner_id,type,item_id,surface,source,props_json,occurred_at,recorded_at)
+          SELECT ?,?,?,id,NULL,'legacy',?,?,? FROM personal_items WHERE id=? AND owner_id=? AND status!='deleted'`,
+        'act_legacy_' + event.id,
+        owner,
+        mapping.type,
+        JSON.stringify(mapping.props),
+        new Date(event.occurred_at).toISOString(),
+        recordedAt,
+        target,
+        owner
+      )
+    );
+  }
+  const last = events.at(-1)!;
+  statements.push(
+    stmt(
+      env.DB,
+      'INSERT INTO service_state(name,value) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value',
+      cursorName,
+      JSON.stringify({ at: last.occurred_at, id: last.id })
+    )
+  );
+  const results = await env.DB.batch(statements);
+  return {
+    copied: results.slice(0, -1).reduce((sum, result) => sum + (result.meta.changes ?? 0), 0),
+  };
 }
 
 export async function legacySyncStatus(env: Env, owner: string) {
