@@ -1,6 +1,7 @@
-# Web Design System Guide
+# Legacy Web Design System Guide
 
-Last updated: April 11, 2026
+This guide covers `apps/web` and `packages/design-system`. The [Next web experiment](../../apps/next-web/AGENTS.md)
+uses its own design guidance.
 
 ## Purpose
 
@@ -331,3 +332,18 @@ Before landing shared web design-system work:
 4. Update package tests if shared semantics changed.
 5. Run the relevant validation commands.
 6. Leave the browser channel more consistent than you found it.
+
+## Checks for shared design changes
+
+Update Storybook coverage and `packages/design-system/test/design-system.test.ts`
+when shared behavior changes. Run these checks when editing shared web UI or
+`packages/design-system`:
+
+```sh
+bun test packages/design-system/test/design-system.test.ts
+bun run --cwd apps/web lint
+bun run --cwd apps/web typecheck
+bun run --cwd apps/web storybook:build
+```
+
+See [web testing](testing.md) for the applicable browser and CI suites.

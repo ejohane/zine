@@ -1,9 +1,9 @@
 # Zine Native Design System
 
-This document defines the visual foundation for the canonical native iOS app in
-`apps/ios`. The supported implementation is the semantic theme in
-`ZineNative/Core/ZineTheme.swift`; update that implementation and its focused
-tests whenever this contract changes.
+The canonical app uses two design contracts. Existing screens use the semantic
+roles in `ZineNative/Core/ZineTheme.swift`. [Rebuilt screens](#screens-rebuilt-on-the-new-backend)
+use Ember via the generated `ZineNative/Core/ZineNextTokens.swift`. When changing
+a contract, update its source and focused tests.
 
 ## Color palette
 
@@ -30,7 +30,7 @@ the surrounding theme changes.
 
 ## Implementation rules
 
-- Use `ZineTheme.canvas`, `surface`, `raised`, `primaryText`, `secondaryText`,
+- For existing screens that use `ZineTheme`, use `ZineTheme.canvas`, `surface`, `raised`, `primaryText`, `secondaryText`,
   `border`, `brandAccent`, `onAccent`, and `inlineLink` in SwiftUI views. Use
   `ZineTheme.tertiaryText` for de-emphasized metadata.
 - Use `zineAppTheme()` at an app-level container and `zineScreenChrome()` for
@@ -161,10 +161,11 @@ follows the web experiment channel (`apps/next-web`) and the Zine Next "Ember" l
 These screens do not mix `ZineTheme` roles with Ember tokens, and older screens keep `ZineTheme`.
 
 The bookmark page (`Features/NextBookmark`, after `apps/next-web/src/BookmarkPage.tsx` and the
-"Bookmark page" section of `packages/next-design/DESIGN.md`) sits behind two Settings switches,
-both off by default: "New bookmark page (preview)" opens saves on it (from New Home, and from the
-older screens through `NextBookmarkGate` when the new API has the item), and "Page colour from the
-creator's picture", which only counts while the first is on. With the colour off the page uses
+"Bookmark page" section of `packages/next-design/DESIGN.md`) is enabled by
+"New bookmark page (preview)", which defaults to off. It opens saves from New
+Home and from older screens through `NextBookmarkGate` when the new API has the
+item. "Page colour from the creator's picture" defaults to on and applies to
+the rebuilt bookmark page. With the colour off the page uses
 the Ember tokens in day and night. With it on, the page is the one exception to Ember neutrals:
 `NextBookmarkPalette` draws white on a colour derived from the creator's avatar (the item's
 picture only when there is no avatar; near-black `#141416` while it loads, for a grey avatar or
@@ -202,7 +203,8 @@ orange (the page's `.tint` is applied after `.toolbar` so it reaches them); the 
 or back button of its own. The page leaves
 out ratings, reviews, a mini player, shuffle, per-row menus and explicit badges.
 
-New Home (`Features/NextHome`) has no navigation bar over its cards, and no strip behind its
+New Home (`Features/NextHome`) is enabled by "New Home (preview)", which defaults
+to off. New Home has no navigation bar over its cards, and no strip behind its
 filter row: the filter pills (All, Articles, Videos, Podcasts, Posts; 48 points tall, 20 apart on
 a wide page and 16 on a phone, centred when they fit and scrolling sideways when they do not)
 float as separate pieces of Liquid Glass, 12 points under a status bar or half a pill's height

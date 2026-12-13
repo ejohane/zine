@@ -5,6 +5,10 @@ description: Run and visually verify Zine in a local worktree with the repo-owne
 
 # Zine Local Development
 
+For API-only work, follow `apps/api/AGENTS.md` for the local API and focused
+package checks. Use the native workflow below for iOS work or when the task
+includes live mobile integration.
+
 Choose the verification mode for the claim being tested. Use the headless loop
 for native business-logic iteration, then the worktree-safe stack for live native
 integration and UI verification. Direct Simulator interaction and visible observation are required
@@ -29,24 +33,24 @@ assertions, remote command results, and observed UI behavior separate.
 1. Work from the repository root and install dependencies with `bun install`
    when `node_modules` is missing or stale.
 2. Use real Clerk login with the shared `agent-secrets` skill and the allowlisted
-   Zine credentials. Never use screenshot fixtures or auth bypass as manual
-   runtime evidence. See `docs/local-development.md`: first startup provisions
-   sanitized D1/R2 only when no state exists; existing state is preserved.
-   For an explicit refresh stop this worktree's Worker, run
-   `bun run data:prod:local -- --yes --include-article-bodies`, then restart.
-   Preserve the authenticated account ID (or set `ZINE_LOCAL_USER_ID` to the
-   actual alternate Clerk subject). Never copy live OAuth tokens.
-3. For Simulator development, start with `ZINE_DEV_HOST=localhost bun run dev:worktree`. This command owns the
-   worker, web, API proxy, and native build/install/launch lifecycle. It opens the
-   selected device in Apple Simulator. Coordinate device ownership with other
-   active tasks; use a dedicated alternate when needed.
+   Zine credentials. The Debug app also uses the cleaned copy's local bearer for
+   `/v1` on loopback HTTP. Keep credentials private. Use isolated fixtures for
+   automated coverage and real app sign-in for manual verification.
+3. For Simulator development, start with `ZINE_DEV_HOST=localhost bun run dev:worktree`.
+   This command owns both local backends, web, proxy when applicable, and
+   build/install/launch. Follow `docs/local-development.md` to provision or
+   refresh the new API's cleaned backup and the separate legacy D1/R2 snapshot.
+   Confirm both app URLs and the share extension's `/v1` URL match the local
+   targets. Coordinate device ownership with active tasks and use an alternate
+   when needed.
 4. Use the native computer-use tool to select the Apple Simulator app and read
    its returned documentation before interacting. Confirm the selected device
    is `iPhone 17 — Zine` or the explicitly chosen alternate, and the foreground
    app is `Zine Native` with bundle `app.zine.native`. If multiple device windows
    are open, select the correct one from the current window inventory.
 5. Exercise the relevant user journey directly in Simulator with computer use:
-   taps, swipes, typing, and navigation. Follow the tool's current API rather
+   taps, swipes, typing, and navigation. Check the preview switches in
+   `apps/ios/AGENTS.md` and exercise the intended backend. Follow the tool's current API rather
    than assuming older names. See `docs/local-development.md` for secure native
    credential entry. For Clerk fields exposed as `(settable)`, prefer the native
    `setValue` action with a fresh element index; this works for the email and
@@ -69,7 +73,8 @@ use directly in the Simulator app and visible observation of the relevant behavi
 Report these states separately:
 
 - authenticated login and actual Clerk subject
-- sanitized local D1/R2 provisioning or reuse, and confirmed local API target
+- cleaned `/v1` copy or sanitized legacy D1/R2 provisioning or reuse, and confirmed local API targets
+- relevant preview switch and resulting route
 - automated tests and checks
 - native build
 - simulator install
@@ -77,29 +82,27 @@ Report these states separately:
 - direct Simulator computer-use interaction performed
 - final UI state visibly observed
 
-For worker or shared-code changes that can affect the native client, include a
-native smoke path through this workflow. For strictly web-only behavior, use
-the local web URL in the Codex Browser for the relevant flow; the default
-`dev:worktree` Simulator startup may remain a smoke check but is not proof of
-web behavior.
+For legacy Worker or shared-code changes affecting the native client, include a
+native smoke path through this workflow. For web-only behavior use the relevant
+local web app and follow its own environment and authentication setup.
 
 ## Lifecycle and exceptions
 
 - Keep `dev:worktree` and the Simulator app alive when the user wants an ongoing
   development session. Otherwise stop its orchestrator and confirm that the
-  Worker, web, archive, and proxy (if used) ports are released. The Simulator
+  new API, Worker, web, archive, and proxy (if used) ports are released. The Simulator
   can remain open for inspection.
   `scripts/dev-processes.sh` handles SIGINT/SIGTERM/SIGHUP and stops tracked
   Bun/Turbo descendants even without a TTY. Do not use blanket process-name
   kills or interfere with another task's services.
 - Use `ZINE_SKIP_IOS_BUILD=1 bun run dev:worktree` only when an already
-  installed native build is intentionally sufficient. Startup must confirm both the app and share extension
-  installed API URLs match the selected local Worker.
+  installed native build is intentionally sufficient. Startup checks both app
+  URLs and the share extension's `/v1` URL against this worktree.
 - Use `ZINE_SIMULATOR_NAME` or `ZINE_SIMULATOR_UDID` for an explicit alternate
   Simulator. If the host cannot run Apple Simulator or native computer use is
   unavailable, run the remaining checks and report UI verification as blocked.
 - The production native Clerk key works in native sign-in and rejects localhost web origins. Report web
-  verification as blocked until an approved local-origin Clerk instance,
+  verification for legacy `apps/web` as blocked until an approved local-origin Clerk instance,
   matching Worker JWKS, and corresponding data identity are configured.
   Never substitute auth bypass.
 - Use the physical-device deployment workflow instead when the user asks for

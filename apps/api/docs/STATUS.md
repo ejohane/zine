@@ -1,7 +1,9 @@
 # API session handoff
 
-Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
-for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
+`apps/api` is the primary backend for new work on `/v1`. Dated entries preserve
+the evidence and status at the time they were recorded. Read [the API agent
+guide](../AGENTS.md), inspect git status, then run `bun run doctor` and verify the
+current state relevant to the task.
 
 ## Production releases no longer archive first, even before migrations (2026-12-12)
 

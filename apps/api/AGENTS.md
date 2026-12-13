@@ -1,17 +1,15 @@
-# Zine API: start here
+# Zine API agent guide
 
-This is the independent API-first rewrite. Erik is the product owner; Codex is
-expected to implement and operate it across many fresh sessions. Optimize for
-reproducible agent work and continuity in this repository. A public developer
-portal or elaborate SDK is not the immediate production milestone.
+`apps/api` owns Zine's primary `/v1` backend. Use it for new service and supported
+native product work. Keep handoffs, verification evidence, and reproducible
+commands in the repository.
 
 ## Starting a session
 
 1. Read `docs/STATUS.md` for the last reviewed handoff and outstanding work.
-2. Run `git status --short` and inspect the current checkout. Preserve existing
-   edits; the rewrite may still be uncommitted. Do not assume a named branch.
-3. From `apps/api`, run `bun run doctor`. It performs local/public HTTP checks,
-   not a deployment or authenticated/provider verification. Inspect its coverage.
+2. Run `git status --short` and inspect the current checkout. Preserve existing edits.
+3. From `apps/api`, run `bun run doctor` for bounded local and public HTTP checks.
+   Verify authentication, provider behavior, and releases with the applicable checks below.
 4. Read `docs/blueprint.md` and the source relevant to the task. For usage, read
    `docs/usage.md`; for proof, read `docs/verification.md` and artifact timestamps.
 5. Continue the user's requested work. Check current code and deployed state before
@@ -19,13 +17,11 @@ portal or elaborate SDK is not the immediate production milestone.
 
 ## Boundaries
 
-- This package deliberately owns `/v1`, fresh Cloudflare resources and its own
-  schema. The legacy native `/api/v1` boundary is a separate system. Do not migrate
-  existing clients or reuse old runtime code, databases, queues or buckets as a
-  side effect. Existing accounts/credentials may be reused within authorization.
-  The one deliberate exception is the read-only `LEGACY_DB` binding used by
-  `src/legacy-sync.ts`; see `docs/legacy-sync.md`. Do not read it from anywhere else or
-  write to it.
+- `/v1` uses its own schema and Cloudflare resources. Preserve compatibility
+  for remaining `/api/v1` callers and migrate them only within an explicit task.
+  Keep legacy and primary runtime code, databases, queues, and buckets isolated.
+  Existing accounts and credentials may be reused within authorization. Reserve
+  the read-only `LEGACY_DB` binding for `src/legacy-sync.ts`; see [legacy sync](docs/legacy-sync.md).
 - Platforms host original media. Zine owns references, private context, metadata,
   accessible retained text and derived understanding with provenance.
 - Preserve the implemented privacy, idempotency, lifecycle, alias, subscription and
@@ -54,10 +50,11 @@ run required broader gates before release. Root instructions and applicable skil
 still apply. No mobile verification is required for API-only work unless the user
 explicitly includes mobile integration.
 
-`wrangler.jsonc` is the resource/configuration source of truth. `bun run deploy`
-mutates the rewrite Worker; remote migrations mutate its database. Before a release,
-inspect the target, check migrations, complete applicable checks and preserve
-recovery evidence. Do not call a successful upload proof of application behavior.
+Use [API operations](docs/operations.md#deployments) for staging, production,
+migrations, and recovery. `wrangler.jsonc` defines the production resources.
+Matching pushes to main stage and promote the same source. Check both
+environments' serving release SHA and deployment ID, and verify the affected
+behavior with the applicable authenticated checks.
 
 Useful existing commands, run from `apps/api`:
 

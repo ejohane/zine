@@ -1,9 +1,9 @@
-# Operating the independent API
+# Operating the primary Zine API
 
-Start with STATUS.md, `bun run doctor`, and git status. All commands here run from
-`apps/api`. The original Worker/native `/api/v1` service is a separate system.
-Consult productionization.md for acceptance status; an available command is not
-proof it has run successfully.
+Start with [the handoff](STATUS.md), `bun run doctor`, and git status. Run the
+package commands here from `apps/api` for `/v1`. For legacy `/api/v1` incidents,
+follow the [legacy observability skill](../../../.codex/skills/zine-observability/SKILL.md).
+Consult [productionization](productionization.md) for acceptance history.
 
 ## Deployments
 
@@ -17,14 +17,14 @@ Each owns separate D1, retained-material R2, queue/DLQ and Vectorize resources.
 Provider credentials may be reused, but never legacy runtime bindings. The private
 backup bucket and separate webhook-proof receiver are administrative resources.
 
-The API release workflow verifies lint, types, tests and dry-run build, then
-releases the exact source to staging. Main pushes stage automatically. An explicit
-production workflow dispatch stages and promotes that same commit. It runs only
-from main. Before a release that applies a migration it takes a native
-D1/referenced-R2 backup; a code-only release instead records the current D1 Time
-Travel bookmark in its release receipt as the restore point (the nightly backup
-stands behind it). Pass `-f backup=true` to archive anyway. Release and backup
-workflows serialize their control-plane work.
+The [API release workflow](../../../.github/workflows/api-next-release.yml) verifies
+lint, types, tests, and dry-run build, then stages and promotes the same source
+to production on matching pushes to main. A manual run can stop at staging or
+explicitly promote from main. Every production release records the current D1
+Time Travel bookmark as its restore point, including releases with pending
+migrations. The private nightly archive runs separately. Pass `-f backup=true`
+on a manual dispatch to archive before promotion. Release and backup workflows
+serialize their control-plane work.
 
 ```sh
 gh workflow run api-next-release.yml --repo ejohane/zine --ref main -f environment=production

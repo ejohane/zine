@@ -1,6 +1,6 @@
 ---
 name: zine-ship
-description: Use when the user says "ship it" or asks to merge completed Zine work. Ship through a ready PR, merge after required checks pass, and verify the exact post-merge workflows and applicable production health. For merged iOS changes, publish to Erik Internal in TestFlight by default or build and install locally on the physical iPhone when explicitly requested.
+description: Use when the user says "ship it" or asks to merge completed Zine work. Ship through a ready PR, merge after required checks pass, and verify the exact post-merge workflows and applicable production health. For merged native app changes, publish to Erik Internal in TestFlight by default or build and install locally on the physical iPhone when explicitly requested.
 ---
 
 # Ship Zine
@@ -34,11 +34,12 @@ Carry finished work through GitHub and complete the delivery that applies to the
 
 1. List workflows for the exact merge SHA with `gh run list --branch main --commit <merge-sha>` and watch every triggered required workflow through completion.
 2. Do not stop after the merge command or infer post-merge success from PR checks.
-3. If production-affecting Worker or web paths changed, also watch the corresponding deployment workflow and run the repository production health/readback commands after deployment. Do not claim a deployment for native-only changes when no deployment workflow is expected.
+3. Check workflow path filters for the actual diff. For a triggered [primary API release](../../../.github/workflows/api-next-release.yml), watch verification, staging, and production for the exact merge SHA. Check both environments’ `/health` readback for `status`, `releaseSha`, and `deploymentId`, and follow [API operations](../../../apps/api/docs/operations.md#verify-the-released-api) for acceptance checks on affected behavior.
+4. For other triggered deployments, watch the matching Worker or web workflow and verify the serving deployment with the relevant repository diagnostics.
 
 ## 5. Deliver merged iOS changes
 
-Use the exact merge SHA as the source and start delivery after required post-merge workflows pass. Changes outside iOS finish with GitHub verification and any applicable production deployment.
+For a merged change to the supported app in `apps/ios`, use the exact merge SHA and start delivery after required post-merge workflows pass. Documentation-only and other changes without a native product change finish with GitHub verification and any applicable deployment. The scheduled TestFlight job uses its own [source-tree eligibility checks](../../../docs/testflight-release.md).
 
 - **Default for iOS changes.** Follow [zine-testflight](../../../.agents/skills/zine-testflight/SKILL.md) to build and distribute the merged source to Erik Internal. Follow the release workflow’s review and approval requirements and verify that the exact build is ready and assigned to the internal group.
 - **When Erik explicitly requests a local build and install.** Follow [zine-mobile-preview-deploy](../zine-mobile-preview-deploy/SKILL.md) from a clean checkout at the merge SHA. If the phone is unavailable, report the local delivery blocker. Merge readiness is independent of device availability.

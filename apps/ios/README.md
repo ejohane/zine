@@ -2,7 +2,8 @@
 
 This is Zine's canonical, supported mobile client. It is a native SwiftUI app
 with the `app.zine.native` bundle identifier and uses the same Zine account and
-production data as the rest of the product.
+production data as the rest of the product. See [AGENTS.md](AGENTS.md) for
+the current API routing, preview switches, and verification expectations.
 
 ## Configure
 
@@ -11,23 +12,27 @@ scheme, associated domain, Apple Team ID, and Sign in with Apple entitlement are
 configured for `app.zine.native`.
 
 For the normal Simulator development flow, run `ZINE_DEV_HOST=localhost bun run
-dev:worktree` from the repository root. It supplies the selected local API URL
-and host-scoped HTTP allowance to both the app and share extension while using
-the checked-in native Clerk key. See [the local development guide](../../docs/local-development.md).
+dev:worktree` from the repository root. It supplies the selected local API URLs
+to the app and the local `/v1` URL to the share extension, with a host-scoped
+HTTP allowance. The app still uses the checked-in native Clerk key for sign-in. See [the local development guide](../../docs/local-development.md).
 No local configuration file is required for this flow.
 
-Manual Xcode builds default to `https://api.myzine.app`. For manual local builds,
-set `ZINE_API_BASE_URL` in `Configuration/Local.xcconfig` and add the HTTP allowance
-for that specific host:
+Manual Xcode builds default to `https://api-next.myzine.app` for `/v1` and
+`https://api.myzine.app` for legacy `/api/v1`. To target an existing local stack
+from Xcode, set both base URLs in `Configuration/Local.xcconfig` and add the HTTP
+allowance for the local host:
 
 ```xcconfig
 ZINE_API_BASE_URL = http:/$()/localhost:8770
+ZINE_NEXT_API_BASE_URL = http:/$()/localhost:8900
 INFOPLIST_PREPROCESSOR_DEFINITIONS = $(inherited) ZINE_ALLOW_INSECURE_LOCAL_API=1 ZINE_ATS_EXCEPTION_DOMAIN=localhost
 ```
 
-Replace the example port with the running local Worker's port. Verify the built
-API URL before manual verification writes. Production builds must omit the local
-HTTP allowance to retain strict ATS in the app and extension.
+Replace the example ports with the ones printed by your stack. The worktree
+launcher supplies a local bearer for the cleaned `/v1` copy. That bearer is scoped
+to local data and is accepted only by Debug builds targeting loopback HTTP.
+Verify both processed base URLs before manual verification writes. Production
+builds retain strict ATS and use Clerk for `/v1` and `/api/v1`.
 
 Use `Configuration/Local.xcconfig.example` as a reference for intentional
 configuration overrides, such as a development Clerk instance or provider app.
@@ -75,7 +80,7 @@ ZINE_DEV_HOST=localhost bun run dev:worktree
 ```
 
 The command boots `iPhone 17 — Zine`, builds and installs the current
-`ZineNative` checkout against the selected local API, launches `app.zine.native`,
+`ZineNative` checkout against the selected local APIs, launches `app.zine.native`,
 and opens the device in Apple Simulator. Use computer use directly in the
 Simulator app for login, taps, scrolling, and visual verification. Follow the
 [verified sign-in procedure](../../docs/local-development.md#sign-in-directly-in-apple-simulator):
@@ -84,14 +89,10 @@ retrieve allowlisted Bitwarden credentials with `secretsctl` and use the native
 are not proof that credential entry worked.
 
 Set `ZINE_SIMULATOR_NAME` or `ZINE_SIMULATOR_UDID` to select another device.
-Set `ZINE_SKIP_IOS_BUILD=1` to relaunch an already installed build; startup checks
-that both the app and share extension target this worktree's local API.
-
-To build and launch against an already running local stack:
-
-```sh
-ZINE_LOCAL_API_URL=http://localhost:WORKER_PORT bun run ios:simulator
-```
+Set `ZINE_SKIP_IOS_BUILD=1` to relaunch an already installed build. Startup checks
+both app URLs and the share extension's `/v1` URL against this worktree. Use
+[the local development guide](../../docs/local-development.md#start-the-native-development-stack)
+for rebuilding against a stack already running.
 
 This workflow requires macOS, Xcode command-line tools, and the Node 22 version
 pinned by the repository. Coordinate device ownership with other active tasks.
@@ -110,8 +111,8 @@ it does not verify authentication or production article extraction.
 
 The native color palette, semantic roles, usage rules, exceptions, and
 verification expectations are documented in [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md).
-Use `ZineNative/Core/ZineTheme.swift` rather than introducing view-local palette
-values.
+Use `ZineNative/Core/ZineNextTokens.swift` for rebuilt Ember screens and
+`ZineNative/Core/ZineTheme.swift` for older screens.
 
 ## Share extension
 
@@ -137,7 +138,9 @@ shared desktop tests, deterministic offline scenarios, and explicitly enabled
 Simulator commands against the authenticated local app.
 See [workflow coverage and commands](../../docs/native-agent-workflows.md) for the expanded CLI.
 
-Local manual verification uses real Clerk login and sanitized local D1/R2. See [the authenticated local workflow](../../docs/local-development.md). `dev:worktree` passes its selected local API URL as a build setting, overriding production defaults.
+Local manual verification uses real Clerk app login, the cleaned local `/v1`
+copy for rebuilt flows, and the sanitized legacy D1/R2 snapshot for existing
+`/api/v1` flows. See [the authenticated local workflow](../../docs/local-development.md).
 
 ## Performance measurements
 

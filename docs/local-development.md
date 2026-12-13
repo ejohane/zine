@@ -2,8 +2,9 @@
 
 This is the startup, sign-in, and troubleshooting guide for the supported native
 app (`apps/ios/ZineNative.xcodeproj`, scheme `ZineNative`, bundle `app.zine.native`).
-Clerk remains the real authentication service; the app's API requests and bookmark
-changes use this worktree's local Worker and sanitized data.
+The app signs in with Clerk and sends requests to the two backends in this
+worktree. Rebuilt paths call `apps/api` at `/v1`, including the share extension.
+Existing paths such as standalone Search call `apps/worker` at `/api/v1`.
 
 ## Choose a development mode
 
@@ -25,31 +26,47 @@ bun install
 ZINE_DEV_HOST=localhost bun run dev:worktree
 ```
 
-Startup selects available service ports, provisions sanitized production D1 and
-article bodies if local state is absent, starts the services, builds and installs
-the Debug native app, and opens the selected device in Apple Simulator. Initial
-provisioning requires Cloudflare access and can take several minutes. Existing
-compatible state and local edits are reused on subsequent starts.
+Startup builds, installs, and launches the Debug app and opens Apple Simulator.
+Each backend uses its own local state:
+
+- **New API.** Startup starts `apps/api local:dev` with a cleaned copy of the
+  nightly backup. If the local token is absent and `CLOUDFLARE_API_TOKEN` is
+  available, it attempts `bun run --cwd apps/api local:pull`. If startup reports
+  the copy is missing, provision it according to the
+  [API environment guide](../apps/api/docs/environments.md#local-development).
+  Existing local changes are kept. `ZINE_NEXT_API_PORT` sets the preferred
+  loopback port.
+- **Legacy Worker.** Startup provisions sanitized production D1 and referenced
+  article bodies if local state is absent. First provisioning requires
+  Cloudflare access and can take several minutes. It keeps compatible existing
+  data and applies local migrations. See [refresh and cleanup](#refresh-and-cleanup)
+  for incompatible state. `ZINE_WORKER_PORT` overrides the Worker port.
 
 The default device is `iPhone 17 — Zine`. It must already exist in
 `xcrun simctl list devices available`. Use `ZINE_SIMULATOR_UDID` or
 `ZINE_SIMULATOR_NAME` for a dedicated alternate when another task owns it.
 `localhost` is the simplest Simulator setup and is required for the optional
 Debug bridge. Without the host override, startup prefers Tailscale when available
-and starts an API proxy for access from a physical device. This API proxy forwards
-HTTP requests to the local Worker.
+and starts a proxy for **legacy Worker** access from a physical device.
+`ZINE_API_PORT` overrides that proxy port. The new API remains on Simulator
+loopback. Use the [physical-device delivery skill](../.codex/skills/zine-mobile-preview-deploy/SKILL.md)
+for explicit iPhone delivery.
 
-Read the printed API URL and confirm startup reports matching installed API
-URLs for both the app and share extension before making any changes. The launch
-script supplies the local API URL and host-scoped HTTP allowance as build
-settings. The checked-in native Clerk configuration works for this native flow;
-no `Local.xcconfig` or development Clerk instance is required.
+Before making verification writes, confirm the launch script reports both
+installed app URLs and the installed share extension's `/v1` URL match the
+local targets printed by startup. The script sets the host-scoped HTTP allowance.
+The checked-in native Clerk configuration works for this flow without a
+`Local.xcconfig`. Rebuilt flows use the scoped local bearer in the loopback
+Debug build after app sign-in. The bearer represents the owner of the cleaned
+copy, which is independent of the app's Clerk subject. Keep it out of output.
 
-To intentionally reuse a suitable installed build, add `ZINE_SKIP_IOS_BUILD=1`.
-Startup rejects a build whose app or extension API differs from the selected URL.
-Against an already running local stack, `ZINE_LOCAL_API_URL=<printed-api-url>
-bun run ios:simulator` builds/installs/launches the app without starting services
-or provisioning data. It does not replace `dev:worktree` for initial setup.
+To reuse the installed build, set `ZINE_SKIP_IOS_BUILD=1`. Startup checks the
+same three installed URLs. To build against an already running stack, run
+`bun run ios:simulator` with `ZINE_LOCAL_API_URL` and `ZINE_NEXT_LOCAL_API_URL`
+set to the printed URLs and `ZINE_NEXT_API_LOCAL_TOKEN` supplied from the
+worktree's `apps/api/.local-data/dev/token` file through the command environment.
+That command builds, installs, and launches against the given URLs.
+It leaves startup and data provisioning to `dev:worktree`.
 
 ## Sign in directly in Apple Simulator
 
@@ -87,7 +104,7 @@ Capture screenshots only after login. Never inject login credentials into the
 whole development stack. Report MFA, provider rejection, or unavailable native
 field controls without substituting fixtures or authentication bypass.
 
-The export preserves the primary account's Clerk subject by default, matching
+The legacy Worker export preserves the primary account's Clerk subject by default, matching
 the allowlisted login. For an actual alternate account, set
 `ZINE_LOCAL_USER_ID=user_...` consistently for refresh and startup. Obtain that
 subject from the authenticated account. The Worker verifies JWTs and uses the
@@ -98,29 +115,37 @@ not establish live provider-sync readiness.
 ## Verify and debug the running app
 
 Use direct Simulator computer use for the relevant user journey and inspect the
-visible result after each material interaction. For reader changes, exercise
+visible result after each material interaction. Check the two preview switches
+listed in the [iOS guide](../apps/ios/AGENTS.md) and exercise the path that uses
+the intended backend. For adaptive navigation or reader changes, verify the
+affected compact and wide layouts and the relevant Duo posture when available. For reader changes, exercise
 populated Library → bookmark detail → article reader. Headless assertions,
 remote commands, builds, installation, launch, and static screenshots are
 separate evidence; they do not establish that gestures or rendering work.
 
-| Symptom                                                                                          | Check or next action                                                                                                                                                                                                                                                                                                                       |
-| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Input action succeeds but a login field remains empty                                            | Reinspect the native field and use its exposed `setValue` action with a fresh index. Keep credential-bearing output private.                                                                                                                                                                                                               |
-| Clerk reports an invalid credential or requests MFA                                              | Report the actual authentication response; do not treat it as a local Worker failure or bypass auth.                                                                                                                                                                                                                                       |
-| Signed-in Home/Library says it cannot connect                                                    | Confirm the local Worker is running and the installed API matches its printed URL. Signing in does not start the backend.                                                                                                                                                                                                                  |
-| Library is empty                                                                                 | Compare the authenticated Clerk subject with local D1 `users` and `user_items`; do not point at production or disable auth.                                                                                                                                                                                                                |
-| Startup reports incompatible or missing snapshot state                                           | Stop this worktree's stack and use the explicit refresh below. Existing state is preserved for recovery.                                                                                                                                                                                                                                   |
-| Snapshot import fails with `duplicate column name: last_opened_at` or another migration conflict | The imported schema and migration ledger disagree; this happens before login. Preserve staged state and logs, inspect actual schema and migration history, and reconcile only verified applied changes locally. Do not blindly mark pending migrations applied. Repeating sign-in or the same export will not resolve the schema conflict. |
-| Debug bridge identity is missing                                                                 | Check signed-in state, Debug Simulator build, explicit bridge activation, localhost API, and session expiry using the CLI quickstart.                                                                                                                                                                                                      |
+| Symptom                                                                                              | Check or next action                                                                                                                                                       |
+| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Input action succeeds but a login field remains empty                                                | Reinspect the native field and use `setValue` with a fresh index. Keep credential-bearing output private.                                                                  |
+| Clerk reports invalid credentials or requests MFA                                                    | Record the authentication response and resolve sign-in.                                                                                                                    |
+| Home or Library cannot connect                                                                       | Confirm the preview switch, the relevant backend process, and the installed URL. For `/v1`, also check that startup loaded the cleaned copy and supplied its local bearer. |
+| Library is empty                                                                                     | For the rebuilt Library, check the cleaned `/v1` copy and its token owner. For legacy Library, match actual Clerk subject to local D1 `users` and `user_items`.            |
+| Legacy snapshot state is incompatible or missing                                                     | Stop this worktree's stack and use the explicit legacy refresh below. It backs up existing state.                                                                          |
+| Legacy snapshot import reports `duplicate column name: last_opened_at` or another migration conflict | Preserve staged state and logs, inspect the actual schema and migration ledger, and reconcile only verified applied changes locally. The failure occurs before login.      |
+| Debug bridge identity is missing                                                                     | Check signed-in state, Debug Simulator build, explicit bridge activation, localhost Worker, and session expiry using the CLI quickstart.                                   |
 
-Prefer the [observability skill](../.codex/skills/zine-observability/SKILL.md) and
-repo diagnostics for Worker/API failures. Report authentication, local data,
+Use [API operations](../apps/api/docs/operations.md) for `/v1` incidents and the
+[observability skill](../.codex/skills/zine-observability/SKILL.md) for legacy
+Worker failures. Report authentication, local data,
 API target, automated checks, build, install, launch, computer-use interactions,
 and visible final state separately.
 
 ## Refresh and cleanup
 
-Stop this worktree's stack, then explicitly refresh:
+Stop this worktree's stack before replacing local data. For the cleaned `/v1`
+copy, `bun run --cwd apps/api local:pull` fetches the latest backup and
+`bun run --cwd apps/api local:reset` restores the pristine local copy. Use the
+[API environment guide](../apps/api/docs/environments.md) for details. For the
+legacy D1/R2 snapshot, explicitly refresh with:
 
 ```sh
 bun run data:prod:local -- --yes --include-article-bodies
@@ -133,7 +158,8 @@ it. It refuses to replace state while this worktree's Worker runs. Production
 exports/downloads are read-only. Raw exports and temporary article downloads are
 deleted after success or failure unless `--keep-raw` was explicitly requested;
 remove retained raw artifacts after short-lived debugging. Sanitized SQL remains
-under gitignored `.local-data/`.
+under gitignored `.local-data/`. Use `--skip-restore` to inspect the sanitized
+SQL without replacing local Wrangler state.
 
 The normal stack requires a compatible snapshot with article bodies. Imports
 without `--include-article-bodies`, old `dev-user-001` snapshots, wrong subjects,
@@ -142,13 +168,17 @@ state after checking the Worker is stopped; the next start provisions anew.
 Startup never unconditionally refreshes or copies another worktree's state.
 
 Keep the stack alive for an ongoing development session. Otherwise stop its
-orchestrator and confirm its Worker, web, archive, and API-proxy ports are released.
-SIGINT, SIGTERM, and SIGHUP stop only this invocation's tracked Bun/Turbo service
-subtree, native build, and API proxy, including non-TTY sessions. Do not use
+orchestrator and confirm its new API, Worker, web, archive, and API-proxy ports
+are released. SIGINT, SIGTERM, and SIGHUP stop only this invocation's tracked
+service subtrees, native build, and API proxy, including non-TTY sessions. Do not use
 blanket process-name kills. Apple Simulator and its signed-in app session can
 remain open; local network access requires restarting the stack.
 
 ## Web authentication is a separate setup
+
+For `apps/next-web`, follow the [API environment guide](../apps/api/docs/environments.md).
+Its local Vite server forwards `/v1` requests using the cleaned local copy token.
+The following Clerk setup is for the legacy `apps/web` app.
 
 The production native Clerk key works in the native app but rejects localhost
 browser origins. Web manual verification needs an approved local-origin Clerk

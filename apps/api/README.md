@@ -1,7 +1,8 @@
 # Zine API
 
-Independent backend rewrite in `apps/api`, running on fresh Cloudflare resources.
-Existing Zine applications and infrastructure continue to operate separately.
+Zine's primary backend in `apps/api` serves the `/v1` contract for new product
+work, including the supported native app. The legacy `apps/worker` service
+continues to serve remaining `/api/v1` callers on separate infrastructure.
 
 Fresh agent session: start with [AGENTS.md](AGENTS.md), read the
 [current handoff](docs/STATUS.md), then run `bun run doctor` from this package.

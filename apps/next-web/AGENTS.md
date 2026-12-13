@@ -1,9 +1,9 @@
 # Zine Next web experiment channel
 
-Erik explicitly requested this independent PWA as the experiment channel, recreating
-`apps/next-ios` build 4. This is an exception to the root mobile-only default and
-the legacy `apps/web` visual baseline. Do not alter the production iOS app or
-legacy web app as part of these experiments.
+Erik explicitly requested this independent PWA experiment channel, originally
+modeled on `apps/next-ios` build 4. It uses the primary `/v1` API. Keep experiment
+changes scoped to this channel and its shared experiment packages unless Erik
+separately requests changes to the supported iOS app or legacy web app.
 
 - Home (2026-11-27) is "Spotlight": one big Zine Next card beside three rows, block after block,
   with the inbox as a sideways rail after the first block and the API's "The ones that got away" saves

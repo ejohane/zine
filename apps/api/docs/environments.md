@@ -1,8 +1,10 @@
-# Local development and branch previews (Zine Next)
+# Primary API local development and branch previews
 
-How to run `apps/api` + `apps/next-web` with realistic data without touching production.
-Set up 2026-11-15 ([PR #477](https://github.com/ejohane/zine/pull/477)). For the legacy
-`apps/worker` + native app flow, see the root `AGENTS.md` instead; that is a separate system.
+Use isolated `apps/api` resources and cleaned backup data when developing on
+`/v1` from the API, supported iOS app, or `apps/next-web` experiment. The native
+[worktree guide](../../../docs/local-development.md) also covers the separate
+legacy Worker used by remaining `/api/v1` features. The cleaned-copy setup
+originated in [PR #477](https://github.com/ejohane/zine/pull/477).
 
 ## The one rule
 

@@ -1,5 +1,8 @@
 # Zine – Ground-Up Architecture & Domain Definition
 
+This document records the original product and domain model. For current
+`/v1` service design, see the [primary API blueprint](../apps/api/docs/blueprint.md).
+
 ## Purpose of This Document
 
 This document defines the **core domain model, architectural boundaries, and ingestion philosophy** for the Zine app.  
