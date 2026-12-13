@@ -64,7 +64,7 @@ struct NextPersonView: View {
                         .frame(maxWidth: width >= 588 ? 720 : .infinity)
                         .frame(maxWidth: .infinity)
                         .padding(.horizontal, margin)
-                        .background(alignment: .top) { backdrop(person, height: 620, width: nil) }
+                        .background(alignment: .top) { backdrop(person, height: 620, width: nil, insets: proxy.safeAreaInsets) }
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 14) {
@@ -199,13 +199,19 @@ struct NextPersonView: View {
 
     // MARK: Hero
 
-    private func backdrop(_ person: NextPersonDetail.Person, height: CGFloat, width: CGFloat?) -> some View {
+    /// In the single column the wash runs past the page's sides, through the safe area, to the
+    /// glass: the closed Duo keeps its clock and the back and more buttons in a strip on the
+    /// right, outside the safe area, and a fixed overhang stopped short of it and left a pale bar.
+    private func backdrop(
+        _ person: NextPersonDetail.Person, height: CGFloat, width: CGFloat?, insets: EdgeInsets = EdgeInsets()
+    ) -> some View {
         NextCreatorBackdrop(
             name: person.name, url: NextBookmarkView.https(person.imageUrl), fadesTrailing: width != nil, palette: palette)
             .frame(width: width, height: height)
             .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
             .mask(LinearGradient(colors: [.black, .black, .clear], startPoint: .top, endPoint: .bottom))
-            .padding(.horizontal, -60)
+            .padding(.leading, -(60 + insets.leading))
+            .padding(.trailing, -(60 + insets.trailing))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
