@@ -186,6 +186,12 @@
 - Use that skill for worker health regressions, request/trace correlation, sync failures, queue or DLQ triage, and release-scoped incident diagnosis.
 - Prefer the repo-owned diagnostics commands (`bun run diag:health`, `bun run diag:incident`, `bun run diag:cf:logs`, `bun run diag:release`, `bun run diag:queue:dlq`) over ad hoc dashboard browsing so evidence stays reproducible.
 
+## Shipping Zine
+
+- Use [zine-ship](.codex/skills/zine-ship/SKILL.md) to merge a ready PR, verify workflows for the merge commit, and check applicable production deployments.
+- For merged iOS changes, build and distribute the exact merged source to Erik Internal in TestFlight by default. Build, install, and launch locally on the physical iPhone only when Erik explicitly requests local delivery.
+- For changes outside iOS, finish with the merge, required workflow checks, and applicable deployment verification. Simulator verification remains part of local development where required.
+
 ## Internal TestFlight releases
 
 - Use `.agents/skills/zine-testflight/SKILL.md` and `scripts/testflight-release` for planning, publishing or resuming an internal TestFlight release. The command owns signing, manifests and exact-build recovery. Key creation/configuration and encryption classification require separate review; implementing tooling does not authorize a live upload.

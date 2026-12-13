@@ -1,11 +1,11 @@
 ---
 name: zine-ship
-description: Ship completed Zine repository changes end to end. Use when the user says "ship it", asks to create a PR and merge it, or wants finished Zine work published to main and then installed on their phone. Create a scoped ready PR, wait for required checks, merge only when clean and mergeable, verify the exact post-merge main workflows and applicable production health, then build, install, and launch the canonical native iOS app from the merged source on the user's physical iPhone when available.
+description: Use when the user says "ship it" or asks to merge completed Zine work. Ship through a ready PR, merge after required checks pass, and verify the exact post-merge workflows and applicable production health. For merged iOS changes, publish to Erik Internal in TestFlight by default or build and install locally on the physical iPhone when explicitly requested.
 ---
 
 # Ship Zine
 
-Carry finished work through GitHub and onto the physical iPhone. Treat build, install, launch, UI observation, merge, CI, deployment, and production readback as separate evidence states.
+Carry finished work through GitHub and complete the delivery that applies to the merged change.
 
 ## 1. Confirm scope and source
 
@@ -16,7 +16,7 @@ Carry finished work through GitHub and onto the physical iPhone. Treat build, in
 
 ## 2. Validate and publish a ready PR
 
-1. Run checks proportional to the change plus the repository-required pre-push gates. For native UI work, include focused native tests and `git diff --check`. Reserve the signed physical-device build, installation, and launch for the exact merged source unless a device-only compile check is necessary before publication.
+1. Run checks proportional to the change plus the repository-required pre-push gates. For native UI work, include focused native tests and `git diff --check`. Follow the local-development skill for applicable Simulator verification before merge. Local iPhone delivery is a separate post-merge step.
 2. Commit only the scoped changes with a Conventional Commit message.
 3. Push the branch and let the repository hooks complete. Fix failures before continuing.
 4. Create a non-draft PR targeting `main`. Use a Conventional Commits title and include `Summary` and `Validation` sections with actual outcomes.
@@ -36,57 +36,15 @@ Carry finished work through GitHub and onto the physical iPhone. Treat build, in
 2. Do not stop after the merge command or infer post-merge success from PR checks.
 3. If production-affecting Worker or web paths changed, also watch the corresponding deployment workflow and run the repository production health/readback commands after deployment. Do not claim a deployment for native-only changes when no deployment workflow is expected.
 
-## 5. Put the merged native build on the phone
+## 5. Deliver merged iOS changes
 
-Use `apps/ios/ZineNative.xcodeproj`, scheme `ZineNative`, and bundle `app.zine.native`.
+Use the exact merge SHA as the source and start delivery after required post-merge workflows pass. Changes outside iOS finish with GitHub verification and any applicable production deployment.
 
-1. Build only after the merge and required post-merge workflows pass.
-2. Ensure the build source is the exact merge SHA. A clean current worktree is acceptable only when its tree equals `origin/main^{tree}`; otherwise use a clean detached worktree at the merge SHA.
-3. Discover the paired physical iPhone with `xcrun devicectl list devices`. Prefer the available device named `Erik’s iPhone`; never silently use a simulator.
-4. If no physical iPhone is available, finish the GitHub delivery and report phone build/install/launch as skipped. Do not treat device absence as a reason to leave a ready PR unmerged.
-5. Build a signed Release app for the discovered device UDID using disposable DerivedData:
-
-   ```bash
-   xcodebuild \
-     -project apps/ios/ZineNative.xcodeproj \
-     -scheme ZineNative \
-     -configuration Release \
-     -destination 'platform=iOS,id=<device-udid>' \
-     -derivedDataPath '<temporary-derived-data>' \
-     CODE_SIGN_STYLE=Automatic \
-     DEVELOPMENT_TEAM=TRA7965NM5 \
-     -allowProvisioningUpdates \
-     build
-   ```
-
-6. Verify the bundle before installation:
-
-   ```bash
-   codesign --verify --deep --strict '<derived-data>/Build/Products/Release-iphoneos/Zine Native.app'
-   ```
-
-7. Install and launch with the discovered CoreDevice identifier:
-
-   ```bash
-   xcrun devicectl device install app --device <core-device-id> '<app-path>'
-   xcrun devicectl device process launch --device <core-device-id> --terminate-existing app.zine.native
-   ```
-
-8. Retry an installation or launch after refreshing device state when the connection is transient. If the phone is locked, report installation success and launch unverified, then retry after the user unlocks it.
+- **Default for iOS changes.** Follow [zine-testflight](../../../.agents/skills/zine-testflight/SKILL.md) to build and distribute the merged source to Erik Internal. Follow the release workflow’s review and approval requirements and verify that the exact build is ready and assigned to the internal group.
+- **When Erik explicitly requests a local build and install.** Follow [zine-mobile-preview-deploy](../zine-mobile-preview-deploy/SKILL.md) from a clean checkout at the merge SHA. If the phone is unavailable, report the local delivery blocker. Merge readiness is independent of device availability.
 
 ## 6. Report completion
 
-Report:
+Report the PR URL, exact merge SHA, remote main readback, PR checks, post-merge workflows, and applicable deployment and production readback.
 
-- PR URL and merged state
-- exact merge SHA and `origin/main` readback
-- PR check result
-- post-merge workflow result
-- applicable deployment and production readback result
-- signed build result
-- bundle verification result
-- physical install result
-- launch result
-- UI observation result, only if actually observed
-
-Do not call the task shipped while required PR or post-merge checks are pending. If the phone is unavailable, say the repository change shipped and clearly identify the device step as skipped.
+For TestFlight, report the source SHA, version/build, manifest path, processing state, and verified internal-group assignment. For local delivery, report the signed build, signature verification, installation, and launch separately. Report Simulator interaction and visible UI observations when performed.
