@@ -27,6 +27,11 @@
     // One-way sync from the previous app; see docs/legacy-sync.md. Any value but "apply" stops writes.
     "LEGACY_SYNC_OWNER": "user_31ejjz59G6mTX1SIyErOi0fwu4A",
     "LEGACY_SYNC_MODE": "apply",
+    // Push notifications for alerts (src/push.ts). Secrets APNS_KEY and APNS_KEY_ID hold the
+    // APNs auth key; CLOUDFLARE_ALERT_SECRET authenticates Cloudflare monitor webhooks.
+    "APNS_TEAM_ID": "TRA7965NM5",
+    "APNS_TOPIC": "app.zine.native",
+    "OPS_ALERT_OWNER": "user_31ejjz59G6mTX1SIyErOi0fwu4A",
   },
   "d1_databases": [
     {
@@ -44,6 +49,8 @@
   ],
   "r2_buckets": [{ "binding": "ARTIFACTS", "bucket_name": "zine-api-next-artifacts" }],
   "ai": { "binding": "AI" },
+  // Request, job and cron metrics (src/metrics.ts); queried and alerted on in Cloudflare.
+  "analytics_engine_datasets": [{ "binding": "METRICS", "dataset": "zine_api_metrics" }],
   "vectorize": [{ "binding": "VECTORS", "index_name": "zine-api-next-vectors" }],
   "queues": {
     "producers": [{ "binding": "JOBS", "queue": "zine-api-next-jobs" }],

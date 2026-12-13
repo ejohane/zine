@@ -1,9 +1,12 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import { matchedRoutes } from 'hono/route';
+import { recordRequest } from './metrics';
 import { z } from 'zod4';
 import { authenticate } from './auth';
 import { authorizeScopes } from './permissions';
 import { recentlyOpened, recordOpen } from './opens';
+import { activityRoutes, activitySource, openContextSchema } from './activity';
 import { accountRequestUsage, UsageLimitError } from './usage';
 import { ApiError, canonicalItemId, id, parseBody } from './lib';
 import {
@@ -40,7 +43,9 @@ import { portabilityRoutes } from './portability';
 import { connectionRoutes } from './connections';
 import { importRoutes } from './imports';
 import { accessRoutes } from './access';
-import { operationsRoutes } from './operations';
+import { operationsRoutes, receiveCloudflareAlert, sameSecret } from './operations';
+import { deviceRoutes } from './push';
+import { statsRoutes } from './stats';
 import { eventRoutes } from './events';
 import { circleRoutes, sharedZine, zineRoutes } from './zines';
 import { peopleRoutes } from './people';
@@ -64,12 +69,24 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 
 export const app = new Hono<AppEnv>();
 app.use('*', async (c, next) => {
+  const started = Date.now();
   c.set('requestId', id('req'));
   c.header('X-Request-Id', c.get('requestId'));
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Referrer-Policy', 'no-referrer');
   c.header('Cache-Control', 'no-store');
   await next();
+  // The route template, never the path: paths carry item ids and image handles.
+  const route = matchedRoutes(c)
+    .filter((r) => r.method !== 'ALL')
+    .at(-1);
+  recordRequest(c.env, {
+    route: route ? `${c.req.method} ${route.path}` : `${c.req.method} unmatched`,
+    status: c.res.status,
+    ms: Date.now() - started,
+    source: c.get('principal') ? activitySource(c.get('principal').contributor) : 'anonymous',
+    requestId: c.get('requestId'),
+  });
 });
 app.use('/v1/*', async (c, next) => {
   const origin = c.req.header('origin');
@@ -103,6 +120,13 @@ app.get('/health', async (c) => {
     deploymentId: c.env.DEPLOYMENT?.id ?? 'local',
     releaseSha: c.env.RELEASE_SHA ?? 'unreleased',
   });
+});
+// Cloudflare Notifications webhook for monitors: authenticated by the shared secret Cloudflare
+// sends as `cf-webhook-auth`, not a bearer token. See docs/observability.md.
+app.post('/hooks/cloudflare-alerts', async (c) => {
+  if (!(await sameSecret(c.req.header('cf-webhook-auth'), c.env.CLOUDFLARE_ALERT_SECRET)))
+    throw new ApiError(401, 'invalid_webhook_secret', 'Unknown webhook');
+  return c.json(await receiveCloudflareAlert(c.env, await c.req.json().catch(() => ({}))));
 });
 app.get('/', (c) => c.html(inspector(c.env, crypto.randomUUID())));
 app.get('/openapi.json', (c) => c.json(openApiDocument()));
@@ -295,7 +319,8 @@ app.put('/v1/home/edition', async (c) =>
       await publishHome(
         c.env,
         c.get('principal').userId,
-        await parseBody(c.req.raw, homePublishSchema)
+        await parseBody(c.req.raw, homePublishSchema),
+        activitySource(c.get('principal').contributor)
       )
     )
   )
@@ -350,9 +375,19 @@ app.get('/v1/items/opened', async (c) => {
     await clientImages(c, await recentlyOpened(c.env, c.get('principal').userId, limit))
   );
 });
-app.post('/v1/items/:itemId/opened', async (c) =>
-  c.json(await recordOpen(c.env, c.get('principal').userId, c.req.param('itemId')))
-);
+app.post('/v1/items/:itemId/opened', async (c) => {
+  const principal = c.get('principal');
+  // The body is optional: older apps send none.
+  const context = c.req.header('content-type')?.includes('application/json')
+    ? await parseBody(c.req.raw, openContextSchema)
+    : {};
+  return c.json(
+    await recordOpen(c.env, principal.userId, c.req.param('itemId'), undefined, {
+      source: activitySource(principal.contributor),
+      context,
+    })
+  );
+});
 app.get('/v1/items/:itemId', async (c) => {
   const include = c.req.query('include')?.split(',') ?? [];
   if (
@@ -381,7 +416,8 @@ app.patch('/v1/items/:itemId', async (c) =>
         c.env,
         c.get('principal').userId,
         c.req.param('itemId'),
-        await parseBody(c.req.raw, patchItemSchema)
+        await parseBody(c.req.raw, patchItemSchema),
+        activitySource(c.get('principal').contributor)
       )
     )
   )
@@ -415,6 +451,9 @@ for (const field of ['transcript', 'article', 'thread'] as const)
   app.get(`/v1/items/:itemId/${field}`, async (c) =>
     c.json(await material(c.env, c.get('principal').userId, c.req.param('itemId'), field))
   );
+app.route('/v1', activityRoutes);
+app.route('/v1', deviceRoutes);
+app.route('/v1', statsRoutes);
 app.route('/v1', personalRoutes);
 app.route('/v1', relationshipRoutes);
 app.route('/v1', reconciliationRoutes);

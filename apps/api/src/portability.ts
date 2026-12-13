@@ -19,6 +19,8 @@ const sections: Record<string, string> = {
     'SELECT d.*,d.item_id AS exportKey FROM progress d JOIN personal_items p ON p.id=d.item_id WHERE p.owner_id=?',
   annotations:
     'SELECT d.*,d.id AS exportKey FROM annotations d JOIN personal_items p ON p.id=d.item_id WHERE p.owner_id=?',
+  activity:
+    'SELECT id,type,item_id,surface,source,props_json,occurred_at,id AS exportKey FROM activity WHERE owner_id=?',
   homeEdition:
     'SELECT id,generated_at,sections_json,id AS exportKey FROM home_editions WHERE owner_id=?',
   collections: 'SELECT d.*,d.id AS exportKey FROM collections d WHERE d.owner_id=?',
@@ -183,6 +185,8 @@ export async function eraseAccountData(env: Env, owner: string) {
       'person_edits',
       'people_builds',
       'item_opens',
+      'activity',
+      'devices',
       'personal_items',
       'subscriptions',
     ].map((table) => stmt(env.DB, `DELETE FROM ${table} WHERE owner_id=?`, owner)),
@@ -191,6 +195,7 @@ export async function eraseAccountData(env: Env, owner: string) {
     stmt(env.DB, "UPDATE zine_invites SET claimed_by='erased' WHERE claimed_by=?", owner),
     stmt(env.DB, 'DELETE FROM service_events WHERE owner_id=?', owner),
     stmt(env.DB, "DELETE FROM service_state WHERE name='ops_cursor' AND value=?", owner),
+    stmt(env.DB, 'DELETE FROM service_state WHERE name=?', 'legacy_activity_cursor:' + owner),
     stmt(
       env.DB,
       'DELETE FROM source_routes WHERE source_id IN(SELECT id FROM sources WHERE owner_id=?)',

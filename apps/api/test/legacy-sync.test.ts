@@ -272,7 +272,6 @@ describe('incremental sync from the previous app', () => {
     await syncLegacy(env);
     expect(await getItem(env, owner, itemId)).toMatchObject({ progress: { position: 60 } });
   });
-
   it('copies the previous app’s latest opens and keeps a newer open made here', async () => {
     const openedThere = new Date(Date.UTC(2026, 0, 1, 23)).toISOString();
     const itemId = await source('opened-there', {
@@ -313,6 +312,77 @@ describe('incremental sync from the previous app', () => {
     expect(run.status).toBe(404);
   });
 
+  it("copies the previous app's consumption events into the usage history once", async () => {
+    await legacy
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS user_item_consumption_events(id TEXT PRIMARY KEY,user_id TEXT,
+          user_item_id TEXT,item_id TEXT,event_type TEXT,occurred_at INTEGER,position_seconds INTEGER,
+          duration_seconds INTEGER,delta_seconds INTEGER,source TEXT,metadata TEXT)`
+      )
+      .run();
+    const itemId = await source('history-item', { state: 'BOOKMARKED', bookmarked_at: at(40) });
+    const events = [
+      ['lev-1', 'SAVED', 41],
+      ['lev-2', 'OPENED', 42],
+      ['lev-3', 'PROGRESS_DELTA', 43],
+      ['lev-4', 'MORE_LIKE_THIS', 44],
+      ['lev-5', 'FINISHED', 45],
+    ] as const;
+    for (const [id, type, minute] of events)
+      await legacy
+        .prepare(
+          `INSERT INTO user_item_consumption_events(id,user_id,user_item_id,item_id,event_type,occurred_at,source)
+          VALUES(?,?,?,?,?,?,'TEST')`
+        )
+        .bind(id, owner, 'ui-history-item', 'content-history-item', type, Date.parse(at(minute)))
+        .run();
+    // An event for an item this API never imported is skipped.
+    await legacy
+      .prepare(
+        `INSERT INTO user_item_consumption_events(id,user_id,user_item_id,item_id,event_type,occurred_at,source)
+        VALUES('lev-6',?,'ui-unknown','content-unknown','OPENED',?,'TEST')`
+      )
+      .bind(owner, Date.parse(at(46)))
+      .run();
+    // The new app's own open, mirrored to the previous app a moment later as lev-7: kept once.
+    await runtime.db
+      .prepare(
+        `INSERT INTO activity(id,owner_id,type,item_id,source,props_json,occurred_at,recorded_at)
+        VALUES('act_app_open',?,'item_opened',?,'app','{}',?,?)`
+      )
+      .bind(owner, itemId, at(50), at(50))
+      .run();
+    await legacy
+      .prepare(
+        `INSERT INTO user_item_consumption_events(id,user_id,user_item_id,item_id,event_type,occurred_at,source)
+        VALUES('lev-7',?,'ui-history-item','content-history-item','OPENED',?,'TEST')`
+      )
+      .bind(owner, Date.parse(at(50)) + 2000)
+      .run();
+    await syncLegacy(env, { dryRun: false });
+    await syncLegacy(env, { dryRun: false });
+    expect(
+      await runtime.db
+        .prepare("SELECT COUNT(*) AS n FROM activity WHERE item_id=? AND type='item_opened'")
+        .bind(itemId)
+        .first<number>('n')
+    ).toBe(2);
+    const rows = (
+      await runtime.db
+        .prepare(
+          "SELECT type,source,props_json,occurred_at FROM activity WHERE item_id=? AND source='legacy' ORDER BY occurred_at"
+        )
+        .bind(itemId)
+        .all<{ type: string; source: string; props_json: string; occurred_at: string }>()
+    ).results;
+    expect(rows.map((row) => [row.type, JSON.parse(row.props_json)])).toEqual([
+      ['item_saved', {}],
+      ['item_opened', {}],
+      ['item_feedback', { signal: 'more' }],
+      ['item_finished', {}],
+    ]);
+    expect(rows[1].occurred_at).toBe(at(42));
+  });
   it('stops for good once the account data here is erased', async () => {
     await eraseAccountData(env, owner);
     await source('after-erasure', { state: 'BOOKMARKED', bookmarked_at: at(58) });
