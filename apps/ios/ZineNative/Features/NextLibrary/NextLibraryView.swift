@@ -370,9 +370,11 @@ private struct NextLibraryPageContent: View {
                 }
             } else {
                 LazyVGrid(columns: artColumns, alignment: .leading, spacing: 22) {
-                    ForEach(cards) { card in
+                    ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
+                        let origin = NextOpenContext(surface: "library", section: "Recent", position: index)
                         NextLibraryArtCard(
-                            row: card.row, when: card.when, width: grid.artWidth, client: client, cache: cache)
+                            row: card.row, when: card.when, width: grid.artWidth, client: client, cache: cache, origin: origin)
+                            .nextItemShown(card.row.id, origin: origin)
                     }
                 }
             }
@@ -566,13 +568,14 @@ private struct NextLibraryArtCard: View {
     let width: CGFloat
     let client: NextAPIClient
     let cache: NextItemCache?
+    var origin: NextOpenContext? = nil
 
     static func pictureHeight(_ width: CGFloat) -> CGFloat { (width * 10 / 16).rounded() }
 
     var body: some View {
         let height = Self.pictureHeight(width)
         NavigationLink {
-            NextBookmarkView(itemID: row.id, item: row.item, client: client, cache: cache)
+            NextBookmarkView(itemID: row.id, item: row.item, client: client, cache: cache, origin: origin)
                 .zineTabStackPage()
         } label: {
             VStack(alignment: .leading, spacing: 0) {

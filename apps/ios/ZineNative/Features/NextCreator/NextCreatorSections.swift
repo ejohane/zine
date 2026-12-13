@@ -39,6 +39,7 @@ struct NextCreatorItemList: View {
                     NextCreatorRowView(
                         row: row, isLast: index == group.rows.count - 1, store: store, client: client,
                         palette: palette, metrics: metrics)
+                        .nextItemShown(row.item.id, origin: NextOpenContext(surface: "creator", section: group.title, position: index))
                 }
             }
             if store.listsLoaded && store.hasMore {
@@ -82,6 +83,7 @@ struct NextCreatorRowView: View {
 
     @Environment(\.openURL) private var openURL
     @Environment(\.recordNextOpen) private var recordOpen
+    @Environment(\.nextOpenOrigin) private var origin
 
     private var videoSize: CGSize {
         let width: CGFloat = metrics.isPhone ? 128 : 132
@@ -110,7 +112,7 @@ struct NextCreatorRowView: View {
 
     private func open<Label: View>(@ViewBuilder _ label: () -> Label) -> some View {
         NavigationLink {
-            NextBookmarkView(itemID: row.item.id, item: row.item, client: client, cache: store.itemCache)
+            NextBookmarkView(itemID: row.item.id, item: row.item, client: client, cache: store.itemCache, origin: origin)
                 .zineTabStackPage()
         } label: {
             label().contentShape(.rect)
@@ -198,7 +200,7 @@ struct NextCreatorRowView: View {
             HStack(spacing: 12) {
                 Button {
                     if let url = URL(string: row.item.content.url) {
-                        recordOpen(row.item)
+                        recordOpen(row.item, origin.to(.platform))
                         openURL(url)
                     }
                 } label: {
@@ -276,6 +278,7 @@ struct NextCreatorRowActions: View {
 
     @Environment(\.openURL) private var openURL
     @Environment(\.recordNextOpen) private var recordOpen
+    @Environment(\.nextOpenOrigin) private var origin
 
     var body: some View {
         let item = row.item
@@ -283,7 +286,7 @@ struct NextCreatorRowActions: View {
         if let url {
             Button {
                 ActionRowHaptics.play()
-                recordOpen(item)
+                recordOpen(item, (origin.surface == nil ? NextOpenContext(surface: "creator") : origin).toLink(platform: item.content.platform))
                 openURL(url)
             } label: {
                 Label(
@@ -510,7 +513,9 @@ struct NextCreatorSearchSheet: View {
                 }
                 ForEach(results) { item in
                     NavigationLink {
-                        NextBookmarkView(itemID: item.id, item: item, client: client, cache: store.itemCache)
+                        NextBookmarkView(
+                            itemID: item.id, item: item, client: client, cache: store.itemCache,
+                            origin: NextOpenContext(surface: "creator", section: "Search"))
                             .zineTabStackPage()
                     } label: {
                         VStack(alignment: .leading, spacing: 3) {

@@ -121,6 +121,7 @@ struct NextHomeView: View {
             }
         }
         .background(Ember.canvas)
+        .nextScreen("home")
         .onAppear {
             pager.onChange = { [haptic, stores] filter in
                 haptic.play()
@@ -855,6 +856,9 @@ private struct NextHomePage: View, Equatable {
         // A fresh copy that differs from the one shown (the cached page refreshed, a finished card
         // gone) moves into place briefly instead of jumping. Ids are stable, so nothing is re-made.
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: store.layoutRevision)
+        .environment(\.nextHomeShownScope, NextHomeShownScope(
+            surface: "home", editionId: store.filter == .all ? store.home?.editionId : nil,
+            fallbackSection: store.filter == .all ? "Saves" : store.filter.title))
         .nextHomePicturePrefetch(store.filter, elements: elements, layout: layout)
         .onAppear {
             // `-next-perf-log`: this page's first cards are drawn.

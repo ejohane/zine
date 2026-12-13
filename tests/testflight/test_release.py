@@ -214,6 +214,10 @@ class ReleaseTests(unittest.TestCase):
                 changed['Entitlements']['com.apple.developer.associated-domains'] = domains
                 with self.assertRaises(r.ReleaseError):
                     r.profile_check(changed, r.BUNDLE, r.PROFILES['ZineNative'])
+            changed = copy.deepcopy(profile)
+            changed['Entitlements']['aps-environment'] = 'development'
+            with self.assertRaisesRegex(r.ReleaseError, 'push environment'):
+                r.profile_check(changed, r.BUNDLE, r.PROFILES['ZineNative'])
             for key, value in [('UUID', 'other'), ('TeamIdentifier', ['OTHER']),
                                ('ExpirationDate', r.dt.datetime(2000, 1, 1)),
                                ('DeveloperCertificates', [b'other cert']), ('ProvisionedDevices', ['device'])]:
@@ -378,11 +382,18 @@ class ReleaseTests(unittest.TestCase):
         targets = []
         for name, bundle in r.BUNDLES.items():
             (config / (name + '.entitlements')).write_bytes(plistlib.dumps(r.source_entitlements(bundle)))
-            targets.append(dict(name=name, settings=dict(PRODUCT_BUNDLE_IDENTIFIER=bundle,
+            settings = dict(PRODUCT_BUNDLE_IDENTIFIER=bundle,
                 DEVELOPMENT_TEAM=r.TEAM, CODE_SIGN_ENTITLEMENTS='Configuration/' + name + '.entitlements',
-                MARKETING_VERSION='0.1')))
+                MARKETING_VERSION='0.1')
+            if name == 'ZineNative':
+                settings[r.APS_SETTING] = 'production'
+            targets.append(dict(name=name, settings=settings))
         with patch.object(r, 'bridge', return_value=targets):
             self.assertEqual(r.project_info(self.directory), '0.1')
+            targets[0]['settings'][r.APS_SETTING] = 'development'
+            with self.assertRaisesRegex(r.ReleaseError, 'push environment'):
+                r.project_info(self.directory)
+            targets[0]['settings'][r.APS_SETTING] = 'production'
             for name, bundle in r.BUNDLES.items():
                 path = config / (name + '.entitlements')
                 ent = r.source_entitlements(bundle)
@@ -448,6 +459,8 @@ class ReleaseTests(unittest.TestCase):
                             'com.apple.developer.team-identifier': r.TEAM, 'get-task-allow': False})
                 if 'keychain-access-groups' in ent:
                     ent['keychain-access-groups'] = [r.TEAM + '.' + r.BUNDLE]
+                if 'aps-environment' in ent:
+                    ent['aps-environment'] = r.APS_RELEASE
                 if name == 'ZineWidgetExtension' and bad_widget:
                     ent['com.apple.security.application-groups'] = ['group.other']
                 return plistlib.dumps(ent)

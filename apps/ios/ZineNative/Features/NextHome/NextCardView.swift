@@ -63,10 +63,14 @@ struct NextCardView: View {
         return NextCardSourceID(placement: placement, itemID: item.id, page: page)
     }
 
+    @Environment(\.nextOpenOrigin) private var origin
+
     var body: some View {
         Button {
             ActionRowHaptics.play()
-            open(item, sourceID)
+            var source = sourceID
+            source.origin = origin.isEmpty ? nil : origin
+            open(item, source)
         } label: {
             content
                 .frame(width: width, height: height, alignment: .topLeading)

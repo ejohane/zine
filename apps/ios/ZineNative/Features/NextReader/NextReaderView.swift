@@ -25,6 +25,7 @@ struct NextReaderView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.nextActivity) private var activity
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(Self.textSizeKey) private var textSize = Self.defaultTextSize
 
@@ -66,6 +67,13 @@ struct NextReaderView: View {
         GeometryReader { proxy in
             let strip = Self.sideStrip(trailingInset: proxy.safeAreaInsets.trailing, height: proxy.size.height)
             screen(strip: strip ? proxy.safeAreaInsets : nil)
+        }
+        .nextScreen("reader")
+        .onAppear {
+            let activity = activity, itemID = item.id
+            reader.onMilestone = { percent, seconds in
+                activity.progressed(itemID: itemID, surface: "reader", percent: percent, seconds: seconds)
+            }
         }
     }
 

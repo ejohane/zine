@@ -32,12 +32,18 @@ struct NextBookmarkRoute: Hashable {
     var item: NextItem?
     var isPreview = false
     var sourceID: NextCardSourceID?
+    /// Where the page was opened from, for the opens on it (`nextOpenOrigin`).
+    var origin: NextOpenContext?
 
-    init(id: String, item: NextItem? = nil, isPreview: Bool = false, sourceID: NextCardSourceID? = nil) {
+    init(
+        id: String, item: NextItem? = nil, isPreview: Bool = false, sourceID: NextCardSourceID? = nil,
+        origin: NextOpenContext? = nil
+    ) {
         self.id = id
         self.item = item
         self.isPreview = isPreview
         self.sourceID = sourceID
+        self.origin = origin ?? sourceID?.origin
     }
 
     /// Opening a Home card: the page draws what the card knows at once, and the page colour is

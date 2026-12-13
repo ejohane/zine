@@ -28,6 +28,11 @@ PROFILES = {'ZineNative': '87993fb3-51ec-4f97-8ebb-809355265827',
 BUNDLES = {'ZineNative': BUNDLE, 'ZineShareExtension': BUNDLE + '.share',
            'ZineWidgetExtension': BUNDLE + '.widgets'}
 APP_GROUP = 'group.app.zine.native'
+# Push notifications: the entitlement names a build setting, `development` for Debug and
+# `production` for Release, so archives (and their App Store profile) carry `production`.
+APS_SETTING = 'ZINE_APS_ENVIRONMENT'
+APS_SOURCE = '$(' + APS_SETTING + ')'
+APS_RELEASE = 'production'
 TARGET = dict(app=APP, bundle=BUNDLE, team=TEAM, group=GROUP)
 STATE = Path.home() / 'Library/Application Support/Zine/TestFlight'
 PROJECT = 'apps/ios/ZineNative.xcodeproj'
@@ -190,6 +195,8 @@ def project_info(root):
                 and settings.get('DEVELOPMENT_TEAM') == TEAM, 'Project app/team mismatch')
         expected_entitlements = 'Configuration/' + target['name'] + '.entitlements'
         require(settings.get('CODE_SIGN_ENTITLEMENTS') == expected_entitlements, 'Entitlement source changed')
+        if target['name'] == 'ZineNative':
+            require(settings.get(APS_SETTING) == APS_RELEASE, 'Release push environment must be production')
         versions.add(settings.get('MARKETING_VERSION'))
     require(len(versions) == 1 and None not in versions, 'App/extension version mismatch')
     require(not (root / 'apps/ios/Configuration/Local.xcconfig').exists(), 'Local configuration present')
@@ -204,6 +211,7 @@ def project_info(root):
 def source_entitlements(bundle):
     if bundle == BUNDLE:
         return {
+            'aps-environment': APS_SOURCE,
             'com.apple.developer.associated-domains': ['webcredentials:clerk.myzine.app', 'applinks:myzine.app', 'applinks:www.myzine.app'],
             'com.apple.developer.applesignin': ['Default'],
             'keychain-access-groups': ['$(AppIdentifierPrefix)app.zine.native'],
@@ -256,6 +264,7 @@ def profile_check(profile, bundle, uuid):
         require(ent.get('com.apple.developer.applesignin') == ['Default']
                 and ent.get('com.apple.developer.associated-domains') in ('*', ['*']),
                 'Profile auth capabilities mismatch')
+        require(ent.get('aps-environment') == APS_RELEASE, 'Profile push environment mismatch')
 
 
 def validate_credentials():
@@ -380,6 +389,8 @@ def verify_app(app, manifest):
             value = expected.get(key)
             if key == 'keychain-access-groups' and value:
                 value = [TEAM + '.' + BUNDLE]
+            if key == 'aps-environment' and value:
+                value = APS_RELEASE
             require(ent.get(key) == value, 'Signed capability mismatch: ' + key)
         with tempfile.TemporaryDirectory() as directory:
             prefix = Path(directory) / 'cert'

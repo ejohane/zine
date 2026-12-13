@@ -166,7 +166,9 @@ struct NextCreatorHero: View {
         case .latest:
             if let latest = store.latest {
                 NavigationLink {
-                    NextBookmarkView(itemID: latest.id, item: latest, client: client, cache: store.itemCache)
+                    NextBookmarkView(
+                        itemID: latest.id, item: latest, client: client, cache: store.itemCache,
+                        origin: NextOpenContext(surface: "creator", section: "Latest"))
                         .zineTabStackPage()
                 } label: {
                     label

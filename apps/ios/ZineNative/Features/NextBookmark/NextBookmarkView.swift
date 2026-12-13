@@ -10,6 +10,8 @@ import SwiftUI
 struct NextBookmarkView: View {
     @State private var store: NextBookmarkStore
     private let client: NextAPIClient
+    /// Where the page was opened from; opens on it carry it.
+    private let origin: NextOpenContext?
 
     @AppStorage(NextBookmarkPreference.key) private var pageEnabled = false
     @AppStorage(NextBookmarkPreference.pageColourKey) private var colourEnabled = NextBookmarkPreference.pageColourDefault
@@ -17,6 +19,7 @@ struct NextBookmarkView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
     @Environment(\.recordNextOpen) private var recordOpen
+    @Environment(\.nextOpenOrigin) private var inheritedOrigin
 
     @State private var tint: NextPageTint.Color?
     @State private var thread: (id: String, posts: [NextPost])?
@@ -40,8 +43,12 @@ struct NextBookmarkView: View {
     /// `NextItem(preview:)`). `cache` keeps items and lists between visits, so a page opened again
     /// shows at once; the page colour, when known for the creator's picture, shows at the first
     /// frame without fading in.
-    init(itemID: String, item: NextItem? = nil, isPreview: Bool = false, client: NextAPIClient, cache: NextItemCache? = nil) {
+    init(
+        itemID: String, item: NextItem? = nil, isPreview: Bool = false, client: NextAPIClient, cache: NextItemCache? = nil,
+        origin: NextOpenContext? = nil
+    ) {
         self.client = client
+        self.origin = origin
         let store = NextBookmarkStore(itemID: itemID, item: item, isPreview: isPreview, client: client, cache: cache)
         _store = State(initialValue: store)
         _tint = State(initialValue: Self.tintSource(of: store.item).flatMap(NextBookmarkTintReader.cached))
@@ -127,6 +134,8 @@ struct NextBookmarkView: View {
         .tint(palette.ink)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("next-bookmark-page")
+        .nextScreen("bookmark")
+        .environment(\.nextOpenOrigin, origin ?? inheritedOrigin)
         .task {
             await store.load()
             store.prefetchSiblings()
@@ -267,7 +276,7 @@ struct NextBookmarkView: View {
                 Menu {
                     Button {
                         ActionRowHaptics.play()
-                        recordOpen(item)
+                        recordOpen(item, (origin ?? inheritedOrigin).toLink(platform: item.content.platform))
                         openURL(url)
                     } label: {
                         Label("Open original", systemImage: "safari")

@@ -37,6 +37,7 @@ enum AppAppearance: String, CaseIterable, Identifiable {
 
 @main
 struct ZineNativeApp: App {
+    @UIApplicationDelegateAdaptor(ZineAppDelegate.self) private var appDelegate
     private let configuration = AppConfiguration.current
     @AppStorage(AppAppearance.storageKey) private var storedAppearance = AppAppearance.system.rawValue
 

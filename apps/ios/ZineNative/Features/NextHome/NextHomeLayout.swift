@@ -259,4 +259,17 @@ struct NextCardSourceID: Hashable, Sendable {
     var placement: NextCardPlacement
     var itemID: String
     var page: NextContentFilter = .all
+    /// Where the card sits (section, place, edition), carried to the bookmark page for the open it
+    /// leads to. Not part of the card's identity as a zoom source.
+    var origin: NextOpenContext? = nil
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.placement == rhs.placement && lhs.itemID == rhs.itemID && lhs.page == rhs.page
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(placement)
+        hasher.combine(itemID)
+        hasher.combine(page)
+    }
 }

@@ -46,6 +46,9 @@ struct AppRootView: View {
     @State private var pendingWidgetURL: URL?
     @State private var pendingZineLink: NextZineLinkRequest?
     @State private var showsWidgetAppearance = false
+    /// `zine://status`, from a tapped alert notification or a link: the Status screen.
+    @State private var pendingStatusLink = false
+    @State private var deepLinks = ZineDeepLinks.shared
 
     var body: some View {
         Group {
@@ -57,7 +60,8 @@ struct AppRootView: View {
                     userCreatedAt: user.createdAt,
                     userEmail: user.primaryEmailAddress?.emailAddress,
                     pendingWidgetURL: $pendingWidgetURL,
-                    pendingZineLink: $pendingZineLink
+                    pendingZineLink: $pendingZineLink,
+                    pendingStatusLink: $pendingStatusLink
                 )
                 .id("\(user.id)-\(user.primaryEmailAddress?.emailAddress ?? "")-\(configuration.apiBaseURL.absoluteString)")
             } else {
@@ -88,25 +92,35 @@ struct AppRootView: View {
                 pendingBookmarkLink = BookmarkLinkRequest(bookmarkID: bookmarkID)
             }
         }
-        .onOpenURL { url in
-            if let code = NextZineLink.code(from: url) {
-                showsWidgetAppearance = false
-                pendingZineLink = NextZineLinkRequest(code: code)
-            } else if let bookmarkID = BookmarkLink.bookmarkID(from: url) {
-                showsWidgetAppearance = false
-                pendingWidgetURL = nil
-                pendingBookmarkLink = BookmarkLinkRequest(bookmarkID: bookmarkID)
-            } else if url.absoluteString == "zine://widget/appearance" {
-                pendingBookmarkLink = nil
-                pendingWidgetURL = nil
-                showsWidgetAppearance = true
-            } else if JumpBackInWidgetLink(url: url) != nil || url.absoluteString == "zine://widget/home" {
-                showsWidgetAppearance = false
-                pendingBookmarkLink = nil
-                pendingWidgetURL = url
-            } else {
-                Task { try? await Clerk.shared.handle(url) }
-            }
+        .onChange(of: deepLinks.pending, initial: true) { _, url in
+            guard let url else { return }
+            deepLinks.pending = nil
+            open(url)
+        }
+        .onOpenURL { url in open(url) }
+    }
+
+    private func open(_ url: URL) {
+        if NextPush.isStatusLink(url) {
+            showsWidgetAppearance = false
+            pendingStatusLink = true
+        } else if let code = NextZineLink.code(from: url) {
+            showsWidgetAppearance = false
+            pendingZineLink = NextZineLinkRequest(code: code)
+        } else if let bookmarkID = BookmarkLink.bookmarkID(from: url) {
+            showsWidgetAppearance = false
+            pendingWidgetURL = nil
+            pendingBookmarkLink = BookmarkLinkRequest(bookmarkID: bookmarkID)
+        } else if url.absoluteString == "zine://widget/appearance" {
+            pendingBookmarkLink = nil
+            pendingWidgetURL = nil
+            showsWidgetAppearance = true
+        } else if JumpBackInWidgetLink(url: url) != nil || url.absoluteString == "zine://widget/home" {
+            showsWidgetAppearance = false
+            pendingBookmarkLink = nil
+            pendingWidgetURL = url
+        } else {
+            Task { try? await Clerk.shared.handle(url) }
         }
     }
 }
@@ -141,6 +155,13 @@ struct AuthenticatedAppView: View {
     @State private var widgetOpenError: String?
     /// A zine link opened from Messages or Safari, shown over everything.
     @Binding private var pendingZineLink: NextZineLinkRequest?
+    /// `zine://status` (a tapped alert notification): the Status screen, over everything.
+    @Binding private var pendingStatusLink: Bool
+    /// Usage events for this user (`POST /v1/activity`); nil in screenshot fixtures.
+    private let activityRecorder: NextActivityRecorder?
+    /// When the app last went to the background, for a new `session_started` after 30 minutes.
+    @State private var leftAt: Date?
+    @State private var sessionStarted = false
 
     private let configuration: AppConfiguration
     private let userID: String
@@ -192,9 +213,10 @@ struct AuthenticatedAppView: View {
     /// The Search tab's own stack with new Home on; the older Home's Search shares the shell's.
     @State private var searchPath = NavigationPath()
 
-    init(configuration: AppConfiguration, pendingBookmarkLink: Binding<BookmarkLinkRequest?> = .constant(nil), userID: String, userCreatedAt: Date, userEmail: String?, initialSession: AuthenticatedAppSession? = nil, pendingWidgetURL: Binding<URL?> = .constant(nil), pendingZineLink: Binding<NextZineLinkRequest?> = .constant(nil)) {
+    init(configuration: AppConfiguration, pendingBookmarkLink: Binding<BookmarkLinkRequest?> = .constant(nil), userID: String, userCreatedAt: Date, userEmail: String?, initialSession: AuthenticatedAppSession? = nil, pendingWidgetURL: Binding<URL?> = .constant(nil), pendingZineLink: Binding<NextZineLinkRequest?> = .constant(nil), pendingStatusLink: Binding<Bool> = .constant(false)) {
         self.configuration = configuration
         _pendingZineLink = pendingZineLink
+        _pendingStatusLink = pendingStatusLink
         self._pendingBookmarkLink = pendingBookmarkLink
         self.userID = userID
         _pendingWidgetURL = pendingWidgetURL
@@ -225,6 +247,10 @@ struct AuthenticatedAppView: View {
             },
             tokenRejected: { tokens.invalidate() }
         )
+        let activityClient = nextClient
+        activityRecorder = ZineAppDelegate.isFixture ? nil : NextActivityRecorder(
+            fileURL: NextActivityRecorder.fileURL(userID: userID),
+            send: { try await activityClient.sendActivity($0) })
         // Start reading new Home's cached answers now, off the main thread, so they are ready by
         // Home's first frame.
         if UserDefaults.standard.bool(forKey: NextHomePreference.key) {
@@ -286,7 +312,46 @@ struct AuthenticatedAppView: View {
         .environment(\.nativeCommandSession, commandSession)
         .environment(\.nextAPIClient, nextClient)
         .environment(\.nextItemCache, nextItemCache)
-        .environment(\.recordNextOpen, NextOpenRecorder { recordNextOpen($0) })
+        .environment(\.recordNextOpen, NextOpenRecorder { recordNextOpen($0, context: $1) })
+        .environment(\.nextActivity, NextActivityLog(recorder: activityRecorder))
+        .sheet(isPresented: $pendingStatusLink) {
+            NavigationStack {
+                NextStatusView(client: nextClient)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { ActionRowHaptics.play(); pendingStatusLink = false }
+                        }
+                    }
+            }
+            .environment(\.nextActivity, NextActivityLog(recorder: activityRecorder))
+        }
+        .task {
+            // A cold launch: a session, what was kept from last time, and this device's alerts.
+            if !sessionStarted {
+                sessionStarted = true
+                recordSessionStart()
+            }
+            await ZinePush.shared.activate(client: nextClient, userID: userID)
+            await activityRecorder?.flush()
+            // Then every 30 seconds while the app runs.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                guard !Task.isCancelled else { return }
+                await activityRecorder?.flush()
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .background:
+                leftAt = Date()
+                flushActivityInBackground()
+            case .active:
+                if NextActivity.startsSession(leftAt: leftAt, now: Date()) { recordSessionStart() }
+                leftAt = nil
+            default:
+                break
+            }
+        }
         .environment(\.articleReaderImmersion, ArticleReaderImmersionAction { id, immersive in
             if immersive { immersiveReaders.insert(id) } else { immersiveReaders.remove(id) }
         })
@@ -436,7 +501,7 @@ struct AuthenticatedAppView: View {
                 navigationPath = NavigationPath()
                 nextHomePath = NavigationPath()
                 selectedTab = .home
-                let route = NextBookmarkRoute(id: link.bookmarkID)
+                let route = NextBookmarkRoute(id: link.bookmarkID, origin: NextOpenContext(surface: "widget"))
                 if usesNextHome { nextHomePath.append(route) } else { navigationPath.append(route) }
                 return
             }
@@ -622,6 +687,7 @@ struct AuthenticatedAppView: View {
                         transitionNamespace: navigationTransition,
                         titleCollapseState: searchTitleCollapseState
                     )
+                    .nextScreen("search")
                 }
                 .tint(ZineTheme.brandAccent)
                 }
@@ -759,7 +825,9 @@ struct AuthenticatedAppView: View {
                 onContentChanged: markBookmarkContentChanged
             ) { item in
                 NavigationStack {
-                    NextBookmarkView(itemID: item.id, item: item, isPreview: true, client: nextClient, cache: nextItemCache)
+                    NextBookmarkView(
+                        itemID: item.id, item: item, isPreview: true, client: nextClient, cache: nextItemCache,
+                        origin: NextOpenContext(surface: "inbox", section: "Inbox"))
                         .transform { shellDestinations($0) }
                 }
             }
@@ -774,6 +842,7 @@ struct AuthenticatedAppView: View {
     private var nextLibrary: some View {
         NavigationStack(path: $nextLibraryPath) {
             NextLibraryView(client: nextClient, cache: nextItemCache)
+                .nextScreen("library")
                 .toolbarVisibility(.hidden, for: .navigationBar)
                 .transform { shellDestinations($0) }
         }
@@ -784,6 +853,7 @@ struct AuthenticatedAppView: View {
     private var nextPeople: some View {
         NavigationStack(path: $nextPeoplePath) {
             NextPeopleView(client: nextClient, cache: nextItemCache)
+                .nextScreen("people")
                 .toolbarVisibility(.hidden, for: .navigationBar)
                 .transform { shellDestinations($0) }
         }
@@ -797,6 +867,10 @@ struct AuthenticatedAppView: View {
             .navigationDestination(for: SettingsEntryRoute.self) { _ in
                 AppSettingsView(
                     client: client,
+                    beforeSignOut: {
+                        await ZinePush.shared.signOut()
+                        await activityRecorder?.flush()
+                    },
                     onSignedOut: {
                         await client.removeOfflineArticleData()
                         await libraryCache.removeAll()
@@ -902,7 +976,8 @@ struct AuthenticatedAppView: View {
 
     private func nextBookmarkDestination(for route: NextBookmarkRoute) -> some View {
         NextBookmarkView(
-            itemID: route.id, item: route.item, isPreview: route.isPreview, client: nextClient, cache: nextItemCache)
+            itemID: route.id, item: route.item, isPreview: route.isPreview, client: nextClient, cache: nextItemCache,
+            origin: route.origin)
             .modifier(NextBookmarkZoom(sourceID: route.sourceID, namespace: navigationTransition))
             // Full screen over the tab bar on a phone; beside it on an opened Duo (see `nextHome`).
             .zinePushedDestinationChrome()
@@ -1157,6 +1232,10 @@ struct AuthenticatedAppView: View {
             LibraryImportsView(client: nextClient)
         case .appearance:
             AppearanceSettingsView()
+        case .stats:
+            NextStatsView(client: nextClient)
+        case .status:
+            NextStatusView(client: nextClient)
         }
     }
 
@@ -1185,7 +1264,29 @@ struct AuthenticatedAppView: View {
     /// also sent to the previous app's API by link, for its Jump Back In when new Home is off. The
     /// open usually sends Zine to the background (YouTube, Spotify, X, Podcasts), so the requests
     /// run under a background task.
-    private func recordNextOpen(_ item: NextItem) {
+    /// `session_started`, with the screen it starts on.
+    private func recordSessionStart() {
+        let surface: String = switch selectedTab {
+        case .home: "home"
+        case .library: "library"
+        case .people: "people"
+        case .inbox: "inbox"
+        case .search: "search"
+        }
+        NextActivityLog(recorder: activityRecorder).record(NextActivityEvent(.sessionStarted, surface: surface))
+    }
+
+    /// Leaving the app: what is waiting goes now, under a background task, as an open does.
+    private func flushActivityInBackground() {
+        guard let activityRecorder else { return }
+        let background = BackgroundTaskAssertion(name: "Send activity")
+        Task {
+            defer { background.end() }
+            await activityRecorder.flush()
+        }
+    }
+
+    private func recordNextOpen(_ item: NextItem, context: NextOpenContext) {
         let urls = NextOpenRecorder.urls(for: item)
         let openedAt = Date()
         let interactionID = UUID().uuidString
@@ -1194,7 +1295,7 @@ struct AuthenticatedAppView: View {
             defer { background.end() }
             for attempt in 0..<2 {
                 do {
-                    try await nextClient.recordOpen(itemID: item.id)
+                    try await nextClient.recordOpen(itemID: item.id, context: context)
                     await publishNextWidget()
                     break
                 } catch is CancellationError {

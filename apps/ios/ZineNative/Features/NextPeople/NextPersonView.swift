@@ -278,7 +278,9 @@ struct NextPersonView: View {
             .accessibilityLabel("Edit person")
             if let latest = items.first ?? namedIn.first {
                 NavigationLink {
-                    NextBookmarkView(itemID: latest.id, item: latest, client: client, cache: cache)
+                    NextBookmarkView(
+                        itemID: latest.id, item: latest, client: client, cache: cache,
+                        origin: NextOpenContext(surface: "people", section: "Latest"))
                         .zineTabStackPage()
                 } label: {
                     Label("Latest", systemImage: "play.fill")
@@ -351,7 +353,8 @@ struct NextPersonView: View {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         NextLibraryItemRow(
                             row: NextLibraryRow(item: item), metrics: metrics, client: client, cache: cache,
-                            showsRule: index < items.count - 1)
+                            showsRule: index < items.count - 1,
+                            origin: NextOpenContext(surface: "people", section: "Latest", position: index))
                     }
                 }
                 .padding(.bottom, 28)
@@ -363,7 +366,8 @@ struct NextPersonView: View {
                     ForEach(Array(namedIn.enumerated()), id: \.element.id) { index, item in
                         NextLibraryItemRow(
                             row: NextLibraryRow(item: item), metrics: metrics, client: client, cache: cache,
-                            showsRule: index < namedIn.count - 1)
+                            showsRule: index < namedIn.count - 1,
+                            origin: NextOpenContext(surface: "people", section: "Named in", position: index))
                     }
                 }
                 .padding(.bottom, 28)

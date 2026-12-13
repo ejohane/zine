@@ -107,7 +107,7 @@ struct NextBookmarkSiblingRow: View {
         let picture = row.kind == .post ? nil : thumbnailSize
         HStack(alignment: .center, spacing: 14) {
             NavigationLink {
-                NextBookmarkView(itemID: sibling.id, item: sibling, client: client, cache: store.itemCache)
+                NextBookmarkView(itemID: sibling.id, item: sibling, client: client, cache: store.itemCache, origin: NextOpenContext(surface: "bookmark"))
                     .zineTabStackPage()
             } label: {
                 HStack(alignment: .center, spacing: 14) {
@@ -165,7 +165,7 @@ struct NextBookmarkEpisodeRow: View {
         let sibling = row.item
         VStack(alignment: .leading, spacing: 10) {
             NavigationLink {
-                NextBookmarkView(itemID: sibling.id, item: sibling, client: client, cache: store.itemCache)
+                NextBookmarkView(itemID: sibling.id, item: sibling, client: client, cache: store.itemCache, origin: NextOpenContext(surface: "bookmark"))
                     .zineTabStackPage()
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
@@ -196,7 +196,7 @@ struct NextBookmarkEpisodeRow: View {
             HStack(spacing: 12) {
                 Button {
                     if let url = URL(string: sibling.content.url) {
-                        recordOpen(sibling)
+                        recordOpen(sibling, NextOpenContext(surface: "bookmark").toLink(platform: sibling.content.platform))
                         openURL(url)
                     }
                 } label: {
@@ -241,7 +241,7 @@ struct NextBookmarkRowMenu: View {
             if let url {
                 Button {
                     ActionRowHaptics.play()
-                    recordOpen(sibling)
+                    recordOpen(sibling, NextOpenContext(surface: "bookmark").toLink(platform: sibling.content.platform))
                     openURL(url)
                 } label: {
                     Label(
@@ -294,6 +294,7 @@ struct NextBookmarkChapters: View {
 
     @Environment(\.openURL) private var openURL
     @Environment(\.recordNextOpen) private var recordOpen
+    @Environment(\.nextOpenOrigin) private var origin
 
     private static let stampWidth: CGFloat = 60
 
@@ -328,7 +329,7 @@ struct NextBookmarkChapters: View {
                     .overlay(alignment: .bottom) { NextBookmarkRule(palette: palette) }
                     if let href, let url = URL(string: href) {
                         Button {
-                            recordOpen(item)
+                            recordOpen(item, origin.to(.platform))
                             openURL(url)
                         } label: { row.contentShape(.rect) }
                             .buttonStyle(.nextBookmark)
@@ -351,6 +352,7 @@ struct NextBookmarkOpening: View {
 
     @Environment(\.openURL) private var openURL
     @Environment(\.recordNextOpen) private var recordOpen
+    @Environment(\.nextOpenOrigin) private var origin
 
     var body: some View {
         if let opening = page.opening {
@@ -367,7 +369,7 @@ struct NextBookmarkOpening: View {
                     }
                 NextBookmarkWideButton(symbol: "book", title: "Continue reading", palette: palette) {
                     if let url = URL(string: item.content.url) {
-                        recordOpen(item)
+                        recordOpen(item, origin.to(.safari))
                         openURL(url)
                     }
                 }
@@ -663,7 +665,7 @@ struct NextBookmarkBand: View {
         let sibling = row.item
         return VStack(alignment: .leading, spacing: 8) {
             NavigationLink {
-                NextBookmarkView(itemID: sibling.id, item: sibling, client: client, cache: store.itemCache)
+                NextBookmarkView(itemID: sibling.id, item: sibling, client: client, cache: store.itemCache, origin: NextOpenContext(surface: "bookmark"))
                     .zineTabStackPage()
             } label: {
                 VStack(alignment: .leading, spacing: 8) {

@@ -98,9 +98,11 @@ extension NextAPIClient {
     }
 
     /// `POST /v1/items/{id}/opened`: the owner opened the item where it lives. The API keeps the
-    /// latest open per item (`OpenRecorded`).
-    func recordOpen(itemID: String) async throws {
-        try await change("POST", Self.itemPath(itemID, "/opened"))
+    /// latest open per item (`OpenRecorded`) and adds it to the usage history with where it came
+    /// from (`context`: surface, section, position, edition, destination). An empty context sends
+    /// no body, as older builds did.
+    func recordOpen(itemID: String, context: NextOpenContext = NextOpenContext()) async throws {
+        try await change("POST", Self.itemPath(itemID, "/opened"), body: context.isEmpty ? nil : context)
     }
 
     /// `GET /v1/items/opened`: open items (saved or in the inbox, not archived, not finished),

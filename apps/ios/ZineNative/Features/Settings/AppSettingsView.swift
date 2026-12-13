@@ -2,11 +2,14 @@ import ClerkKit
 import ClerkKitUI
 import Observation
 import SwiftUI
+import UIKit
 
 enum SettingsRoute: CaseIterable, Hashable {
     case sources
     case imports
     case appearance
+    case stats
+    case status
 }
 
 @MainActor
@@ -47,10 +50,13 @@ final class SettingsStore {
 struct AppSettingsView: View {
     let client: APIClient
     let onSignedOut: () async -> Void
+    /// Runs while still signed in, just before signing out (this device's push registration).
+    var beforeSignOut: () async -> Void = {}
 
     @Environment(Clerk.self) private var clerk
     @Environment(\.zineTabNavigationActions) private var navigation
     @State private var store = SettingsStore()
+    @State private var push = ZinePush.shared
     @State private var isShowingSourcesReplay = false
     @AppStorage(PodcastPlayer.preferenceKey) private var podcastPlayer = PodcastPlayer.overcast.rawValue
     @AppStorage(NextHomePreference.key) private var usesNextHome = false
@@ -59,9 +65,11 @@ struct AppSettingsView: View {
 
     init(
         client: APIClient,
+        beforeSignOut: @escaping () async -> Void = {},
         onSignedOut: @escaping () async -> Void = {}
     ) {
         self.client = client
+        self.beforeSignOut = beforeSignOut
         self.onSignedOut = onSignedOut
     }
 
@@ -83,6 +91,7 @@ struct AppSettingsView: View {
                 ActionRowHaptics.play()
                 Task {
                     await store.signOut {
+                        await beforeSignOut()
                         try await clerk.auth.signOut()
                         await onSignedOut()
                     }
@@ -147,6 +156,15 @@ struct AppSettingsView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 12) {
+                    settingsSectionTitle("Insights")
+                    routeCard(.stats, symbol: "chart.bar.xaxis", title: "Your stats",
+                              detail: "What you opened, finished and saved", identifier: "settings-stats")
+                    routeCard(.status, symbol: "waveform.path.ecg", title: "Status",
+                              detail: "Zine’s service, alerts and this device", identifier: "settings-status")
+                    alertsCard
+                }
+
+                VStack(alignment: .leading, spacing: 12) {
                     settingsSectionTitle("Account")
                     signOutButton
                 }
@@ -165,6 +183,99 @@ struct AppSettingsView: View {
         .background(ZineTheme.canvas)
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
+        .nextScreen("settings")
+        .task { await push.refreshAuthorization() }
+    }
+
+    /// A row that opens one of Settings' pages.
+    private func routeCard(_ route: SettingsRoute, symbol: String, title: String, detail: String, identifier: String) -> some View {
+        Group {
+            if let navigate = navigation.settings {
+                Button { navigate(route) } label: { routeCardLabel(symbol: symbol, title: title, detail: detail) }
+            } else {
+                NavigationLink(value: route) { routeCardLabel(symbol: symbol, title: title, detail: detail) }
+            }
+        }
+        .buttonStyle(.zineHaptic)
+        .accessibilityIdentifier(identifier)
+    }
+
+    private func routeCardLabel(symbol: String, title: String, detail: String) -> some View {
+        HStack(spacing: 14) {
+            SettingsIconTile(systemImage: symbol, isPrimary: false)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.system(.headline, design: .rounded, weight: .bold))
+                    .foregroundStyle(ZineTheme.primaryText)
+                Text(detail)
+                    .font(.system(.subheadline, design: .rounded))
+                    .foregroundStyle(ZineTheme.secondaryText)
+            }
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(ZineTheme.tertiaryText)
+        }
+        .padding(16)
+        .background(ZineTheme.surface, in: .rect(cornerRadius: 18))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18)
+                .stroke(ZineTheme.border.opacity(0.65), lineWidth: 1)
+        }
+    }
+
+    /// Service alerts as notifications: asked for here, never at launch.
+    private var alertsCard: some View {
+        HStack(spacing: 14) {
+            SettingsIconTile(systemImage: "bell.badge", isPrimary: false)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Alerts")
+                    .font(.system(.headline, design: .rounded, weight: .bold))
+                    .foregroundStyle(ZineTheme.primaryText)
+                Text(alertsDetail)
+                    .font(.system(.subheadline, design: .rounded))
+                    .foregroundStyle(ZineTheme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            switch push.authorization {
+            case .notDetermined:
+                Button("Turn On") { Task { await push.requestPermission() } }
+                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                    .foregroundStyle(ZineTheme.brandAccent)
+                    .buttonStyle(.zineHaptic)
+                    .accessibilityIdentifier("settings-alerts-enable")
+            case .denied:
+                Button("Settings") {
+                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    }
+                }
+                .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                .foregroundStyle(ZineTheme.brandAccent)
+                .buttonStyle(.zineHaptic)
+            default:
+                Image(systemName: "checkmark")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(ZineTheme.brandAccent)
+            }
+        }
+        .padding(16)
+        .background(ZineTheme.surface, in: .rect(cornerRadius: 18))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18)
+                .stroke(ZineTheme.border.opacity(0.65), lineWidth: 1)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("settings-alerts")
+    }
+
+    private var alertsDetail: String {
+        switch push.authorization {
+        case .notDetermined: "A notification when something in Zine’s service needs attention"
+        case .denied: "Off in iOS Settings"
+        default: push.lastError.map { "On, but registering failed: \($0)" } ?? "On for this device"
+        }
     }
 
     /// The bookmark page on the new service, and its page colour, which only counts while the page is on.

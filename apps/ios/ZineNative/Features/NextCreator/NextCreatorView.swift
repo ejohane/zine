@@ -96,6 +96,7 @@ struct NextCreatorView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("next-creator-page")
+        .nextScreen("creator")
         .task { await store.load() }
         .task(id: tintSource) { await loadTint(tintSource) }
         .onAppear { if appearedAt == nil { appearedAt = Date() } }

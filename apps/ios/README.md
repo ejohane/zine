@@ -325,3 +325,30 @@ chosen for at least 4.5:1 WCAG contrast. Solid card fills are removed on custom
 backgrounds so all labels use that contrast. Clear/Tinted Home Screen appearances
 use iOS's own rendering; use Default to display your custom background color.
 The `zine://widget/appearance` link also opens these device-only preferences.
+
+## Usage history, alerts and diagnostics
+
+The app's half of the observability and analytics plan (API side: `apps/api/docs/activity.md`
+and `apps/api/docs/observability.md`).
+
+- **Usage events** (`Core/NextAPI/NextActivity.swift`, `NextActivityLog.swift`): `session_started`
+  (cold launch, and back after 30 minutes away), `screen_viewed`, `item_shown` (a card at least half
+  on screen for a second, once per item per surface per local day), `item_progressed` (25, 50 and 90
+  percent in the reader) and `search_run` (mode, result count, opened position; never the words).
+  `NextActivityRecorder` keeps them in Application Support (`NextActivity/<user>.json`, at most
+  2,000) and sends batches of 100 to `POST /v1/activity` every 30 seconds, at launch and when the
+  app goes to the background. A batch stays on no connection, 401, 429 and 5xx, and is dropped on
+  any other 4xx. Saves, Inbox triage, archives and finishes are recorded by the API itself.
+- **Opens** carry where they happened (`NextOpenContext`: surface, section, position, edition,
+  destination) as the body of `POST /v1/items/{id}/opened`. A screen sets `nextOpenOrigin` (Home
+  cards through `NextCardSourceID.origin` and `NextBookmarkRoute.origin`); the button adds the
+  destination (`reader`, `platform`, `safari`).
+- Nothing is recorded signed out, in previews or in screenshot fixtures (`ZineAppDelegate.isFixture`).
+- **Push**: Settings > Alerts asks for permission (never at launch). The APNs token goes to
+  `POST /v1/devices` on each signed-in launch (`sandbox` for Debug, `production` for Release) and
+  is deleted before sign-out. The entitlement is `aps-environment = $(ZINE_APS_ENVIRONMENT)`,
+  `development` for Debug and `production` for Release; the App Store profile already includes
+  push. A notification's `zine://status` link opens Settings > Status.
+- **Status** (`GET /v1/status`) and **Your stats** (`GET /v1/stats`) are in Settings > Insights.
+- **MetricKit**: `ZineDiagnostics` keeps 30 days of crashes, hangs, CPU and disk exceptions and
+  launch and hang times on the device and shows them on Status. Nothing is uploaded yet.

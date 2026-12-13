@@ -26,6 +26,11 @@ final class NextReaderStore {
     @ObservationIgnored private var sentFraction: Double?
     @ObservationIgnored private var latestFraction: Double?
     @ObservationIgnored private var sending: Task<Void, Never>?
+    /// The 25, 50 and 90 percent marks crossed in this reading (`item_progressed`).
+    @ObservationIgnored private var milestones: NextProgressMilestones
+    @ObservationIgnored private let openedAt: Date
+    /// Called with each mark newly crossed and the seconds since the reader opened.
+    @ObservationIgnored var onMilestone: ((_ percent: Int, _ seconds: TimeInterval) -> Void)?
 
     /// Documents read this session, by item id.
     private static var kept: [String: NextReaderDocument] = [:]
@@ -37,6 +42,8 @@ final class NextReaderStore {
         // A finished article, or one read to the very end, opens at the top again.
         startFraction = progress?.completedAt == nil ? fraction.flatMap { $0 > 0.01 && $0 < 0.98 ? $0 : nil } : nil
         sentFraction = fraction
+        milestones = NextProgressMilestones(start: startFraction)
+        openedAt = Date()
         if let known = Self.kept[itemID] { phase = .ready(known) } else { phase = .loading }
     }
 
@@ -65,6 +72,9 @@ final class NextReaderStore {
     func reached(_ fraction: Double) {
         let fraction = min(1, max(0, fraction))
         latestFraction = fraction
+        for percent in milestones.reach(fraction) {
+            onMilestone?(percent, Date().timeIntervalSince(openedAt))
+        }
         guard abs(fraction - (sentFraction ?? -1)) >= Self.step else { return }
         send(fraction)
     }

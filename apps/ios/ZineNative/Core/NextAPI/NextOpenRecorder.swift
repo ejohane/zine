@@ -6,13 +6,18 @@ import SwiftUI
 /// Jump Back In and its home screen widget still read the previous app's API, which knows an
 /// item by its own bookmark id. So an open is sent there by link (`POST /api/v1/bookmarks/opened-by-url`)
 /// with every link the item is known by, as the older bookmark page sent its opens by id.
+///
+/// Each open carries where it happened (`NextOpenContext`): the screen's origin from
+/// `nextOpenOrigin` with the destination the button sends the reader to.
 struct NextOpenRecorder {
-    let record: @MainActor (NextItem) -> Void
+    let record: @MainActor (NextItem, NextOpenContext) -> Void
 
-    @MainActor func callAsFunction(_ item: NextItem) { record(item) }
+    @MainActor func callAsFunction(_ item: NextItem, _ context: NextOpenContext = NextOpenContext()) {
+        record(item, context)
+    }
 
     /// Signed out, in previews and in screenshot fixtures nothing is recorded.
-    static let none = NextOpenRecorder { _ in }
+    static let none = NextOpenRecorder { _, _ in }
 
     /// The links to match the item by, most specific first: each link it was saved from (for an
     /// item brought over from the previous app, that app's own link for it), then its canonical
@@ -51,10 +56,21 @@ private struct NextOpenRecorderKey: EnvironmentKey {
     static let defaultValue = NextOpenRecorder.none
 }
 
+private struct NextOpenOriginKey: EnvironmentKey {
+    static let defaultValue = NextOpenContext()
+}
+
 extension EnvironmentValues {
     /// Set once by the signed-in app beside `nextAPIClient`.
     var recordNextOpen: NextOpenRecorder {
         get { self[NextOpenRecorderKey.self] }
         set { self[NextOpenRecorderKey.self] = newValue }
+    }
+
+    /// Where the screen showing an item was reached from (a Home section and place, a list, a
+    /// creator page), so an open on it says so. Set by the screen that opens the bookmark page.
+    var nextOpenOrigin: NextOpenContext {
+        get { self[NextOpenOriginKey.self] }
+        set { self[NextOpenOriginKey.self] = newValue }
     }
 }

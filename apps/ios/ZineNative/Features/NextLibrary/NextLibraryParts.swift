@@ -126,12 +126,14 @@ struct NextLibraryItemRow: View {
     let client: NextAPIClient
     let cache: NextItemCache?
     var showsRule = true
+    /// The list and place, for `item_shown` and the opens it leads to; nil records nothing.
+    var origin: NextOpenContext? = nil
 
     var body: some View {
         let slot = metrics.thumbnail(.wide)
         HStack(alignment: .center, spacing: 0) {
             NavigationLink {
-                NextBookmarkView(itemID: row.id, item: row.item, client: client, cache: cache)
+                NextBookmarkView(itemID: row.id, item: row.item, client: client, cache: cache, origin: origin)
                     .zineTabStackPage()
             } label: {
                 HStack(alignment: .center, spacing: 16) {
@@ -171,6 +173,17 @@ struct NextLibraryItemRow: View {
             }
         }
         .accessibilityElement(children: .contain)
+        .modifier(NextLibraryRowActivity(itemID: row.id, origin: origin))
+    }
+}
+
+/// A Library row's `item_shown` and origin, when its list gave it a place.
+private struct NextLibraryRowActivity: ViewModifier {
+    let itemID: String
+    let origin: NextOpenContext?
+
+    func body(content: Content) -> some View {
+        if let origin { content.nextItemShown(itemID, origin: origin) } else { content }
     }
 }
 
@@ -209,6 +222,7 @@ struct NextLibraryRowMenu: View {
 
     @Environment(\.openURL) private var openURL
     @Environment(\.recordNextOpen) private var recordOpen
+    @Environment(\.nextOpenOrigin) private var origin
 
     var body: some View {
         let url = URL(string: item.content.url)
@@ -216,7 +230,7 @@ struct NextLibraryRowMenu: View {
             if let url {
                 Button {
                     ActionRowHaptics.play()
-                    recordOpen(item)
+                    recordOpen(item, (origin.surface == nil ? NextOpenContext(surface: "library") : origin).toLink(platform: item.content.platform))
                     openURL(url)
                 } label: {
                     Label(

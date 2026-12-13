@@ -17,30 +17,36 @@ struct NextHomeElementsView<CardAccessory: View, HeadingAccessory: View>: View {
     @ViewBuilder var cardAccessory: (NextCardItem) -> CardAccessory
     @ViewBuilder var headingAccessory: (String) -> HeadingAccessory
 
+    /// Set by Home: its cards record `item_shown` and carry their place to the open.
+    @Environment(\.nextHomeShownScope) private var shownScope
+
     var body: some View {
+        let origins = shownScope.map {
+            NextHomeFeed.origins(elements, surface: $0.surface, editionId: $0.editionId, fallbackSection: $0.fallbackSection)
+        } ?? [:]
         ForEach(elements) { element in
             switch element {
             case let .rail(_, title, cards) where cards.isEmpty:
                 // A rail whose cards are still on their way keeps its place.
                 railPlaceholder(title, layout: layout)
             case let .rail(id, title, cards):
-                rail(id, title, cards: cards, layout: layout)
+                rail(id, title, cards: cards, layout: layout, origins: origins)
             case let .section(id, title, blocks):
                 VStack(alignment: .leading, spacing: Self.headingGap) {
                     headed(id, title, layout: layout)
                     VStack(alignment: .leading, spacing: layout.blockGap) {
                         ForEach(blocks) { placed in
-                            block(placed.spread, layout: layout, index: placed.index)
+                            block(placed.spread, layout: layout, index: placed.index, origins: origins)
                         }
                     }
                 }
             case let .block(placed, heading: title?):
                 VStack(alignment: .leading, spacing: Self.headingGap) {
                     heading(title, layout: layout)
-                    block(placed.spread, layout: layout, index: placed.index)
+                    block(placed.spread, layout: layout, index: placed.index, origins: origins)
                 }
             case let .block(placed, heading: nil):
-                block(placed.spread, layout: layout, index: placed.index)
+                block(placed.spread, layout: layout, index: placed.index, origins: origins)
             }
         }
     }
@@ -70,7 +76,9 @@ struct NextHomeElementsView<CardAccessory: View, HeadingAccessory: View>: View {
     }
 
 
-    @ViewBuilder private func block(_ spread: NextSpread, layout: NextHomeLayout, index: Int) -> some View {
+    @ViewBuilder private func block(
+        _ spread: NextSpread, layout: NextHomeLayout, index: Int, origins: [String: NextOpenContext]
+    ) -> some View {
         let block = layout.block(index)
         let hero = NextCardView(
             item: spread.hero,
@@ -78,28 +86,31 @@ struct NextHomeElementsView<CardAccessory: View, HeadingAccessory: View>: View {
             scale: block.heroScale, width: block.heroWidth, transition: transition, page: page,
             open: open)
             .overlay(alignment: .topTrailing) { cardAccessory(spread.hero) }
+            .modifier(NextHomeCardActivity(itemID: spread.hero.id, origin: origins[spread.hero.id]))
         if spread.rows.isEmpty {
             hero
         } else if block.twoColumns {
             HStack(alignment: .top, spacing: block.gap) {
                 if block.heroOnRight {
-                    rows(spread.rows, block: block, layout: layout)
+                    rows(spread.rows, block: block, layout: layout, origins: origins)
                     hero
                 } else {
                     hero
-                    rows(spread.rows, block: block, layout: layout)
+                    rows(spread.rows, block: block, layout: layout, origins: origins)
                 }
             }
         } else {
             VStack(alignment: .leading, spacing: block.gap) {
                 hero
-                rows(spread.rows, block: block, layout: layout)
+                rows(spread.rows, block: block, layout: layout, origins: origins)
             }
         }
     }
 
     /// The short list beside the big card, with a rule between rows.
-    private func rows(_ items: [NextCardItem], block: NextHomeLayout.Block, layout: NextHomeLayout) -> some View {
+    private func rows(
+        _ items: [NextCardItem], block: NextHomeLayout.Block, layout: NextHomeLayout, origins: [String: NextOpenContext]
+    ) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 if index > 0 {
@@ -111,6 +122,7 @@ struct NextHomeElementsView<CardAccessory: View, HeadingAccessory: View>: View {
                 NextCardView(item: item, size: .row, scale: block.rowScale, width: block.rowsWidth,
                              transition: transition, page: page, open: open)
                     .overlay(alignment: .topTrailing) { cardAccessory(item) }
+                    .modifier(NextHomeCardActivity(itemID: item.id, origin: origins[item.id]))
                     .padding(.bottom, index < items.count - 1 ? layout.rowBottom : 0)
             }
         }
@@ -119,7 +131,9 @@ struct NextHomeElementsView<CardAccessory: View, HeadingAccessory: View>: View {
 
     /// A sideways rail of tiles running off the right edge of the page: what waits in the inbox, or
     /// old saves you missed.
-    private func rail(_ id: String, _ title: String, cards: [NextCardItem], layout: NextHomeLayout) -> some View {
+    private func rail(
+        _ id: String, _ title: String, cards: [NextCardItem], layout: NextHomeLayout, origins: [String: NextOpenContext]
+    ) -> some View {
         let scale = layout.tileScale
         let tileHeight = NextTileDesign.railHeight(cards)
         return VStack(alignment: .leading, spacing: Self.headingGap) {
@@ -131,6 +145,7 @@ struct NextHomeElementsView<CardAccessory: View, HeadingAccessory: View>: View {
                                      width: NextCardDesign.tileWidth * scale, transition: transition,
                                      page: page, tileHeight: tileHeight, open: open)
                             .overlay(alignment: .topTrailing) { cardAccessory(item) }
+                            .modifier(NextHomeCardActivity(itemID: item.id, origin: origins[item.id]))
                     }
                 }
                 .scrollTargetLayout()
@@ -171,5 +186,38 @@ extension NextHomeElementsView where CardAccessory == EmptyView, HeadingAccessor
         self.init(
             elements: elements, layout: layout, transition: transition, page: page, open: open,
             cardAccessory: { _ in EmptyView() }, headingAccessory: { _ in EmptyView() })
+    }
+}
+
+/// What Home's cards record (`item_shown`) and carry to an open: set by Home on its pages, not by
+/// zines, which are laid out the same way.
+struct NextHomeShownScope: Equatable {
+    var surface: String
+    var editionId: String?
+    var fallbackSection: String
+}
+
+private struct NextHomeShownScopeKey: EnvironmentKey {
+    static let defaultValue: NextHomeShownScope? = nil
+}
+
+extension EnvironmentValues {
+    var nextHomeShownScope: NextHomeShownScope? {
+        get { self[NextHomeShownScopeKey.self] }
+        set { self[NextHomeShownScopeKey.self] = newValue }
+    }
+}
+
+/// A Home card's `item_shown` and origin, when Home gave it a place.
+private struct NextHomeCardActivity: ViewModifier {
+    let itemID: String
+    let origin: NextOpenContext?
+
+    func body(content: Content) -> some View {
+        if let origin {
+            content.nextItemShown(itemID, origin: origin)
+        } else {
+            content
+        }
     }
 }

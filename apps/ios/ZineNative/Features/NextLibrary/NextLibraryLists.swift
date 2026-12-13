@@ -87,8 +87,10 @@ struct NextLibraryListView: View {
     var body: some View {
         NextLibraryPushedPage(title: nextLibraryTitle(title, filter: filter)) { metrics in
             LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(items) { item in
-                    NextLibraryItemRow(row: NextLibraryRow(item: item), metrics: metrics, client: client, cache: cache)
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    NextLibraryItemRow(
+                        row: NextLibraryRow(item: item), metrics: metrics, client: client, cache: cache,
+                        origin: NextOpenContext(surface: "library", section: title, position: index))
                         .onAppear { if item.id == items.last?.id { Task { await loadMore() } } }
                 }
                 if isLoading && items.isEmpty {
@@ -324,6 +326,9 @@ struct NextLibrarySearchView: View {
     @State private var isSearching = false
     @State private var failure: String?
     @State private var presented = true
+    /// The search's `search_run`, sent once (see `NextSearchActivity`); never its words.
+    @State private var activityState = NextSearchActivity(mode: "library")
+    @Environment(\.nextActivity) private var activity
 
     var body: some View {
         NextLibraryPushedPage(title: "Search") { metrics in
@@ -334,8 +339,13 @@ struct NextLibrarySearchView: View {
                         .foregroundStyle(Ember.muted)
                         .padding(.top, 4)
                 }
-                ForEach(results) { item in
-                    NextLibraryItemRow(row: NextLibraryRow(item: item), metrics: metrics, client: client, cache: cache)
+                ForEach(Array(results.enumerated()), id: \.element.id) { index, item in
+                    NextLibraryItemRow(
+                        row: NextLibraryRow(item: item), metrics: metrics, client: client, cache: cache,
+                        origin: NextOpenContext(surface: "search", section: "Library search", position: index))
+                        .simultaneousGesture(TapGesture().onEnded {
+                            if let event = activityState.opened(position: index) { activity.record(event) }
+                        })
                 }
                 if isSearching && results.isEmpty {
                     NextLibraryPlaceholderRows(metrics: metrics, count: 3)
@@ -351,8 +361,11 @@ struct NextLibrarySearchView: View {
         }
         .searchable(text: $text, isPresented: $presented, placement: .navigationBarDrawer(displayMode: .always), prompt: "Your library")
         .onAppear { if text.isEmpty && !initialText.isEmpty { text = initialText } }
+        .nextScreen("search")
+        .onDisappear { if let event = activityState.finish() { activity.record(event) } }
         .task(id: query) {
             guard !query.isEmpty else {
+                if let event = activityState.finish() { activity.record(event) }
                 results = []
                 searched = nil
                 failure = nil
@@ -374,6 +387,9 @@ struct NextLibrarySearchView: View {
             let found = try await client.search(query, types: filter.types)
             guard query == self.query else { return }
             results = found.items
+            if let event = activityState.searched(results: found.items.count, filter: filter == .all ? nil : filter.rawValue) {
+                activity.record(event)
+            }
             searched = query
             failure = nil
         } catch is CancellationError {

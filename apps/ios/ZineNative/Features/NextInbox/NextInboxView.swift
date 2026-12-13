@@ -46,6 +46,7 @@ struct NextInboxView<Detail: View>: View {
             }
         }
         .background(Ember.canvas.ignoresSafeArea())
+        .nextScreen("inbox")
         .task { if !store.hasLoaded { await store.reload() } }
         .alert("Couldn’t update inbox", isPresented: actionErrorBinding) {
             Button("OK", role: .cancel) { store.actionErrorMessage = nil }
@@ -136,13 +137,14 @@ struct NextInboxView<Detail: View>: View {
                 }
             }
         } else {
+            let positions = Dictionary(store.items.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
             ForEach(store.days) { day in
                 Section {
                     ForEach(Array(day.items.enumerated()), id: \.element.id) { index, item in
                         if index > 0 {
                             Rectangle().fill(Ember.line).frame(height: 1)
                         }
-                        row(item, scale: scale, split: split)
+                        row(item, scale: scale, split: split, position: positions[item.id])
                             .task { await store.loadMoreIfNeeded(after: item) }
                     }
                 } header: {
@@ -156,8 +158,9 @@ struct NextInboxView<Detail: View>: View {
         }
     }
 
-    private func row(_ item: NextItem, scale: CGFloat, split: Bool) -> some View {
-        NextInboxSwipeRow(
+    private func row(_ item: NextItem, scale: CGFloat, split: Bool, position: Int?) -> some View {
+        let origin = NextOpenContext(surface: "inbox", section: "Inbox", position: position)
+        return NextInboxSwipeRow(
             id: item.id, url: URL(string: item.content.url), openID: $openSwipeID,
             onSave: { act { await store.save(item) } },
             onArchive: { act { await store.dismiss(item) } }
@@ -176,7 +179,7 @@ struct NextInboxView<Detail: View>: View {
                             .padding(.horizontal, -12)
                     }
                 } else {
-                    NavigationLink(value: NextBookmarkRoute(id: item.id, item: item, isPreview: true)) {
+                    NavigationLink(value: NextBookmarkRoute(id: item.id, item: item, isPreview: true, origin: origin)) {
                         NextInboxRow(item: item, scale: scale, onSave: { act { await store.save(item) } })
                     }
                 }
@@ -190,6 +193,7 @@ struct NextInboxView<Detail: View>: View {
         }
         .accessibilityAction(named: "Save") { act { await store.save(item) } }
         .accessibilityAction(named: "Archive") { act { await store.dismiss(item) } }
+        .nextItemShown(item.id, origin: origin)
     }
 
     // MARK: Side by side
