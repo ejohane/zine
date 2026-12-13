@@ -365,6 +365,8 @@ type Part = {
   /** Host parts name people; creator parts are a channel or account standing for a person. */
   host: boolean;
   image: string | null;
+  /** How surely `image` shows them: see `PICTURE`. */
+  picture: number;
   makes: { creator: string; role: 'maker' | 'host' }[];
   links: Social[];
   following: boolean;
@@ -374,6 +376,14 @@ type Part = {
   /** A mention part: saves that name them. */
   mention?: Mention;
 };
+
+/**
+ * How surely a part's picture shows the person, best first: their own channel or account picture,
+ * then a photo of them found on the web, then the picture of a channel we only guess is theirs,
+ * then a show's artwork lent to its one host. A person's picture is their best part's, so a show
+ * logo never covers their own face from another source.
+ */
+const PICTURE = { own: 4, photo: 3, unresolved: 2, show: 1, none: 0 } as const;
 
 /** The people behind the owner's creators, with the owner's corrections applied. */
 export function derivePeople(
@@ -393,7 +403,10 @@ export function derivePeople(
     existing.following ||= part.following;
     existing.total += part.total;
     existing.latestAt = later(existing.latestAt, part.latestAt);
-    existing.image ??= part.image;
+    if (part.picture > existing.picture) {
+      existing.image = part.image;
+      existing.picture = part.picture;
+    }
   };
   for (const creator of creators) {
     const own = creator.own;
@@ -410,6 +423,7 @@ export function derivePeople(
             host: false,
             // Their own channel or account picture is them; a photo from the web fills a gap.
             image: creator.image ?? self.photo ?? null,
+            picture: creator.image ? PICTURE.own : self.photo ? PICTURE.photo : PICTURE.none,
             makes: [{ creator: creator.name, role: 'maker' }],
             links: dedupe([...own, ...(self.socials ?? [])]),
             following: creator.following,
@@ -426,6 +440,11 @@ export function derivePeople(
           host: true,
           // A host's own photo beats show artwork; a show with one host otherwise lends its own.
           image: person.photo ?? (named.length === 1 ? creator.image : null),
+          picture: person.photo
+            ? PICTURE.photo
+            : named.length === 1 && creator.image
+              ? PICTURE.show
+              : PICTURE.none,
           makes: [
             {
               creator: creator.name,
@@ -450,6 +469,7 @@ export function derivePeople(
         name: creator.name,
         host: false,
         image: creator.image,
+        picture: creator.image ? PICTURE.unresolved : PICTURE.none,
         makes: [{ creator: creator.name, role: 'maker' }],
         links: own,
         following: creator.following,
@@ -466,6 +486,7 @@ export function derivePeople(
         host: true,
         // A show with one host: its picture is usually theirs.
         image: hosts.length === 1 ? creator.image : null,
+        picture: hosts.length === 1 && creator.image ? PICTURE.show : PICTURE.none,
         makes: [{ creator: creator.name, role: 'host' }],
         links: own.filter((social) => handleMatches(social.handle, host.name)),
         following: creator.following,
@@ -482,6 +503,7 @@ export function derivePeople(
       name: mention.name,
       host: false,
       image: null,
+      picture: PICTURE.none,
       makes: [],
       links: [],
       following: false,
@@ -602,7 +624,12 @@ export function derivePeople(
       key: lead.key,
       parts: group.map((part) => part.key).sort(),
       name: edit?.name || lead.name,
-      image: group.find((part) => part.image)?.image ?? null,
+      // Their best picture from any part, not whichever part names them.
+      image:
+        group.reduce<Part | null>(
+          (best, part) => (part.image && part.picture > (best?.picture ?? 0) ? part : best),
+          null
+        )?.image ?? null,
       makes: [...makes.entries()]
         .map(([creator, role]) => ({ creator, role }))
         .sort(

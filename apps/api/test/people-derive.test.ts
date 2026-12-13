@@ -106,6 +106,47 @@ describe('working out people', () => {
     expect(people[0].total).toBe(42);
   });
 
+  it("prefers someone's own picture over a show's artwork, whichever source names them", () => {
+    const logo = 'itm_2\nhttps://img/founders-logo.jpg';
+    const resolvedAs = (kind: 'person' | 'show') => ({
+      kind,
+      people: [{ name: 'David Senra', role: kind === 'person' ? 'owner' : 'host' } as const],
+    });
+    const shows = [
+      { ...creatorFacts({ ...founders, image: logo }), resolution: resolvedAs('show') },
+      {
+        ...creatorFacts({ ...founders, name: 'Founders', platform: 'youtube', image: logo }),
+        resolution: resolvedAs('show'),
+      },
+    ];
+    const channel = { ...creatorFacts(senraYouTube), resolution: resolvedAs('person') };
+    // Whichever comes first, the host part (from the shows) names him, but his channel's face wins.
+    for (const creators of [
+      [...shows, channel],
+      [channel, ...shows],
+    ]) {
+      const [senra] = derivePeople(creators);
+      expect(senra.makes.map((make) => make.creator).sort()).toEqual([
+        'David Senra',
+        'Founders',
+        'Founders Podcast',
+      ]);
+      expect(senra.image).toBe('itm_1\nhttps://img/senra.jpg');
+    }
+    // A photo of him from the web also beats the logo; with nothing else, the logo stands in.
+    const withPhoto = shows.map((show) => ({
+      ...show,
+      resolution: {
+        kind: 'show' as const,
+        people: [
+          { name: 'David Senra', role: 'host' as const, photo: 'person:davidsenra:abcd1234' },
+        ],
+      },
+    }));
+    expect(derivePeople([shows[0], withPhoto[1]])[0].image).toBe('person:davidsenra:abcd1234');
+    expect(derivePeople(shows)[0].image).toBe(logo);
+  });
+
   it("keeps a guest's link off the creator", () => {
     const facts = creatorFacts(
       creator({

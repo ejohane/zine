@@ -61,9 +61,10 @@ platform, URL, role).
 ## Pictures
 
 A person's picture is, in order: their **X avatar**, when they have an X link (one the owner added
-first, else the first found in show notes, the account itself or the web lookup); then their own
-channel or account picture; then the photo the web lookup found; then a host's single show's
-artwork. X avatars live in `people_x_avatars` (migration `0038`, shared, keyed by lowercase
+first, else one whose handle matches their name, else the first found in show notes, the account
+itself or the web lookup); then their own channel or account picture; then the photo the web lookup
+found; then a host's single show's artwork. That order holds across every source a person is made
+of (`PICTURE` in `people-derive.ts`), so a show's logo never covers their own channel's photo. X avatars live in `people_x_avatars` (migration `0038`, shared, keyed by lowercase
 handle). `src/people-avatars.ts` records the handles People shows (writing only new ones, or ones
 not marked seen for a day). **With the app's X credentials** (`X_BEARER_TOKEN`, or `X_CLIENT_ID` and `X_CLIENT_SECRET`)
 avatars come from the X API (`users/by`, up to 100 handles a call, $0.01 a profile; Erik chose this
