@@ -1,7 +1,7 @@
 interface:
   display_name: 'Ship Zine'
-  short_description: 'Merge Zine changes and install on iPhone'
-  default_prompt: 'Use $zine-ship to create and merge a ready PR, verify main, and install the merged native build on my iPhone.'
+  short_description: 'Merge and deliver Zine changes'
+  default_prompt: 'Use $zine-ship to create and merge a ready PR, verify main, and publish any merged iOS changes to Erik Internal in TestFlight by default.'
 
 policy:
   allow_implicit_invocation: true

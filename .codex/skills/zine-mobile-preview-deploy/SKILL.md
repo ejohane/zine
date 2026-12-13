@@ -32,5 +32,5 @@ Use `apps/ios/ZineNative.xcodeproj`, scheme `ZineNative`, and bundle
    separately. A locked phone may allow installation but prevent launch. If the
    phone is unavailable, report the device step as blocked.
 
-For an explicitly requested release through GitHub, follow
-`.codex/skills/zine-ship/SKILL.md`, which builds from the verified merged source.
+When Erik requests both a merge and a local iPhone install, follow
+`.codex/skills/zine-ship/SKILL.md` and use the verified merge commit as the build source.
