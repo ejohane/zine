@@ -200,4 +200,64 @@ describe('usage history (activity)', () => {
     const [triaged] = await rows(owner, 'inbox_triaged');
     expect(JSON.parse(triaged.props_json)).toEqual({ action: 'dismissed', hoursInInbox: 5 });
   });
+  it('summarizes usage and status for the owner only', async () => {
+    const owner = 'activity-stats';
+    const a = await save('https://example.com/stats-a', owner);
+    const b = await save('https://example.com/stats-b', owner);
+    await request(
+      `/v1/items/${a}/opened`,
+      'POST',
+      { surface: 'home', section: 'Just saved' },
+      owner
+    );
+    await request(
+      `/v1/items/${b}/opened`,
+      'POST',
+      { surface: 'home', section: 'Just saved' },
+      owner
+    );
+    await request(`/v1/items/${a}/progress`, 'PATCH', { completed: true }, owner);
+    await request(
+      '/v1/activity',
+      'POST',
+      {
+        events: [
+          { id: 'stats-session-1', type: 'session_started', at: new Date().toISOString() },
+          {
+            id: 'stats-search-01',
+            type: 'search_run',
+            at: new Date().toISOString(),
+            props: { mode: 'keyword', results: 2 },
+          },
+        ],
+      },
+      owner
+    );
+    // Someone else's activity never counts.
+    await save('https://example.com/stats-other', 'activity-stats-other');
+
+    const stats = await request('/v1/stats?days=7', 'GET', undefined, owner);
+    expect(stats.status).toBe(200);
+    expect(responseContract('GET', '/v1/stats', 200)!.safeParse(stats.body).success).toBe(true);
+    expect(stats.body.activity).toMatchObject({
+      daysActive: 1,
+      sessions: 1,
+      opened: 2,
+      openedItems: 2,
+      finished: 1,
+      saved: 2,
+      searches: 1,
+    });
+    expect(stats.body.backlog).toMatchObject({ open: 1, saved: 2, finished: 1, change: 1 });
+    expect(stats.body.home.opensBySection).toEqual([
+      { surface: 'home', section: 'Just saved', opened: 2 },
+    ]);
+    expect(stats.body.daily).toHaveLength(1);
+    expect((await request('/v1/stats?days=0', 'GET', undefined, owner)).status).toBe(422);
+
+    const status = await request('/v1/status', 'GET', undefined, owner);
+    expect(status.status).toBe(200);
+    expect(responseContract('GET', '/v1/status', 200)!.safeParse(status.body).success).toBe(true);
+    expect(status.body.push).toEqual({ devices: 0, configured: false });
+  });
 });

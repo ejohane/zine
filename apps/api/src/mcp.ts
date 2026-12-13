@@ -198,6 +198,26 @@ export function mcpHandler(callApi: CallApi) {
       async ({ method, path, body, idempotencyKey }) => result(path, method, body, idempotencyKey)
     );
     server.registerTool(
+      'zine_stats',
+      {
+        description:
+          "The reader's usage over the last `days` (default 7): days active, sessions, cards shown, opens, finishes, saves and searches; backlog change; Inbox arrivals, saves, dismissals and median hours to triage; Home editions published and opens by Home section; opens and finishes by content type; top creators by opens and finishes (with dismissals); and a per-day series. Use it to answer questions like what they finished this week or which creators they actually open.",
+        inputSchema: z.object({ days: z.number().int().min(1).max(365).optional() }),
+        annotations: read,
+      },
+      async ({ days }) => result(`/v1/stats${days ? `?days=${days}` : ''}`)
+    );
+    server.registerTool(
+      'zine_ops',
+      {
+        description:
+          "Zine's service status for the reader: open alerts and those resolved in the last 7 days (codes such as jobs_failed, cron_stale, home_edition_stale, cloudflare_monitor), the scheduler's last run, failed and waiting background jobs, subscription freshness, when the Home edition last published, and whether push notifications are set up. Use it when asked whether something is broken or what an alert was.",
+        inputSchema: z.object({}),
+        annotations: read,
+      },
+      async () => result('/v1/status')
+    );
+    server.registerTool(
       'zine_home_candidates',
       {
         description:

@@ -12,7 +12,15 @@ for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run d
   saves, opens (with an optional where-from body), Inbox triage, archives, first finishes and
   edition publishes are recorded by the API. Item delete and account erasure remove rows;
   `GET /v1/export/activity` exports them.
-- Tests: `test/activity.test.ts`. Next: iOS client, legacy open import, stats and MCP tools.
+- Also in this release: Analytics Engine metrics per request, job and cron (`src/metrics.ts`,
+  `METRICS` binding, [observability.md](observability.md)); push notifications for alerts
+  (`devices` table, `src/push.ts`, APNs secrets still to set); `home_edition_stale` and
+  `cloudflare_monitor` alerts with the `/hooks/cloudflare-alerts` webhook; the legacy app's
+  consumption events copied into `activity`; `GET /v1/stats`, `GET /v1/status` and the
+  `zine_stats` / `zine_ops` MCP tools.
+- Tests: `test/activity.test.ts`, `test/metrics.test.ts`, `test/push-alerts.test.ts`,
+  `test/legacy-sync.test.ts`. Next: iOS client (activity, push, Status and Stats screens,
+  MetricKit), Cloudflare monitors, feed preferences.
 
 ## Production releases no longer archive first, even before migrations (2026-12-12)
 

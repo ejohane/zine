@@ -45,6 +45,7 @@ import { importRoutes } from './imports';
 import { accessRoutes } from './access';
 import { operationsRoutes, receiveCloudflareAlert, sameSecret } from './operations';
 import { deviceRoutes } from './push';
+import { statsRoutes } from './stats';
 import { eventRoutes } from './events';
 import { circleRoutes, sharedZine, zineRoutes } from './zines';
 import { peopleRoutes } from './people';
@@ -452,6 +453,7 @@ for (const field of ['transcript', 'article', 'thread'] as const)
   );
 app.route('/v1', activityRoutes);
 app.route('/v1', deviceRoutes);
+app.route('/v1', statsRoutes);
 app.route('/v1', personalRoutes);
 app.route('/v1', relationshipRoutes);
 app.route('/v1', reconciliationRoutes);

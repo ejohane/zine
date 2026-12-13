@@ -47,3 +47,15 @@ characters, values a string up to 80 characters, a number, a boolean or null. Th
 Rows hold ids, labels and numbers only. Deleting an item deletes its rows. Account erasure
 deletes them all. `GET /v1/export/activity` exports them (`library:read`). Rows are kept until
 then; at a few thousand a month for one reader, size is not a concern.
+
+## Reading it
+
+`GET /v1/stats?days=7` (`library:read`, 1 to 365 days, UTC days ending today) and the
+`zine_stats` MCP tool return: activity totals (days active, sessions, cards shown, opens,
+finishes, saves, searches), backlog change, Inbox triage (arrivals, saves, dismissals, items
+waiting, median hours to triage), Home editions published and opens by Home section, opens and
+finishes by content type, the top 10 creators by opens and finishes, and a per-day series.
+
+`GET /v1/status` (`library:read`) and the `zine_ops` MCP tool return the owner's service status:
+open alerts and those resolved in the last 7 days, the scheduler, jobs, subscriptions, the Home
+edition's age and push devices.

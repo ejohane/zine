@@ -282,6 +282,98 @@ const schemaSources: Record<string, z.ZodType> = {
   OpenContext: openContextSchema,
   ActivityBatch: activityBatchSchema,
   DeviceInput: deviceSchema,
+  Stats: z.object({
+    period: z.object({ from: z.string(), to: z.string(), days: z.number().int() }),
+    activity: z.object({
+      daysActive: z.number().int(),
+      sessions: z.number().int(),
+      shown: z.number().int(),
+      opened: z.number().int(),
+      openedItems: z.number().int(),
+      finished: z.number().int(),
+      saved: z.number().int(),
+      searches: z.number().int(),
+    }),
+    backlog: z.object({
+      open: z.number().int(),
+      saved: z.number().int(),
+      finished: z.number().int(),
+      archived: z.number().int(),
+      change: z.number().int(),
+    }),
+    inbox: z.object({
+      arrived: z.number().int(),
+      saved: z.number().int(),
+      dismissed: z.number().int(),
+      waiting: z.number().int(),
+      medianHoursToTriage: z.number().nullable(),
+    }),
+    home: z.object({
+      editionsPublished: z.number().int(),
+      opensBySection: z.array(
+        z.object({
+          surface: z.string().nullable(),
+          section: z.string().nullable(),
+          opened: z.number().int(),
+        })
+      ),
+    }),
+    byType: z.array(
+      z.object({ type: z.string(), opened: z.number().int(), finished: z.number().int() })
+    ),
+    creators: z.array(
+      z.object({
+        name: z.string(),
+        opened: z.number().int(),
+        finished: z.number().int(),
+        dismissed: z.number().int(),
+        shown: z.number().int(),
+      })
+    ),
+    daily: z.array(
+      z.object({
+        date: z.string(),
+        opened: z.number().int(),
+        finished: z.number().int(),
+        saved: z.number().int(),
+      })
+    ),
+  }),
+  OwnerStatus: z.object({
+    observedAt: z.string(),
+    healthy: z.boolean(),
+    alerts: z.array(
+      z.object({
+        code: z.string(),
+        status: z.enum(['open', 'resolved']),
+        firstSeenAt: z.string(),
+        lastSeenAt: z.string(),
+        resolvedAt: z.string().nullable(),
+        occurrences: z.number().int(),
+      })
+    ),
+    cron: z.object({
+      lastStartedAt: z.string().nullable(),
+      lastSucceededAt: z.string().nullable(),
+      lastFailedAt: z.string().nullable(),
+      errorCategory: z.string().nullable(),
+      ageSeconds: z.number().int().nullable(),
+    }),
+    jobs: z.object({
+      failed: z.number().int(),
+      ready: z.number().int(),
+      oldestReadyAgeSeconds: z.number().int(),
+    }),
+    subscriptions: z.object({
+      active: z.number().int(),
+      stale: z.number().int(),
+      errors: z.number().int(),
+      oldestSuccessAt: z.string().nullable(),
+    }),
+    homeEdition: z.object({ generatedAt: z.string().nullable() }),
+    push: z.object({ devices: z.number().int(), configured: z.boolean() }),
+    releaseSha: z.string(),
+  }),
   Device: z.object({
     id: z.string(),
     environment: z.enum(['sandbox', 'production']),
@@ -1383,6 +1475,20 @@ op(
   "Send a test notification to the owner's devices; 503 push_not_configured when the service has no APNs key",
   undefined,
   'PushResult'
+);
+op(
+  'get',
+  `${p}/stats`,
+  'Usage over the last `days` (1 to 365, default 7) from the usage history: activity totals, backlog change, Inbox triage, Home opens by section, opens and finishes by type, top creators and a per-day series',
+  undefined,
+  'Stats'
+);
+op(
+  'get',
+  `${p}/status`,
+  "The owner's service status: open and recent alerts, scheduler, jobs, subscriptions, Home edition and push devices",
+  undefined,
+  'OwnerStatus'
 );
 op(
   'post',
