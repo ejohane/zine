@@ -685,9 +685,15 @@ async function copyLegacyOpens(
  * with source `legacy`, so stats and feed preferences start with history. Read in event order from
  * a cursor kept in `service_state`, at most `LEGACY_ACTIVITY_BATCH` per run; ids are derived from
  * the legacy event id, so a repeat writes nothing. Progress deltas and un-finishes are left out.
- * Events for items this API never imported (or later deleted) are skipped.
+ * Events for items this API never imported (or later deleted) are skipped, and so are the new
+ * app's own opens mirrored to the previous app (MIRROR_WINDOW_DAYS).
  */
 const LEGACY_ACTIVITY_BATCH = 400;
+/**
+ * The new app also reports its opens to the previous app (for its Jump Back In), so the same open
+ * arrives twice. A legacy event within 5 minutes of the same event recorded here is that mirror.
+ */
+const MIRROR_WINDOW_DAYS = 5 / (24 * 60);
 const LEGACY_ACTIVITY_TYPES: Record<string, { type: string; props: Record<string, string> }> = {
   OPENED: { type: 'item_opened', props: {} },
   SAVED: { type: 'item_saved', props: {} },
@@ -741,19 +747,27 @@ export async function copyLegacyActivity(
     } catch {
       continue;
     }
+    const occurredAt = new Date(event.occurred_at).toISOString();
     statements.push(
       stmt(
         env.DB,
         `INSERT OR IGNORE INTO activity(id,owner_id,type,item_id,surface,source,props_json,occurred_at,recorded_at)
-          SELECT ?,?,?,id,NULL,'legacy',?,?,? FROM personal_items WHERE id=? AND owner_id=? AND status!='deleted'`,
+          SELECT ?,?,?,id,NULL,'legacy',?,?,? FROM personal_items WHERE id=? AND owner_id=? AND status!='deleted'
+          AND NOT EXISTS(SELECT 1 FROM activity x WHERE x.owner_id=? AND x.item_id=? AND x.type=? AND x.source!='legacy'
+            AND abs(julianday(x.occurred_at)-julianday(?))<?)`,
         'act_legacy_' + event.id,
         owner,
         mapping.type,
         JSON.stringify(mapping.props),
-        new Date(event.occurred_at).toISOString(),
+        occurredAt,
         recordedAt,
         target,
-        owner
+        owner,
+        owner,
+        target,
+        mapping.type,
+        occurredAt,
+        MIRROR_WINDOW_DAYS
       )
     );
   }

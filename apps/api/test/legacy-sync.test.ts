@@ -344,8 +344,29 @@ describe('incremental sync from the previous app', () => {
       )
       .bind(owner, Date.parse(at(46)))
       .run();
+    // The new app's own open, mirrored to the previous app a moment later as lev-7: kept once.
+    await runtime.db
+      .prepare(
+        `INSERT INTO activity(id,owner_id,type,item_id,source,props_json,occurred_at,recorded_at)
+        VALUES('act_app_open',?,'item_opened',?,'app','{}',?,?)`
+      )
+      .bind(owner, itemId, at(50), at(50))
+      .run();
+    await legacy
+      .prepare(
+        `INSERT INTO user_item_consumption_events(id,user_id,user_item_id,item_id,event_type,occurred_at,source)
+        VALUES('lev-7',?,'ui-history-item','content-history-item','OPENED',?,'TEST')`
+      )
+      .bind(owner, Date.parse(at(50)) + 2000)
+      .run();
     await syncLegacy(env, { dryRun: false });
     await syncLegacy(env, { dryRun: false });
+    expect(
+      await runtime.db
+        .prepare("SELECT COUNT(*) AS n FROM activity WHERE item_id=? AND type='item_opened'")
+        .bind(itemId)
+        .first<number>('n')
+    ).toBe(2);
     const rows = (
       await runtime.db
         .prepare(
