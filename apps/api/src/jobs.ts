@@ -1,3 +1,4 @@
+import { recordCron, recordJob } from './metrics';
 import { collectXAvatars, refreshXAvatars } from './people-avatars';
 import { collectPeopleProfiles, lookUpPendingProfiles } from './people-profiles';
 import { collectPeopleSources, resolvePendingSources } from './people-sources';
@@ -406,6 +407,21 @@ async function transcriptJob(env: Env, job: JobRow) {
 }
 
 export async function runJob(env: Env, jobId: string) {
+  const started = Date.now();
+  const seen: { kind?: string; attempt?: number } = {};
+  const result = await attemptJob(env, jobId, seen);
+  if (result.claimed && seen.kind)
+    recordJob(env, {
+      kind: seen.kind,
+      status: result.status ?? 'unknown',
+      code: 'code' in result ? (result.code as string | null) : null,
+      ms: Date.now() - started,
+      attempt: seen.attempt ?? 0,
+    });
+  return result;
+}
+
+async function attemptJob(env: Env, jobId: string, seen: { kind?: string; attempt?: number }) {
   const timestamp = now();
   const leaseToken = id('lease');
   const leaseUntil = new Date(Date.now() + 5 * 60000).toISOString();
@@ -428,6 +444,9 @@ export async function runJob(env: Env, jobId: string) {
     leaseToken
   ).first<JobRow>();
   if (!job) return { claimed: false };
+  const stageName = job.kind === 'enrich' ? JSON.parse(job.payload_json).stage : undefined;
+  seen.kind = stageName ? `${job.kind}:${stageName}` : job.kind;
+  seen.attempt = job.attempts;
   let scope: string | null = null;
   // Library imports poll as 'sync' jobs naming the import (src/imports.ts).
   const importId =
@@ -898,6 +917,21 @@ export async function collectMaterialArtifacts(env: Env) {
 }
 
 export async function scheduled(_event: ScheduledController, env: Env) {
+  const started = Date.now();
+  try {
+    await runScheduled(env);
+    recordCron(env, { status: 'succeeded', ms: Date.now() - started });
+  } catch (error) {
+    recordCron(env, {
+      status: 'failed',
+      ms: Date.now() - started,
+      code: diagnostic(error).category,
+    });
+    throw error;
+  }
+}
+
+async function runScheduled(env: Env) {
   await stmt(
     env.DB,
     `INSERT INTO service_checks(name,started_at) VALUES('cron',?) ON CONFLICT(name) DO UPDATE SET started_at=excluded.started_at`,

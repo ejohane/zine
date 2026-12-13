@@ -1,5 +1,7 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import { matchedRoutes } from 'hono/route';
+import { recordRequest } from './metrics';
 import { z } from 'zod4';
 import { authenticate } from './auth';
 import { authorizeScopes } from './permissions';
@@ -65,12 +67,24 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 
 export const app = new Hono<AppEnv>();
 app.use('*', async (c, next) => {
+  const started = Date.now();
   c.set('requestId', id('req'));
   c.header('X-Request-Id', c.get('requestId'));
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Referrer-Policy', 'no-referrer');
   c.header('Cache-Control', 'no-store');
   await next();
+  // The route template, never the path: paths carry item ids and image handles.
+  const route = matchedRoutes(c)
+    .filter((r) => r.method !== 'ALL')
+    .at(-1);
+  recordRequest(c.env, {
+    route: route ? `${c.req.method} ${route.path}` : `${c.req.method} unmatched`,
+    status: c.res.status,
+    ms: Date.now() - started,
+    source: c.get('principal') ? activitySource(c.get('principal').contributor) : 'anonymous',
+    requestId: c.get('requestId'),
+  });
 });
 app.use('/v1/*', async (c, next) => {
   const origin = c.req.header('origin');

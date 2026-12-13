@@ -10,6 +10,8 @@ export interface Env {
   ARTIFACTS: R2Bucket;
   JOBS: Queue<{ jobId: string }>;
   VECTORS?: VectorizeIndex;
+  /** Workers Analytics Engine dataset for request, job and cron metrics (src/metrics.ts). */
+  METRICS?: AnalyticsEngineDataset;
   AI?: Ai;
   ENVIRONMENT: string;
   AUTH_ISSUER: string;

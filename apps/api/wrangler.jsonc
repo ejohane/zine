@@ -44,6 +44,8 @@
   ],
   "r2_buckets": [{ "binding": "ARTIFACTS", "bucket_name": "zine-api-next-artifacts" }],
   "ai": { "binding": "AI" },
+  // Request, job and cron metrics (src/metrics.ts); queried and alerted on in Cloudflare.
+  "analytics_engine_datasets": [{ "binding": "METRICS", "dataset": "zine_api_metrics" }],
   "vectorize": [{ "binding": "VECTORS", "index_name": "zine-api-next-vectors" }],
   "queues": {
     "producers": [{ "binding": "JOBS", "queue": "zine-api-next-jobs" }],

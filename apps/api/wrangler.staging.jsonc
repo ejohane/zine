@@ -50,6 +50,8 @@
   "ai": {
     "binding": "AI",
   },
+  // Request, job and cron metrics (src/metrics.ts).
+  "analytics_engine_datasets": [{ "binding": "METRICS", "dataset": "zine_api_metrics_staging" }],
   "vectorize": [
     {
       "binding": "VECTORS",
