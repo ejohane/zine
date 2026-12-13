@@ -22,8 +22,6 @@ struct NextPersonView: View {
     @State private var editing = false
     @State private var hidden = false
     @State private var lookingAgain = false
-    /// Counts "Look again" taps; each one starts a fresh round of quiet reloads.
-    @State private var lookAgainRound = 0
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -118,10 +116,10 @@ struct NextPersonView: View {
         .alert("Looking again", isPresented: $lookingAgain) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Claude will check them and their shows again in the next few minutes. This page updates on its own as the results come in.")
+            Text("Claude will check them and their shows again in the next few minutes. Open this page again after that to see what they find.")
         }
+        // No pull to refresh here (Erik, 13 Dec 2026): opening the page reads the person afresh.
         .task { await load() }
-        .task(id: lookAgainRound) { await reloadAfterLookingAgain() }
         .accessibilityIdentifier("next-person-page")
     }
 
@@ -190,20 +188,7 @@ struct NextPersonView: View {
             if let answer = try? await client.lookAgain(id: currentID) {
                 apply(answer)
                 lookingAgain = true
-                lookAgainRound += 1
             }
-        }
-    }
-
-    /// No pull to refresh here (Erik, 13 Dec 2026), so after "Look again" the page reads the
-    /// person again every 30 seconds for about six minutes, while it stays open, to pick up
-    /// what the background run finds.
-    private func reloadAfterLookingAgain() async {
-        guard lookAgainRound > 0 else { return }
-        for _ in 0..<12 {
-            try? await Task.sleep(for: .seconds(30))
-            if Task.isCancelled { return }
-            await load()
         }
     }
 
