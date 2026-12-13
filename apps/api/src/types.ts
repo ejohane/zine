@@ -26,6 +26,15 @@ export interface Env {
   /** Clerk backend key; only needed to verify opaque (oat_) OAuth access tokens. */
   CLERK_SECRET_KEY?: string;
   ALLOWED_ORIGINS: string;
+  /** APNs key (.p8 text), its key id, the team id and the app's bundle id (src/push.ts). */
+  APNS_KEY?: string;
+  APNS_KEY_ID?: string;
+  APNS_TEAM_ID?: string;
+  APNS_TOPIC?: string;
+  /** Shared secret Cloudflare sends as `cf-webhook-auth` with monitor alerts (src/operations.ts). */
+  CLOUDFLARE_ALERT_SECRET?: string;
+  /** The account that receives service-wide alerts, such as Cloudflare monitors. */
+  OPS_ALERT_OWNER?: string;
   EMBEDDING_MODEL: string;
   CREDENTIAL_KEY?: string;
   YOUTUBE_API_KEY?: string;

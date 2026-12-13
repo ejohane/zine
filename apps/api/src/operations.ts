@@ -1,4 +1,5 @@
 import { xAvatarHealth } from './people-avatars';
+import { pushToOwner } from './push';
 import { Hono } from 'hono';
 import { z } from 'zod4';
 import { all, ApiError, atomicOwnerWrite, now, operationGeneration, stmt } from './lib';
@@ -13,7 +14,33 @@ export const alertCodes = [
   'subscriptions_stale',
   'cron_stale',
   'cron_failed',
+  'home_edition_stale',
+  'cloudflare_monitor',
 ] as const;
+export type AlertCode = (typeof alertCodes)[number];
+
+/** What a push says when an alert opens. */
+const alertMessages: Record<AlertCode, { title: string; body: string }> = {
+  queue_stalled: {
+    title: 'Background work is stuck',
+    body: 'Jobs have waited more than 15 minutes.',
+  },
+  jobs_failed: { title: 'Background jobs failed', body: 'Some lookups or syncs failed for good.' },
+  subscriptions_stale: {
+    title: 'Subscriptions are behind',
+    body: 'A subscription has not been checked for over an hour.',
+  },
+  cron_stale: { title: 'Scheduled work stopped', body: 'No successful run in 15 minutes.' },
+  cron_failed: { title: 'Scheduled run failed', body: 'The last scheduled run ended in an error.' },
+  home_edition_stale: {
+    title: 'No new Home edition',
+    body: 'The daily edition has not published in 26 hours.',
+  },
+  cloudflare_monitor: { title: 'Cloudflare alert', body: 'A Cloudflare monitor fired.' },
+};
+/** A Cloudflare monitor alert stays open this long after its last webhook. */
+const EXTERNAL_ALERT_MS = 60 * 60 * 1000;
+const EDITION_STALE_MS = 26 * 60 * 60 * 1000;
 export const alertSchema = z.object({
   code: z.enum(alertCodes),
   status: z.enum(['open', 'resolved']),
@@ -26,7 +53,7 @@ export const alertSchema = z.object({
 /** Owner projections contain aggregate counts, never another owner's jobs or source URLs. */
 export async function operationalStatus(env: Env, owner: string) {
   const timestamp = now();
-  const [jobs, subscriptions, heartbeat, usage, indexing] = await Promise.all([
+  const [jobs, subscriptions, heartbeat, usage, indexing, edition, external] = await Promise.all([
     stmt(
       env.DB,
       `SELECT COUNT(*) AS total,
@@ -76,6 +103,14 @@ export async function operationalStatus(env: Env, owner: string) {
       `SELECT COUNT(*) AS total,COALESCE(SUM(r.requested_revision>r.indexed_revision),0) AS dirty FROM index_requests r JOIN personal_items p ON p.id=r.item_id WHERE p.owner_id=?`,
       owner
     ).first<{ total: number; dirty: number }>(),
+    stmt(env.DB, 'SELECT generated_at FROM home_editions WHERE owner_id=?', owner).first<string>(
+      'generated_at'
+    ),
+    stmt(
+      env.DB,
+      "SELECT last_seen_at FROM operational_alerts WHERE owner_id=? AND code='cloudflare_monitor' AND status='open'",
+      owner
+    ).first<string>('last_seen_at'),
   ]);
   const oldestReadyAgeSeconds = jobs?.oldestReadyAt
     ? Math.max(0, Math.floor((Date.now() - Date.parse(jobs.oldestReadyAt)) / 1000))
@@ -91,6 +126,10 @@ export async function operationalStatus(env: Env, owner: string) {
     cron_failed:
       !!heartbeat?.failed_at &&
       (!heartbeat.succeeded_at || heartbeat.failed_at > heartbeat.succeeded_at),
+    // Only for an owner whose Home has had an edition: a daily run that stopped publishing.
+    home_edition_stale: !!edition && Date.now() - Date.parse(edition) > EDITION_STALE_MS,
+    // Opened by Cloudflare's webhook (receiveCloudflareAlert); closes an hour after the last one.
+    cloudflare_monitor: !!external && Date.now() - Date.parse(external) < EXTERNAL_ALERT_MS,
   };
   return {
     observedAt: timestamp,
@@ -116,35 +155,106 @@ export async function operationalStatus(env: Env, owner: string) {
 export async function checkOperations(env: Env, owner: string) {
   const epoch = await operationGeneration(env, owner);
   const status = await operationalStatus(env, owner);
+  const wasOpen = new Set(
+    (await listAlerts(env, owner)).filter((a) => a.status === 'open').map((a) => a.code)
+  );
   await atomicOwnerWrite(
     env,
     owner,
-    alertCodes.map((code) =>
-      status.conditions[code]
-        ? stmt(
-            env.DB,
-            `INSERT INTO operational_alerts(owner_id,code,status,first_seen_at,last_seen_at) VALUES(?,?,'open',?,?)
+    // A Cloudflare alert is opened (and its time kept) only by its webhook; checks only close it.
+    alertCodes
+      .filter((code) => !(code === 'cloudflare_monitor' && status.conditions[code]))
+      .map((code) =>
+        status.conditions[code]
+          ? stmt(
+              env.DB,
+              `INSERT INTO operational_alerts(owner_id,code,status,first_seen_at,last_seen_at) VALUES(?,?,'open',?,?)
       ON CONFLICT(owner_id,code) DO UPDATE SET status='open',
       first_seen_at=CASE WHEN operational_alerts.status='resolved' THEN excluded.first_seen_at ELSE operational_alerts.first_seen_at END,
       last_seen_at=excluded.last_seen_at,resolved_at=NULL,
       occurrences=operational_alerts.occurrences+CASE WHEN operational_alerts.status='resolved' THEN 1 ELSE 0 END`,
-            owner,
-            code,
-            status.observedAt,
-            status.observedAt
-          )
-        : stmt(
-            env.DB,
-            `UPDATE operational_alerts SET status='resolved',resolved_at=?,last_seen_at=? WHERE owner_id=? AND code=? AND status='open'`,
-            status.observedAt,
-            status.observedAt,
-            owner,
-            code
-          )
-    ),
+              owner,
+              code,
+              status.observedAt,
+              status.observedAt
+            )
+          : stmt(
+              env.DB,
+              `UPDATE operational_alerts SET status='resolved',resolved_at=?,last_seen_at=? WHERE owner_id=? AND code=? AND status='open'`,
+              status.observedAt,
+              status.observedAt,
+              owner,
+              code
+            )
+      ),
     epoch
   );
-  return { status, alerts: await listAlerts(env, owner) };
+  const alerts = await listAlerts(env, owner);
+  // A push for each alert that just opened; one that stays open is not repeated.
+  for (const alert of alerts)
+    if (alert.status === 'open' && !wasOpen.has(alert.code) && alert.code !== 'cloudflare_monitor')
+      await pushToOwner(env, owner, {
+        ...alertMessages[alert.code],
+        link: 'zine://status',
+        collapseId: alert.code,
+      });
+  return { status, alerts };
+}
+
+/** Cloudflare Notifications webhook body (monitors and other alert types). */
+const cloudflareAlertSchema = z
+  .object({
+    name: z.string().max(200).optional(),
+    text: z.string().max(4000).optional(),
+    alert_type: z.string().max(200).optional(),
+  })
+  .passthrough();
+
+/**
+ * A Cloudflare monitor fired: open (or refresh) `cloudflare_monitor` for the alert owner and push
+ * its text. Cloudflare's text is the monitor's own name and description, set up by the owner.
+ */
+export async function receiveCloudflareAlert(env: Env, body: unknown) {
+  const owner = env.OPS_ALERT_OWNER;
+  if (!owner) throw new ApiError(503, 'not_configured', 'No alert owner is configured');
+  const alert = cloudflareAlertSchema.parse(body);
+  const timestamp = now();
+  await stmt(
+    env.DB,
+    `INSERT INTO operational_alerts(owner_id,code,status,first_seen_at,last_seen_at) VALUES(?,'cloudflare_monitor','open',?,?)
+    ON CONFLICT(owner_id,code) DO UPDATE SET status='open',
+    first_seen_at=CASE WHEN operational_alerts.status='resolved' THEN excluded.first_seen_at ELSE operational_alerts.first_seen_at END,
+    last_seen_at=excluded.last_seen_at,resolved_at=NULL,
+    occurrences=operational_alerts.occurrences+1`,
+    owner,
+    timestamp,
+    timestamp
+  ).run();
+  const push = await pushToOwner(env, owner, {
+    title: alert.name?.trim() || alertMessages.cloudflare_monitor.title,
+    body: alert.text?.trim() || alertMessages.cloudflare_monitor.body,
+    link: 'zine://status',
+    collapseId: 'cloudflare:' + (alert.name ?? alert.alert_type ?? 'monitor'),
+  });
+  console.warn(
+    JSON.stringify({
+      event: 'cloudflare_alert',
+      alertType: alert.alert_type ?? null,
+      sent: push.sent,
+    })
+  );
+  return { received: true, pushed: push.sent };
+}
+
+/** Constant-time comparison of the webhook secret. */
+export async function sameSecret(given: string | undefined, expected: string | undefined) {
+  if (!given || !expected) return false;
+  const hash = async (value: string) =>
+    new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)));
+  const [a, b] = await Promise.all([hash(given), hash(expected)]);
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
 }
 export function listAlerts(env: Env, owner: string) {
   return all<z.infer<typeof alertSchema>>(

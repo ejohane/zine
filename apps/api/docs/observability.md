@@ -50,6 +50,33 @@ SELECT SUM(_sample_interval) AS runs FROM zine_api_metrics
 WHERE index1 = 'cron' AND blob2 = 'succeeded' AND timestamp > NOW() - INTERVAL '15' MINUTE;
 ```
 
+## Alerts and push notifications
+
+Alerts live in `operational_alerts` (see [production-controls.md](production-controls.md)).
+Delivery is a push notification from Zine itself:
+
+- The app registers its APNs device token with `POST /v1/devices` (`{token, environment, appVersion}`);
+  `DELETE /v1/devices/{id}` stops it. A token Apple reports as gone is deleted.
+- When `POST /v1/ops/check` or the cron finds an alert newly open, every device of the owner
+  gets one push (`apns-collapse-id` is the alert code; tapping opens `zine://status`).
+- `POST /v1/devices/test` sends a test push; 503 `push_not_configured` without an APNs key.
+- Configuration: vars `APNS_TEAM_ID`, `APNS_TOPIC` (`app.zine.native`), `OPS_ALERT_OWNER`;
+  secrets `APNS_KEY` (the .p8 file's text) and `APNS_KEY_ID`. Set secrets with
+  `bunx wrangler@4.158.0 secret put APNS_KEY` (and `APNS_KEY_ID`) from `apps/api`.
+
+### Cloudflare monitors
+
+`POST /hooks/cloudflare-alerts` receives Cloudflare Notifications webhooks. It is not under
+`/v1` and takes no bearer token: Cloudflare sends the destination's secret as `cf-webhook-auth`,
+compared with the `CLOUDFLARE_ALERT_SECRET` secret. Each webhook opens or refreshes the
+`cloudflare_monitor` alert for `OPS_ALERT_OWNER` and pushes the monitor's name and text; the
+alert closes an hour after the last webhook.
+
+Set up in the Cloudflare dashboard (Observability, Alerts): a webhook destination with URL
+`https://api-next.myzine.app/hooks/cloudflare-alerts` and the secret, then monitors on the
+`zine_api_metrics` dataset, for example the 5xx share above 2 percent over 15 minutes, and
+fewer than 1 successful cron run in 15 minutes (queries above).
+
 ## Logs (Workers Logs)
 
 Every invocation is already in Workers Logs (7 days). On top of that the API writes:

@@ -186,6 +186,7 @@ export async function eraseAccountData(env: Env, owner: string) {
       'people_builds',
       'item_opens',
       'activity',
+      'devices',
       'personal_items',
       'subscriptions',
     ].map((table) => stmt(env.DB, `DELETE FROM ${table} WHERE owner_id=?`, owner)),

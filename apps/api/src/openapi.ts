@@ -7,6 +7,7 @@ import { authorizationCodeSchema, googleCredentialSchema } from './connections';
 import { importSettingsSchema } from './imports';
 import { saveSchema, patchItemSchema, progressSchema } from './items';
 import { activityBatchSchema, openContextSchema } from './activity';
+import { deviceSchema } from './push';
 import { savePreviewSchema } from './save-preview';
 import { homeDraftInputSchema, homePublishSchema } from './home';
 import {
@@ -280,6 +281,19 @@ const schemaSources: Record<string, z.ZodType> = {
   OpenRecorded: z.object({ itemId: z.string(), openedAt: z.string() }),
   OpenContext: openContextSchema,
   ActivityBatch: activityBatchSchema,
+  DeviceInput: deviceSchema,
+  Device: z.object({
+    id: z.string(),
+    environment: z.enum(['sandbox', 'production']),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  }),
+  PushResult: z.object({
+    sent: z.number().int(),
+    failed: z.number().int(),
+    removed: z.number().int(),
+    configured: z.boolean(),
+  }),
   ActivityReceipt: z.object({ accepted: z.number().int(), ignored: z.number().int() }),
   SearchInput: searchSchema,
   HomeDraft: homeDraftInputSchema,
@@ -1347,6 +1361,28 @@ Object.assign(
     'OpenRecorded'
   ),
   { optionalInput: true }
+);
+op(
+  'post',
+  `${p}/devices`,
+  "Register this device's APNs token for push notifications (alerts). Re-registering a token updates it, including moving it to the signed-in account",
+  'DeviceInput',
+  'Device'
+);
+op(
+  'delete',
+  `${p}/devices/{deviceId}`,
+  'Stop push notifications to a device',
+  undefined,
+  undefined,
+  204
+);
+op(
+  'post',
+  `${p}/devices/test`,
+  "Send a test notification to the owner's devices; 503 push_not_configured when the service has no APNs key",
+  undefined,
+  'PushResult'
 );
 op(
   'post',

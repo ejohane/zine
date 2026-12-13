@@ -43,7 +43,8 @@ import { portabilityRoutes } from './portability';
 import { connectionRoutes } from './connections';
 import { importRoutes } from './imports';
 import { accessRoutes } from './access';
-import { operationsRoutes } from './operations';
+import { operationsRoutes, receiveCloudflareAlert, sameSecret } from './operations';
+import { deviceRoutes } from './push';
 import { eventRoutes } from './events';
 import { circleRoutes, sharedZine, zineRoutes } from './zines';
 import { peopleRoutes } from './people';
@@ -118,6 +119,13 @@ app.get('/health', async (c) => {
     deploymentId: c.env.DEPLOYMENT?.id ?? 'local',
     releaseSha: c.env.RELEASE_SHA ?? 'unreleased',
   });
+});
+// Cloudflare Notifications webhook for monitors: authenticated by the shared secret Cloudflare
+// sends as `cf-webhook-auth`, not a bearer token. See docs/observability.md.
+app.post('/hooks/cloudflare-alerts', async (c) => {
+  if (!(await sameSecret(c.req.header('cf-webhook-auth'), c.env.CLOUDFLARE_ALERT_SECRET)))
+    throw new ApiError(401, 'invalid_webhook_secret', 'Unknown webhook');
+  return c.json(await receiveCloudflareAlert(c.env, await c.req.json().catch(() => ({}))));
 });
 app.get('/', (c) => c.html(inspector(c.env, crypto.randomUUID())));
 app.get('/openapi.json', (c) => c.json(openApiDocument()));
@@ -443,6 +451,7 @@ for (const field of ['transcript', 'article', 'thread'] as const)
     c.json(await material(c.env, c.get('principal').userId, c.req.param('itemId'), field))
   );
 app.route('/v1', activityRoutes);
+app.route('/v1', deviceRoutes);
 app.route('/v1', personalRoutes);
 app.route('/v1', relationshipRoutes);
 app.route('/v1', reconciliationRoutes);
