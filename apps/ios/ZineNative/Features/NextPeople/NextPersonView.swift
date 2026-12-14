@@ -86,7 +86,6 @@ struct NextPersonView: View {
             }
             .scrollIndicators(.hidden)
             .scrollClipDisabled()
-            .refreshable { await load() }
             .ignoresSafeArea(.container, edges: .top)
         }
         .background(Ember.canvas.ignoresSafeArea())
@@ -117,8 +116,9 @@ struct NextPersonView: View {
         .alert("Looking again", isPresented: $lookingAgain) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Claude will check them and their shows again in the next few minutes. Pull to refresh People to see the result.")
+            Text("Claude will check them and their shows again in the next few minutes. Open this page again after that to see what they find.")
         }
+        // No pull to refresh here (Erik, 13 Dec 2026): opening the page reads the person afresh.
         .task { await load() }
         .accessibilityIdentifier("next-person-page")
     }

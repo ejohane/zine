@@ -8,6 +8,7 @@ import {
   derivePeople,
   emptyEdits,
   fullName,
+  handleMatches,
   mentionsOf,
   normName,
   sameNameSuggestions,
@@ -136,12 +137,18 @@ async function edits(env: Env, owner: string): Promise<PersonEdits> {
   return result;
 }
 
-/** The X handle a person's picture comes from: one they added, else the first X link. */
-const xHandleOf = (person: Person) =>
-  (
-    person.links.find((link) => link.platform === 'x' && link.source === 'owner') ??
-    person.links.find((link) => link.platform === 'x')
+/**
+ * The X handle a person's picture comes from: one the owner added, else one that matches their
+ * name (a show's own account, such as a podcast's, would put its logo on them), else the first.
+ */
+const xHandleOf = (person: Person) => {
+  const x = person.links.filter((link) => link.platform === 'x');
+  return (
+    x.find((link) => link.source === 'owner') ??
+    x.find((link) => handleMatches(link.handle, person.name)) ??
+    x[0]
   )?.handle.toLowerCase();
+};
 
 async function people(env: Env, owner: string) {
   const [data, corrections] = await Promise.all([build(env, owner), edits(env, owner)]);

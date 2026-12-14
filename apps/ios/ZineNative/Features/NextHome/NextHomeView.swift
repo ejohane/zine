@@ -499,9 +499,16 @@ struct NextHomeGlass<S: Shape>: ViewModifier {
         } else if #available(iOS 26.0, *) {
             // The clear pills carry a little canvas in their glass: plain glass let a card's
             // title read through a pill's own label.
-            content.glassEffect(
-                (selected ? Glass.regular.tint(Ember.ink) : .regular.tint(Ember.canvas.opacity(0.5))).interactive(),
-                in: shape)
+            //
+            // The selected one is also filled with ink under its label, not only tinted: after
+            // Back from a card the system redrew the glass without its tint, leaving the pill
+            // clear with its canvas label unreadable on it (Erik, 13 Dec 2026). The fill does not
+            // depend on the glass, so the selection stays ink whatever the glass does.
+            content
+                .background { if selected { shape.fill(Ember.ink) } }
+                .glassEffect(
+                    (selected ? Glass.regular.tint(Ember.ink) : .regular.tint(Ember.canvas.opacity(0.5))).interactive(),
+                    in: shape)
         } else {
             content
                 .background(selected ? AnyShapeStyle(Ember.ink) : AnyShapeStyle(.regularMaterial), in: shape)
