@@ -113,8 +113,16 @@ the result.
   joins whoever has the same full name (a host named on saves stays one person, under their
   show's key); otherwise it is a person of their own with no shows, counted by those saves. Their
   page lists the saves (`mentionedIn`, newest first). Builds read every item's entities for this.
-- Parts with the same full name (titles such as "Dr." ignored), or the same social account, are one
-  person. A bare first name never joins anyone.
+- Parts with the same full name (titles such as "Dr.", single-letter middle initials and quoted
+  nicknames like "Robert 'Uncle Bob' Martin" ignored, `joinKey`), or the same social account, are
+  one person. A bare first name never joins anyone.
+- A name on saves that is really someone's handle run together ("Chris Willx" for @chriswillx,
+  "Lil Dicky" for @lildickytweets, allowing usual handle words such as real…, …tweets, …official)
+  joins that person. Generic words ("the author") are never people.
+- A resolved source keeps a one-word host or owner only when the name is plainly an alias (all
+  lower case like "swyx", camel case like "ThePrimeagen", or with digits); it joins the same
+  letters spelled as words ("The Primeagen"). Same-surname, same-initial people ("Jen Tuohy",
+  "Jennifer Pattison Tuohy") are suggested as likely duplicates for the owner to merge.
 - The owner's corrections win: merge, "not them" (split), rename, hide, add or remove a creator,
   add or remove a link. They are kept per part in `person_edits`, so they survive rebuilds.
 - A person's id is `per_` + base64url of their lead part, stable while that part exists.

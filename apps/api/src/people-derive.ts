@@ -154,8 +154,8 @@ export function mentionsOf(
     for (const entity of item.entities) {
       if (entity.kind.trim().toLowerCase() !== 'person') continue;
       const name = entity.name.trim().replace(/\s+/g, ' ');
-      const key = normName(name);
-      if (!key || !fullName(name) || seen.has(key)) continue;
+      const key = joinKey(name);
+      if (!key || !fullName(name) || notAPerson(name) || seen.has(key)) continue;
       seen.add(key);
       const entry = found.get(key) ?? {
         spellings: new Map<string, number>(),
@@ -208,6 +208,58 @@ const tokens = (name: string) =>
     .replace(/\b(dr|prof|mr|mrs|ms|sir)\b\.?/g, ' ')
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
+
+/**
+ * The key names join on: `normName` once a quoted nickname ("Robert 'Uncle Bob' Martin") and
+ * single-letter middle initials ("Antonio G. Di Benedetto") are set aside, so those spellings are
+ * one person. A name with nothing else to it keeps its plain key.
+ */
+export function joinKey(name: string) {
+  const unquoted = name.replace(/["“”]([^"“”]+)["“”]|(^|\s)['‘’]([^'‘’]+)['‘’](?=\s|$)/g, ' ');
+  // Words as written, so "O'Brien" stays one word and only a lone letter is an initial.
+  const parts = unquoted.split(/\s+/).map(normName).filter(Boolean);
+  const kept = parts.filter((part, i) => i === 0 || i === parts.length - 1 || part.length > 1);
+  return kept.length >= 2 ? kept.join('') : normName(name);
+}
+/**
+ * A one-word name that is plainly an alias, not a bare first name: all lower case ("swyx"), run
+ * together in camel case ("ThePrimeagen") or with digits. A show's resolver names such hosts.
+ */
+export const aliasName = (name: string) => {
+  const trimmed = name.trim();
+  return (
+    tokens(trimmed).length === 1 &&
+    normName(trimmed).length >= 4 &&
+    !/\s/.test(trimmed) &&
+    (/^[a-z0-9_.]+$/.test(trimmed) || /[a-z][A-Z]/.test(trimmed) || /\d/.test(trimmed))
+  );
+};
+/** The handles a name run together is usually spelled as. */
+const HANDLE_FORMS = (name: string) => [
+  name,
+  `real${name}`,
+  `the${name}`,
+  `its${name}`,
+  ...['tweets', 'gram', 'official', 'ig', 'hq', 'tv', 'yt', 'pod', 'x'].map((end) => name + end),
+];
+/** Generic words extraction sometimes takes for a person ("the author"). */
+const NOT_PEOPLE = new Set([
+  'theauthor',
+  'author',
+  'thehost',
+  'thehosts',
+  'host',
+  'theguest',
+  'guest',
+  'thenarrator',
+  'narrator',
+  'thewriter',
+  'thespeaker',
+  'speaker',
+  'unknown',
+  'anonymous',
+]);
+export const notAPerson = (name: string) => NOT_PEOPLE.has(normName(name));
 
 /** Whether a social handle plausibly belongs to someone with this name. */
 export function handleMatches(handle: string, name: string) {
@@ -413,7 +465,10 @@ export function derivePeople(
     const resolved = creator.resolution;
     if (resolved) {
       // Resolved: only the real people named for it; a brand with nobody named adds no one.
-      const named = resolved.people.filter((person) => fullName(person.name));
+      // Full names, and one-word aliases ("swyx", "ThePrimeagen") the resolver named.
+      const named = resolved.people.filter(
+        (person) => fullName(person.name) || aliasName(person.name)
+      );
       if (resolved.kind === 'person') {
         const self = named.find((person) => person.role === 'owner') ?? named[0];
         if (self)
@@ -571,17 +626,40 @@ export function derivePeople(
   const byName = new Map<string, string>();
   const byAccount = new Map<string, string>();
   for (const part of parts.values()) {
-    // Only full names join: two shows whose host is just "Ben" are not the same Ben.
-    const name = normName(part.name);
-    if (fullName(part.name)) {
+    // Only full names (or plain aliases) join: two shows whose host is just "Ben" are not the
+    // same Ben. Middle initials and quoted nicknames are set aside (`joinKey`); an alias joins
+    // the same letters spelled as words ("ThePrimeagen", "The Primeagen").
+    const name = aliasName(part.name) ? normName(part.name) : joinKey(part.name);
+    if (fullName(part.name) || aliasName(part.name)) {
       if (byName.has(name)) union(byName.get(name)!, part.key, false);
       else byName.set(name, part.key);
+      const plain = normName(part.name);
+      if (plain !== name && byName.has(plain)) union(byName.get(plain)!, part.key, false);
     }
     for (const social of part.links) {
       const account = `${social.platform}:${social.handle}`;
       if (byAccount.has(account)) union(byAccount.get(account)!, part.key, false);
       else byAccount.set(account, part.key);
     }
+  }
+  // A name on saves that is really someone's handle ("Chris Willx" for @chriswillx, "Lil Dicky"
+  // for @lildickytweets) is them: the handle is the name run together, give or take a usual
+  // handle word ("real…", "…tweets", "…official"), never just any longer name.
+  const handles = new Map<string, string>();
+  for (const part of parts.values())
+    if (!part.mention)
+      for (const social of part.links) {
+        const handle = social.handle.toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (handle.length >= 6 && !handles.has(handle)) handles.set(handle, part.key);
+      }
+  for (const part of parts.values()) {
+    if (!part.mention) continue;
+    const name = normName(part.name);
+    if (name.length < 6) continue;
+    const key = HANDLE_FORMS(name)
+      .map((form) => handles.get(form))
+      .find(Boolean);
+    if (key) union(key, part.key, false);
   }
 
   const groups = new Map<string, Part[]>();
@@ -676,8 +754,14 @@ export function sameNameSuggestions(person: Person, people: Person[], splits: [s
     const theirs = tokens(other.name);
     if (theirs.length < 2 || mine.size < 2) return false;
     const shared = theirs.filter((token) => mine.has(token));
+    const own = tokens(person.name);
+    // A nickname or a middle name: "Jen Tuohy" and "Jennifer Pattison Tuohy".
+    const nickname =
+      own.at(-1) === theirs.at(-1) && (own.at(-1)?.length ?? 0) >= 4 && own[0][0] === theirs[0][0];
     return (
-      shared.length >= 2 || (shared.length === 1 && normName(other.name) === normName(person.name))
+      shared.length >= 2 ||
+      (shared.length === 1 && normName(other.name) === normName(person.name)) ||
+      nickname
     );
   });
 }
