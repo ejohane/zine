@@ -1,0 +1,34 @@
+# Following sources
+
+Friends alpha, stage 2 (Dec 2026). A reader brings what they already follow in one go, and every
+new episode, video or post from it arrives in Inbox. Code: `src/follow.ts`.
+
+## Routes
+
+- `POST /v1/sources/follow {urls}` follows up to 150 addresses (a YouTube channel, a podcast
+  feed or Apple/Overcast page, a Substack, a blog). Each is resolved like `POST /v1/sources/resolve`,
+  given its feed route and subscribed with the same writes as `POST /v1/subscriptions`. Answers
+  `{followed, already, failed, results[]}`; one address failing never fails the rest. Runs six at
+  a time.
+- `POST /v1/sources/opml {opml}` reads every `outline xmlUrl` (http or https, entities decoded,
+  duplicates dropped) and follows them as above. Overcast: Settings, Export OPML. 422
+  `no_feeds` when the file has none. Adds `total`, the number of feeds in the file.
+- `GET /v1/youtube/subscriptions` lists the channels the reader subscribes to on YouTube
+  (`subscriptions.list mine=true`, up to 500), each with `following` when Zine already follows it.
+  Uses the reader's Google connection (the one YouTube imports use); the app connects it first.
+- `GET /v1/following` lists active subscriptions with their source's name, address, platform,
+  last success or error, and how many arrivals still wait in Inbox. The app's "Your sources";
+  unfollowing is `DELETE /v1/subscriptions/{id}`.
+- `POST /v1/zine-links/{code}/follow`: see [zines.md](zines.md).
+
+## Overcast episodes
+
+`https://overcast.fm/+{id}` links (the Overcast share sheet) are their own identity
+(`overcast:episode:{id}`, platform `overcast`, a podcast episode), so a save from Overcast keeps
+its link instead of failing to resolve.
+
+## Not yet
+
+- Reddit and Instagram saves: the share extension saves the link; previews depend on what those
+  sites return to the Worker and have not been checked against production.
+- Following a Reddit community or an Instagram account.

@@ -205,6 +205,54 @@ describe('zines', () => {
     expect((await call(`/shared/zines/${code}`, 'GET', undefined, null)).status).toBe(404);
   });
 
+  it('lists zines sent to a reader and follows their sources only once opened', async () => {
+    const reader = await runtime.token('zine-receiver');
+    const stranger = await runtime.token('zine-stranger');
+    const created = await call('/zines', 'POST', {
+      title: 'Start with these',
+      intro: 'Three to begin.',
+      sections: [{ id: 'a', title: 'A', items: [{ itemId: items[0] }, { itemId: items[1] }] }],
+    });
+    const zineId = created.body.id;
+    await call(`/zines/${zineId}/publish`, 'POST', { authorName: 'Erik' });
+    const code = (await call(`/zines/${zineId}/invites`, 'POST')).body.code as string;
+
+    expect((await call('/zines-received', 'GET', undefined, reader)).body.zines).toEqual([]);
+    // Following before opening is refused; the owner's own open is never a receipt.
+    const early = await call(`/zine-links/${code}/follow`, 'POST', undefined, reader);
+    expect(early.status).toBe(403);
+    await call(`/zine-links/${code}/open`, 'POST', {});
+    expect((await call('/zines-received')).body.zines).toEqual([]);
+
+    expect((await call(`/zine-links/${code}/open`, 'POST', {}, reader)).status).toBe(200);
+    const received = await call('/zines-received', 'GET', undefined, reader);
+    contract('GET', '/v1/zines-received', 200, received.body);
+    expect(received.body.zines).toMatchObject([
+      {
+        code,
+        title: 'Start with these',
+        intro: 'Three to begin.',
+        author: { name: 'Erik' },
+        items: 2,
+      },
+    ]);
+    // example.com pages name no creator here, so there is nothing to follow, but it answers.
+    const followed = await call(`/zine-links/${code}/follow`, 'POST', undefined, reader);
+    expect(followed.status).toBe(200);
+    contract('POST', '/v1/zine-links/{code}/follow', 200, followed.body);
+    expect(followed.body).toMatchObject({ followed: 0, failed: 0 });
+    expect((await call(`/zine-links/${code}/follow`, 'POST', undefined, stranger)).status).toBe(
+      403
+    );
+
+    const followingList = await call('/following', 'GET', undefined, reader);
+    contract('GET', '/v1/following', 200, followingList.body);
+    expect(followingList.body.sources).toEqual([]);
+    // Unpublished zines leave the list.
+    await call(`/zines/${zineId}/unpublish`, 'POST');
+    expect((await call('/zines-received', 'GET', undefined, reader)).body.zines).toEqual([]);
+  });
+
   it('rejects malformed links', async () => {
     expect((await call('/shared/zines/NOT_A_LINK', 'GET', undefined, null)).status).toBe(404);
     expect((await call('/shared/zines/abcdefghjk', 'GET', undefined, null)).status).toBe(404);

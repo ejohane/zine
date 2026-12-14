@@ -1,7 +1,9 @@
 import { Hono } from 'hono';
 import { z } from 'zod4';
 import { clientImages } from './image-proxy';
+import { followUrls } from './follow';
 import { itemCards, type HomeCard } from './home';
+import { creatorsOfItems } from './library';
 import { ApiError, all, atomicOwnerWrite, id, now, parseBody, stmt } from './lib';
 import type { AppEnv, Env } from './types';
 
@@ -544,19 +546,139 @@ export async function claimZineInvite(
   return copy;
 }
 
+/** The zine and its owner behind a link, public or personal; null when it is not published. */
+async function linkTarget(env: Env, code: string) {
+  if (!sharedZineSlug.test(code)) return null;
+  const row = await stmt(
+    env.DB,
+    `SELECT id AS zineId,owner_id AS ownerId,published_json AS json FROM zines
+      WHERE published_slug=? AND published_json IS NOT NULL
+    UNION ALL
+    SELECT z.id,z.owner_id,z.published_json FROM zine_invites i JOIN zines z ON z.id=i.zine_id
+      WHERE i.code=? AND z.published_json IS NOT NULL
+    LIMIT 1`,
+    code,
+    code
+  ).first<{ zineId: string; ownerId: string; json: string }>();
+  return row;
+}
+
+/**
+ * Notes that a reader opened someone else's zine, so it shows under "Sent to you" on their Home.
+ * The first open's time stays as when it was received; every open moves `opened_at`.
+ */
+export async function noteReceipt(env: Env, reader: string, code: string) {
+  const target = await linkTarget(env, code);
+  if (!target || target.ownerId === reader) return;
+  const timestamp = now();
+  await stmt(
+    env.DB,
+    `INSERT INTO zine_receipts(reader_id,zine_id,code,received_at,opened_at) VALUES(?,?,?,?,?)
+      ON CONFLICT(reader_id,zine_id) DO UPDATE SET code=excluded.code,opened_at=excluded.opened_at`,
+    reader,
+    target.zineId,
+    code,
+    timestamp,
+    timestamp
+  ).run();
+}
+
+/** Zines others sent the reader that are still published, last received first. */
+export async function receivedZines(env: Env, reader: string) {
+  const rows = await all<{
+    code: string;
+    received_at: string;
+    opened_at: string;
+    json: string;
+  }>(
+    env.DB,
+    `SELECT r.code,r.received_at,r.opened_at,z.published_json AS json FROM zine_receipts r
+      JOIN zines z ON z.id=r.zine_id
+      WHERE r.reader_id=? AND z.published_json IS NOT NULL
+      ORDER BY r.received_at DESC LIMIT 50`,
+    reader
+  );
+  return {
+    zines: rows.map((row) => {
+      const copy = JSON.parse(row.json) as Copy;
+      const cards = copy.sections.flatMap((section) => section.cards);
+      return {
+        code: row.code,
+        title: copy.title,
+        intro: copy.intro,
+        author: copy.author,
+        publishedAt: copy.publishedAt,
+        receivedAt: row.received_at,
+        openedAt: row.opened_at,
+        items: cards.length,
+        coverItemId: cards[0]?.id ?? null,
+      };
+    }),
+  };
+}
+
+/**
+ * Follows the sources behind a zine's cards for its reader: the shows, channels and publications
+ * the sender's creator pages point to (their public addresses only). Only a reader who opened the
+ * link (or anyone, for a public link) can do this.
+ */
+export async function followZineSources(
+  env: Env,
+  reader: string,
+  code: string,
+  send: (work: Promise<unknown>) => void
+) {
+  const target = await linkTarget(env, code);
+  if (!target) throw new ApiError(404, 'not_found', 'Zine not found');
+  const isPublic = await stmt(
+    env.DB,
+    'SELECT 1 AS yes FROM zines WHERE published_slug=? AND published_json IS NOT NULL',
+    code
+  ).first<number>('yes');
+  if (!isPublic && target.ownerId !== reader) {
+    const received = await stmt(
+      env.DB,
+      'SELECT 1 AS yes FROM zine_receipts WHERE reader_id=? AND code=?',
+      reader,
+      code
+    ).first<number>('yes');
+    if (!received) throw new ApiError(403, 'zine_not_opened', 'Open this zine before following it');
+  }
+  const copy = JSON.parse(target.json) as Copy;
+  const ids = copy.sections.flatMap((section) => section.cards.map((card) => card.id));
+  const creators = await creatorsOfItems(env, target.ownerId, ids);
+  const urls = creators.flatMap((creator) =>
+    creator.url && creator.platform !== 'x' ? [creator.url] : []
+  );
+  const result = await followUrls(env, reader, urls, send);
+  return { creators: creators.length, ...result };
+}
+
 export const circleRoutes = new Hono<AppEnv>();
-circleRoutes.post('/zine-links/:code/open', async (c) =>
+circleRoutes.post('/zine-links/:code/open', async (c) => {
+  const reader = c.get('principal').userId;
+  const code = c.req.param('code');
+  const copy = await claimZineInvite(
+    c.env,
+    reader,
+    code,
+    await parseBody(c.req.raw, inviteClaimSchema)
+  );
+  await noteReceipt(c.env, reader, code).catch((error) =>
+    console.warn(JSON.stringify({ event: 'zine_receipt_failed', message: String(error) }))
+  );
+  return c.json(await clientImages(c, copy));
+});
+circleRoutes.post('/zine-links/:code/follow', async (c) =>
   c.json(
-    await clientImages(
-      c,
-      await claimZineInvite(
-        c.env,
-        c.get('principal').userId,
-        c.req.param('code'),
-        await parseBody(c.req.raw, inviteClaimSchema)
-      )
+    await followZineSources(c.env, c.get('principal').userId, c.req.param('code'), (work) =>
+      c.executionCtx.waitUntil(work)
     )
   )
+);
+/** Zines others sent you that are still published ("Sent to you" on Home). */
+circleRoutes.get('/zines-received', async (c) =>
+  c.json(await receivedZines(c.env, c.get('principal').userId))
 );
 /** The people in your circle: everyone who opened a personal link of yours, or whose you opened. */
 circleRoutes.get('/circle', async (c) =>

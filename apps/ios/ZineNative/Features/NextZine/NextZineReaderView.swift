@@ -16,6 +16,7 @@ struct NextZineReaderView: View {
 
     @State private var phase: Phase = .loading
     @State private var saveState: SaveState = .idle
+    @State private var followState: NextSourcesActionState = .idle
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -133,31 +134,59 @@ struct NextZineReaderView: View {
 
     private func saveBar(_ zine: NextSharedZine) -> some View {
         let count = (zine.sections ?? []).reduce(0) { $0 + $1.cards.count }
-        return HStack {
-            Text(saveCaption(count))
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(isSaved || saveState == .failed ? saveCaption(count) : followState.caption ?? saveCaption(count))
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(Ember.muted)
-            Spacer(minLength: 8)
-            Button { saveAll(zine) } label: {
-                HStack(spacing: 8) {
-                    if saveState == .saving {
-                        ProgressView().tint(Ember.canvas)
-                    } else {
-                        Image(systemName: isSaved ? "checkmark" : "bookmark.fill")
-                            .font(.system(size: 15, weight: .semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                // Follows the shows, channels and publications behind the cards, so what they put out
+                // next arrives in your Inbox (how the sender gets informed, now yours too).
+                Button { followSources() } label: {
+                    HStack(spacing: 8) {
+                        if followState == .working {
+                            ProgressView().tint(Ember.ink)
+                        } else {
+                            Image(systemName: followState.caption == nil ? "plus" : "checkmark")
+                                .font(.system(size: 15, weight: .semibold))
+                        }
+                        Text("Follow sources")
+                            .font(.system(size: 17, weight: .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
-                    Text(isSaved ? "Saved" : "Save all")
-                        .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Ember.ink)
+                    .padding(.horizontal, 18)
+                    .frame(height: 50)
+                    .frame(maxWidth: .infinity)
+                    .background(Ember.bubble, in: .capsule)
+                    .contentShape(.capsule)
                 }
-                .foregroundStyle(Ember.canvas)
-                .padding(.horizontal, 26)
-                .frame(height: 50)
-                .background(Ember.ink, in: .capsule)
-                .contentShape(.capsule)
+                .buttonStyle(.nextBookmark)
+                .disabled(followState != .idle)
+                .accessibilityIdentifier("zine-follow-sources")
+                Button { saveAll(zine) } label: {
+                    HStack(spacing: 8) {
+                        if saveState == .saving {
+                            ProgressView().tint(Ember.canvas)
+                        } else {
+                            Image(systemName: isSaved ? "checkmark" : "bookmark.fill")
+                                .font(.system(size: 15, weight: .semibold))
+                        }
+                        Text(isSaved ? "Saved" : "Save all")
+                            .font(.system(size: 17, weight: .semibold))
+                    }
+                    .foregroundStyle(Ember.canvas)
+                    .padding(.horizontal, 18)
+                    .frame(height: 50)
+                    .frame(maxWidth: .infinity)
+                    .background(Ember.ink, in: .capsule)
+                    .contentShape(.capsule)
+                }
+                .buttonStyle(.nextBookmark)
+                .disabled(saveState == .saving || isSaved)
+                .accessibilityIdentifier("zine-save-all")
             }
-            .buttonStyle(.nextBookmark)
-            .disabled(saveState == .saving || isSaved)
-            .accessibilityIdentifier("zine-save-all")
         }
         .padding(.horizontal, 16)
         .padding(.top, 10)
@@ -198,6 +227,21 @@ struct NextZineReaderView: View {
             }
         } catch {
             phase = .failed(NextAPIClient.describe(error))
+        }
+    }
+
+    private func followSources() {
+        followState = .working
+        Task {
+            do {
+                let result = try await client.followZineSources(code: code)
+                followState = .done(result.followed + result.already == 0
+                    ? "Nothing here Zine can follow yet."
+                    : result.summary + ". New ones arrive in Inbox.")
+                if result.followed > 0 { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+            } catch {
+                followState = .done(NextAPIClient.describe(error))
+            }
         }
     }
 

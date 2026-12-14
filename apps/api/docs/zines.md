@@ -28,6 +28,20 @@ sharing zines" (Dec 2026), mockups round 4.
    since are left out; images go through the public image proxy.
 6. `POST /v1/zines/{id}/unpublish` ends every link, public and personal.
 
+## Received zines and following their sources (friends alpha, Dec 2026)
+
+- Opening a link signed in (`POST /v1/zine-links/{code}/open`, personal or public) records a
+  receipt in `zine_receipts` (reader, zine, the code opened, first received, last opened).
+  Opening your own zine records nothing.
+- `GET /v1/zines-received` lists the reader's receipts for zines still published, last received
+  first, with title, intro, author, item count and a cover item. The app's "Sent to you" rail on
+  Home. Unpublished zines drop out; receipts stay so republishing brings them back.
+- `POST /v1/zine-links/{code}/follow` follows the sources behind the zine's cards (the creators
+  of its items: shows, channels, publications), as `POST /v1/sources/follow` would. Only for a
+  public link, the owner, or a reader with a receipt (403 `zine_not_opened` otherwise). X
+  accounts are skipped (X subscriptions are off). Rules for following: [following.md](following.md).
+- Account erasure removes the reader's receipts.
+
 ## Agents (MCP)
 
 An agent builds zines for its owner through the MCP server (`/mcp`):

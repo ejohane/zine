@@ -42,7 +42,11 @@ export function requiredScope(method: string, path: string): TokenScope | null |
   if (path === '/v1/items/search' && method === 'POST') return 'library:read';
   if (/^\/v1\/(?:items|collections|zines|jobs|export)(?:\/|$)/.test(path))
     return read ? 'library:read' : 'library:write';
-  if (/^\/v1\/zine-links\/[^/]+\/open$/.test(path) && method === 'POST') return 'library:write';
+  if (/^\/v1\/zine-links\/[^/]+\/(?:open|follow)$/.test(path) && method === 'POST')
+    return 'library:write';
+  if (path === '/v1/following') return read ? 'subscriptions:read' : 'unsupported';
+  if (path === '/v1/youtube/subscriptions') return read ? 'library:read' : 'unsupported';
+  if (path === '/v1/zines-received') return read ? 'library:read' : 'unsupported';
   if (path === '/v1/circle') return read ? 'library:read' : 'unsupported';
   if (/^\/v1\/people(?:\/|$)/.test(path)) return read ? 'library:read' : 'library:write';
   if (/^\/v1\/devices(?:\/|$)/.test(path)) return read ? 'library:read' : 'library:write';

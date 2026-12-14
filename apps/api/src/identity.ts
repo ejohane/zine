@@ -155,6 +155,16 @@ export function identify(input: string): Identity {
       externalId: parts[1],
     };
   }
+  // An Overcast share link (`overcast.fm/+AbC123`, optionally `/12:34` for a moment in it) is one
+  // podcast episode. Overcast has no API; the page's own metadata is read like any web page.
+  if (host === 'overcast.fm' && /^\+[A-Za-z0-9_-]{3,40}$/.test(parts[0] ?? ''))
+    return {
+      key: `overcast:episode:${parts[0]!.slice(1)}`,
+      url: `https://overcast.fm/${parts[0]}`,
+      platform: 'overcast',
+      kind: 'podcast_episode',
+      externalId: parts[0]!.slice(1),
+    };
   if (['x.com', 'twitter.com', 'mobile.twitter.com'].includes(host)) {
     if (
       parts.length === 3 &&

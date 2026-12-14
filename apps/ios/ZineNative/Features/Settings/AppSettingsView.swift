@@ -6,6 +6,7 @@ import UIKit
 
 enum SettingsRoute: CaseIterable, Hashable {
     case sources
+    case following
     case imports
     case appearance
     case stats
@@ -148,6 +149,10 @@ struct AppSettingsView: View {
                     settingsSectionTitle("Your Zine")
                     if LegacySourcesAccess.isAvailable(email: clerk.user?.primaryEmailAddress?.emailAddress) {
                         sourcesCard
+                    }
+                    if nextClient != nil {
+                        routeCard(.following, symbol: "dot.radiowaves.left.and.right", title: "Your sources",
+                                  detail: "Podcasts, channels and blogs you follow", identifier: "settings-following")
                     }
                     importsCard
                     appearanceCard

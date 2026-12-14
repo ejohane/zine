@@ -3,7 +3,18 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
-## Daily Home edition for every reader (2026-12-14, in review)
+## Following sources and received zines (2026-12-14, in review)
+
+- Why: friends alpha stage 2. A friend brings their podcasts (Overcast OPML) and YouTube channels
+  in one go, sees zines sent to them on Home, and can follow a zine's sources.
+- `src/follow.ts`: `POST /v1/sources/follow`, `POST /v1/sources/opml`, `GET /v1/youtube/subscriptions`,
+  `GET /v1/following`. `src/zines.ts`: receipts (migration `0044_zine_receipts.sql`),
+  `GET /v1/zines-received`, `POST /v1/zine-links/{code}/follow`. Overcast episode links get their
+  own identity. Rules: [following.md](following.md), [zines.md](zines.md).
+- Tests: `test/follow.test.ts`, `test/zines.test.ts`. YouTube subscriptions not yet tried against
+  Google with a real account.
+
+## Daily Home edition for every reader (2026-12-14, released)
 
 - Why: friends alpha. Until now only Erik had an edition, built by his scheduled agent over MCP.
 - `src/home-daily.ts` from the cron builds one a day per reader with 8+ open saves, the first as

@@ -689,8 +689,16 @@ private struct NextLibraryNewMenu: View {
     let newZine: () -> Void
     let newCollection: () -> Void
 
+    @Environment(\.nextAPIClient) private var client
+    @State private var showsSaveLink = false
+
     var body: some View {
         Menu {
+            if client != nil {
+                // A link copied from anywhere, saved as the share sheet would.
+                Button("Save a link", systemImage: "link", action: { showsSaveLink = true })
+                    .accessibilityIdentifier("library-save-link")
+            }
             Button("New zine", systemImage: "newspaper", action: newZine)
                 .accessibilityIdentifier("library-new-zine")
             Button("New collection", systemImage: "rectangle.stack", action: newCollection)
@@ -706,5 +714,17 @@ private struct NextLibraryNewMenu: View {
         }
         .accessibilityLabel("New")
         .accessibilityIdentifier("library-new")
+        .sheet(isPresented: $showsSaveLink) {
+            if let client {
+                AddBookmarkSheet(
+                    client: BookmarkShareClient.live(
+                        baseURL: client.baseURL, session: client.session,
+                        tokenProvider: { try await client.tokenProvider() }),
+                    onSaved: {
+                        showsSaveLink = false
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    })
+            }
+        }
     }
 }

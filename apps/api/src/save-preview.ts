@@ -66,6 +66,7 @@ const platformNames: Record<string, string> = {
   spotify: 'Spotify',
   x: 'X',
   substack: 'Substack',
+  overcast: 'Overcast',
 };
 
 /** Extraction output is ordered by preference; the first contribution of a field is shown. */

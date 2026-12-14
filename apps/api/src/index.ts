@@ -36,6 +36,7 @@ import { filterSchema, listItems, listTags, material, searchItems, searchSchema 
 import { savePreview, savePreviewSchema } from './save-preview';
 import { readerDocument } from './reader-document';
 import { creatorQuerySchema, libraryOverview, libraryQuerySchema, listCreators } from './library';
+import { followRoutes } from './follow';
 import { subscriptionRoutes } from './subscriptions';
 import { queue, scheduled, dispatchOutbox } from './jobs';
 import { memberRoutes } from './members';
@@ -458,6 +459,7 @@ app.route('/v1', personalRoutes);
 app.route('/v1', relationshipRoutes);
 app.route('/v1', reconciliationRoutes);
 app.route('/v1', enrichmentRoutes);
+app.route('/v1', followRoutes);
 app.route('/v1', subscriptionRoutes);
 app.route('/v1', accessRoutes);
 app.route('/v1', operationsRoutes);

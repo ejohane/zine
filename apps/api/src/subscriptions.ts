@@ -15,6 +15,7 @@ import {
   stmt,
 } from './lib';
 import { contentIdentity, personalContentIdentity } from './identity';
+import { createSubscription } from './follow';
 import { fetchPublic, ProviderError } from './remote';
 import { newestFirst, parseFeed } from './providers/feed';
 import { sharedFeedAt } from './feed-cache';
@@ -892,38 +893,8 @@ subscriptionRoutes.post('/subscriptions', async (c) => {
     ).first())
   )
     throw new ApiError(404, 'not_found', 'Source route not found');
-  const subscriptionId = id('sub');
-  const jobId = id('job');
-  const timestamp = now();
-  await atomicOwnerWrite(c.env, owner, [
-    stmt(
-      c.env.DB,
-      "INSERT INTO subscriptions(id,owner_id,source_id,route_id,auto_save,filters_json,status,next_poll_at,created_at,updated_at) VALUES(?,?,?,?,?,?,'active',?,?,?)",
-      subscriptionId,
-      owner,
-      input.sourceId,
-      input.routeId,
-      input.autoSave ? 1 : 0,
-      JSON.stringify(input.filters),
-      timestamp,
-      timestamp,
-      timestamp
-    ),
-    stmt(
-      c.env.DB,
-      "INSERT INTO jobs(id,owner_id,kind,payload_json,status,available_at,created_at,updated_at) VALUES(?,?,'sync',?,'pending',?,?,?)",
-      jobId,
-      owner,
-      JSON.stringify({ subscriptionId }),
-      timestamp,
-      timestamp,
-      timestamp
-    ),
-  ]);
-  c.executionCtx.waitUntil(
-    c.env.JOBS.send({ jobId }).catch(() =>
-      console.warn(JSON.stringify({ event: 'outbox_delivery_failed', jobId }))
-    )
+  const { subscriptionId, jobId } = await createSubscription(c.env, owner, input, (work) =>
+    c.executionCtx.waitUntil(work)
   );
   return c.json({ id: subscriptionId, ...input, status: 'active', jobId }, 201);
 });
