@@ -1084,6 +1084,62 @@ const schemaSources: Record<string, z.ZodType> = {
     id: z.string(),
     contributor: z.string(),
     scopes: z.array(z.enum(tokenScopes)).nullable(),
+    admin: z.boolean(),
+  }),
+  AdminUsage: z.object({
+    period: z.object({ days: z.number().int(), from: z.string(), to: z.string() }),
+    profiles: z.enum(['clerk', 'unavailable']),
+    totals: z.object({
+      users: z.number().int(),
+      activeUsers: z.number().int(),
+      newUsers: z.number().int(),
+      opened: z.number().int(),
+      finished: z.number().int(),
+      saved: z.number().int(),
+      searches: z.number().int(),
+    }),
+    daily: z.array(
+      z.object({
+        date: z.string(),
+        activeUsers: z.number().int(),
+        opened: z.number().int(),
+        finished: z.number().int(),
+        saved: z.number().int(),
+      })
+    ),
+    users: z.array(
+      z.object({
+        id: z.string(),
+        admin: z.boolean(),
+        name: z.string().nullable(),
+        email: z.string().nullable(),
+        signedUpAt: z.string().nullable(),
+        lastSignInAt: z.string().nullable(),
+        firstSeenAt: z.string().nullable(),
+        lastActiveAt: z.string().nullable(),
+        period: z.object({
+          daysActive: z.number().int(),
+          sessions: z.number().int(),
+          shown: z.number().int(),
+          opened: z.number().int(),
+          finished: z.number().int(),
+          saved: z.number().int(),
+          triaged: z.number().int(),
+          searches: z.number().int(),
+          bySource: z.object({
+            app: z.number().int(),
+            web: z.number().int(),
+            mcp: z.number().int(),
+          }),
+        }),
+        library: z.object({
+          saved: z.number().int(),
+          inbox: z.number().int(),
+          subscriptions: z.number().int(),
+        }),
+        homeEditionAt: z.string().nullable(),
+      })
+    ),
   }),
   Error: z.object({
     error: z.object({
@@ -1613,14 +1669,35 @@ op(
 op(
   'get',
   `${p}/stats`,
-  'Usage over the last `days` (1 to 365, default 7) from the usage history: activity totals, backlog change, Inbox triage, Home opens by section, opens and finishes by type, top creators and a per-day series',
+  'Admin only (404 for other accounts). Usage over the last `days` (1 to 365, default 7) from the usage history: activity totals, backlog change, Inbox triage, Home opens by section, opens and finishes by type, top creators and a per-day series',
   undefined,
   'Stats'
 );
 op(
   'get',
   `${p}/status`,
-  "The owner's service status: open and recent alerts, scheduler, jobs, subscriptions, Home edition and push devices",
+  "Admin only (404 for other accounts). The owner's service status: open and recent alerts, scheduler, jobs, subscriptions, Home edition and push devices",
+  undefined,
+  'OwnerStatus'
+);
+op(
+  'get',
+  `${p}/admin/usage`,
+  'Admin only (404 for other accounts). Usage across every account over the last `days` (1 to 365, default 7): totals, a per-day series of active accounts, opens, finishes and saves, and one row per account with its activity, library size and Clerk name and email when available',
+  undefined,
+  'AdminUsage'
+);
+op(
+  'get',
+  `${p}/admin/users/{owner}/stats`,
+  "Admin only. One account's usage over the last `days`, the same shape as /v1/stats",
+  undefined,
+  'Stats'
+);
+op(
+  'get',
+  `${p}/admin/users/{owner}/status`,
+  "Admin only. One account's service status, the same shape as /v1/status",
   undefined,
   'OwnerStatus'
 );

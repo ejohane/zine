@@ -35,6 +35,8 @@ export interface Env {
   CLOUDFLARE_ALERT_SECRET?: string;
   /** The account that receives service-wide alerts, such as Cloudflare monitors. */
   OPS_ALERT_OWNER?: string;
+  /** Comma-separated owner ids who see usage across accounts (src/admin.ts). */
+  ADMIN_OWNERS?: string;
   EMBEDDING_MODEL: string;
   CREDENTIAL_KEY?: string;
   YOUTUBE_API_KEY?: string;

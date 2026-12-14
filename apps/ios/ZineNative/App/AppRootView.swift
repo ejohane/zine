@@ -162,6 +162,7 @@ struct AuthenticatedAppView: View {
     /// When the app last went to the background, for a new `session_started` after 30 minutes.
     @State private var leftAt: Date?
     @State private var sessionStarted = false
+    @State private var admin = ZineAdmin.shared
 
     private let configuration: AppConfiguration
     private let userID: String
@@ -325,7 +326,10 @@ struct AuthenticatedAppView: View {
         .environment(\.nextItemCache, nextItemCache)
         .environment(\.recordNextOpen, NextOpenRecorder { recordNextOpen($0, context: $1) })
         .environment(\.nextActivity, NextActivityLog(recorder: activityRecorder))
-        .sheet(isPresented: $pendingStatusLink) {
+        // Status is for admins; a non-admin's `zine://status` link is dropped.
+        .sheet(isPresented: Binding(
+            get: { pendingStatusLink && admin.isAdmin },
+            set: { pendingStatusLink = $0 })) {
             NavigationStack {
                 NextStatusView(client: nextClient)
                     .toolbar {
@@ -342,7 +346,13 @@ struct AuthenticatedAppView: View {
                 sessionStarted = true
                 recordSessionStart()
             }
-            await ZinePush.shared.activate(client: nextClient, userID: userID)
+            // Usage events record for everyone; alerts and their push registration are for admins.
+            await ZineAdmin.shared.load(client: nextClient, userID: userID)
+            if ZineAdmin.shared.isAdmin {
+                await ZinePush.shared.activate(client: nextClient, userID: userID)
+            } else {
+                pendingStatusLink = false
+            }
             await activityRecorder?.flush()
             // Then every 30 seconds while the app runs.
             while !Task.isCancelled {
@@ -881,6 +891,7 @@ struct AuthenticatedAppView: View {
                     nextClient: nextClient,
                     beforeSignOut: {
                         await ZinePush.shared.signOut()
+                        ZineAdmin.shared.signOut()
                         await activityRecorder?.flush()
                     },
                     onSignedOut: {
@@ -1247,9 +1258,9 @@ struct AuthenticatedAppView: View {
         case .appearance:
             AppearanceSettingsView()
         case .stats:
-            NextStatsView(client: nextClient)
+            if admin.isAdmin { NextStatsView(client: nextClient) }
         case .status:
-            NextStatusView(client: nextClient)
+            if admin.isAdmin { NextStatusView(client: nextClient) }
         }
     }
 

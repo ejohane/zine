@@ -31,6 +31,8 @@
     "GOOGLE_CLIENT_ID": "973421703522-58dfb15bdqdhvhs2r9tt88ubgg45dkq1.apps.googleusercontent.com",
     "ALLOWED_ORIGINS": "https://api-next-staging.myzine.app,http://localhost:8890",
     "EMBEDDING_MODEL": "@cf/qwen/qwen3-embedding-0.6b",
+    // Who sees usage across accounts at /admin and the per-account stats (src/admin.ts).
+    "ADMIN_OWNERS": "user_31ejjz59G6mTX1SIyErOi0fwu4A",
     "USAGE_LIMITS_JSON": "{\"requestsPerMinute\":300,\"callerRequestsPerMinute\":20}",
   },
   "d1_databases": [

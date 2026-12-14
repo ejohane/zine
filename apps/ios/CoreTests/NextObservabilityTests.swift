@@ -94,6 +94,27 @@ final class NextObservabilityTests: XCTestCase {
         XCTAssertEqual(log[2].path, "/v1/devices/dev_1")
     }
 
+    func testReadsAdminFromMeAndTreatsAnythingElseAsNotAdmin() async throws {
+        XCTAssertEqual(
+            try JSONDecoder().decode(NextMe.self, from: Data(#"{"id":"u1","contributor":true,"scopes":null,"admin":true}"#.utf8)),
+            NextMe(id: "u1", admin: true))
+        XCTAssertFalse(try JSONDecoder().decode(NextMe.self, from: Data(#"{"id":"u1","contributor":true,"scopes":null}"#.utf8)).admin)
+        XCTAssertFalse(try JSONDecoder().decode(NextMe.self, from: Data(#"{"id":"u1","admin":"yes"}"#.utf8)).admin)
+
+        NextBookmarkServer.reset { request in
+            request.path == "/v1/me" ? .json(#"{"id":"u1","admin":true}"#) : .error(404)
+        }
+        let admin = await NextBookmarkServer.client().isAdmin()
+        XCTAssertTrue(admin)
+        XCTAssertEqual(NextBookmarkServer.log.map(\.path), ["/v1/me"])
+        NextBookmarkServer.reset { _ in .json(#"{"id":"u1","admin":false}"#) }
+        let reader = await NextBookmarkServer.client().isAdmin()
+        XCTAssertFalse(reader)
+        NextBookmarkServer.reset { _ in .error(500) }
+        let failed = await NextBookmarkServer.client().isAdmin()
+        XCTAssertFalse(failed, "An error is not admin")
+    }
+
     func testPushTokensAreLowercaseHexAndStatusLinksAreRecognised() {
         XCTAssertEqual(NextPush.hex(Data([0x00, 0xAB, 0x10, 0xFF])), "00ab10ff")
         XCTAssertTrue(NextPush.isStatusLink(URL(string: "zine://status")!))
