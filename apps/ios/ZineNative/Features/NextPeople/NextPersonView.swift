@@ -54,7 +54,16 @@ struct NextPersonView: View {
                                 .frame(maxWidth: .infinity, alignment: .topLeading)
                         }
                         .padding(.horizontal, margin)
-                        .background(alignment: .top) { backdrop(person, height: 760, width: min(480, width * 0.42) + margin) }
+                        // Pinned to the leading edge, not centred: a fixed-width backdrop centred
+                        // in the row started a quarter of the way in, leaving a black bar under the
+                        // hero (Erik, 14 Dec 2026). It reaches past the page's leading side, under
+                        // any system area, to the middle of the gap beside the work column.
+                        .background(alignment: .topLeading) {
+                            let bleed = max(60, proxy.safeAreaInsets.leading)
+                            backdrop(
+                                person, height: 760, width: bleed + margin + min(480, width * 0.42) + 20,
+                                insets: proxy.safeAreaInsets)
+                        }
                     } else {
                         VStack(alignment: .leading, spacing: 0) {
                             hero(person, avatar: width >= 588 ? 168 : 140, topInset: proxy.safeAreaInsets.top)
