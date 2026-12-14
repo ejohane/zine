@@ -42,6 +42,16 @@ export interface Env {
   ANTHROPIC_API_KEY?: string;
   /** Overrides the model that resolves sources (default claude-sonnet-5-5). */
   PEOPLE_MODEL?: string;
+  /** Overrides the model that builds daily Home editions (default claude-sonnet-5-5). */
+  HOME_EDITION_MODEL?: string;
+  /** "off" stops the server's daily Home editions (src/home-daily.ts). */
+  HOME_DAILY_MODE?: string;
+  /** Owners whose edition something else builds (comma separated), e.g. a scheduled agent. */
+  HOME_DAILY_EXCLUDE?: string;
+  /** The UTC hour from which a day's edition is built (default 10). */
+  HOME_DAILY_HOUR_UTC?: string;
+  /** Editions the server may build in any UTC day, across every owner (default 40). */
+  HOME_DAILY_PER_DAY?: string;
   /** Web-search socials lookups allowed in any 24 hours (default 60). */
   PEOPLE_LOOKUPS_PER_DAY?: string;
   /** Zine's Google OAuth client (the native app's iOS client id); a secret only for a web client. */

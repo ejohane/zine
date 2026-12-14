@@ -53,6 +53,7 @@ struct ZineNativeApp: App {
             return
         }
 #endif
+        if !ZineAppDelegate.isFixture { NextHomePreference.registerDefaults() }
         if configuration.isClerkConfigured {
             Clerk.configure(publishableKey: configuration.clerkPublishableKey)
         }
