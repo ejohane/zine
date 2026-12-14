@@ -51,6 +51,8 @@ export function requiredScope(method: string, path: string): TokenScope | null |
   if (/^\/v1\/people(?:\/|$)/.test(path)) return read ? 'library:read' : 'library:write';
   if (/^\/v1\/devices(?:\/|$)/.test(path)) return read ? 'library:read' : 'library:write';
   if (path === '/v1/stats' || path === '/v1/status') return read ? 'library:read' : 'unsupported';
+  // The admin check in src/admin.ts is the gate; reads only, so MCP can ask too.
+  if (/^\/v1\/admin(?:\/|$)/.test(path)) return read ? 'library:read' : 'unsupported';
   if (path === '/v1/activity') return method === 'POST' ? 'library:write' : 'unsupported';
   if (path === '/v1/saves' && method === 'POST') return 'library:write';
   // A preview fetches on the owner's behalf for an impending save, so it needs save capability.

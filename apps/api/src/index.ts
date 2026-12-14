@@ -47,6 +47,8 @@ import { accessRoutes } from './access';
 import { operationsRoutes, receiveCloudflareAlert, sameSecret } from './operations';
 import { deviceRoutes } from './push';
 import { statsRoutes } from './stats';
+import { adminRoutes, isAdmin, requireAdmin } from './admin';
+import { adminPage } from './admin-page';
 import { eventRoutes } from './events';
 import { circleRoutes, sharedZine, zineRoutes } from './zines';
 import { peopleRoutes } from './people';
@@ -130,6 +132,12 @@ app.post('/hooks/cloudflare-alerts', async (c) => {
   return c.json(await receiveCloudflareAlert(c.env, await c.req.json().catch(() => ({}))));
 });
 app.get('/', (c) => c.html(inspector(c.env, crypto.randomUUID())));
+// Public shell only: the page holds no data and reads /v1/admin/* with the admin's own session.
+app.get('/admin', (c) => {
+  c.header('Cache-Control', 'no-store');
+  c.header('X-Robots-Tag', 'noindex');
+  return c.html(adminPage(c.env, crypto.randomUUID()));
+});
 app.get('/openapi.json', (c) => c.json(openApiDocument()));
 app.get('/docs', (c) => c.html(apiReference()));
 app.get('/architecture', (c) => c.html(architectureGuide()));
@@ -223,6 +231,7 @@ app.get('/v1/me', (c) =>
     id: c.get('principal').userId,
     contributor: c.get('principal').contributor,
     scopes: c.get('principal').scopes ?? null,
+    admin: isAdmin(c.env, c.get('principal').userId),
   })
 );
 app.post('/v1/saves', async (c) => {
@@ -454,7 +463,11 @@ for (const field of ['transcript', 'article', 'thread'] as const)
   );
 app.route('/v1', activityRoutes);
 app.route('/v1', deviceRoutes);
+// Per-account stats and status are admin-only (docs/admin.md); readers get 404.
+app.use('/v1/stats', requireAdmin);
+app.use('/v1/status', requireAdmin);
 app.route('/v1', statsRoutes);
+app.route('/v1', adminRoutes);
 app.route('/v1', personalRoutes);
 app.route('/v1', relationshipRoutes);
 app.route('/v1', reconciliationRoutes);
