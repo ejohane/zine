@@ -231,6 +231,20 @@ final class NextBookmarkPageTests: XCTestCase {
         XCTAssertEqual(page.personNames, ["Dr. Anna Lée", "Carl Pei"])
     }
 
+    func testHostsLeadGuestsAndEveryoneShowsOnce() {
+        // The item names a guest before its hosts, and one guest twice in two spellings.
+        let podcast = item(#"{"id":"e","status":"saved","archived":false,"progress":{},"content":{"url":"https://example.com/e","type":"podcast_episode","creator":"Two Hosts Pod","entities":[{"name":"Carl Pei","kind":"person"},{"name":"Rust","kind":"technology"},{"name":"Anna Lee","kind":"person"},{"name":"carl pei","kind":"person"},{"name":"Two Hosts Pod","kind":"person"},{"name":"Dr. Anna Lée","kind":"person"},{"name":"山田 太郎","kind":"person"},{"name":"佐藤 花子","kind":"person"}]}}"#)
+        var page = page(podcast)
+        page.known = [
+            person("per_anna", "Anna Lee", makes: [("Two Hosts Pod", "host")]),
+            person("per_bo", "Bo Martin", makes: [("Two Hosts Pod", "host")]),
+        ]
+        XCTAssertEqual(page.mentions.map(\.name), [
+            "Bo Martin", "Anna Lee", "Two Hosts Pod", "Carl Pei", "山田 太郎", "佐藤 花子", "Rust",
+        ])
+        XCTAssertEqual(page.mentions.map(\.role), ["Host", "Host", "Host", "Mentioned", "Mentioned", "Mentioned", "Technology"])
+    }
+
     func testTheCreatorsPeopleShowEvenWhenTheItemNamesNobody() {
         var page = page(video())
         XCTAssertFalse(page.bandSections.contains(.people))

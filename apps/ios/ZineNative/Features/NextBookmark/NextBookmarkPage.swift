@@ -212,29 +212,39 @@ struct NextBookmarkPage: Sendable {
     }
 
     /// The people and things mentioned, people first, each with the line under its avatar. The
-    /// people who make the creator lead, when the item does not name them itself. Anyone known
-    /// from the People tab opens their person page and shows their photo; the item's own creator
-    /// shows the creator's picture otherwise; everyone else keeps initials.
+    /// item's hosts and owners always lead (Erik, 14 Dec 2026): the people who make the creator
+    /// when the item does not name them itself, then anyone the item names who is its creator or
+    /// makes it, then everyone else in the item's order. Anyone known from the People tab opens
+    /// their person page and shows their photo; the item's own creator shows the creator's picture
+    /// otherwise; everyone else keeps initials. One person shows once, however many spellings the
+    /// item gives them.
     var mentions: [NextBookmarkMention] {
         let byName = Dictionary(known.map { (Self.nameKey($0.name), $0) }, uniquingKeysWith: { first, _ in first })
         let leading = makers.map { person in
             let make = person.makes.first { $0.creator == creator }
-            return NextBookmarkMention(
+            return (key: person.id, mention: NextBookmarkMention(
                 name: person.name, initials: NextBookmarkText.initials(person.name),
                 role: make?.role == "host" ? "Host" : Self.creatorRole(kind),
-                isCreator: make?.role != "host", personID: person.id, imageURL: person.imageUrl)
+                isCreator: make?.role != "host", personID: person.id, imageURL: person.imageUrl))
         }
-        return leading + (people + mentioned).map { entity in
-            let person = Self.trimmed(entity.kind)?.lowercased() == "person" ? byName[Self.nameKey(entity.name)] : nil
+        var named: [(key: String, mention: NextBookmarkMention)] = []
+        var others: [(key: String, mention: NextBookmarkMention)] = []
+        for entity in people + mentioned {
+            let isPerson = Self.trimmed(entity.kind)?.lowercased() == "person"
+            let person = isPerson ? byName[Self.nameKey(entity.name)] : nil
             let isCreator = Self.isCreator(entity, creator: creator)
             var role = Self.role(entity, creator: creator, kind: kind)
-            if !isCreator, let make = person?.makes.first(where: { $0.creator == creator }) {
-                role = make.role == "host" ? "Host" : Self.creatorRole(kind)
-            }
-            return NextBookmarkMention(
+            let make = isCreator ? nil : person?.makes.first(where: { $0.creator == creator })
+            if let make { role = make.role == "host" ? "Host" : Self.creatorRole(kind) }
+            let mention = NextBookmarkMention(
                 name: entity.name, initials: NextBookmarkText.initials(entity.name), role: role,
                 isCreator: isCreator, personID: person?.id, imageURL: person?.imageUrl)
+            let nameKey = Self.nameKey(entity.name)
+            let key = person?.id ?? "\(isPerson ? "person" : role):\(nameKey.isEmpty ? entity.name.lowercased() : nameKey)"
+            if isCreator || make != nil { named.append((key, mention)) } else { others.append((key, mention)) }
         }
+        var seen = Set<String>()
+        return (leading + named + others).filter { seen.insert($0.key).inserted }.map(\.mention)
     }
 
     /// The known people who make the creator and whom the item does not name itself.
