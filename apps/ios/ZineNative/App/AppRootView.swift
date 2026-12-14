@@ -867,6 +867,7 @@ struct AuthenticatedAppView: View {
             .navigationDestination(for: SettingsEntryRoute.self) { _ in
                 AppSettingsView(
                     client: client,
+                    nextClient: nextClient,
                     beforeSignOut: {
                         await ZinePush.shared.signOut()
                         await activityRecorder?.flush()
