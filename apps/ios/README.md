@@ -344,11 +344,15 @@ and `apps/api/docs/observability.md`).
   cards through `NextCardSourceID.origin` and `NextBookmarkRoute.origin`); the button adds the
   destination (`reader`, `platform`, `safari`).
 - Nothing is recorded signed out, in previews or in screenshot fixtures (`ZineAppDelegate.isFixture`).
-- **Push**: Settings > Alerts asks for permission (never at launch). The APNs token goes to
+- **Push** (admins only): Settings > Alerts asks for permission (never at launch). The APNs token goes to
   `POST /v1/devices` on each signed-in launch (`sandbox` for Debug, `production` for Release) and
   is deleted before sign-out. The entitlement is `aps-environment = $(ZINE_APS_ENVIRONMENT)`,
   `development` for Debug and `production` for Release; the App Store profile already includes
   push. A notification's `zine://status` link opens Settings > Status.
 - **Status** (`GET /v1/status`) and **Your stats** (`GET /v1/stats`) are in Settings > Insights.
+- **Admins only**: Settings > Insights (Your stats, Status, Alerts), push permission and device
+  registration, and `zine://status` are for admins. `ZineAdmin` reads `admin` from `GET /v1/me`
+  once after sign-in and keeps it for the session; a missing field or an error means not admin.
+  Usage events still record for everyone; they feed the admin web view (apps/api/docs/admin.md).
 - **MetricKit**: `ZineDiagnostics` keeps 30 days of crashes, hangs, CPU and disk exceptions and
   launch and hang times on the device and shows them on Status. Nothing is uploaded yet.
