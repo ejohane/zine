@@ -2,7 +2,7 @@
 
 A Home edition is the set of themed collections Home shows under Just saved. Any agent connected
 to Zine's MCP server (`/mcp`, Clerk OAuth) can build and publish one for the signed-in reader at
-any time. A daily run is a scheduled agent that does the same.
+any time. The server also builds one a day for every reader itself (below).
 
 ## How an agent builds one
 
@@ -46,3 +46,22 @@ there. In short:
   cards when the pool allows, retire a theme after 30 days with nothing new or fewer than 4 open
   saves, add at most 3 new themes a day, and skip publishing when nothing changed.
 - Titles: plain, one line of about 5 to 12 words, no clickbait, emoji or dashes.
+
+## The server's daily run
+
+`src/home-daily.ts`, called from the cron (Erik, 14 Dec 2026, for the friends alpha: friends
+can't be assumed to run an agent). With the app's own `ANTHROPIC_API_KEY`, Claude
+(`HOME_EDITION_MODEL`, default `claude-sonnet-5-5`) gets this guidance and the reader's
+candidates (with `about`) and answers with the draft as JSON. The server keeps only candidate
+ids, each once, drops collections under two saves or with a title it would refuse, and
+publishes with the usual compare-and-swap. Activity records the publish with source `server`.
+
+- First edition: as soon as a reader has 8 open saves, at any hour.
+- After that: once a UTC day from `HOME_DAILY_HOUR_UTC` (default 10), skipped as `unchanged`
+  when nothing was saved since the current edition, rebuilt anyway after 7 days.
+- At most 3 readers a cron run and `HOME_DAILY_PER_DAY` (default 40) a UTC day; a failure is
+  retried up to 3 times that day.
+- `HOME_DAILY_EXCLUDE` lists owners whose edition something else builds (Erik's scheduled
+  agent). `HOME_DAILY_MODE=off` stops it.
+- Each reader's last run is in `home_daily_runs` (migration `0043_home_daily.sql`); erased
+  with the account.

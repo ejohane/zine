@@ -3,6 +3,15 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Daily Home edition for every reader (2026-12-14, in review)
+
+- Why: friends alpha. Until now only Erik had an edition, built by his scheduled agent over MCP.
+- `src/home-daily.ts` from the cron builds one a day per reader with 8+ open saves, the first as
+  soon as they reach 8, with the app's Claude key. Migration `0043_home_daily.sql`. Erik is in
+  `HOME_DAILY_EXCLUDE` so his agent keeps building his. Rules: [home-editions.md](home-editions.md).
+- Tests: `test/home-daily.test.ts`. Not yet run against production; after release check
+  `home_daily_editions` logs and `home_daily_runs`.
+
 ## Usage history (2026-12-13, in review)
 
 - Why: Erik asked for an observability and analytics plan before feed preferences; step one

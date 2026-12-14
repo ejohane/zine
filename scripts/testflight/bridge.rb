@@ -71,6 +71,17 @@ module ZineTestFlight
       id = input.fetch('build_id')
       raise 'Invalid build ID' unless id.match?(/\A[a-zA-Z0-9-]+\z/)
       api(:post, "/v1/betaGroups/#{GROUP}/relationships/builds", {data: [{type: 'builds', id: id}]})
+    when 'assign_friends'
+      id = input.fetch('build_id')
+      group = input.fetch('group_id')
+      raise 'Invalid build ID' unless id.match?(/\A[a-zA-Z0-9-]+\z/)
+      raise 'Invalid group ID' unless group.match?(/\A[0-9a-fA-F-]{36}\z/) && group != GROUP
+      api(:post, "/v1/betaGroups/#{group}/relationships/builds", {data: [{type: 'builds', id: id}]})
+    when 'submit_review'
+      id = input.fetch('build_id')
+      raise 'Invalid build ID' unless id.match?(/\A[a-zA-Z0-9-]+\z/)
+      api(:post, '/v1/betaAppReviewSubmissions',
+          {data: {type: 'betaAppReviewSubmissions', relationships: {build: {data: {type: 'builds', id: id}}}}})
     when 'upload'
       # Only the bytes are uploaded; metadata, compliance and distribution remain explicit.
       key = {key_id: ENV.fetch('ZINE_ASC_KEY_ID'), issuer_id: ENV['ZINE_ASC_ISSUER_ID'],

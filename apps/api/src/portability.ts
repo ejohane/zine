@@ -175,6 +175,7 @@ export async function eraseAccountData(env: Env, owner: string) {
       'idempotency',
       'search_sessions',
       'home_editions',
+      'home_daily_runs',
       'search_documents',
       'contributions',
       'enrichment_components',

@@ -22,6 +22,11 @@ APP = '6823593368'
 BUNDLE = 'app.zine.native'
 TEAM = 'TRA7965NM5'
 GROUP = '83615578-9adf-46d6-9ffd-a6b30d319160'
+# The friends alpha (Erik, 14 Dec 2026): one external group, named exactly this, with no public
+# link. Its id comes from ZINE_TF_FRIENDS_GROUP_ID (an identifier, not a credential). Builds reach
+# it only through `share-friends`, after the build is ready for Erik Internal, and Beta App Review.
+FRIENDS_GROUP_NAME = 'Friends alpha'
+FRIENDS_GROUP_ENV = 'ZINE_TF_FRIENDS_GROUP_ID'
 CERT = '089C7A0D222C10692C5CCCF0A1E0F13875313822'
 PROFILES = {'ZineNative': '87993fb3-51ec-4f97-8ebb-809355265827',
             'ZineShareExtension': '6033050f-e759-4dea-ae66-ef19c71273f7'}
@@ -74,7 +79,7 @@ def git(*args):
 
 
 def bridge(action, **args):
-    authenticated = action in ('get', 'upload', 'assign')
+    authenticated = action in ('get', 'upload', 'assign', 'assign_friends', 'submit_review')
     if authenticated:
         validate_credentials()
     env = child_environment(auth=authenticated)
@@ -448,10 +453,59 @@ def export_archive(directory, manifest):
                     ipa_sha256=hashlib.sha256(ipas[0].read_bytes()).hexdigest(), state='archived')
 
 
+def friends_group_id():
+    value = os.environ.get(FRIENDS_GROUP_ENV, '').strip()
+    return value if re.fullmatch(r'[0-9a-fA-F-]{36}', value) else None
+
+
 def guard_build_groups(build_id):
+    allowed = {GROUP} | ({friends_group_id()} if friends_group_id() else set())
     groups = collection('/v1/betaGroups?' + urlencode({'filter[builds]': build_id, 'limit': 200}))
-    require(all(group['id'] == GROUP for group in groups),
+    require(all(group['id'] in allowed for group in groups),
             'Exact build has unexpected testing groups; distribution stopped')
+
+
+def guard_friends_group():
+    group_id = friends_group_id()
+    require(group_id, f'Set {FRIENDS_GROUP_ENV} to the Friends alpha group id')
+    group = get(f'/v1/betaGroups/{group_id}')['data']
+    attrs = group['attributes']
+    require(group['id'] == group_id and attrs['name'] == FRIENDS_GROUP_NAME
+            and attrs.get('isInternalGroup') is False and public_link_disabled(attrs),
+            'Friends group must be external, named Friends alpha, with no public link')
+    owner = get(f'/v1/betaGroups/{group_id}/app')['data']
+    require(owner['id'] == APP, 'Friends group belongs to another app')
+    return group_id
+
+
+def share_friends(path, manifest):
+    """Adds a ready Erik Internal build to Friends alpha and submits it for Beta App Review."""
+    require(manifest.get('state') == 'ready' and manifest.get('asc_build_id'),
+            'Only a release that is ready for Erik Internal can go to friends')
+    guard_audience()
+    group_id = guard_friends_group()
+    build_id = manifest['asc_build_id']
+    guard_build_groups(build_id)
+    members = collection(f'/v1/betaGroups/{group_id}/builds?limit=200')
+    if build_id not in {b['id'] for b in members}:
+        manifest['friends'] = dict(group=group_id, state='assigning')
+        save(path, manifest)
+        bridge('assign_friends', group_id=group_id, build_id=build_id)
+        members = collection(f'/v1/betaGroups/{group_id}/builds?limit=200')
+        require(build_id in {b['id'] for b in members},
+                'Friends assignment outcome uncertain; run share-friends again to read back')
+    guard_build_groups(build_id)
+    detail = get(f'/v1/builds/{build_id}/buildBetaDetail')['data']['attributes']
+    review = detail.get('externalBuildState')
+    if review in ('READY_FOR_BETA_SUBMISSION', 'MISSING_EXPORT_COMPLIANCE'):
+        manifest['friends'] = dict(group=group_id, state='submitting')
+        save(path, manifest)
+        bridge('submit_review', build_id=build_id)
+        detail = get(f'/v1/builds/{build_id}/buildBetaDetail')['data']['attributes']
+        review = detail.get('externalBuildState')
+    manifest['friends'] = dict(group=group_id, state='assigned', review=review)
+    save(path, manifest)
+    return manifest
 
 
 def guard_unresolved_releases(exclude=None):
@@ -571,7 +625,7 @@ def main():
     pub.add_argument('--reviewed-sha', required=True)
     pub.add_argument('--review-note', required=True, help='Source/dependency/signing review evidence; never secrets')
     pub.add_argument('--wait', type=int, default=1200)
-    for name in ('status', 'resume'):
+    for name in ('status', 'resume', 'share-friends'):
         item = sub.add_parser(name)
         item.add_argument('manifest', type=Path)
         if name == 'resume':
@@ -592,7 +646,9 @@ def main():
                     'Use the original manifest in the canonical release state directory')
             with locked():
                 manifest = load(path)
-                if args.command == 'resume':
+                if args.command == 'share-friends':
+                    share_friends(path, manifest)
+                elif args.command == 'resume':
                     if manifest['upload'] == 'not_attempted':
                         doctor()
                         require(manifest.get('ipa') and manifest.get('ipa_sha256'),

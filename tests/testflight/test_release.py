@@ -308,6 +308,53 @@ class ReleaseTests(unittest.TestCase):
         with patch.object(r, 'collection', return_value=[{'id': r.GROUP}]):
             r.guard_build_groups('exact-build')
 
+    FRIENDS = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+
+    def friends_response(self, path, name='Friends alpha', internal=False, link=False, review='READY_FOR_BETA_SUBMISSION'):
+        if path == f'/v1/betaGroups/{self.FRIENDS}':
+            return {'data': {'id': self.FRIENDS, 'attributes': {
+                'name': name, 'isInternalGroup': internal, 'publicLinkEnabled': link}}}
+        if path == f'/v1/betaGroups/{self.FRIENDS}/app':
+            return {'data': {'id': r.APP}}
+        if path.endswith('/buildBetaDetail'):
+            return {'data': {'attributes': {'externalBuildState': review}}}
+        raise AssertionError(path)
+
+    def test_share_friends_assigns_and_submits_only_a_ready_build(self):
+        self.m.update(state='ready', asc_build_id='exact-build')
+        r.save(self.path, self.m)
+        with patch.dict(r.os.environ, {r.FRIENDS_GROUP_ENV: self.FRIENDS}), patch.object(r, 'guard_audience'), \
+                patch.object(r, 'get', side_effect=self.friends_response), \
+                patch.object(r, 'collection', side_effect=[[{'id': r.GROUP}], [], [{'id': 'exact-build'}], [{'id': r.GROUP}, {'id': self.FRIENDS}]]), \
+                patch.object(r, 'bridge') as external:
+            r.share_friends(self.path, self.m)
+            self.assertEqual([c.args[0] for c in external.call_args_list], ['assign_friends', 'submit_review'])
+            external.assert_any_call('assign_friends', group_id=self.FRIENDS, build_id='exact-build')
+        self.assertEqual(r.load(self.path)['friends']['state'], 'assigned')
+
+    def test_share_friends_refuses_unready_builds_and_wrong_groups(self):
+        with patch.object(r, 'bridge') as external:
+            with self.assertRaisesRegex(r.ReleaseError, 'ready for Erik Internal'):
+                r.share_friends(self.path, self.m)
+            self.m.update(state='ready', asc_build_id='exact-build')
+            for kwargs in ({'name': 'Everyone'}, {'internal': True}, {'link': True}):
+                with patch.dict(r.os.environ, {r.FRIENDS_GROUP_ENV: self.FRIENDS}), patch.object(r, 'guard_audience'), \
+                        patch.object(r, 'get', side_effect=lambda path: self.friends_response(path, **kwargs)):
+                    with self.assertRaisesRegex(r.ReleaseError, 'Friends group must be'):
+                        r.share_friends(self.path, self.m)
+            with patch.dict(r.os.environ, {r.FRIENDS_GROUP_ENV: ''}), patch.object(r, 'guard_audience'):
+                with self.assertRaisesRegex(r.ReleaseError, 'Friends alpha group id'):
+                    r.share_friends(self.path, self.m)
+            external.assert_not_called()
+
+    def test_friends_group_is_an_allowed_build_group_only_when_configured(self):
+        with patch.object(r, 'collection', return_value=[{'id': r.GROUP}, {'id': self.FRIENDS}]):
+            with patch.dict(r.os.environ, {r.FRIENDS_GROUP_ENV: self.FRIENDS}):
+                r.guard_build_groups('exact-build')
+            with patch.dict(r.os.environ, {r.FRIENDS_GROUP_ENV: ''}):
+                with self.assertRaisesRegex(r.ReleaseError, 'unexpected testing groups'):
+                    r.guard_build_groups('exact-build')
+
     def test_resume_archived_release_cannot_bypass_another_ambiguous_upload(self):
         other = self.directory / 'other'
         other.mkdir()

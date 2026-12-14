@@ -3,10 +3,22 @@ import UIKit
 
 private typealias Ember = ZineNextTokens.Colors
 
-/// Whether the Home tab shows Home on the new API. A preview switch in Settings while the new
-/// Home replaces the old one.
+/// Whether the tabs show the app on the new API. On for everyone since the friends alpha (Erik,
+/// 14 Dec 2026): the share sheet only saves to the new API, so the older Home would never show a
+/// new account's saves. The key stays so a Debug build or a test can still turn it off.
 enum NextHomePreference {
     static let key = "zine.nextHome.enabled"
+    private static let migratedKey = "zine.nextApp.defaultOn.v1"
+
+    /// Makes the new Home and the new bookmark page the default, once dropping a stored "off" left
+    /// by the preview switches that Settings no longer shows. Call before any view reads them.
+    static func registerDefaults(_ defaults: UserDefaults = .standard) {
+        defaults.register(defaults: [key: true, NextBookmarkPreference.key: true])
+        guard !defaults.bool(forKey: migratedKey) else { return }
+        defaults.removeObject(forKey: key)
+        defaults.removeObject(forKey: NextBookmarkPreference.key)
+        defaults.set(true, forKey: migratedKey)
+    }
 }
 
 /// Home on the new API ("Spotlight", after `apps/next-web`): blocks of one big card beside its

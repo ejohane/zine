@@ -1,5 +1,6 @@
 import { recordCron, recordJob } from './metrics';
 import { collectXAvatars, refreshXAvatars } from './people-avatars';
+import { runDailyEditions } from './home-daily';
 import { collectPeopleProfiles, lookUpPendingProfiles } from './people-profiles';
 import { collectPeopleSources, resolvePendingSources } from './people-sources';
 import { reserveSourceJob, UsageLimitError } from './usage';
@@ -864,6 +865,10 @@ async function maintenance(env: Env) {
     console.warn(JSON.stringify({ event: 'people_profiles_failed', ...diagnostic(error) }))
   );
   await collectPeopleProfiles(env);
+  // Daily Home editions for every reader, with the app's own Claude key: a few per run.
+  await runDailyEditions(env).catch((error) =>
+    console.warn(JSON.stringify({ event: 'home_daily_failed', ...diagnostic(error) }))
+  );
   // People's X avatars, free from unavatar.io: at most one lookup an hour.
   await refreshXAvatars(env).catch((error) =>
     console.warn(JSON.stringify({ event: 'people_x_avatars_failed', ...diagnostic(error) }))

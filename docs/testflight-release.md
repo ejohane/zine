@@ -7,6 +7,25 @@ for exact-build processing and internal group assignment. No App Store release,
 external testing, tester creation, profile/certificate generation, expiration or
 revocation operation is implemented.
 
+## Friends alpha (external group)
+
+Since Dec 14, 2026 a ready build can also go to one external group, **Friends alpha**,
+after it is ready for Erik Internal:
+
+```sh
+export ZINE_TF_FRIENDS_GROUP_ID=<the group's id from App Store Connect>
+scripts/testflight-release share-friends "<the release's manifest.json>"
+```
+
+The command checks the group is external, named exactly `Friends alpha`, has no
+public link and belongs to Zine; adds the exact build; and submits it for Beta App
+Review when Apple says it is ready for submission. It records `friends` in the
+manifest and is safe to run again (it reads membership back first). `publish` still
+distributes only to Erik Internal; with the variable set, the exact build may also
+sit in Friends alpha. One-time setup in App Store Connect (Erik): create the group
+(External, public link off), add friends by email, and fill in Test Information
+(beta description, feedback email, privacy policy URL, and a sign-in for review).
+
 ## Prerequisites
 
 - macOS, Python 3.9+, Node, Git, working Xcode selected through `DEVELOPER_DIR`

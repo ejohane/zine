@@ -32,6 +32,8 @@
     "APNS_TEAM_ID": "TRA7965NM5",
     "APNS_TOPIC": "app.zine.native",
     "OPS_ALERT_OWNER": "user_31ejjz59G6mTX1SIyErOi0fwu4A",
+    // Erik's edition is built by his scheduled agent over MCP; the server builds everyone else's.
+    "HOME_DAILY_EXCLUDE": "user_31ejjz59G6mTX1SIyErOi0fwu4A",
   },
   "d1_databases": [
     {

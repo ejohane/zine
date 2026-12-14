@@ -16,10 +16,14 @@ enum SettingsRoute: CaseIterable, Hashable {
 @Observable
 final class SettingsStore {
     var isSignOutConfirmationPresented = false
+    var isDeleteConfirmationPresented = false
+    /// The failure alert's title: signing out or deleting the account.
+    var failureTitle = "Couldn’t sign out"
     private(set) var isSigningOut = false
     private(set) var signOutError: String?
 
     func requestSignOut() {
+        failureTitle = "Couldn’t sign out"
         isSignOutConfirmationPresented = true
     }
 
@@ -49,6 +53,8 @@ final class SettingsStore {
 
 struct AppSettingsView: View {
     let client: APIClient
+    /// The new API, for erasing the account's data there.
+    let nextClient: NextAPIClient?
     let onSignedOut: () async -> Void
     /// Runs while still signed in, just before signing out (this device's push registration).
     var beforeSignOut: () async -> Void = {}
@@ -59,16 +65,16 @@ struct AppSettingsView: View {
     @State private var push = ZinePush.shared
     @State private var isShowingSourcesReplay = false
     @AppStorage(PodcastPlayer.preferenceKey) private var podcastPlayer = PodcastPlayer.overcast.rawValue
-    @AppStorage(NextHomePreference.key) private var usesNextHome = false
-    @AppStorage(NextBookmarkPreference.key) private var usesNextBookmark = false
     @AppStorage(NextBookmarkPreference.pageColourKey) private var usesNextBookmarkColour = NextBookmarkPreference.pageColourDefault
 
     init(
         client: APIClient,
+        nextClient: NextAPIClient? = nil,
         beforeSignOut: @escaping () async -> Void = {},
         onSignedOut: @escaping () async -> Void = {}
     ) {
         self.client = client
+        self.nextClient = nextClient
         self.beforeSignOut = beforeSignOut
         self.onSignedOut = onSignedOut
     }
@@ -104,7 +110,23 @@ struct AppSettingsView: View {
         } message: {
             Text("You’ll need to sign in again to sync your library and sources on this device.")
         }
-        .alert("Couldn’t sign out", isPresented: signOutErrorBinding) {
+        .confirmationDialog(
+            "Delete your Zine account?",
+            isPresented: $store.isDeleteConfirmationPresented,
+            titleVisibility: .visible
+        ) {
+            Button("Delete Account", role: .destructive) {
+                ActionRowHaptics.play()
+                Task { await deleteAccount() }
+            }
+            Button("Cancel", role: .cancel) {
+                ActionRowHaptics.play()
+                store.isDeleteConfirmationPresented = false
+            }
+        } message: {
+            Text("This erases your saves, zines, sources and history from Zine and deletes your sign-in. It can’t be undone.")
+        }
+        .alert(store.failureTitle, isPresented: signOutErrorBinding) {
             Button("OK", role: .cancel) { ActionRowHaptics.play(); store.dismissSignOutError() }
         } message: {
             Text(store.signOutError ?? "Please try again.")
@@ -124,7 +146,9 @@ struct AppSettingsView: View {
 
                 VStack(alignment: .leading, spacing: 12) {
                     settingsSectionTitle("Your Zine")
-                    sourcesCard
+                    if LegacySourcesAccess.isAvailable(email: clerk.user?.primaryEmailAddress?.emailAddress) {
+                        sourcesCard
+                    }
                     importsCard
                     appearanceCard
                     VStack(alignment: .leading, spacing: 10) {
@@ -136,17 +160,6 @@ struct AppSettingsView: View {
                         .strongHaptic(on: podcastPlayer)
                         .accessibilityIdentifier("settings-podcast-player")
                         Text("Used for episodes from followed feeds. Original podcast share links keep opening in their original app.")
-                            .font(.caption)
-                            .foregroundStyle(ZineTheme.secondaryText)
-                    }
-                    .padding(20)
-                    .background(ZineTheme.surface, in: .rect(cornerRadius: 22))
-                    VStack(alignment: .leading, spacing: 10) {
-                        Toggle("New Home (preview)", isOn: $usesNextHome)
-                            .tint(ZineTheme.brandAccent)
-                            .strongHaptic(on: usesNextHome)
-                            .accessibilityIdentifier("settings-next-home")
-                        Text("Home from the new Zine service, as on the web. Read-only for now: a card opens the original.")
                             .font(.caption)
                             .foregroundStyle(ZineTheme.secondaryText)
                     }
@@ -167,6 +180,7 @@ struct AppSettingsView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     settingsSectionTitle("Account")
                     signOutButton
+                    deleteAccountButton
                 }
 
                 if SourcesOnboardingReplayAccess.isAvailable(email: clerk.user?.primaryEmailAddress?.emailAddress) {
@@ -278,28 +292,17 @@ struct AppSettingsView: View {
         }
     }
 
-    /// The bookmark page on the new service, and its page colour, which only counts while the page is on.
+    /// The bookmark page's colour. The new Home and bookmark page are no longer preview switches
+    /// (friends alpha, Erik, 14 Dec 2026; see `NextHomePreference`).
     private var nextBookmarkCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Toggle("New bookmark page (preview)", isOn: $usesNextBookmark)
+            Toggle("Page colour from the creator's picture", isOn: $usesNextBookmarkColour)
                 .tint(ZineTheme.brandAccent)
-                .strongHaptic(on: usesNextBookmark)
-                .accessibilityIdentifier("settings-next-bookmark")
-            Text("Opens saves on the bookmark page from the new Zine service, as on the web. Anything the new service doesn’t have yet opens the current page.")
+                .strongHaptic(on: usesNextBookmarkColour)
+                .accessibilityIdentifier("settings-next-bookmark-colour")
+            Text("Colours the bookmark page from the creator’s picture, always dark. Off, the page follows your light or dark appearance.")
                 .font(.caption)
                 .foregroundStyle(ZineTheme.secondaryText)
-            VStack(alignment: .leading, spacing: 10) {
-                Toggle("Page colour from the creator's picture", isOn: $usesNextBookmarkColour)
-                    .tint(ZineTheme.brandAccent)
-                    .strongHaptic(on: usesNextBookmarkColour)
-                    .accessibilityIdentifier("settings-next-bookmark-colour")
-                Text("Colours the bookmark page from the creator’s picture, always dark. Off, the page follows your light or dark appearance.")
-                    .font(.caption)
-                    .foregroundStyle(ZineTheme.secondaryText)
-            }
-            .padding(.top, 8)
-            .disabled(!usesNextBookmark)
-            .opacity(usesNextBookmark ? 1 : 0.45)
         }
         .padding(20)
         .background(ZineTheme.surface, in: .rect(cornerRadius: 22))
@@ -526,6 +529,43 @@ struct AppSettingsView: View {
         .accessibilityIdentifier("settings-sign-out")
     }
 
+    private var deleteAccountButton: some View {
+        Button(role: .destructive) {
+            store.isDeleteConfirmationPresented = true
+        } label: {
+            HStack {
+                Image(systemName: "trash")
+                Text("Delete Account")
+                    .font(.system(.headline, design: .rounded, weight: .bold))
+                Spacer()
+            }
+            .padding(17)
+            .frame(maxWidth: .infinity)
+            .background(ZineTheme.surface, in: .rect(cornerRadius: 18))
+        }
+        .buttonStyle(.zineHaptic)
+        .foregroundStyle(Color.red)
+        .disabled(store.isSigningOut)
+        .accessibilityIdentifier("settings-delete-account")
+    }
+
+    /// Erases the account's data on the new API, then deletes the Clerk user, which ends the session;
+    /// Clerk's `user.deleted` webhook erases it on the previous service (apps/worker routes/auth.ts). Clerk's own check comes first, so nothing is erased when Clerk would
+    /// refuse the delete. Errors show in the sign-out alert.
+    private func deleteAccount() async {
+        store.isDeleteConfirmationPresented = false
+        store.failureTitle = "Couldn’t delete your account"
+        await store.signOut {
+            guard let user = clerk.user else { throw AccountDeletionError.notSignedIn }
+            guard user.deleteSelfEnabled else { throw AccountDeletionError.turnedOff }
+            await beforeSignOut()
+            try await nextClient?.eraseAccountData()
+            _ = try await user.delete()
+            if clerk.session != nil { try? await clerk.auth.signOut() }
+            await onSignedOut()
+        }
+    }
+
     private var replaySourcesButton: some View {
         Button {
             isShowingSourcesReplay = true
@@ -694,5 +734,28 @@ struct AppearanceSettingsView: View {
         .navigationTitle("Appearance")
         .navigationBarTitleDisplayMode(.inline)
         .zineScreenChrome()
+    }
+}
+
+private enum AccountDeletionError: LocalizedError {
+    case notSignedIn
+    case turnedOff
+
+    var errorDescription: String? {
+        switch self {
+        case .notSignedIn: "You’re not signed in. Sign in again, then delete your account."
+        case .turnedOff: "Deleting accounts is turned off for Zine right now. Nothing was erased."
+        }
+    }
+}
+
+/// The previous service's Sources screen (Gmail newsletters, RSS, provider subscriptions). A new
+/// account's sources live on the new API, which that screen never reaches, so it shows only for
+/// the owner's account, whose Gmail newsletters still arrive through it (friends alpha, 14 Dec 2026).
+enum LegacySourcesAccess {
+    private static let ownerEmail = "ejohane@gmail.com"
+
+    static func isAvailable(email: String?) -> Bool {
+        email?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == ownerEmail
     }
 }
