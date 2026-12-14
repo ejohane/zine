@@ -125,10 +125,15 @@ def group_excludes_new_builds(attrs):
     # when it is explicitly external and has no public link. Any other missing
     # or changed value still fails closed; exact build membership is rechecked
     # by guard_build_groups before distribution.
+    # The one exception is Friends alpha (Erik, Dec 14 2026: friends join by its public
+    # link, no emails up front): external, so it still gets a build only by
+    # share-friends and Beta App Review, whatever its public link says.
     if attrs.get('hasAccessToAllBuilds') is False:
         return True
-    return ('hasAccessToAllBuilds' not in attrs or attrs['hasAccessToAllBuilds'] is None) \
-        and attrs.get('isInternalGroup') is False and public_link_disabled(attrs)
+    no_automatic = 'hasAccessToAllBuilds' not in attrs or attrs['hasAccessToAllBuilds'] is None
+    if no_automatic and attrs.get('isInternalGroup') is False and attrs.get('name') == FRIENDS_GROUP_NAME:
+        return True
+    return no_automatic and attrs.get('isInternalGroup') is False and public_link_disabled(attrs)
 
 
 def guard_audience():
@@ -471,15 +476,20 @@ def guard_friends_group():
     group = get(f'/v1/betaGroups/{group_id}')['data']
     attrs = group['attributes']
     require(group['id'] == group_id and attrs['name'] == FRIENDS_GROUP_NAME
-            and attrs.get('isInternalGroup') is False and public_link_disabled(attrs),
-            'Friends group must be external, named Friends alpha, with no public link')
+            and attrs.get('isInternalGroup') is False
+            and attrs.get('hasAccessToAllBuilds') is not True,
+            'Friends group must be external and named Friends alpha')
     owner = get(f'/v1/betaGroups/{group_id}/app')['data']
     require(owner['id'] == APP, 'Friends group belongs to another app')
     return group_id
 
 
 def share_friends(path, manifest):
-    """Adds a ready Erik Internal build to Friends alpha and submits it for Beta App Review."""
+    """Adds a ready Erik Internal build to Friends alpha and submits it for Beta App Review.
+
+    The group may have its public link on: whoever has the link can install this build once
+    Apple approves it. Run only when Erik says to share a build with friends.
+    """
     require(manifest.get('state') == 'ready' and manifest.get('asc_build_id'),
             'Only a release that is ready for Erik Internal can go to friends')
     guard_audience()

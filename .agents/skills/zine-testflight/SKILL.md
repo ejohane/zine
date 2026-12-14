@@ -19,7 +19,9 @@ live upload. Key creation/configuration is a separate user action.
 To give friends a ready build, run `share-friends <manifest>` with
 `ZINE_TF_FRIENDS_GROUP_ID` set (see the guide's Friends alpha section). It adds the
 exact build to that external group and submits it for Beta App Review; it never
-touches testers or the public link.
+touches testers or the public link. Friends join by the group's public link, not by
+email (Erik, Dec 14 2026), so once Apple approves a build anyone with the link can
+install it: run `share-friends` only when Erik asks to share a build with friends.
 
 For an interrupted release, use its original manifest with `status`, then
 `resume` when continuing is authorized. If upload intent is recorded but Apple
