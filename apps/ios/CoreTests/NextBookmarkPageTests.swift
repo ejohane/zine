@@ -231,6 +231,33 @@ final class NextBookmarkPageTests: XCTestCase {
         XCTAssertEqual(page.personNames, ["Dr. Anna Lée", "Carl Pei"])
     }
 
+    func testHostsLeadGuestsAndEveryoneShowsOnce() {
+        // The item names a guest before its hosts, and one guest twice in two spellings.
+        let podcast = item(#"{"id":"e","status":"saved","archived":false,"progress":{},"content":{"url":"https://example.com/e","type":"podcast_episode","creator":"Two Hosts Pod","entities":[{"name":"Carl Pei","kind":"person"},{"name":"Rust","kind":"technology"},{"name":"Anna Lee","kind":"person"},{"name":"carl pei","kind":"person"},{"name":"Two Hosts Pod","kind":"person"},{"name":"Dr. Anna Lée","kind":"person"},{"name":"山田 太郎","kind":"person"},{"name":"佐藤 花子","kind":"person"}]}}"#)
+        var page = page(podcast)
+        page.known = [
+            person("per_anna", "Anna Lee", makes: [("Two Hosts Pod", "host")]),
+            person("per_bo", "Bo Martin", makes: [("Two Hosts Pod", "host")]),
+        ]
+        XCTAssertEqual(page.mentions.map(\.name), [
+            "Bo Martin", "Anna Lee", "Two Hosts Pod", "Carl Pei", "山田 太郎", "佐藤 花子", "Rust",
+        ])
+        XCTAssertEqual(page.mentions.map(\.role), ["Host", "Host", "Host", "Mentioned", "Mentioned", "Mentioned", "Technology"])
+    }
+
+    func testPeopleMatchAsTheAPIJoinsThem() {
+        let podcast = item(#"{"id":"e","status":"saved","archived":false,"progress":{},"content":{"url":"https://example.com/e","type":"podcast_episode","creator":"Modern Wisdom","entities":[{"name":"Robert C. Martin","kind":"person"},{"name":"Chris Willx","kind":"person"},{"name":"Conan O'Brien","kind":"person"}]}}"#)
+        var page = page(podcast)
+        var chris = person("per_chris", "Chris Williamson", makes: [("Modern Wisdom", "host")])
+        chris.links = [NextPersonLink(platform: "x", handle: "chriswillx", url: "https://x.com/chriswillx", source: "web")]
+        page.known = [chris, person("per_bob", "Robert 'Uncle Bob' Martin"), person("per_conan", "Conan Brien")]
+        // The host named by his handle leads, once, and is not repeated as a maker.
+        XCTAssertEqual(page.mentions.map(\.personID), ["per_chris", "per_bob", nil])
+        XCTAssertEqual(page.mentions.first?.role, "Host")
+        XCTAssertEqual(NextBookmarkPage.joinKey("Antonio G. Di Benedetto"), "antoniodibenedetto")
+        XCTAssertEqual(NextBookmarkPage.joinKey("Conan O'Brien"), "conanobrien")
+    }
+
     func testTheCreatorsPeopleShowEvenWhenTheItemNamesNobody() {
         var page = page(video())
         XCTAssertFalse(page.bandSections.contains(.people))

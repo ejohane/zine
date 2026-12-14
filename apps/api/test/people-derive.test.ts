@@ -4,6 +4,7 @@ import {
   derivePeople,
   emptyEdits,
   handleMatches,
+  joinKey,
   mentionsOf,
   sameNameSuggestions,
   socialProfile,
@@ -334,5 +335,123 @@ describe('people from resolved sources', () => {
     const senra = people.find((p) => p.name === 'David Senra')!;
     expect(senra).toMatchObject({ key: 'c:davidsenra', total: 3, mentioned: 2 });
     expect(senra.parts).toEqual(['c:davidsenra', 'm:davidsenra']);
+  });
+  it('joins the spellings names on saves come in: initials, quoted nicknames, handles, aliases', () => {
+    expect(joinKey('Robert C. Martin')).toBe('robertmartin');
+    expect(joinKey("Robert 'Uncle Bob' Martin")).toBe('robertmartin');
+    expect(joinKey('Antonio G. Di Benedetto')).toBe(joinKey('Antonio Di Benedetto'));
+    expect(joinKey("Conan O'Brien")).toBe('conanobrien');
+    const at = '2026-12-01T00:00:00.000Z';
+    const saves = (names: string[], n = 2) =>
+      Array.from({ length: n }, (_, i) => ({
+        itemId: `${names[0]}-${i}`,
+        at,
+        entities: names.map((name) => ({ name, kind: 'person' })),
+      }));
+    const mentions = mentionsOf([
+      ...saves(['Robert C. Martin']),
+      ...saves(["Robert 'Uncle Bob' Martin"], 3),
+      ...saves(['Chris Willx'], 5),
+      ...saves(['Chris Williamson']),
+      ...saves(['Lil Dicky']),
+      ...saves(['The Primeagen']),
+      ...saves(['The author'], 4),
+      ...saves(['Chris Williams']),
+    ]);
+    // The two Martins are one name on saves; "The author" is nobody.
+    expect(mentions.map((m) => [m.name, m.total]).sort()).toEqual([
+      ['Chris Williams', 2],
+      ['Chris Williamson', 2],
+      ['Chris Willx', 5],
+      ['Lil Dicky', 2],
+      ["Robert 'Uncle Bob' Martin", 5],
+      ['The Primeagen', 2],
+    ]);
+    const social = (handle: string) => ({
+      platform: 'x' as const,
+      handle,
+      url: `https://x.com/${handle}`,
+      source: 'web' as const,
+    });
+    const people = derivePeople(
+      [
+        resolved(
+          { name: 'Modern Wisdom', kind: 'show' },
+          {
+            kind: 'show',
+            people: [{ name: 'Chris Williamson', role: 'host' }],
+          }
+        ),
+        resolved(
+          { name: 'Friends Keep Secrets', kind: 'show' },
+          { kind: 'show', people: [{ name: 'Dave Burd', role: 'host' }] }
+        ),
+        resolved(
+          { name: 'Latent Space', kind: 'show' },
+          {
+            kind: 'show',
+            people: [
+              { name: 'Alessio Fanelli', role: 'host' },
+              { name: 'swyx', role: 'host' },
+              { name: 'Ben', role: 'host' },
+            ],
+          }
+        ),
+        resolved(
+          { name: 'The PrimeTime', kind: 'channel' },
+          { kind: 'show', people: [{ name: 'ThePrimeagen', role: 'owner' }] }
+        ),
+      ].map((creator) => ({
+        ...creator,
+        resolution: {
+          ...creator.resolution,
+          people: creator.resolution.people.map((person) => ({
+            ...person,
+            socials:
+              person.name === 'Chris Williamson'
+                ? [social('chriswillx')]
+                : person.name === 'Dave Burd'
+                  ? [social('lildickytweets')]
+                  : [],
+          })),
+        },
+      })),
+      emptyEdits(),
+      mentions
+    );
+    const named = (name: string) => people.find((p) => p.name === name);
+    // A handle read as a name joins its owner; a longer name that merely starts the same does not.
+    expect(named('Chris Williamson')).toMatchObject({ mentioned: 7 });
+    expect(named('Chris Williamson')?.mentionedIn).toHaveLength(7);
+    expect(named('Chris Willx')).toBeUndefined();
+    expect(named('Chris Williams')).toMatchObject({ makes: [] });
+    expect(named('Dave Burd')).toMatchObject({ mentioned: 2 });
+    // One-word aliases a resolver names are hosts; a bare first name still is not.
+    expect(named('swyx')?.makes).toEqual([{ creator: 'Latent Space', role: 'host' }]);
+    expect(named('Ben')).toBeUndefined();
+    expect(named('ThePrimeagen')).toMatchObject({ mentioned: 2 });
+    expect(named('The Primeagen')).toBeUndefined();
+  });
+
+  it('suggests a nickname or middle name of the same person as a likely duplicate', () => {
+    const at = '2026-12-01T00:00:00.000Z';
+    const mentions = mentionsOf(
+      [
+        'Jennifer Pattison Tuohy',
+        'Jen Tuohy',
+        'Nilay Patel',
+        'Andy Hawkins',
+        'Andrew Hawkins',
+      ].flatMap((name) =>
+        [1, 2].map((i) => ({ itemId: `${name}${i}`, at, entities: [{ name, kind: 'person' }] }))
+      )
+    );
+    const people = derivePeople([], emptyEdits(), mentions);
+    const jen = people.find((p) => p.name === 'Jen Tuohy')!;
+    expect(sameNameSuggestions(jen, people, []).map((p) => p.name)).toEqual([
+      'Jennifer Pattison Tuohy',
+    ]);
+    const andy = people.find((p) => p.name === 'Andy Hawkins')!;
+    expect(sameNameSuggestions(andy, people, []).map((p) => p.name)).toEqual(['Andrew Hawkins']);
   });
 });
