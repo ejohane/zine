@@ -242,6 +242,17 @@ export async function listCreators(
   };
 }
 
+/**
+ * The creators behind some of the owner's items, as the creator page shows them (name, platform,
+ * page address, whether followable). Used to follow the sources of a zine's cards.
+ */
+export async function creatorsOfItems(env: Env, owner: string, itemIds: readonly string[]) {
+  if (!itemIds.length) return [];
+  const wanted = new Set(itemIds);
+  const rows = (await libraryItems(env, owner)).filter((row) => wanted.has(row.id));
+  return describe(env, owner, groupByName(rows), async (_id, stored) => stored);
+}
+
 async function describe(
   env: Env,
   owner: string,

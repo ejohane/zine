@@ -475,6 +475,98 @@ const schemaSources: Record<string, z.ZodType> = {
   ]),
   ZineInvite: z.object({ code: z.string(), url: z.string(), createdAt: z.string() }),
   ZineLinkOpen: inviteClaimSchema,
+  FollowRequest: z.object({ urls: z.array(z.string()).min(1).max(150) }),
+  OpmlRequest: z.object({ opml: z.string() }),
+  FollowResult: z.object({
+    followed: z.number().int(),
+    already: z.number().int(),
+    failed: z.number().int(),
+    results: z.array(
+      z.object({
+        url: z.string(),
+        status: z.enum(['followed', 'already', 'failed']),
+        sourceId: z.string().optional(),
+        subscriptionId: z.string().optional(),
+        name: z.string().optional(),
+        code: z.string().optional(),
+      })
+    ),
+  }),
+  OpmlResult: z
+    .object({
+      followed: z.number().int(),
+      already: z.number().int(),
+      failed: z.number().int(),
+      results: z.array(
+        z.object({
+          url: z.string(),
+          status: z.enum(['followed', 'already', 'failed']),
+          sourceId: z.string().optional(),
+          subscriptionId: z.string().optional(),
+          name: z.string().optional(),
+          code: z.string().optional(),
+        })
+      ),
+    })
+    .extend({ total: z.number().int() }),
+  ZineFollowResult: z
+    .object({
+      followed: z.number().int(),
+      already: z.number().int(),
+      failed: z.number().int(),
+      results: z.array(
+        z.object({
+          url: z.string(),
+          status: z.enum(['followed', 'already', 'failed']),
+          sourceId: z.string().optional(),
+          subscriptionId: z.string().optional(),
+          name: z.string().optional(),
+          code: z.string().optional(),
+        })
+      ),
+    })
+    .extend({ creators: z.number().int() }),
+  YouTubeSubscriptions: z.object({
+    channels: z.array(
+      z.object({
+        channelId: z.string(),
+        title: z.string(),
+        url: z.string(),
+        imageUrl: nullableString,
+        following: z.boolean(),
+      })
+    ),
+  }),
+  Following: z.object({
+    sources: z.array(
+      z.object({
+        subscriptionId: z.string(),
+        sourceId: z.string(),
+        name: nullableString,
+        url: z.string(),
+        platform: z.string(),
+        createdAt: z.string(),
+        lastSuccessAt: nullableString,
+        lastErrorCode: nullableString,
+        waiting: z.number().int(),
+      })
+    ),
+  }),
+  ZinesReceived: z.object({
+    zines: z.array(
+      z.object({
+        code: z.string(),
+        title: z.string(),
+        intro: nullableString,
+        author: z.object({ name: nullableString }),
+        publishedAt: z.string(),
+        receivedAt: z.string(),
+        openedAt: z.string(),
+        items: z.number().int(),
+        coverItemId: nullableString,
+      })
+    ),
+  }),
   Circle: z.object({
     members: z.array(
       z.object({
@@ -1196,6 +1288,48 @@ op(
   'SharedZine'
 );
 op('get', `${p}/circle`, 'The people in your circle', undefined, 'Circle');
+op(
+  'post',
+  `${p}/zine-links/{code}/follow`,
+  "Follow the sources behind a zine's cards (their shows, channels and publications), skipping ones you already follow. Only after opening the link, or for a public link",
+  undefined,
+  'ZineFollowResult'
+);
+op(
+  'get',
+  `${p}/zines-received`,
+  'Zines others sent you that are still published, last received first',
+  undefined,
+  'ZinesReceived'
+);
+op(
+  'post',
+  `${p}/sources/follow`,
+  'Follow several sources by address (creator page, channel or feed), skipping ones already followed. At most 150',
+  'FollowRequest',
+  'FollowResult'
+);
+op(
+  'post',
+  `${p}/sources/opml`,
+  "Follow every feed in an OPML export (Overcast's Export OPML, other podcast apps and feed readers). At most 150",
+  'OpmlRequest',
+  'OpmlResult'
+);
+op(
+  'get',
+  `${p}/following`,
+  'What you follow: each active subscription with its source, newest first, and how many of its arrivals wait in the inbox',
+  undefined,
+  'Following'
+);
+op(
+  'get',
+  `${p}/youtube/subscriptions`,
+  'The channels you subscribe to on YouTube (needs the YouTube connection), with whether Zine follows each',
+  undefined,
+  'YouTubeSubscriptions'
+);
 Object.assign(
   op(
     'get',

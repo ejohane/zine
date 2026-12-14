@@ -1,0 +1,131 @@
+import Foundation
+
+// Following many sources at once and zines sent to you (friends alpha, stage 2):
+// `/v1/sources/follow`, `/v1/sources/opml`, `/v1/youtube/subscriptions`, `/v1/following`,
+// `/v1/zines-received` and `/v1/zine-links/{code}/follow`. apps/api/docs/following.md.
+
+/// How a bulk follow went: new follows, ones already followed, and ones Zine couldn't follow.
+struct NextFollowResult: Decodable, Hashable, Sendable {
+    var followed: Int
+    var already: Int
+    var failed: Int
+    /// The OPML file's feed count (`/v1/sources/opml` only).
+    var total: Int?
+    /// The zine's creators (`/v1/zine-links/{code}/follow` only).
+    var creators: Int?
+
+    /// One plain sentence for a caption under the button that ran it.
+    var summary: String {
+        var parts: [String] = []
+        if followed > 0 { parts.append(followed == 1 ? "Following 1 new source" : "Following \(followed) new sources") }
+        if already > 0 { parts.append("\(already) already followed") }
+        if failed > 0 { parts.append(failed == 1 ? "1 couldn’t be followed" : "\(failed) couldn’t be followed") }
+        if parts.isEmpty { return "Nothing new to follow" }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// A zine someone sent you, still published.
+struct NextReceivedZine: Decodable, Hashable, Sendable, Identifiable {
+    struct Author: Decodable, Hashable, Sendable { var name: String? }
+    var code: String
+    var title: String
+    var intro: String?
+    var author: Author
+    var publishedAt: String
+    var receivedAt: String
+    var openedAt: String
+    var items: Int
+    var coverItemId: String?
+
+    var id: String { code }
+}
+
+/// A channel the reader subscribes to on YouTube.
+struct NextYouTubeChannel: Decodable, Hashable, Sendable, Identifiable {
+    var channelId: String
+    var title: String
+    var url: String
+    var imageUrl: String?
+    var following: Bool
+
+    var id: String { channelId }
+}
+
+/// One source the reader follows.
+struct NextFollowedSource: Decodable, Hashable, Sendable, Identifiable {
+    var subscriptionId: String
+    var sourceId: String
+    var name: String?
+    var url: String
+    var platform: String
+    var createdAt: String
+    var lastSuccessAt: String?
+    var lastErrorCode: String?
+    var waiting: Int
+
+    var id: String { subscriptionId }
+
+    var title: String { name?.isEmpty == false ? name! : URL(string: url)?.host() ?? url }
+
+    var platformLabel: String {
+        switch platform {
+        case "youtube": "YouTube"
+        case "spotify": "Spotify"
+        case "substack": "Substack"
+        case "rss": "Podcast or feed"
+        default: platform.capitalized
+        }
+    }
+
+    var symbol: String {
+        switch platform {
+        case "youtube": "play.rectangle.fill"
+        case "spotify": "waveform.circle.fill"
+        case "substack": "envelope.fill"
+        default: "dot.radiowaves.left.and.right"
+        }
+    }
+}
+
+extension NextAPIClient {
+    /// `GET /v1/zines-received`: zines others sent you, last received first.
+    func receivedZines() async throws -> [NextReceivedZine] {
+        struct List: Decodable { var zines: NextLossyArray<NextReceivedZine> }
+        let list: List = try await get("/v1/zines-received")
+        return list.zines.values
+    }
+
+    /// `POST /v1/zine-links/{code}/follow`: follows the shows, channels and publications behind
+    /// the zine's cards. Only after the link was opened.
+    func followZineSources(code: String) async throws -> NextFollowResult {
+        struct Empty: Encodable, Sendable {}
+        return try await send("POST", "/v1/zine-links/" + Self.pathSegment(code) + "/follow", body: Empty())
+    }
+
+    /// `POST /v1/sources/follow`: follows each address (a channel, a creator page, a feed).
+    func followSources(urls: [String]) async throws -> NextFollowResult {
+        struct Body: Encodable, Sendable { var urls: [String] }
+        return try await send("POST", "/v1/sources/follow", body: Body(urls: urls))
+    }
+
+    /// `POST /v1/sources/opml`: follows every feed in an OPML export (Overcast's Export OPML).
+    func importOPML(_ opml: String) async throws -> NextFollowResult {
+        struct Body: Encodable, Sendable { var opml: String }
+        return try await send("POST", "/v1/sources/opml", body: Body(opml: opml))
+    }
+
+    /// `GET /v1/youtube/subscriptions`: the channels you subscribe to on YouTube.
+    func youtubeSubscriptions() async throws -> [NextYouTubeChannel] {
+        struct List: Decodable { var channels: NextLossyArray<NextYouTubeChannel> }
+        let list: List = try await get("/v1/youtube/subscriptions")
+        return list.channels.values
+    }
+
+    /// `GET /v1/following`: what you follow, newest first.
+    func followedSources() async throws -> [NextFollowedSource] {
+        struct List: Decodable { var sources: NextLossyArray<NextFollowedSource> }
+        let list: List = try await get("/v1/following")
+        return list.sources.values
+    }
+}

@@ -19,6 +19,7 @@ struct NextInboxView<Detail: View>: View {
     @State private var openSwipeID: String?
     @State private var selectedID: String?
     @State private var isAtTop = true
+    @State private var showsSources = false
 
     init(
         client: NextAPIClient, tabReselection: Int, onContentChanged: @escaping () -> Void,
@@ -48,6 +49,9 @@ struct NextInboxView<Detail: View>: View {
         .background(Ember.canvas.ignoresSafeArea())
         .nextScreen("inbox")
         .task { if !store.hasLoaded { await store.reload() } }
+        .sheet(isPresented: $showsSources, onDismiss: { Task { await store.reload() } }) {
+            NextSourcesSheet(client: client)
+        }
         .alert("Couldn’t update inbox", isPresented: actionErrorBinding) {
             Button("OK", role: .cancel) { store.actionErrorMessage = nil }
         } message: {
@@ -130,10 +134,17 @@ struct NextInboxView<Detail: View>: View {
                     }
                     .frame(minHeight: 320)
                 } else {
-                    ContentUnavailableView(
-                        "All caught up", systemImage: "tray",
-                        description: Text("New videos, episodes, articles and posts from what you follow arrive here."))
-                        .frame(minHeight: 320)
+                    ContentUnavailableView {
+                        Label("All caught up", systemImage: "tray")
+                    } description: {
+                        Text("New videos, episodes, articles and posts from what you follow arrive here.")
+                    } actions: {
+                        Button("Follow podcasts and channels") { showsSources = true }
+                            .buttonStyle(.bordered)
+                            .tint(Ember.ink)
+                            .accessibilityIdentifier("inbox-follow-sources")
+                    }
+                    .frame(minHeight: 320)
                 }
             }
         } else {

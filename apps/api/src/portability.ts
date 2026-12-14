@@ -192,6 +192,7 @@ export async function eraseAccountData(env: Env, owner: string) {
       'subscriptions',
     ].map((table) => stmt(env.DB, `DELETE FROM ${table} WHERE owner_id=?`, owner)),
     stmt(env.DB, 'DELETE FROM circle_members WHERE member_id=?', owner),
+    stmt(env.DB, 'DELETE FROM zine_receipts WHERE reader_id=?', owner),
     // A link they spent stays spent, without saying who spent it.
     stmt(env.DB, "UPDATE zine_invites SET claimed_by='erased' WHERE claimed_by=?", owner),
     stmt(env.DB, 'DELETE FROM service_events WHERE owner_id=?', owner),

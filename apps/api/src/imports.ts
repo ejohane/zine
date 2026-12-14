@@ -95,7 +95,7 @@ async function token(env: Env, row: Pick<ImportRow, 'owner_id' | 'provider'>, fo
   return value;
 }
 /** A provider read with the owner's token, retried once with a refreshed token. */
-async function ownerJson<T>(
+export async function ownerJson<T>(
   env: Env,
   row: Pick<ImportRow, 'owner_id' | 'provider'>,
   url: URL,

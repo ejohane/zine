@@ -23,6 +23,7 @@ struct NextPeopleView: View {
     @State private var openZineCode: NextZineLinkRequest?
     @State private var sendFailure: String?
     @State private var showsNoZines = false
+    @State private var showsSources = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -81,6 +82,9 @@ struct NextPeopleView: View {
         }
         .sheet(item: $shareItem) { item in
             NextZineActivityView(item: item)
+        }
+        .sheet(isPresented: $showsSources, onDismiss: { Task { await load() } }) {
+            NextSourcesSheet(client: client)
         }
         .fullScreenCover(item: $openZineCode) { request in
             NextZineReaderView(code: request.code, client: client, saved: {})
@@ -266,10 +270,14 @@ struct NextPeopleView: View {
                 .padding(.bottom, 6)
             if let people = overview?.following.people {
                 if people.isEmpty {
-                    Text("Subscribe to a channel, show or blog and the people behind it show up here.")
+                    Text("Follow a channel, show or blog and the people behind it show up here.")
                         .font(.system(size: 15))
                         .foregroundStyle(Ember.muted)
                         .padding(.vertical, 8)
+                    NextBookmarkOutlineButton(title: "Follow podcasts and channels", palette: NextLibraryStyle.palette) {
+                        showsSources = true
+                    }
+                    .accessibilityIdentifier("people-follow-sources")
                 }
                 ForEach(Array(people.prefix(6).enumerated()), id: \.element.id) { index, person in
                     NextPersonRow(person: person, showsRule: index < min(people.count, 6) - 1)

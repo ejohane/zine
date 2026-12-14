@@ -855,8 +855,16 @@ private struct NextHomePage: View, Equatable {
         case .loaded:
             // Laid out by the store when its data changed; reading it costs nothing.
             let elements = store.elements
-            if elements.isEmpty {
-                notice(store.filter == .all ? "Nothing saved yet." : store.options.emptyMessage)
+            if store.filter == .all {
+                // Zines friends sent, and, while Home is thin, the ways to fill it.
+                let thin = store.nextCursor == nil && store.saves.count < NextHomeStarter.threshold
+                VStack(alignment: .leading, spacing: layout.blockGap) {
+                    NextReceivedZinesRail(layout: layout)
+                    if !elements.isEmpty { feed(elements, layout: layout) }
+                    if thin { NextHomeStarter(saves: store.saves.count) }
+                }
+            } else if elements.isEmpty {
+                notice(store.options.emptyMessage)
             } else {
                 feed(elements, layout: layout)
             }

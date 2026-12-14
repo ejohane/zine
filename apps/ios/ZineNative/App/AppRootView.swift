@@ -269,15 +269,26 @@ struct AuthenticatedAppView: View {
 
     var body: some View {
         if let sourcesPresentation {
-            ChooseSourcesView(client: client, configuration: configuration) {
-                if sourcesPresentation == .firstUse {
-                    SourcesOnboardingProgress.markCompleted(userID: userID)
+            if usesNextHome {
+                // The new app's first run: your zine, podcasts, YouTube, and how to save.
+                NextWelcomeView(client: nextClient, pendingZineLink: $pendingZineLink) {
+                    finishSourcesPresentation(sourcesPresentation)
                 }
-                self.sourcesPresentation = nil
+            } else {
+                ChooseSourcesView(client: client, configuration: configuration) {
+                    finishSourcesPresentation(sourcesPresentation)
+                }
             }
         } else {
             appShell
         }
+    }
+
+    private func finishSourcesPresentation(_ presentation: SourcesPresentation) {
+        if presentation == .firstUse {
+            SourcesOnboardingProgress.markCompleted(userID: userID)
+        }
+        sourcesPresentation = nil
     }
 
     private var isReaderImmersive: Bool { !immersiveReaders.isEmpty }
@@ -1229,6 +1240,8 @@ struct AuthenticatedAppView: View {
         switch route {
         case .sources:
             SubscriptionsView(client: client)
+        case .following:
+            NextSourcesView(client: nextClient)
         case .imports:
             LibraryImportsView(client: nextClient)
         case .appearance:
