@@ -219,7 +219,6 @@ struct NextBookmarkPage: Sendable {
     /// otherwise; everyone else keeps initials. One person shows once, however many spellings the
     /// item gives them.
     var mentions: [NextBookmarkMention] {
-        let byName = Dictionary(known.map { (Self.nameKey($0.name), $0) }, uniquingKeysWith: { first, _ in first })
         let leading = makers.map { person in
             let make = person.makes.first { $0.creator == creator }
             return (key: person.id, mention: NextBookmarkMention(
@@ -231,7 +230,7 @@ struct NextBookmarkPage: Sendable {
         var others: [(key: String, mention: NextBookmarkMention)] = []
         for entity in people + mentioned {
             let isPerson = Self.trimmed(entity.kind)?.lowercased() == "person"
-            let person = isPerson ? byName[Self.nameKey(entity.name)] : nil
+            let person = isPerson ? knownPerson(named: entity.name) : nil
             let isCreator = Self.isCreator(entity, creator: creator)
             var role = Self.role(entity, creator: creator, kind: kind)
             let make = isCreator ? nil : person?.makes.first(where: { $0.creator == creator })
@@ -250,10 +249,47 @@ struct NextBookmarkPage: Sendable {
     /// The known people who make the creator and whom the item does not name itself.
     var makers: [NextPersonSummary] {
         guard let creator else { return [] }
-        let named = Set(people.map { Self.nameKey($0.name) })
+        let named = Set(people.compactMap { knownPerson(named: $0.name)?.id })
         return known.filter { person in
-            person.makes.contains { $0.creator == creator } && !named.contains(Self.nameKey(person.name))
+            person.makes.contains { $0.creator == creator } && !named.contains(person.id)
         }
+    }
+
+    /// The People tab's person a name stands for, matched as the API joins people
+    /// (`apps/api/src/people-derive.ts`): the same name, the same name but for middle initials and
+    /// quoted nicknames ("Robert C. Martin", "Robert 'Uncle Bob' Martin"), or their social handle
+    /// run together ("Chris Willx" for @chriswillx, "Lil Dicky" for @lildickytweets).
+    func knownPerson(named name: String) -> NextPersonSummary? {
+        let key = Self.nameKey(name)
+        guard !key.isEmpty else { return nil }
+        if let person = known.first(where: { Self.nameKey($0.name) == key }) { return person }
+        let joined = Self.joinKey(name)
+        if let person = known.first(where: { Self.joinKey($0.name) == joined }) { return person }
+        guard key.count >= 6 else { return nil }
+        let forms = Set(Self.handleForms(key))
+        return known.first { person in
+            person.links.contains { link in
+                forms.contains(String(link.handle.lowercased().unicodeScalars.filter {
+                    ("a"..."z").contains($0) || ("0"..."9").contains($0)
+                }))
+            }
+        }
+    }
+
+    /// `nameKey` with single-letter middle initials and quoted nicknames set aside (`joinKey` in
+    /// `apps/api/src/people-derive.ts`), so "Robert C. Martin" is "Robert Martin".
+    static func joinKey(_ name: String) -> String {
+        let unquoted = name.replacingOccurrences(
+            of: #"["“”][^"“”]+["“”]|(^|\s)['‘’][^'‘’]+['‘’](?=\s|$)"#, with: " ", options: .regularExpression)
+        let words = unquoted.split(whereSeparator: \.isWhitespace).map { nameKey(String($0)) }.filter { !$0.isEmpty }
+        let kept = words.enumerated().filter { $0.offset == 0 || $0.offset == words.count - 1 || $0.element.count > 1 }
+        return kept.count >= 2 ? kept.map(\.element).joined() : nameKey(name)
+    }
+
+    /// The handles a name run together is usually spelled as (`HANDLE_FORMS` in the API).
+    static func handleForms(_ key: String) -> [String] {
+        [key, "real\(key)", "the\(key)", "its\(key)"]
+            + ["tweets", "gram", "official", "ig", "hq", "tv", "yt", "pod", "x"].map { key + $0 }
     }
 
     /// A name as the API joins people by it: letters and digits only, case, accents and titles

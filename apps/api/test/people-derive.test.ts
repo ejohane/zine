@@ -352,6 +352,7 @@ describe('people from resolved sources', () => {
       ...saves(['Robert C. Martin']),
       ...saves(["Robert 'Uncle Bob' Martin"], 3),
       ...saves(['Chris Willx'], 5),
+      ...saves(['Chris Williamson']),
       ...saves(['Lil Dicky']),
       ...saves(['The Primeagen']),
       ...saves(['The author'], 4),
@@ -360,6 +361,7 @@ describe('people from resolved sources', () => {
     // The two Martins are one name on saves; "The author" is nobody.
     expect(mentions.map((m) => [m.name, m.total]).sort()).toEqual([
       ['Chris Williams', 2],
+      ['Chris Williamson', 2],
       ['Chris Willx', 5],
       ['Lil Dicky', 2],
       ["Robert 'Uncle Bob' Martin", 5],
@@ -419,7 +421,8 @@ describe('people from resolved sources', () => {
     );
     const named = (name: string) => people.find((p) => p.name === name);
     // A handle read as a name joins its owner; a longer name that merely starts the same does not.
-    expect(named('Chris Williamson')).toMatchObject({ mentioned: 5 });
+    expect(named('Chris Williamson')).toMatchObject({ mentioned: 7 });
+    expect(named('Chris Williamson')?.mentionedIn).toHaveLength(7);
     expect(named('Chris Willx')).toBeUndefined();
     expect(named('Chris Williams')).toMatchObject({ makes: [] });
     expect(named('Dave Burd')).toMatchObject({ mentioned: 2 });

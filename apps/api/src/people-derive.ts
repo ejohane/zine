@@ -693,7 +693,18 @@ export function derivePeople(
           links.push({ platform: change.platform, handle: change.handle, url, source: 'owner' });
         }
       }
-    const mention = group.find((part) => part.mention)?.mention;
+    // Every spelling's saves, once each: a handle or alias can join a name saves also use.
+    const spellings = group.flatMap((part) => (part.mention ? [part.mention] : []));
+    const named = [...new Set(spellings.flatMap((m) => m.items))];
+    const mention = spellings.length
+      ? {
+          items: named.slice(0, MENTION_ITEMS),
+          // Saves named under two spellings count once where both lists show it.
+          total:
+            spellings.reduce((sum, m) => sum + m.total, 0) -
+            (spellings.reduce((sum, m) => sum + m.items.length, 0) - named.length),
+        }
+      : undefined;
     const makes = new Map<string, 'maker' | 'host'>();
     for (const part of group)
       for (const make of part.makes)

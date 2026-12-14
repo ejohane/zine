@@ -245,6 +245,19 @@ final class NextBookmarkPageTests: XCTestCase {
         XCTAssertEqual(page.mentions.map(\.role), ["Host", "Host", "Host", "Mentioned", "Mentioned", "Mentioned", "Technology"])
     }
 
+    func testPeopleMatchAsTheAPIJoinsThem() {
+        let podcast = item(#"{"id":"e","status":"saved","archived":false,"progress":{},"content":{"url":"https://example.com/e","type":"podcast_episode","creator":"Modern Wisdom","entities":[{"name":"Robert C. Martin","kind":"person"},{"name":"Chris Willx","kind":"person"},{"name":"Conan O'Brien","kind":"person"}]}}"#)
+        var page = page(podcast)
+        var chris = person("per_chris", "Chris Williamson", makes: [("Modern Wisdom", "host")])
+        chris.links = [NextPersonLink(platform: "x", handle: "chriswillx", url: "https://x.com/chriswillx", source: "web")]
+        page.known = [chris, person("per_bob", "Robert 'Uncle Bob' Martin"), person("per_conan", "Conan Brien")]
+        // The host named by his handle leads, once, and is not repeated as a maker.
+        XCTAssertEqual(page.mentions.map(\.personID), ["per_chris", "per_bob", nil])
+        XCTAssertEqual(page.mentions.first?.role, "Host")
+        XCTAssertEqual(NextBookmarkPage.joinKey("Antonio G. Di Benedetto"), "antoniodibenedetto")
+        XCTAssertEqual(NextBookmarkPage.joinKey("Conan O'Brien"), "conanobrien")
+    }
+
     func testTheCreatorsPeopleShowEvenWhenTheItemNamesNobody() {
         var page = page(video())
         XCTAssertFalse(page.bandSections.contains(.people))
