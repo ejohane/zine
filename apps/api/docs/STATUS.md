@@ -3,6 +3,15 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Admin usage view (2026-12-14, in review)
+
+- Usage analytics moved out of readers' reach. `ADMIN_OWNERS` (Erik) gates `/v1/stats`,
+  `/v1/status` and the new `/v1/admin/*` routes; everyone else gets 404. `/v1/me` says `admin`.
+- `/admin` is a web view of usage across every account: totals, active accounts per day, one
+  row per account (with Clerk name and email when `CLERK_SECRET_KEY` is set) and each account's
+  stats and status. `zine_admin_usage` MCP tool. See docs/admin.md.
+- The app shows Settings > Insights to admins only (separate iOS change).
+
 ## Following sources and received zines (2026-12-14, in review)
 
 - Why: friends alpha stage 2. A friend brings their podcasts (Overcast OPML) and YouTube channels
@@ -23,7 +32,7 @@ for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run d
 - Tests: `test/home-daily.test.ts`. Not yet run against production; after release check
   `home_daily_editions` logs and `home_daily_runs`.
 
-## Usage history (2026-12-13, in review)
+## Usage history (2026-12-13, released)
 
 - Why: Erik asked for an observability and analytics plan before feed preferences; step one
   is recording what he does. Migration `0041_activity.sql`, `src/activity.ts`, rules in

@@ -50,6 +50,9 @@ then; at a few thousand a month for one reader, size is not a concern.
 
 ## Reading it
 
+These readouts are for admins only (`ADMIN_OWNERS`); every other account gets 404. Across
+every account, use `/admin` or `GET /v1/admin/usage` (see [admin.md](admin.md)).
+
 `GET /v1/stats?days=7` (`library:read`, 1 to 365 days, UTC days ending today) and the
 `zine_stats` MCP tool return: activity totals (days active, sessions, cards shown, opens,
 finishes, saves, searches), backlog change, Inbox triage (arrivals, saves, dismissals, items

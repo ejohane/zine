@@ -201,7 +201,7 @@ export function mcpHandler(callApi: CallApi) {
       'zine_stats',
       {
         description:
-          "The reader's usage over the last `days` (default 7): days active, sessions, cards shown, opens, finishes, saves and searches; backlog change; Inbox arrivals, saves, dismissals and median hours to triage; Home editions published and opens by Home section; opens and finishes by content type; top creators by opens and finishes (with dismissals); and a per-day series. Use it to answer questions like what they finished this week or which creators they actually open.",
+          "Admin only (other accounts get not found). The reader's usage over the last `days` (default 7): days active, sessions, cards shown, opens, finishes, saves and searches; backlog change; Inbox arrivals, saves, dismissals and median hours to triage; Home editions published and opens by Home section; opens and finishes by content type; top creators by opens and finishes (with dismissals); and a per-day series. Use it to answer questions like what they finished this week or which creators they actually open.",
         inputSchema: z.object({ days: z.number().int().min(1).max(365).optional() }),
         annotations: read,
       },
@@ -211,11 +211,21 @@ export function mcpHandler(callApi: CallApi) {
       'zine_ops',
       {
         description:
-          "Zine's service status for the reader: open alerts and those resolved in the last 7 days (codes such as jobs_failed, cron_stale, home_edition_stale, cloudflare_monitor), the scheduler's last run, failed and waiting background jobs, subscription freshness, when the Home edition last published, and whether push notifications are set up. Use it when asked whether something is broken or what an alert was.",
+          "Admin only (other accounts get not found). Zine's service status for the reader: open alerts and those resolved in the last 7 days (codes such as jobs_failed, cron_stale, home_edition_stale, cloudflare_monitor), the scheduler's last run, failed and waiting background jobs, subscription freshness, when the Home edition last published, and whether push notifications are set up. Use it when asked whether something is broken or what an alert was.",
         inputSchema: z.object({}),
         annotations: read,
       },
       async () => result('/v1/status')
+    );
+    server.registerTool(
+      'zine_admin_usage',
+      {
+        description:
+          'Admin only (other accounts get not found). Usage across every Zine account over the last `days` (default 7): how many accounts there are and how many were active, a per-day series of active accounts, opens, finishes and saves, and one row per account (name and email when known, last active, days active, sessions, opens, finishes, saves, Inbox triage, searches, app/web/MCP split, library and Inbox size, sources followed, last Home edition). Use it to answer how friends are using Zine.',
+        inputSchema: z.object({ days: z.number().int().min(1).max(365).optional() }),
+        annotations: read,
+      },
+      async ({ days }) => result(`/v1/admin/usage${days ? `?days=${days}` : ''}`)
     );
     server.registerTool(
       'zine_home_candidates',
