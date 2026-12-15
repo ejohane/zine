@@ -648,7 +648,6 @@ struct AuthenticatedAppView: View {
                         compactTitle: compactTitle, collapseProgress: 0, collapseState: collapseState,
                         barVisibility: isReaderImmersive ? .hidden : .visible
                     )
-                    .zineTabStackRoot(showsTabBar: !isReaderImmersive)
                     .transform { shellDestinations($0) }
             }
             .environment(\.zineTabStackPageTabBar, .hidden)
@@ -841,7 +840,6 @@ struct AuthenticatedAppView: View {
                 tabReselection: homeTabReselection
             )
             .toolbarVisibility(.hidden, for: .navigationBar)
-            .zineTabStackRoot()
             .transform { shellDestinations($0) }
         }
         // Its pages cover the tab bar on a phone and sit beside it on an opened Duo.
@@ -866,7 +864,6 @@ struct AuthenticatedAppView: View {
                 }
             }
             .toolbarVisibility(.hidden, for: .navigationBar)
-            .zineTabStackRoot()
             .transform { shellDestinations($0) }
         }
         .environment(\.zineTabStackPageTabBar, .hidden)
@@ -879,7 +876,6 @@ struct AuthenticatedAppView: View {
             NextLibraryView(client: nextClient, cache: nextItemCache)
                 .nextScreen("library")
                 .toolbarVisibility(.hidden, for: .navigationBar)
-                .zineTabStackRoot()
                 .transform { shellDestinations($0) }
         }
         .environment(\.zineTabStackPageTabBar, .hidden)
@@ -891,7 +887,6 @@ struct AuthenticatedAppView: View {
             NextPeopleView(client: nextClient, cache: nextItemCache)
                 .nextScreen("people")
                 .toolbarVisibility(.hidden, for: .navigationBar)
-                .zineTabStackRoot()
                 .transform { shellDestinations($0) }
         }
         .environment(\.zineTabStackPageTabBar, .hidden)
