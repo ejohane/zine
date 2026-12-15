@@ -68,7 +68,7 @@ struct NextWelcomeView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            if let fold = NextHomeLayout.verticalFold(division: proxy.zineDivision) {
+            if let fold = FirstRunFold.vertical(proxy) {
                 folded(proxy, fold)
             } else {
                 VStack(spacing: 0) {

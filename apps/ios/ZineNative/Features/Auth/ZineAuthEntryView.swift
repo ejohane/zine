@@ -242,7 +242,7 @@ struct FirstRunSignInLayout<Buttons: View>: View {
         GeometryReader { proxy in
             ZStack(alignment: .top) {
                 Ember.canvas.ignoresSafeArea()
-                if let fold = NextHomeLayout.verticalFold(division: proxy.zineDivision) {
+                if let fold = FirstRunFold.vertical(proxy) {
                     folded(proxy, fold)
                 } else {
                     stacked(proxy)

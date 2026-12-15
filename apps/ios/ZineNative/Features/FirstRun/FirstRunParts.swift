@@ -329,3 +329,29 @@ extension View {
     /// Draws a first-run screen on Ember night (see `FirstRunAppearance`).
     func firstRunDark() -> some View { modifier(FirstRunDark()) }
 }
+
+/// Where an opened Duo's fold runs, for the first run's layouts. Debug builds can stand one in
+/// with `-first-run-fake-fold` (a 12-point fold down the middle), so the opened layouts can be
+/// checked on any wide Simulator when the Duo's hinge can't be moved.
+enum FirstRunFold {
+    static func vertical(_ proxy: GeometryProxy) -> ClosedRange<CGFloat>? {
+        if let fake = fake(proxy.size) { return fake }
+        return NextHomeLayout.verticalFold(division: proxy.zineDivision)
+    }
+
+    /// One face to keep a form on: the larger one, or the left when they are equal.
+    static func readingRegion(_ proxy: GeometryProxy) -> CGRect {
+        guard let fake = fake(proxy.size) else { return proxy.zineReadingRegion }
+        let division = CGRect(x: fake.lowerBound, y: 0, width: fake.upperBound - fake.lowerBound, height: proxy.size.height)
+        return AdaptiveContentLayout.readingRegion(size: proxy.size, division: division)
+    }
+
+    private static func fake(_ size: CGSize) -> ClosedRange<CGFloat>? {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-first-run-fake-fold"), size.width >= 588 {
+            return (size.width / 2 - 6)...(size.width / 2 + 6)
+        }
+        #endif
+        return nil
+    }
+}

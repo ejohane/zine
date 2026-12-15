@@ -74,7 +74,7 @@ struct ZineEmailAuthFlowView: View {
     var body: some View {
         GeometryReader { proxy in
             // On an opened Duo, one face (the fold never runs through a field).
-            let region = proxy.zineReadingRegion
+            let region = FirstRunFold.readingRegion(proxy)
             form
                 .frame(width: region.width)
                 .offset(x: region.minX)
