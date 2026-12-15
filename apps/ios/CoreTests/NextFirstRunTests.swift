@@ -1,0 +1,61 @@
+import Foundation
+import XCTest
+@testable import ZineCore
+
+final class NextFirstRunTests: XCTestCase {
+    func testCountsAZinesMixMostFirst() {
+        XCTAssertEqual(
+            NextFirstRunZine.mix(types: ["article", "video", "podcast_episode", "video", "thread", "video", "article"]),
+            "3 videos, 2 reads, 1 podcast, 1 post")
+        XCTAssertEqual(NextFirstRunZine.mix(types: ["podcast_episode", "article"]), "1 podcast, 1 read",
+                       "a tie keeps videos, podcasts, reads, posts order")
+        XCTAssertNil(NextFirstRunZine.mix(types: []))
+    }
+
+    func testOpenedZineShowsWhoAndWhat() throws {
+        func card(_ id: String, _ type: String, thumb: String? = nil, note: String? = nil) -> String {
+            let thumbField = thumb.map { #","thumbnail":"\#($0)""# } ?? ""
+            let noteField = note.map { #","note":"\#($0)""# } ?? ""
+            return #"{"id":"\#(id)","savedAt":null,"progress":{"position":null,"unit":null,"completedAt":null},"content":{"url":"https://example.com/\#(id)","type":"\#(type)","title":"T \#(id)"\#(thumbField)}\#(noteField)}"#
+        }
+        let json = """
+        {"kind":"public","title":"Things worth your evening","author":{"name":"Erik"},
+         "sections":[{"id":"s1","title":"Start","layout":"lead","cards":[
+           \(card("a", "video", thumb: "https://img.example/a.jpg", note: " Watch this first ")),
+           \(card("b", "podcast_episode")),\(card("c", "video", thumb: "https://img.example/c.jpg"))]}]}
+        """
+        let zine = NextFirstRunZine(shared: try JSONDecoder().decode(NextSharedZine.self, from: Data(json.utf8)))
+        XCTAssertEqual(zine.sentLine, "Erik sent you a zine")
+        XCTAssertEqual(zine.possessive, "Erik's zine")
+        XCTAssertEqual(zine.metaLine, "3 picks · 2 videos, 1 podcast")
+        XCTAssertEqual(zine.pictures.map(\.absoluteString), ["https://img.example/a.jpg", "https://img.example/c.jpg"])
+        XCTAssertEqual(zine.lead?.title, "T a")
+        XCTAssertEqual(zine.lead?.note, "Watch this first")
+    }
+
+    func testPersonalLinkPreviewHasOnlyTitleAndSender() throws {
+        let json = #"{"kind":"invite","title":"For Sam","author":{"name":null},"spent":false}"#
+        let zine = NextFirstRunZine(shared: try JSONDecoder().decode(NextSharedZine.self, from: Data(json.utf8)))
+        XCTAssertEqual(zine.title, "For Sam")
+        XCTAssertEqual(zine.sentLine, "A friend sent you a zine")
+        XCTAssertEqual(zine.possessive, "Your zine")
+        XCTAssertNil(zine.metaLine)
+        XCTAssertTrue(zine.pictures.isEmpty)
+        XCTAssertNil(zine.lead)
+    }
+
+    func testFollowingSummary() {
+        func source(_ name: String, _ platform: String) -> NextFollowedSource {
+            NextFollowedSource(subscriptionId: name, sourceId: name, name: name, url: "https://example.com",
+                               platform: platform, createdAt: "", lastSuccessAt: nil, lastErrorCode: nil, waiting: 0)
+        }
+        let all = [source("Hard Fork", "rss"), source("Fireship", "youtube"), source("Dithering", "rss"),
+                   source("Sharp Tech", "rss"), source("Stratechery", "substack"), source("Accidental Tech", "rss")]
+        XCTAssertEqual(NextFirstRunFollowing.podcasts(all).count, 4)
+        XCTAssertEqual(NextFirstRunFollowing.channels(all).map(\.title), ["Fireship"])
+        XCTAssertEqual(NextFirstRunFollowing.count(1, one: "show", many: "shows"), "1 show")
+        XCTAssertEqual(NextFirstRunFollowing.summary(NextFirstRunFollowing.podcasts(all)),
+                       "Following Hard Fork, Dithering, Sharp Tech and 1 more")
+        XCTAssertNil(NextFirstRunFollowing.summary([]))
+    }
+}

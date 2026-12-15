@@ -65,7 +65,7 @@ struct AppRootView: View {
                 )
                 .id("\(user.id)-\(user.primaryEmailAddress?.emailAddress ?? "")-\(configuration.apiBaseURL.absoluteString)")
             } else {
-                ZineAuthEntryView()
+                ZineAuthEntryView(nextAPIBaseURL: configuration.nextAPIBaseURL, zineCode: pendingZineLink?.code)
             }
         }
         .onChange(of: clerk.user?.id, initial: true) { _, userID in

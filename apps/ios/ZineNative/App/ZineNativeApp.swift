@@ -83,7 +83,9 @@ struct ZineNativeApp: App {
     @ViewBuilder
     private var rootView: some View {
 #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-screenshot-gmail-connected-fixture") {
+        if let screen = ScreenshotFirstRunView.screen {
+            ScreenshotFirstRunView(screen: screen)
+        } else if ProcessInfo.processInfo.arguments.contains("-screenshot-gmail-connected-fixture") {
             ScreenshotOnboardingNewsletterView(connected: true)
         } else if ProcessInfo.processInfo.arguments.contains("-screenshot-gmail-disconnected-fixture") {
             ScreenshotOnboardingNewsletterView(connected: false)
