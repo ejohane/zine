@@ -243,6 +243,16 @@ struct FirstRunSignInLayout<Buttons: View>: View {
             let compact = proxy.size.height < 700
             ZStack(alignment: .top) {
                 Ember.canvas.ignoresSafeArea()
+                if arrivedFromZine {
+                    // Behind the fan, fading out well before the words.
+                    RadialGradient(
+                        colors: [Ember.accent.opacity(0.24), Ember.accent.opacity(0.08), .clear],
+                        center: UnitPoint(x: 0.5, y: compact ? 0.2 : 0.24),
+                        startRadius: 0, endRadius: proxy.size.width * 0.85)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
                 hero
                     .frame(height: proxy.size.height * (compact ? 0.40 : 0.47) + proxy.safeAreaInsets.top)
                     .frame(maxWidth: .infinity)

@@ -76,7 +76,8 @@ struct FirstRunPicture: View {
 }
 
 /// Sign-in's hero when someone arrives from a zine link: the zine's first pictures fanned like
-/// pages, over a soft orange glow.
+/// pages. The soft orange glow behind it is the page's (`FirstRunSignInLayout`), so it is not cut
+/// off at the hero's edges.
 struct FirstRunZineFan: View {
     let pictures: [URL]
 
@@ -86,10 +87,6 @@ struct FirstRunZineFan: View {
             let frontSize = CGSize(width: front, height: front * 2 / 3)
             let backSize = CGSize(width: front * 0.7, height: front * 0.5)
             ZStack {
-                RadialGradient(
-                    colors: [Ember.accent.opacity(0.22), .clear], center: .center,
-                    startRadius: 0, endRadius: proxy.size.width * 0.75)
-                    .scaleEffect(x: 1.3, y: 1)
                 card(1, palette: .teal, seed: 3, size: backSize)
                     .rotationEffect(.degrees(-9))
                     .offset(x: -front * 0.42, y: 12)
