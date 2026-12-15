@@ -63,7 +63,8 @@ struct ZineNativeApp: App {
         WindowGroup {
             rootView
                 .environment(\.openURL, InAppBrowser.openURLAction)
-                .preferredColorScheme(appearance.colorScheme)
+                // The first run is always drawn dark (`FirstRunAppearance`).
+                .preferredColorScheme(FirstRunAppearance.shared.isActive ? .dark : appearance.colorScheme)
                 .zineAppTheme()
         }
     }

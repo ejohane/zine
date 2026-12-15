@@ -37,7 +37,7 @@ struct ScreenshotFirstRunView: View {
         switch screen {
         case "sign-in":
             FirstRunSignInLayout(zine: nil, arrivedFromZine: false) { buttons }
-                .preferredColorScheme(.dark)
+                .firstRunDark()
         case "email":
             ZineEmailAuthFlowView(zine: Self.zine, step: .enterEmail, emailAddress: "sam@hey.com")
                 .environment(Clerk.shared)
@@ -58,7 +58,7 @@ struct ScreenshotFirstRunView: View {
             NextWelcomeView(fixtureStep: .save, zineState: .opened(Self.zine), sources: Self.podcasts)
         default:
             FirstRunSignInLayout(zine: Self.zine, arrivedFromZine: true) { buttons }
-                .preferredColorScheme(.dark)
+                .firstRunDark()
         }
     }
 

@@ -305,3 +305,30 @@ struct FirstRunZineChip: View {
         .accessibilityElement(children: .combine)
     }
 }
+
+/// Keeps the window dark while a first-run screen shows, whatever the Appearance setting: the app
+/// root reads `isActive` (an inner `preferredColorScheme` would lose to the root's), so the status
+/// bar and presented sheets follow too.
+@MainActor @Observable
+final class FirstRunAppearance {
+    static let shared = FirstRunAppearance()
+    private var screens = 0
+    var isActive: Bool { screens > 0 }
+
+    fileprivate func appeared() { screens += 1 }
+    fileprivate func disappeared() { screens = max(0, screens - 1) }
+}
+
+private struct FirstRunDark: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .environment(\.colorScheme, .dark)
+            .onAppear { FirstRunAppearance.shared.appeared() }
+            .onDisappear { FirstRunAppearance.shared.disappeared() }
+    }
+}
+
+extension View {
+    /// Draws a first-run screen on Ember night (see `FirstRunAppearance`).
+    func firstRunDark() -> some View { modifier(FirstRunDark()) }
+}

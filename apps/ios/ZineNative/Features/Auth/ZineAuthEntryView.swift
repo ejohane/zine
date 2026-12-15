@@ -56,7 +56,7 @@ struct ZineAuthEntryView: View {
         } message: {
             Text(errorMessage ?? "Please try again.")
         }
-        .preferredColorScheme(.dark)
+        .firstRunDark()
     }
 
     private var authenticationChoices: some View {

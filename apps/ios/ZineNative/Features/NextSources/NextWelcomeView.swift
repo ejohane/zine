@@ -88,7 +88,7 @@ struct NextWelcomeView: View {
             footer
         }
         .background(Ember.canvas.ignoresSafeArea())
-        .preferredColorScheme(.dark)
+        .firstRunDark()
         .fullScreenCover(item: $openZine, onDismiss: zineClosed) { request in
             NextZineReaderView(code: request.code, client: client, saved: {}, opened: { zine in
                 opened = NextFirstRunZine(shared: zine)
@@ -108,7 +108,7 @@ struct NextWelcomeView: View {
                     }
                 }
             }
-            .preferredColorScheme(.dark)
+            .firstRunDark()
         }
         .onAppear(perform: openPending)
         .onChange(of: pendingZineLink) { openPending() }

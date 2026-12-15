@@ -110,7 +110,7 @@ struct ZineEmailAuthFlowView: View {
             .padding(.top, 6)
         }
         .background(Ember.canvas.ignoresSafeArea())
-        .preferredColorScheme(.dark)
+        .firstRunDark()
         .task { await start() }
     }
 
