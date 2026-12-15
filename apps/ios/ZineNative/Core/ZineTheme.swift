@@ -185,16 +185,17 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// The root of a tab's own stack: the tab bar shows whenever this root is the page on top.
+    /// The root of a tab's own stack: the tab bar shows again whenever this root is the page on top.
     ///
-    /// Pages pushed on the stack hide the bar (`zineTabStackPage`). Left at `.automatic`, the root
-    /// did not always ask for it back: after Back, a swipe back let go of half way, or a tab tap
-    /// that emptied the stack, Home sometimes came back with no tab bar at all (Erik, 15 Dec
-    /// 2026). The root now asks for the bar outright, and `ZineTabRootTabBarRestorer` shows it
-    /// again if it is still hidden once the stack has settled on this root. `showsTabBar` false
-    /// (an immersive reader in the root's own split view) hides it and restores nothing.
+    /// Pages pushed on the stack hide the bar (`zineTabStackPage`). After Back, a swipe back let
+    /// go of half way, or a tab tap that emptied the stack, Home sometimes came back with no tab
+    /// bar at all (Erik, 15 Dec 2026), so `ZineTabRootTabBarRestorer` shows it again if it is
+    /// still hidden once the stack has settled on this root. The root leaves the bar `.automatic`:
+    /// asking for `.visible` here outranked the pushed pages' `.hidden`, and the bar then showed
+    /// on every page (Erik, build 2026121504). `showsTabBar` false (an immersive reader in the
+    /// root's own split view) hides it and restores nothing.
     func zineTabStackRoot(showsTabBar: Bool = true) -> some View {
-        toolbarVisibility(showsTabBar ? .visible : .hidden, for: .tabBar)
+        toolbarVisibility(showsTabBar ? .automatic : .hidden, for: .tabBar)
             .background { ZineTabRootTabBarRestorer(isEnabled: showsTabBar) }
     }
 }
