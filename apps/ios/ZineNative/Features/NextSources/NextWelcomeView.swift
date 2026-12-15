@@ -587,13 +587,7 @@ struct FirstRunShareSheetPicture: View {
             }
             .padding(.horizontal, 14)
             .padding(.top, 18)
-            VStack(spacing: 0) {
-                row("Copy")
-                Rectangle().fill(Ember.outline.opacity(0.5)).frame(height: 1)
-                row("Add to Reading List")
-            }
-            .background(Color.white.opacity(0.05), in: .rect(cornerRadius: 12))
-            .padding(14)
+            .padding(.bottom, 16)
         }
         .background(Ember.raised, in: .rect(cornerRadius: 26))
         .overlay { RoundedRectangle(cornerRadius: 26).strokeBorder(Ember.line, lineWidth: 1) }
@@ -619,12 +613,4 @@ struct FirstRunShareSheetPicture: View {
         }
     }
 
-    private func row(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: 15))
-            .foregroundStyle(Ember.ink)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 13)
-    }
 }
