@@ -127,9 +127,12 @@ final class NextHomeBackStackTests: XCTestCase {
         defer { cleanup() }
         try XCTUnwrap(AppShellFixtureDriver.openSettings)()
         try await Task.sleep(for: .milliseconds(1500))
+        try assertTabBarHidden(host, "on Settings")
         try XCTUnwrap(AppShellFixtureDriver.openSettingsPage)(.appearance)
         try await Task.sleep(for: .milliseconds(1500))
+        try assertTabBarHidden(host, "on Appearance")
         try await back(host)
+        try assertTabBarHidden(host, "back on Settings")
         try await back(host)
         try await Task.sleep(for: .milliseconds(1000))
         assertHome(host, "after Settings")
@@ -149,6 +152,32 @@ final class NextHomeBackStackTests: XCTestCase {
         select("home")
         try await Task.sleep(for: .milliseconds(2500))
         try assertTabBarShown(host, "after Library, then Home")
+        // And a page opened after that still covers it.
+        let card = AppShellFixtureDriver.card("A")
+        try XCTUnwrap(AppShellFixtureDriver.openBookmark)(card, NextCardSourceID(placement: .row, itemID: card.id))
+        try await Task.sleep(for: .milliseconds(2000))
+        try assertTabBarHidden(host, "on a page opened after the bar came back")
+        try await back(host)
+        try await Task.sleep(for: .milliseconds(1000))
+        try assertTabBarShown(host, "after Back from that page")
+    }
+
+    /// Pages opened from Library and People cover the tab bar too, and Back brings it back.
+    func testPagesFromOtherTabsCoverTheTabBar() async throws {
+        let (host, cleanup) = try await host(ScreenshotAppShellView())
+        defer { cleanup() }
+        let select = try XCTUnwrap(AppShellFixtureDriver.selectTab)
+        for tab in ["library", "people"] {
+            select(tab)
+            try await Task.sleep(for: .milliseconds(1500))
+            try assertTabBarShown(host, "on \(tab)")
+            try XCTUnwrap(AppShellFixtureDriver.openSettings)()
+            try await Task.sleep(for: .milliseconds(1500))
+            try assertTabBarHidden(host, "on Settings from \(tab)")
+            try await back(host)
+            try await Task.sleep(for: .milliseconds(1000))
+            try assertTabBarShown(host, "back on \(tab)")
+        }
     }
 
     private func openCardsAndCheckTabBar() async throws {
@@ -160,6 +189,10 @@ final class NextHomeBackStackTests: XCTestCase {
             let card = AppShellFixtureDriver.card(name)
             open(card, NextCardSourceID(placement: .row, itemID: card.id))
             try await Task.sleep(for: .milliseconds(2000))
+            if !AppShellFixtureDriver.forcesVerticalFold {
+                // A phone: the page covers the tab bar.
+                try assertTabBarHidden(host, "on \(name)'s page")
+            }
             try await back(host)
             try await Task.sleep(for: .milliseconds(1000))
             assertHome(host, "after Back from \(name)")
@@ -172,6 +205,13 @@ final class NextHomeBackStackTests: XCTestCase {
         let tabs = try XCTUnwrap(tabBarController(in: host), "\(label): a tab bar controller", file: file, line: line)
         XCTAssertFalse(tabs.isTabBarHidden, "\(label): isTabBarHidden", file: file, line: line)
         XCTAssertFalse(tabs.tabBar.isHidden, "\(label): tabBar.isHidden", file: file, line: line)
+    }
+
+    private func assertTabBarHidden(_ host: UIViewController, _ label: String,
+                                    file: StaticString = #filePath, line: UInt = #line) throws {
+        let tabs = try XCTUnwrap(tabBarController(in: host), "\(label): a tab bar controller", file: file, line: line)
+        XCTAssertTrue(tabs.isTabBarHidden || tabs.tabBar.isHidden || tabs.tabBar.window == nil,
+                      "\(label): the tab bar should be hidden", file: file, line: line)
     }
 
     private func tabBarController(in controller: UIViewController) -> UITabBarController? {
