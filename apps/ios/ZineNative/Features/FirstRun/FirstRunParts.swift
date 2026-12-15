@@ -336,14 +336,25 @@ extension View {
 enum FirstRunFold {
     static func vertical(_ proxy: GeometryProxy) -> ClosedRange<CGFloat>? {
         if let fake = fake(proxy.size) { return fake }
-        return NextHomeLayout.verticalFold(division: proxy.zineDivision)
+        return NextHomeLayout.verticalFold(division: division(proxy))
     }
 
     /// One face to keep a form on: the larger one, or the left when they are equal.
     static func readingRegion(_ proxy: GeometryProxy) -> CGRect {
-        guard let fake = fake(proxy.size) else { return proxy.zineReadingRegion }
+        guard let fake = fake(proxy.size) else {
+            return AdaptiveContentLayout.readingRegion(size: proxy.size, division: division(proxy))
+        }
         let division = CGRect(x: fake.lowerBound, y: 0, width: fake.upperBound - fake.lowerBound, height: proxy.size.height)
         return AdaptiveContentLayout.readingRegion(size: proxy.size, division: division)
+    }
+
+    /// The Duo's fold, also while it is inactive: an opened Duo lying flat reports its division
+    /// with `isActive == false`, and the first run keeps text and buttons off the crease either way.
+    private static func division(_ proxy: GeometryProxy) -> CGRect? {
+        if #available(iOS 27.1, *) {
+            return proxy.reservedRegions(kind: .division, options: .includeInactive).first?.frame
+        }
+        return nil
     }
 
     private static func fake(_ size: CGSize) -> ClosedRange<CGFloat>? {
