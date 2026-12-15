@@ -184,6 +184,98 @@ extension EnvironmentValues {
     @Entry var zineTabStackPageTabBar: Visibility = .automatic
 }
 
+extension View {
+    /// The root of a tab's own stack: the tab bar shows whenever this root is the page on top.
+    ///
+    /// Pages pushed on the stack hide the bar (`zineTabStackPage`). Left at `.automatic`, the root
+    /// did not always ask for it back: after Back, a swipe back let go of half way, or a tab tap
+    /// that emptied the stack, Home sometimes came back with no tab bar at all (Erik, 15 Dec
+    /// 2026). The root now asks for the bar outright, and `ZineTabRootTabBarRestorer` shows it
+    /// again if it is still hidden once the stack has settled on this root. `showsTabBar` false
+    /// (an immersive reader in the root's own split view) hides it and restores nothing.
+    func zineTabStackRoot(showsTabBar: Bool = true) -> some View {
+        toolbarVisibility(showsTabBar ? .visible : .hidden, for: .tabBar)
+            .background { ZineTabRootTabBarRestorer(isEnabled: showsTabBar) }
+    }
+}
+
+/// Shows the tab bar again when the stack root it sits in is on top, settled and the bar is still
+/// hidden (see `zineTabStackRoot`). Reads only as the root comes on screen, never while scrolling.
+struct ZineTabRootTabBarRestorer: UIViewRepresentable {
+    var isEnabled = true
+
+    func makeUIView(context: Context) -> Probe {
+        let view = Probe()
+        view.isUserInteractionEnabled = false
+        view.isHidden = true
+        view.isEnabled = isEnabled
+        return view
+    }
+
+    func updateUIView(_ view: Probe, context: Context) {
+        view.isEnabled = isEnabled
+    }
+
+    final class Probe: UIView {
+        var isEnabled = true
+        /// Bumped by every appearance, so only the latest one's checks run.
+        private var request = 0
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            request += 1
+            let current = request
+            // Past the system's pop, tab switch and rotation animations.
+            for delay in Self.settleChecks {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let self, self.request == current else { return }
+                    self.restoreIfNeeded()
+                }
+            }
+        }
+
+        static let settleChecks: [TimeInterval] = [0.4, 0.9, 1.6]
+
+        private func restoreIfNeeded() {
+            guard isEnabled, window != nil, let controller = Self.owningController(of: self),
+                  Self.isSettledOnTop(controller),
+                  let tabs = controller.tabBarController,
+                  Self.isTabBarHidden(tabs) else { return }
+            tabs.setTabBarHidden(false, animated: true)
+        }
+
+        /// The view controller whose view holds `view`.
+        static func owningController(of view: UIView) -> UIViewController? {
+            var responder: UIResponder? = view
+            while let next = responder?.next {
+                if let controller = next as? UIViewController { return controller }
+                responder = next
+            }
+            return nil
+        }
+
+        /// Whether `controller` is (inside) its stack's top page with no push, pop or swipe back
+        /// under way, and nothing presented over it.
+        static func isSettledOnTop(_ controller: UIViewController) -> Bool {
+            guard let navigation = controller.navigationController,
+                  navigation.transitionCoordinator == nil,
+                  navigation.presentedViewController == nil,
+                  let top = navigation.topViewController else { return false }
+            var current: UIViewController? = controller
+            while let candidate = current, candidate !== navigation {
+                if candidate === top { return navigation.viewControllers.count == 1 }
+                current = candidate.parent
+            }
+            return false
+        }
+
+        static func isTabBarHidden(_ tabs: UITabBarController) -> Bool {
+            tabs.isTabBarHidden || tabs.tabBar.isHidden
+        }
+    }
+}
+
 
 extension ZineTheme {
     /// User-selected widget backgrounds are resolved separately from the app palette.
