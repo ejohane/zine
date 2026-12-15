@@ -426,6 +426,17 @@ struct AuthenticatedAppView: View {
         }
         .task(id: pendingBookmarkLink?.id) {
             guard let request = pendingBookmarkLink else { return }
+            if JumpBackInWidgetItem.isNextItemID(request.bookmarkID) {
+                // A new-API item link (such as the Claude widget's myzine.app/item/itm_… permalink):
+                // the new bookmark page on Home's stack, which reads it through the signed-in API.
+                pendingBookmarkLink = nil
+                navigationPath = NavigationPath()
+                nextHomePath = NavigationPath()
+                selectedTab = .home
+                let route = NextBookmarkRoute(id: request.bookmarkID, origin: NextOpenContext(surface: "link"))
+                if usesNextHome { nextHomePath.append(route) } else { navigationPath.append(route) }
+                return
+            }
             do {
                 // Resolve through the signed-in API; links never bypass ownership checks.
                 let bookmark = try await client.getBookmark(id: request.bookmarkID)

@@ -68,6 +68,14 @@ describe('recording opens and listing recently opened', () => {
     expect(responseContract('GET', '/v1/items/opened', 200)!.safeParse(list.body).success).toBe(
       true
     );
+    const all = await request('/v1/items/opened?include=finished,readMinutes');
+    expect(all.body.items.map((item: { id: string }) => item.id)).toEqual([
+      first,
+      finished,
+      third,
+      second,
+    ]);
+    expect((await request('/v1/items/opened?include=everything')).status).toBe(422);
 
     expect(
       (await request(`/v1/items/${first}/opened`, 'POST', undefined, 'someone-else')).status

@@ -567,9 +567,16 @@ export async function loadItems(
  * `getItem` itself for any id the bulk read did not settle (an alias, or an item that changed
  * or vanished since its id was read), so alias resolution and errors stay as they were.
  */
-export async function getItems(env: Env, owner: string, ids: readonly string[]) {
-  const loaded = await loadItems(env, owner, ids);
-  return Promise.all(ids.map((itemId) => loaded.get(itemId) ?? getItem(env, owner, itemId)));
+export async function getItems(
+  env: Env,
+  owner: string,
+  ids: readonly string[],
+  include: string[] = []
+) {
+  const loaded = await loadItems(env, owner, ids, include);
+  return Promise.all(
+    ids.map((itemId) => loaded.get(itemId) ?? getItem(env, owner, itemId, include))
+  );
 }
 
 function itemJson(

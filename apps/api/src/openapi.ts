@@ -1630,7 +1630,7 @@ op(
 const opened = op(
   'get',
   `${p}/items/opened`,
-  'Recently opened open items (saved or in the inbox, not archived or finished), newest open first',
+  'Recently opened open items (saved or in the inbox, not archived or finished unless included), newest open first',
   undefined,
   'OpenedItemList'
 );
@@ -2180,6 +2180,12 @@ opened.query = [
   {
     name: 'limit',
     schema: { type: 'integer', minimum: 1, maximum: 50, default: 20 },
+  },
+  {
+    name: 'include',
+    schema: { type: 'string' },
+    description:
+      'Comma-separated: `finished` also lists archived and finished items; `readMinutes` adds `content.readMinutes` to fully retained articles.',
   },
 ];
 library.query = [
