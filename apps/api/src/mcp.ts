@@ -9,6 +9,7 @@ import { DAILY_HOME_EDITION_GUIDANCE } from './home-guidance';
 import { zineCreateSchema, zinePublishSchema, zineUpdateSchema } from './zines';
 import { compactZine, zineWarnings, type ZineDetail } from './zine-mcp';
 import { ZINE_EDITORIAL_GUIDANCE } from './zine-guidance';
+import { recentlyOpenedResult } from './recently-opened-mcp';
 
 type HomeCandidates = Awaited<ReturnType<typeof homeCandidates>>;
 const CANDIDATE_COLUMNS = [
@@ -226,6 +227,34 @@ export function mcpHandler(callApi: CallApi) {
         annotations: read,
       },
       async ({ days }) => result(`/v1/admin/usage${days ? `?days=${days}` : ''}`)
+    );
+    server.registerTool(
+      'zine_recently_opened',
+      {
+        description:
+          "The reader's most recently opened Zine items, newest open first, in one small call (built for a Home Screen widget). Each item has its whole title, creator, type, source, a permalink on myzine.app that opens it in the Zine app, the original address, a thumbnail on Zine's image host, when it was last opened and saved, progress (0 to 1), length and whether it is finished; unknown values are null. `more` is true when older opened items exist beyond `limit`. Finished and archived items are left out unless includeFinished is true.",
+        inputSchema: z.object({
+          limit: z.number().int().min(1).max(12).default(6),
+          includeFinished: z.boolean().default(false),
+        }),
+        annotations: { ...read, idempotentHint: true },
+      },
+      async ({ limit, includeFinished }) => {
+        const include = ['readMinutes', ...(includeFinished ? ['finished'] : [])];
+        const response = await result(
+          `/v1/items/opened?limit=${limit + 1}&include=${include.join(',')}`
+        );
+        if (response.isError || !response.structuredContent) return response;
+        const { items } = response.structuredContent.result as {
+          items: Parameters<typeof recentlyOpenedResult>[0];
+        };
+        const structuredContent = await recentlyOpenedResult(items, limit);
+        return {
+          isError: false,
+          content: [{ type: 'text' as const, text: JSON.stringify(structuredContent) }],
+          structuredContent,
+        };
+      }
     );
     server.registerTool(
       'zine_home_candidates',

@@ -381,8 +381,17 @@ app.post('/v1/items/search', async (c) =>
 // Before `/v1/items/:itemId`, which would otherwise read "opened" as an id.
 app.get('/v1/items/opened', async (c) => {
   const limit = z.coerce.number().int().min(1).max(50).default(20).parse(c.req.query('limit'));
+  const include = c.req.query('include')?.split(',') ?? [];
+  if (include.some((value) => !['finished', 'readMinutes'].includes(value)))
+    throw new ApiError(422, 'invalid_include', 'Unsupported include field');
   return c.json(
-    await clientImages(c, await recentlyOpened(c.env, c.get('principal').userId, limit))
+    await clientImages(
+      c,
+      await recentlyOpened(c.env, c.get('principal').userId, limit, {
+        includeFinished: include.includes('finished'),
+        readingFacts: include.includes('readMinutes'),
+      })
+    )
   );
 });
 app.post('/v1/items/:itemId/opened', async (c) => {

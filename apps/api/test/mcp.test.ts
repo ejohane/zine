@@ -303,4 +303,80 @@ describe('MCP adapter through the official client and Worker HTTP transport', ()
     expect(copy.title).toBe('Agent picks, revised');
     expect(copy.author.name).toBe('Erik');
   });
+  it('lists recently opened items for a widget in one small, fully keyed result', async () => {
+    const tools = await client.listTools();
+    const tool = tools.tools.find(({ name }) => name === 'zine_recently_opened');
+    expect(tool?.annotations?.readOnlyHint).toBe(true);
+    const call = async (args: Record<string, unknown> = {}) => {
+      const response = await client.callTool({ name: 'zine_recently_opened', arguments: args });
+      expect(response.isError).toBe(false);
+      const text = (response.content as { type: string; text: string }[])[0].text;
+      expect(JSON.parse(text)).toEqual(response.structuredContent);
+      expect(text.length).toBeLessThan(10_000);
+      return response.structuredContent as {
+        at: string;
+        more: boolean;
+        items: Record<string, unknown>[];
+      };
+    };
+    const empty = await call();
+    expect(empty).toEqual({ at: expect.any(String), items: [], more: false });
+
+    const ids: string[] = [];
+    for (const name of ['first', 'second', 'third']) {
+      const saved = await client.callTool({
+        name: 'zine_save',
+        arguments: { url: `https://www.example.com/opened-${name}` },
+      });
+      ids.push((saved.structuredContent as { result: { item: { id: string } } }).result.item.id);
+    }
+    const [first, second, third] = ids;
+    for (const itemId of ids)
+      await client.callTool({
+        name: 'zine_request',
+        arguments: { method: 'POST', path: `/v1/items/${itemId}/opened` },
+      });
+    await client.callTool({
+      name: 'zine_progress',
+      arguments: { itemId: second, progress: { position: 0.4, unit: 'fraction' } },
+    });
+    await client.callTool({
+      name: 'zine_progress',
+      arguments: { itemId: third, progress: { completed: true } },
+    });
+
+    const one = await call({ limit: 1 });
+    expect(one.items.map(({ id }) => id)).toEqual([second]);
+    expect(one.more).toBe(true);
+    expect(one.items[0]).toEqual({
+      id: second,
+      title: expect.any(String),
+      creator: null,
+      type: 'article',
+      source: 'example.com',
+      url: `https://myzine.app/item/${second}`,
+      sourceUrl: 'https://www.example.com/opened-second',
+      imageUrl: null,
+      lastOpenedAt: expect.any(String),
+      savedAt: expect.any(String),
+      progress: 0.4,
+      durationSeconds: null,
+      readingMinutes: null,
+      finished: false,
+    });
+
+    const open = await call();
+    expect(open.items.map(({ id }) => id)).toEqual([second, first]);
+    expect(open.more).toBe(false);
+
+    const all = await call({ includeFinished: true, limit: 12 });
+    expect(all.items.map(({ id }) => id)).toEqual([third, second, first]);
+    expect(all.items[0]).toMatchObject({ finished: true, progress: 1 });
+
+    const invalid = await client.callTool({
+      name: 'zine_recently_opened',
+      arguments: { limit: 13 },
+    });
+    expect(invalid.isError).toBe(true);
+  });
 });

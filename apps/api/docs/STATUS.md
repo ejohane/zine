@@ -3,6 +3,21 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## `zine_recently_opened` MCP tool (2026-12-15, in review)
+
+- For a "Jump back in" Home Screen widget in the Claude app, which reads Zine over MCP. One
+  read-only call returns `{at, items, more}`: each item has every key (null when unknown):
+  whole title, creator, type, source (platform name or host), `url` =
+  `https://myzine.app/item/<itm id>` (the app's universal link), `sourceUrl`, `imageUrl` on the
+  image proxy (`https://api-next.myzine.app/v1/img/items/<id>/thumbnail?v=`), `lastOpenedAt`,
+  `savedAt`, `progress` 0..1, `durationSeconds`, `readingMinutes`, `finished`.
+- `GET /v1/items/opened` gained `include=finished` (also archived and finished items) and
+  `include=readMinutes` (reads retained article text for `content.readMinutes`).
+- iOS: `myzine.app/item/itm_…` links now open the new bookmark page; before, they went to the
+  legacy bookmark lookup and failed. Needs a TestFlight build to take effect.
+- Known gaps: the image proxy serves the source's original bytes (no resizing to ~240 px; most
+  are under 512 KB but not guaranteed). `/item/*` on the web without the app has no item page.
+
 ## Admin usage view (2026-12-14, in review)
 
 - Usage analytics moved out of readers' reach. `ADMIN_OWNERS` (Erik) gates `/v1/stats`,
