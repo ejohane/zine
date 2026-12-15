@@ -240,46 +240,90 @@ struct FirstRunSignInLayout<Buttons: View>: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let compact = proxy.size.height < 700
             ZStack(alignment: .top) {
                 Ember.canvas.ignoresSafeArea()
-                if arrivedFromZine {
-                    // Behind the fan, fading out well before the words.
-                    RadialGradient(
-                        colors: [Ember.accent.opacity(0.24), Ember.accent.opacity(0.08), .clear],
-                        center: UnitPoint(x: 0.5, y: compact ? 0.2 : 0.24),
-                        startRadius: 0, endRadius: proxy.size.width * 0.85)
-                        .ignoresSafeArea()
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+                if let fold = NextHomeLayout.verticalFold(division: proxy.zineDivision) {
+                    folded(proxy, fold)
+                } else {
+                    stacked(proxy)
                 }
-                hero
-                    .frame(height: proxy.size.height * (compact ? 0.40 : 0.47) + proxy.safeAreaInsets.top)
-                    .frame(maxWidth: .infinity)
-                    .ignoresSafeArea(edges: .top)
-                VStack(alignment: .leading, spacing: 0) {
-                    Spacer(minLength: proxy.size.height * (compact ? 0.30 : 0.40))
-                    words(compact: compact)
-                    Spacer(minLength: 20)
-                    buttons()
-                    terms
-                        .padding(.top, 16)
-                }
-                .padding(.horizontal, 24)
-                .padding(.bottom, compact ? 8 : 14)
-                .frame(maxWidth: 480)
-                .frame(maxWidth: .infinity)
             }
         }
         .accessibilityIdentifier("auth-entry")
     }
 
-    @ViewBuilder private var hero: some View {
-        if arrivedFromZine {
-            FirstRunZineFan(pictures: zine?.pictures ?? [])
-                .padding(.top, 70)
-        } else {
-            FirstRunArtworkWall()
+    private func glow(center: UnitPoint, radius: CGFloat) -> some View {
+        RadialGradient(
+            colors: [Ember.accent.opacity(0.24), Ember.accent.opacity(0.08), .clear],
+            center: center, startRadius: 0, endRadius: radius)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    /// A phone, or a closed Duo: the hero on top, then the words, then the buttons.
+    private func stacked(_ proxy: GeometryProxy) -> some View {
+        let compact = proxy.size.height < 700
+        let heroHeight = proxy.size.height * (compact ? 0.34 : 0.40)
+        return ZStack(alignment: .top) {
+            if arrivedFromZine {
+                glow(center: UnitPoint(x: 0.5, y: compact ? 0.18 : 0.22), radius: proxy.size.width * 0.85)
+            } else {
+                FirstRunArtworkWall()
+                    .frame(height: heroHeight + proxy.safeAreaInsets.top + 40)
+                    .ignoresSafeArea(edges: [.top, .horizontal])
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                if arrivedFromZine {
+                    FirstRunZineFan(pictures: zine?.pictures ?? [])
+                        .frame(height: heroHeight)
+                        .padding(.horizontal, -24)
+                        .padding(.bottom, 16)
+                } else {
+                    Spacer().frame(height: heroHeight)
+                }
+                words(compact: compact)
+                Spacer(minLength: 20)
+                buttons()
+                terms
+                    .padding(.top, 16)
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, compact ? 8 : 14)
+            .frame(maxWidth: 480)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// An opened Duo: the hero fills the left face, the words and buttons sit on the right, so
+    /// the fold never runs through text or a button.
+    private func folded(_ proxy: GeometryProxy, _ fold: ClosedRange<CGFloat>) -> some View {
+        HStack(spacing: 0) {
+            ZStack {
+                if arrivedFromZine {
+                    glow(center: .center, radius: fold.lowerBound * 0.9)
+                    FirstRunZineFan(pictures: zine?.pictures ?? [])
+                        .frame(height: min(proxy.size.height * 0.6, fold.lowerBound * 0.8))
+                } else {
+                    FirstRunArtworkWall()
+                        .ignoresSafeArea()
+                }
+            }
+            .frame(width: max(0, fold.lowerBound))
+            .frame(maxHeight: .infinity)
+            .clipped()
+            Color.clear.frame(width: fold.upperBound - fold.lowerBound)
+            VStack(alignment: .leading, spacing: 0) {
+                Spacer(minLength: 24)
+                words(compact: false)
+                Spacer(minLength: 32)
+                buttons()
+                terms.padding(.top, 16)
+            }
+            .padding(.horizontal, 32)
+            .padding(.bottom, 14)
+            .frame(maxWidth: 480)
+            .frame(maxWidth: .infinity)
         }
     }
 

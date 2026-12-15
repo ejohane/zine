@@ -67,25 +67,17 @@ struct NextWelcomeView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            FirstRunStepHeader(step: step.rawValue, count: Step.allCases.count) { finished() }
-                .padding(.top, 6)
-            ScrollView {
-                Group {
-                    switch step {
-                    case .zine: zineStep
-                    case .follow: followStep
-                    case .save: saveStep
-                    }
+        GeometryReader { proxy in
+            if let fold = NextHomeLayout.verticalFold(division: proxy.zineDivision) {
+                folded(proxy, fold)
+            } else {
+                VStack(spacing: 0) {
+                    FirstRunStepHeader(step: step.rawValue, count: Step.allCases.count) { finished() }
+                        .padding(.top, 6)
+                    page(.all)
+                    footer
                 }
-                .padding(.horizontal, 24)
-                .padding(.top, 30)
-                .padding(.bottom, 24)
-                .frame(maxWidth: 560, alignment: .leading)
-                .frame(maxWidth: .infinity)
             }
-            .scrollBounceBehavior(.basedOnSize)
-            footer
         }
         .background(Ember.canvas.ignoresSafeArea())
         .firstRunDark()
@@ -122,16 +114,26 @@ struct NextWelcomeView: View {
 
     // MARK: Step 1, the zine
 
-    @ViewBuilder private var zineStep: some View {
-        switch zineState {
-        case let .opened(zine): openedZine(zine)
-        case .failed: zinePaste(failed: true)
-        case .none: zinePaste(failed: false)
+    /// A step's words (`lead`) and the rest (`detail`): stacked on a phone, side by side across the
+    /// fold of an opened Duo.
+    enum Part { case all, lead, detail }
+
+    @ViewBuilder private func content(_ part: Part) -> some View {
+        switch step {
+        case .zine:
+            switch zineState {
+            case let .opened(zine): openedZine(zine, part)
+            case .failed: zinePaste(failed: true, part)
+            case .none: zinePaste(failed: false, part)
+            }
+        case .follow: followStep(part)
+        case .save: saveStep(part)
         }
     }
 
-    private func openedZine(_ zine: NextFirstRunZine) -> some View {
+    private func openedZine(_ zine: NextFirstRunZine, _ part: Part) -> some View {
         VStack(alignment: .leading, spacing: 0) {
+          if part != .detail {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark")
                     .font(.system(size: 11, weight: .heavy))
@@ -142,8 +144,10 @@ struct NextWelcomeView: View {
             }
             FirstRunHeadline(text: "\(zine.possessive) is waiting for you")
                 .padding(.top, 14)
+          }
+          if part != .lead {
             cover(zine)
-                .padding(.top, 24)
+                .padding(.top, part == .detail ? 0 : 24)
             Text(zine.title ?? "Your zine")
                 .font(.system(size: 21, weight: .bold))
                 .tracking(-0.6)
@@ -166,6 +170,7 @@ struct NextWelcomeView: View {
                 .foregroundStyle(Ember.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 20)
+          }
         }
     }
 
@@ -215,8 +220,9 @@ struct NextWelcomeView: View {
         .overlay(alignment: .top) { Rectangle().fill(Ember.line).frame(height: 1) }
     }
 
-    private func zinePaste(failed: Bool) -> some View {
+    private func zinePaste(failed: Bool, _ part: Part) -> some View {
         VStack(alignment: .leading, spacing: 0) {
+          if part != .detail {
             FirstRunKicker(text: "Step 1 of 3")
             FirstRunHeadline(text: failed ? "That zine didn't open" : "Got a zine from a friend?")
                 .padding(.top, 14)
@@ -227,6 +233,8 @@ struct NextWelcomeView: View {
                 .foregroundStyle(Ember.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 14)
+          }
+          if part != .lead {
             VStack(spacing: 12) {
                 PasteButton(payloadType: String.self) { strings in
                     paste(strings.first)
@@ -254,7 +262,7 @@ struct NextWelcomeView: View {
                 RoundedRectangle(cornerRadius: ZineNextTokens.Radius.media)
                     .strokeBorder(Ember.outline, style: StrokeStyle(lineWidth: 1.5, dash: failed ? [] : [6, 5]))
             }
-            .padding(.top, 28)
+            .padding(.top, part == .detail ? 0 : 28)
             Text(failed
                 ? "No link handy? Carry on. Once it opens, it will be on Home."
                 : "No zine? Carry on. Anything a friend sends later lands on Home.")
@@ -262,15 +270,17 @@ struct NextWelcomeView: View {
                 .foregroundStyle(Ember.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 20)
+          }
         }
     }
 
     // MARK: Step 2, what you follow
 
-    private var followStep: some View {
+    private func followStep(_ part: Part) -> some View {
         let podcasts = NextFirstRunFollowing.podcasts(sources ?? [])
         let channels = NextFirstRunFollowing.channels(sources ?? [])
         return VStack(alignment: .leading, spacing: 0) {
+          if part != .detail {
             FirstRunKicker(text: "Step 2 of 3")
             FirstRunHeadline(text: "Bring what you already follow")
                 .padding(.top, 14)
@@ -279,6 +289,8 @@ struct NextWelcomeView: View {
                 .foregroundStyle(Ember.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 14)
+          }
+          if part != .lead {
             VStack(spacing: 0) {
                 sourceRow(
                     title: "Podcasts", detail: "From Overcast, about a minute",
@@ -287,14 +299,14 @@ struct NextWelcomeView: View {
                 ) { sheet = .podcasts }
                 .accessibilityIdentifier("welcome-podcasts")
                 sourceRow(
-                    title: "YouTube channels", detail: "Sign in with Google, pick channels",
+                    title: "YouTube", detail: "Pick the channels you watch",
                     done: channels.isEmpty ? nil : NextFirstRunFollowing.count(channels.count, one: "channel", many: "channels"),
                     action: "Connect", artwork: AnyView(channelArt)
                 ) { sheet = .youtube }
                 .accessibilityIdentifier("welcome-youtube")
                 Rectangle().fill(Ember.line).frame(height: 1)
             }
-            .padding(.top, 22)
+            .padding(.top, part == .detail ? 0 : 22)
             if let summary = NextFirstRunFollowing.summary(podcasts + channels) {
                 Text(summary)
                     .font(.system(size: 13))
@@ -306,6 +318,7 @@ struct NextWelcomeView: View {
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Ember.muted)
                 .padding(.top, 18)
+          }
         }
     }
 
@@ -380,8 +393,9 @@ struct NextWelcomeView: View {
 
     // MARK: Step 3, saving
 
-    private var saveStep: some View {
+    private func saveStep(_ part: Part) -> some View {
         VStack(alignment: .leading, spacing: 0) {
+          if part != .detail {
             FirstRunKicker(text: "Step 3 of 3")
             FirstRunHeadline(text: "Save from any app")
                 .padding(.top, 14)
@@ -390,8 +404,10 @@ struct NextWelcomeView: View {
                 .foregroundStyle(Ember.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 14)
+          }
+          if part != .lead {
             FirstRunShareSheetPicture(lead: openedZine?.lead)
-                .padding(.top, 30)
+                .padding(.top, part == .detail ? 0 : 30)
                 .padding(.horizontal, -6)
             (Text("No Zine in the row? Tap ") + Text("More").foregroundStyle(Ember.ink).fontWeight(.semibold)
                 + Text(", turn Zine on and drag it near the front. You can also paste a link with + in Library."))
@@ -399,6 +415,7 @@ struct NextWelcomeView: View {
                 .foregroundStyle(Ember.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 20)
+          }
         }
     }
 
@@ -408,6 +425,38 @@ struct NextWelcomeView: View {
     }
 
     // MARK: Chrome
+
+    private func page(_ part: Part) -> some View {
+        ScrollView {
+            content(part)
+                .padding(.horizontal, 24)
+                .padding(.top, 30)
+                .padding(.bottom, 24)
+                .frame(maxWidth: 560, alignment: .leading)
+                .frame(maxWidth: .infinity)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    /// An opened Duo: the step's words on the left face, the rest and the buttons on the right,
+    /// so the fold never runs through either.
+    private func folded(_ proxy: GeometryProxy, _ fold: ClosedRange<CGFloat>) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                FirstRunStepHeader(step: step.rawValue, count: Step.allCases.count) { finished() }
+                    .padding(.top, 6)
+                page(.lead)
+            }
+            .frame(width: max(0, fold.lowerBound))
+            Color.clear.frame(width: fold.upperBound - fold.lowerBound)
+            VStack(spacing: 0) {
+                page(.detail)
+                    .padding(.top, 60)
+                footer
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
 
     private var footer: some View {
         HStack(spacing: 16) {

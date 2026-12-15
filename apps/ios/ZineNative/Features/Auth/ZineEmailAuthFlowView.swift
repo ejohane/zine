@@ -72,6 +72,20 @@ struct ZineEmailAuthFlowView: View {
     }
 
     var body: some View {
+        GeometryReader { proxy in
+            // On an opened Duo, one face (the fold never runs through a field).
+            let region = proxy.zineReadingRegion
+            form
+                .frame(width: region.width)
+                .offset(x: region.minX)
+                .frame(width: proxy.size.width, alignment: .leading)
+        }
+        .background(Ember.canvas.ignoresSafeArea())
+        .firstRunDark()
+        .task { await start() }
+    }
+
+    private var form: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 FirstRunHeadline(text: title, size: 32)
@@ -109,9 +123,6 @@ struct ZineEmailAuthFlowView: View {
             .padding(.horizontal, 18)
             .padding(.top, 6)
         }
-        .background(Ember.canvas.ignoresSafeArea())
-        .firstRunDark()
-        .task { await start() }
     }
 
     private var subtitleText: Text {
