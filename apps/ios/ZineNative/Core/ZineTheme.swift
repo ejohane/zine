@@ -195,7 +195,7 @@ extension View {
     /// (an immersive reader in the root's own split view) hides it and restores nothing.
     func zineTabStackRoot(showsTabBar: Bool = true) -> some View {
         toolbarVisibility(showsTabBar ? .visible : .hidden, for: .tabBar)
-            .background { ZineTabRootTabBarRestorer(isEnabled: showsTabBar) }
+
     }
 }
 
