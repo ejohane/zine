@@ -292,6 +292,7 @@ struct FirstRunSignInLayout<Buttons: View>: View {
             .padding(.bottom, compact ? 8 : 14)
             .frame(maxWidth: 480)
             .frame(maxWidth: .infinity)
+            .scrollsWhenShort(proxy)
         }
     }
 
@@ -324,6 +325,7 @@ struct FirstRunSignInLayout<Buttons: View>: View {
             .padding(.bottom, 14)
             .frame(maxWidth: 480)
             .frame(maxWidth: .infinity)
+            .scrollsWhenShort(proxy)
         }
     }
 
@@ -380,5 +382,17 @@ struct FirstRunSignInLayout<Buttons: View>: View {
             .tint(Ember.ink)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
+    }
+}
+
+private extension View {
+    /// Fills the screen when everything fits, and scrolls when it doesn't (a landscape iPhone),
+    /// so the sign-in buttons can always be reached.
+    func scrollsWhenShort(_ proxy: GeometryProxy) -> some View {
+        ScrollView {
+            frame(minHeight: proxy.size.height, alignment: .top)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicators(.hidden)
     }
 }
