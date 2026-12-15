@@ -95,6 +95,93 @@ final class NextHomeBackStackTests: XCTestCase {
         assertHome(host, "after the first page")
     }
 
+    // MARK: The tab bar comes back with Home
+
+    /// A phone: each card's page covers the tab bar, and Back brings it back.
+    func testTabBarReturnsAfterBackFromEachCard() async throws {
+        try await openCardsAndCheckTabBar()
+    }
+
+    /// An opened Duo: the page sits beside the tab bar, which is there again after Back.
+    func testTabBarReturnsAfterBackFromEachCardOnOpenedDuo() async throws {
+        AppShellFixtureDriver.forcesVerticalFold = true
+        try await openCardsAndCheckTabBar()
+    }
+
+    /// A tap on Home's tab while a page is open empties Home's stack, and the bar is there.
+    func testTabBarReturnsWhenHomeTabEmptiesTheStack() async throws {
+        let (host, cleanup) = try await host(ScreenshotAppShellView())
+        defer { cleanup() }
+        let card = AppShellFixtureDriver.card("A")
+        try XCTUnwrap(AppShellFixtureDriver.openBookmark)(card, NextCardSourceID(placement: .row, itemID: card.id))
+        try await Task.sleep(for: .milliseconds(2000))
+        try XCTUnwrap(AppShellFixtureDriver.selectTab)("home")
+        try await Task.sleep(for: .milliseconds(2500))
+        assertHome(host, "after the Home tab")
+        try assertTabBarShown(host, "after the Home tab")
+    }
+
+    /// Settings, a sub-page, then Back twice: the bar is there on Home.
+    func testTabBarReturnsAfterSettingsAndSubPage() async throws {
+        let (host, cleanup) = try await host(ScreenshotAppShellView())
+        defer { cleanup() }
+        try XCTUnwrap(AppShellFixtureDriver.openSettings)()
+        try await Task.sleep(for: .milliseconds(1500))
+        try XCTUnwrap(AppShellFixtureDriver.openSettingsPage)(.appearance)
+        try await Task.sleep(for: .milliseconds(1500))
+        try await back(host)
+        try await back(host)
+        try await Task.sleep(for: .milliseconds(1000))
+        assertHome(host, "after Settings")
+        try assertTabBarShown(host, "after Settings")
+    }
+
+    /// A bar left hidden over Home (as a swipe back let go of half way could leave it) shows again
+    /// the next time Home comes on screen.
+    func testHiddenTabBarIsRestoredWhenHomeReturns() async throws {
+        let (host, cleanup) = try await host(ScreenshotAppShellView())
+        defer { cleanup() }
+        let tabs = try XCTUnwrap(tabBarController(in: host))
+        tabs.setTabBarHidden(true, animated: false)
+        let select = try XCTUnwrap(AppShellFixtureDriver.selectTab)
+        select("library")
+        try await Task.sleep(for: .milliseconds(1000))
+        select("home")
+        try await Task.sleep(for: .milliseconds(2500))
+        try assertTabBarShown(host, "after Library, then Home")
+    }
+
+    private func openCardsAndCheckTabBar() async throws {
+        let (host, cleanup) = try await host(ScreenshotAppShellView())
+        defer { cleanup() }
+        try assertTabBarShown(host, "at launch")
+        let open = try XCTUnwrap(AppShellFixtureDriver.openBookmark)
+        for name in ["A", "B", "C"] {
+            let card = AppShellFixtureDriver.card(name)
+            open(card, NextCardSourceID(placement: .row, itemID: card.id))
+            try await Task.sleep(for: .milliseconds(2000))
+            try await back(host)
+            try await Task.sleep(for: .milliseconds(1000))
+            assertHome(host, "after Back from \(name)")
+            try assertTabBarShown(host, "after Back from \(name)")
+        }
+    }
+
+    private func assertTabBarShown(_ host: UIViewController, _ label: String,
+                                   file: StaticString = #filePath, line: UInt = #line) throws {
+        let tabs = try XCTUnwrap(tabBarController(in: host), "\(label): a tab bar controller", file: file, line: line)
+        XCTAssertFalse(tabs.isTabBarHidden, "\(label): isTabBarHidden", file: file, line: line)
+        XCTAssertFalse(tabs.tabBar.isHidden, "\(label): tabBar.isHidden", file: file, line: line)
+    }
+
+    private func tabBarController(in controller: UIViewController) -> UITabBarController? {
+        if let tabs = controller as? UITabBarController { return tabs }
+        for child in controller.children {
+            if let tabs = tabBarController(in: child) { return tabs }
+        }
+        return controller.presentedViewController.flatMap { tabBarController(in: $0) }
+    }
+
     private func openAndGoBackThreeTimes() async throws {
         let (host, cleanup) = try await host(ScreenshotAppShellView())
         defer { cleanup() }
