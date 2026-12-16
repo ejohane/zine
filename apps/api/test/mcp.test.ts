@@ -120,6 +120,8 @@ describe('MCP adapter through the official client and Worker HTTP transport', ()
     expect(listed.rows.map((row) => row[0])).toEqual(expect.arrayContaining(ids));
     const newest = listed.rows.find((row) => row[0] === ids[8])!;
     expect(newest[listed.columns.indexOf('live')]).toBe('justSaved');
+    expect(newest[listed.columns.indexOf('fresh')]).toBe(true);
+    expect(listed.guidance).toContain('last 14 days');
     expect(newest[listed.columns.indexOf('about')]).toBeNull();
     // The five newest show in Just saved; the four oldest make a collection.
     const draft = {

@@ -222,6 +222,13 @@ export function homeCard(item: CardSource) {
 
 /** Saves older than this many days, never started, can resurface in "The ones that got away". */
 export const MISSED_AFTER_DAYS = 120;
+/**
+ * An edition heavily favors saves from this many days back (Erik, 16 Dec 2026): candidates mark
+ * them `fresh`, and a preview warns when the shown cards are mostly older.
+ */
+export const HOME_FRESH_DAYS = 14;
+/** The share of cards shown in collections that should be fresh when the pool allows. */
+const FRESH_SHARE = 0.75;
 export const MISSED_CARDS = 10;
 const MISSED_MINIMUM = 3;
 const MISSED_POOL = 2000;
@@ -717,6 +724,7 @@ export async function homeCandidates(
   at: Date = new Date()
 ) {
   const since = new Date(at.getTime() - days * 86_400_000).toISOString();
+  const freshSince = new Date(at.getTime() - HOME_FRESH_DAYS * 86_400_000).toISOString();
   const { where, params } = filterSql(owner, homeFilters);
   const [edition, resumeIds, recentIds, windowIds, eligibleCount] = await Promise.all([
     currentEdition(env, owner),
@@ -733,10 +741,13 @@ export async function homeCandidates(
     ).then((rows) => rows.map((row) => row.id)),
     stmt(
       env.DB,
-      `SELECT COUNT(*) AS count FROM personal_items p JOIN content_items c ON c.id=p.content_id
+      `SELECT COUNT(*) AS count,
+        COALESCE(SUM(COALESCE(p.saved_at,p.created_at)>=?),0) AS fresh
+      FROM personal_items p JOIN content_items c ON c.id=p.content_id
       WHERE ${where.join(' AND ')}`,
+      freshSince,
       ...params
-    ).first<{ count: number }>(),
+    ).first<{ count: number; fresh: number }>(),
   ]);
   const editionIds = edition?.draft.collections.flatMap((collection) => collection.itemIds) ?? [];
   const live = planHome(null, resumeIds, recentIds);
@@ -790,6 +801,7 @@ export async function homeCandidates(
         platform: content.platform,
         creator: content.creator ?? null,
         savedAt: card.savedAt,
+        ...(card.savedAt && card.savedAt >= freshSince ? { fresh: true } : {}),
         publishedAt: content.publishedAt ?? null,
         hasImage: !!content.thumbnail,
         started: started(card),
@@ -804,6 +816,7 @@ export async function homeCandidates(
     at: at.toISOString(),
     window: { days, since, limit, truncated: windowIds.length > limit },
     eligible: eligibleCount?.count ?? 0,
+    fresh: { days: HOME_FRESH_DAYS, since: freshSince, count: eligibleCount?.fresh ?? 0 },
     edition: edition
       ? {
           id: edition.id,
@@ -828,7 +841,7 @@ const THEME_SHARE = 0.25;
  * Advice on a previewed draft: what the server allows but the daily guidance avoids. Never
  * blocks a publish; an agent weighs it. Each warning names its collection by title.
  */
-export function homeDraftWarnings(draft: HomeDraft, home: PreviewHome) {
+export function homeDraftWarnings(draft: HomeDraft, home: PreviewHome, at: Date = new Date()) {
   const warnings: string[] = [];
   const sections = home.sections.filter((section) => section.kind === 'collection');
   const byTitle = new Map(sections.map((section) => [section.title, section]));
@@ -853,5 +866,12 @@ export function homeDraftWarnings(draft: HomeDraft, home: PreviewHome) {
   }
   const titles = draft.collections.map(({ title }) => title.trim().toLowerCase());
   if (new Set(titles).size !== titles.length) warnings.push('Two collections share a title.');
+  const freshSince = new Date(at.getTime() - HOME_FRESH_DAYS * 86_400_000).toISOString();
+  const shown = sections.flatMap((section) => section.cards);
+  const fresh = shown.filter((card) => card.savedAt && card.savedAt >= freshSince).length;
+  if (shown.length >= HOME_COLLECTION_CARDS && fresh / shown.length < FRESH_SHARE)
+    warnings.push(
+      `Only ${fresh} of the ${shown.length} cards shown in collections were saved in the last ${HOME_FRESH_DAYS} days; aim for at least three quarters while fresh saves remain.`
+    );
   return warnings;
 }

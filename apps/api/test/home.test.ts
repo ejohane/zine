@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runtimeHarness } from '../scripts/runtime-harness';
 import { contribute } from '../src/enrichment';
-import { getHome, homeCard, homeDraftSchema, missedOrder } from '../src/home';
+import { getHome, homeCard, homeDraftSchema, homeDraftWarnings, missedOrder } from '../src/home';
 import { getItem } from '../src/items';
 import { responseContract } from '../src/openapi';
 import type { Env } from '../src/types';
@@ -721,10 +721,12 @@ describe('personal Home editorial', () => {
     );
     const listed = empty.body as unknown as {
       eligible: number;
+      fresh: { days: number; since: string; count: number };
       edition: unknown;
       window: { truncated: boolean };
       items: {
         id: string;
+        fresh?: boolean;
         title: string | null;
         tags: string[];
         about?: string;
@@ -734,6 +736,13 @@ describe('personal Home editorial', () => {
       }[];
     };
     expect(listed.eligible).toBe(11);
+    // Fresh is the last 14 days: the two newest and the window saves aged 10 to 13 days. The
+    // count covers every open save, whatever the window.
+    expect(listed.fresh).toMatchObject({ days: 14, count: 6 });
+    expect(listed.items.filter((item) => item.fresh).map(({ id }) => id)).toEqual([
+      ...fresh,
+      ...window.slice(0, 4),
+    ]);
     expect(listed.edition).toBeNull();
     const listedIds = listed.items.map(({ id }) => id);
     // Newest first; finished, foreign and out-of-window saves are absent.
@@ -771,6 +780,21 @@ describe('personal Home editorial', () => {
         { title: 'Also worth it', itemIds: [window[6], fresh[1]] },
       ],
     };
+    // "On craft" shows window[3..5] (13, 15 and 16 days old) and the old save: one fresh card.
+    const previewed = await call(token, '/home/preview', 'POST', draft);
+    expect(previewed.status).toBe(200);
+    const home = previewed.body as unknown as Parameters<typeof homeDraftWarnings>[1];
+    expect(homeDraftWarnings(homeDraftSchema.parse(draft), home)).toContain(
+      'Only 1 of the 4 cards shown in collections were saved in the last 14 days; aim for at least three quarters while fresh saves remain.'
+    );
+    // Three of the same four cards fresh (as seen a month earlier) is enough: no warning.
+    expect(
+      homeDraftWarnings(
+        homeDraftSchema.parse(draft),
+        home,
+        new Date(Date.now() - 30 * 86_400_000)
+      ).some((warning) => warning.startsWith('Only '))
+    ).toBe(false);
     const published = await call(token, '/home/edition', 'PUT', { draft, expectedEditionId: null });
     expect(published.status).toBe(200);
     const after = (await call(token, '/home/candidates?days=30&limit=4')).body as unknown as {
