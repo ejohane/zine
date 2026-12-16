@@ -16,6 +16,7 @@ const CANDIDATE_COLUMNS = [
   'id',
   'type',
   'savedOn',
+  'fresh',
   'hasImage',
   'started',
   'live',
@@ -28,7 +29,8 @@ const CANDIDATE_COLUMNS = [
 const CANDIDATE_TITLE = 120;
 
 /**
- * Candidates as one row per save, so a 250-save library fits an agent's single read: `live` is
+ * Candidates as one row per save, so a 250-save library fits an agent's single read: `fresh` is
+ * saved in the last two weeks (what an edition heavily favors), `live` is
  * recentlyOpened or justSaved, `edition` is [collection index, shown in its top four], titles
  * are cut to one line and creators to their name. `about` is empty unless asked for.
  */
@@ -50,6 +52,7 @@ function compactCandidates({ items, ...rest }: HomeCandidates) {
       item.id,
       item.type,
       item.savedAt?.slice(0, 10) ?? null,
+      item.fresh ?? false,
       item.hasImage,
       item.started,
       item.live ?? null,
@@ -260,7 +263,7 @@ export function mcpHandler(callApi: CallApi) {
       'zine_home_candidates',
       {
         description:
-          "Read what the next Home edition can be built from: the reader's open saves from the last `days` (newest first), where each sits on Home today, and the current edition's full membership and id. Saves come as compact rows (see `columns`); set includeAbout for a short summary per save. The result starts with the daily edition guidance; follow it before calling zine_home_edition.",
+          "Read what the next Home edition can be built from: the reader's open saves from the last `days` (newest first), which were saved in the last two weeks (`fresh`, what an edition heavily favors), where each sits on Home today, and the current edition's full membership and id. Saves come as compact rows (see `columns`); set includeAbout for a short summary per save. The result starts with the daily edition guidance; follow it before calling zine_home_edition.",
         inputSchema: z.object({
           days: z.number().int().min(7).max(730).optional(),
           limit: z.number().int().min(1).max(400).optional(),

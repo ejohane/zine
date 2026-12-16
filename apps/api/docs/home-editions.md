@@ -6,8 +6,9 @@ any time. The server also builds one a day for every reader itself (below).
 
 ## How an agent builds one
 
-1. `zine_home_candidates` reads the open saves from the last 120 days (adjustable), where each
-   sits on Home, the current edition and its id. The result starts with the guidance.
+1. `zine_home_candidates` reads the open saves from the last 120 days (adjustable), which of
+   them are fresh (saved in the last 14 days), where each sits on Home, the current edition and
+   its id. The result starts with the guidance.
 2. `zine_home_edition` with `mode: "preview"` (the default) shows how Home would look and lists
    editorial warnings. Nothing is saved.
 3. `zine_home_edition` with `mode: "publish"` and the `expectedEditionId` from step 1 replaces the
@@ -24,7 +25,8 @@ em or en dashes), and the compare-and-swap on the current edition.
 The server warns but does not block (preview and publish both return these): a collection Home
 will not show (fewer than two open saves left after the live sections), a lead card with no
 image, a full collection of one format, a collection over a quarter of the edition, two
-collections with one title.
+collections with one title, and fewer than three quarters of the cards shown in collections
+saved in the last 14 days.
 
 The agent decides the themes, which saves go where, their order, the titles, and whether to
 publish at all.
@@ -34,17 +36,29 @@ publish at all.
 The text agents receive is `DAILY_HOME_EDITION_GUIDANCE` in `src/home-guidance.ts`; change it
 there. In short:
 
-- Pool: open saves from the last 120 days, newest weighted highest. Older saves belong to "The
-  ones that got away".
+- The last two weeks come first (Erik, 16 Dec 2026: Home should heavily favor what he took in
+  recently). Saves from the last 14 days (`HOME_FRESH_DAYS` in `src/home.ts`, `fresh` in the
+  candidates) decide the themes, lead every collection and make up at least three quarters of
+  the shown cards while any remain. Saves from 15 to 120 days back only support a theme the
+  fresh saves established. With fewer than 8 fresh saves the edition still leads with them and
+  fills with the newest older ones. Older than 120 days belongs to "The ones that got away".
 - Size to the library: under 8 open saves, no edition; 8 to 30, 1 to 3 collections of 4 to 8; 30
   to 150, 3 to 6 of 6 to 12; over 150, 6 to 10 of 8 to 14. Never pad.
-- Themes come from the reader's own saves, need at least 4 saves, take at most about a quarter
-  of the edition, and mix formats where the pool allows.
-- Top four: strongest and newest first, lead with an image, nothing from Recently opened or Just
-  saved. Backlog newest first. The collection with the newest saves leads; Just saved stays above.
-- Day to day: keep themes that still hold under the same title, change at least half of the shown
-  cards when the pool allows, retire a theme after 30 days with nothing new or fewer than 4 open
-  saves, add at most 3 new themes a day, and skip publishing when nothing changed.
+- Themes come from the reader's own fresh saves, need at least 4 saves (3 of them fresh while
+  fresh saves remain), take at most about a quarter of the edition, and mix formats where the
+  pool allows.
+- Top four: fresh saves first, strongest and newest leading, lead with an image, nothing from
+  Recently opened or Just saved. Backlog newest first. The collections with the most fresh saves
+  lead; Just saved stays above.
+- Day to day: keep themes that still hold in the fresh saves under the same title, change at
+  least half of the shown cards when the pool allows, retire a theme after 14 days with nothing
+  new or fewer than 4 open saves, add at most 3 new themes a day, and skip publishing when
+  nothing changed.
+
+"Fresh" is measured on the save date (`savedAt`), the same date the candidates are ordered by.
+A save imported from a platform carries the date it was saved there, so an old bookmark imported
+today is not fresh.
+
 - Titles: plain, one line of about 5 to 12 words, no clickbait, emoji or dashes.
 
 ## The server's daily run

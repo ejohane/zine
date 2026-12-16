@@ -287,7 +287,9 @@ stored before this rule still read.
 editor builds the next edition from in one read: compact rows (title, type,
 creator, dates, tags, a short `about`, `hasImage`, `started`) for the open
 saves from the last `days`, newest first, plus every id the current edition
-still holds; each row's place on Home (`live`: `recentlyOpened` or
+still holds; `fresh: true` on rows saved in the last 14 days, which an
+edition heavily favors (`fresh` at the top gives the day count, cutoff and
+how many open saves qualify); each row's place on Home (`live`: `recentlyOpened` or
 `justSaved`; `edition`: collection index and whether it is in that
 collection's shown four); the current edition's full membership and id
 (`dropped` counts ids no longer open); and `eligible`, the count of open

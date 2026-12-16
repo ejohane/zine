@@ -3,6 +3,21 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Home editions favor the last two weeks (2026-12-16, in review)
+
+- Erik asked for the Home edition to heavily favor what he took in during the last two weeks.
+  `DAILY_HOME_EDITION_GUIDANCE` now builds the edition around saves from the last 14 days
+  (`HOME_FRESH_DAYS` in `src/home.ts`): they decide the themes, lead each collection and should be
+  at least three quarters of the shown cards; 15 to 120 day saves only support those themes; a
+  theme retires after 14 days with nothing new (was 30). Rules: [home-editions.md](home-editions.md).
+- `GET /v1/home/candidates` marks rows `fresh: true` and returns `fresh: {days, since, count}`;
+  the MCP rows gain a `fresh` column (fourth, after `savedOn`). Preview and publish over MCP warn
+  when under three quarters of the shown collection cards are fresh. No migration.
+- Applies to every reader: Erik's scheduled agent and the server's daily run read the same
+  guidance. "Fresh" is the save date, so a platform import keeps the date it was saved there.
+- Tests: `test/home.test.ts`, `test/mcp.test.ts`, `test/home-daily.test.ts`. Not verified: a real
+  agent or Claude run producing an edition under the new guidance; takes effect on release.
+
 ## `zine_recently_opened` MCP tool (2026-12-15, in review)
 
 - For a "Jump back in" Home Screen widget in the Claude app, which reads Zine over MCP. One

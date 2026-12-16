@@ -398,6 +398,11 @@ const schemaSources: Record<string, z.ZodType> = {
       truncated: z.boolean(),
     }),
     eligible: z.number().int().min(0),
+    fresh: z.object({
+      days: z.number().int(),
+      since: z.string(),
+      count: z.number().int().min(0),
+    }),
     edition: z
       .object({
         id: z.string(),
@@ -420,6 +425,7 @@ const schemaSources: Record<string, z.ZodType> = {
         platform: z.string(),
         creator: z.string().nullable(),
         savedAt: z.string().nullable(),
+        fresh: z.literal(true).optional(),
         publishedAt: z.string().nullable(),
         hasImage: z.boolean(),
         started: z.boolean(),
