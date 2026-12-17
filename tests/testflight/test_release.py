@@ -298,6 +298,25 @@ class ReleaseTests(unittest.TestCase):
             with patch.object(r, 'get', side_effect=self.audience_response), patch.object(r, 'collection', side_effect=collection):
                 r.guard_audience()
 
+    def test_friends_alpha_with_a_public_link_does_not_block_upload(self):
+        approved = self.audience_response(f'/v1/betaGroups/{r.GROUP}')['data']
+        tester = [{'attributes': {'email': 'ejohane@gmail.com'}}]
+        friends = {'id': 'friends', 'attributes': {
+            'name': 'External Testers', 'isInternalGroup': False, 'publicLinkEnabled': True,
+            'publicLink': 'https://testflight.apple.com/join/abc'}}
+        def collection(path):
+            return [approved, friends] if '/betaGroups?' in path else tester
+        with patch.object(r, 'get', side_effect=self.audience_response), patch.object(r, 'collection', side_effect=collection):
+            r.guard_audience()
+        for changed in ({'isInternalGroup': True}, {'isInternalGroup': None}, {'hasAccessToAllBuilds': True},
+                        {'name': 'Friends beta'}):
+            other = {'id': 'friends', 'attributes': {**friends['attributes'], **changed}}
+            def collection(path, other=other):
+                return [approved, other] if '/betaGroups?' in path else tester
+            with patch.object(r, 'get', side_effect=self.audience_response), patch.object(r, 'collection', side_effect=collection):
+                with self.assertRaisesRegex(r.ReleaseError, 'automatic or unknown'):
+                    r.guard_audience()
+
     def test_exact_build_group_scope_is_checked_before_assignment(self):
         self.m['upload'] = 'intent_recorded'
         for groups in ([{'id': 'external-group'}], [{'id': r.GROUP}, {'id': 'other-internal'}]):
@@ -310,7 +329,7 @@ class ReleaseTests(unittest.TestCase):
 
     FRIENDS = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
 
-    def friends_response(self, path, name='Friends alpha', internal=False, link=False, review='READY_FOR_BETA_SUBMISSION'):
+    def friends_response(self, path, name='External Testers', internal=False, link=False, review='READY_FOR_BETA_SUBMISSION'):
         if path == f'/v1/betaGroups/{self.FRIENDS}':
             return {'data': {'id': self.FRIENDS, 'attributes': {
                 'name': name, 'isInternalGroup': internal, 'publicLinkEnabled': link}}}
@@ -332,18 +351,28 @@ class ReleaseTests(unittest.TestCase):
             external.assert_any_call('assign_friends', group_id=self.FRIENDS, build_id='exact-build')
         self.assertEqual(r.load(self.path)['friends']['state'], 'assigned')
 
+    def test_share_friends_accepts_a_group_with_its_public_link_on(self):
+        self.m.update(state='ready', asc_build_id='exact-build')
+        with patch.dict(r.os.environ, {r.FRIENDS_GROUP_ENV: self.FRIENDS}), patch.object(r, 'guard_audience'), \
+                patch.object(r, 'get', side_effect=lambda path: self.friends_response(path, link=True)), \
+                patch.object(r, 'collection', side_effect=lambda path: [{'id': 'exact-build'}] if '/builds' in path
+                             else [{'id': r.GROUP}, {'id': self.FRIENDS}]), \
+                patch.object(r, 'bridge') as external:
+            r.share_friends(self.path, self.m)
+        self.assertEqual([c.args[0] for c in external.call_args_list], ['submit_review'])
+
     def test_share_friends_refuses_unready_builds_and_wrong_groups(self):
         with patch.object(r, 'bridge') as external:
             with self.assertRaisesRegex(r.ReleaseError, 'ready for Erik Internal'):
                 r.share_friends(self.path, self.m)
             self.m.update(state='ready', asc_build_id='exact-build')
-            for kwargs in ({'name': 'Everyone'}, {'internal': True}, {'link': True}):
+            for kwargs in ({'name': 'Everyone'}, {'internal': True}):
                 with patch.dict(r.os.environ, {r.FRIENDS_GROUP_ENV: self.FRIENDS}), patch.object(r, 'guard_audience'), \
                         patch.object(r, 'get', side_effect=lambda path: self.friends_response(path, **kwargs)):
                     with self.assertRaisesRegex(r.ReleaseError, 'Friends group must be'):
                         r.share_friends(self.path, self.m)
             with patch.dict(r.os.environ, {r.FRIENDS_GROUP_ENV: ''}), patch.object(r, 'guard_audience'):
-                with self.assertRaisesRegex(r.ReleaseError, 'Friends alpha group id'):
+                with self.assertRaisesRegex(r.ReleaseError, 'External Testers group id'):
                     r.share_friends(self.path, self.m)
             external.assert_not_called()
 
