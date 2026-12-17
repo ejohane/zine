@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { ItemCard } from '@zine/next-ui';
+import { ItemCard, formatDuration, progressLabel } from '@zine/next-ui';
 import type { CardItem } from '@zine/next-ui';
 import '@fontsource-variable/inter';
 import '@zine/next-design/tokens.css';
 import '@zine/next-ui/cards.css';
-import { elementCards, homePage, inboxCards } from './spotlight';
+import { GRID_PAGE, elementCards, homePage, inboxCards } from './spotlight';
 import type { HomeBlock, HomeElement } from './spotlight';
 import type { Home, RemoteItem } from './live-api';
 import type { Section } from './model';
@@ -223,6 +223,120 @@ function Rail(props: {
   );
 }
 
+/** A grid cell's second line: the creator, then what is left or how long it takes. */
+function gridMeta(item: CardItem) {
+  const left = progressLabel(item);
+  const length =
+    item.kind !== 'post' && item.durationMinutes
+      ? formatDuration(item.durationMinutes) + (item.kind === 'article' ? ' read' : '')
+      : undefined;
+  return { text: [item.creator.name, left ?? length].filter(Boolean).join(' · '), started: !!left };
+}
+
+/**
+ * A `grid` collection: pages of six small cells, two columns and three rows (cells run down the
+ * left column, then the right), side by side in a track that snaps to a page at a time, with a dot
+ * per page under it: orange for the page in view (Erik, 17 Dec 2026). On a wide or opened-Duo
+ * page the two columns sit either side of the fold, as the blocks' columns do.
+ */
+function GridSection(props: {
+  title: string;
+  headingId: string;
+  cards: CardItem[];
+  openPage: (id: string) => void;
+  hrefFor: (id: string) => string;
+}) {
+  const track = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState(0);
+  const pages: CardItem[][] = [];
+  for (let start = 0; start < props.cards.length; start += GRID_PAGE)
+    pages.push(props.cards.slice(start, start + GRID_PAGE));
+  const go = (index: number) =>
+    track.current?.scrollTo({
+      left: index * track.current.clientWidth,
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    });
+  return (
+    <section className="sp-section sp-grid" aria-labelledby={props.headingId}>
+      <h2 id={props.headingId}>{props.title}</h2>
+      <div
+        className="sp-grid__track"
+        ref={track}
+        tabIndex={0}
+        aria-label={props.title}
+        onScroll={(event) => {
+          const element = event.currentTarget;
+          if (element.clientWidth) setShown(Math.round(element.scrollLeft / element.clientWidth));
+        }}
+      >
+        {pages.map((cells, index) => (
+          <ul
+            className="sp-grid__page"
+            key={index}
+            aria-label={`Page ${index + 1} of ${pages.length}`}
+          >
+            {cells.map((item) => {
+              const meta = gridMeta(item);
+              const label = item.title ?? `Post by ${item.creator.name}`;
+              return (
+                <li key={item.id}>
+                  <a
+                    className="sp-grid__cell"
+                    href={props.hrefFor(item.id)}
+                    onClick={(event) => {
+                      if (
+                        event.button ||
+                        event.metaKey ||
+                        event.ctrlKey ||
+                        event.shiftKey ||
+                        event.altKey
+                      )
+                        return;
+                      event.preventDefault();
+                      props.openPage(item.id);
+                    }}
+                  >
+                    <span className="sp-grid__thumb" aria-hidden="true">
+                      {item.picture ? (
+                        <img src={item.picture.url} alt="" loading="lazy" decoding="async" />
+                      ) : (
+                        <span>{item.creator.name.slice(0, 1).toUpperCase()}</span>
+                      )}
+                    </span>
+                    <span className="sp-grid__text">
+                      <span className="sp-grid__title">{item.title ?? item.body ?? label}</span>
+                      <span
+                        className={
+                          meta.started ? 'sp-grid__meta sp-grid__meta--left' : 'sp-grid__meta'
+                        }
+                      >
+                        {meta.text}
+                      </span>
+                    </span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        ))}
+      </div>
+      {pages.length > 1 ? (
+        <div className="sp-grid__dots">
+          {pages.map((_, index) => (
+            <button
+              key={index}
+              type="button"
+              aria-label={`Page ${index + 1} of ${pages.length}`}
+              aria-current={index === shown ? 'true' : undefined}
+              onClick={() => go(index)}
+            />
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 /**
  * Home: your saves, a few at a time, as `homePage` (spotlight.ts) composes them. Each block is one
  * big card beside its rows, sides swapping from block to block down the page. With an edition the
@@ -268,7 +382,13 @@ export function SpotlightHome({
     [home, items, waiting, section]
   );
   const shapes = usePostPictureShapes(
-    useMemo(() => plain.filter((element) => element.type !== 'rail').flatMap(elementCards), [plain])
+    useMemo(
+      () =>
+        plain
+          .filter((element) => element.type !== 'rail' && element.type !== 'grid')
+          .flatMap(elementCards),
+      [plain]
+    )
   );
   const page = useMemo(
     () => homePage(home, items, waiting, section, (item) => withShape(item, shapes)),
@@ -354,6 +474,17 @@ export function SpotlightHome({
     <div className="sp-home" aria-label="Home">
       {page.map((element, index) => {
         if (element.type === 'rail') return rail(element);
+        if (element.type === 'grid')
+          return (
+            <GridSection
+              key={element.key}
+              title={element.title}
+              headingId={`home-section-${index}`}
+              cards={element.cards}
+              openPage={openPage}
+              hrefFor={hrefFor}
+            />
+          );
         const blocks = element.type === 'section' ? element.blocks : [element.block];
         const title = element.type === 'section' ? element.title : element.heading;
         if (element.type === 'block' && !title) return block(element.block);

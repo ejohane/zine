@@ -87,6 +87,22 @@ describe('server daily Home editions', () => {
       collections: [{ title: 'Two real ones', itemIds: ['itm_a1', 'itm_b2'] }],
     });
     expect(draftFromAnswer({ publish: false, collections: [] }, candidates)).toBeNull();
+    // A grid layout is kept; spotlight, the default, is left out of the stored draft.
+    expect(
+      draftFromAnswer(
+        {
+          publish: true,
+          collections: [
+            { title: 'A spotlight', itemIds: ['itm_a1', 'itm_b2'], layout: 'spotlight' },
+            { title: 'A grid', itemIds: ['itm_c3', 'itm_d4'], layout: 'grid' },
+          ],
+        },
+        candidates
+      )?.collections
+    ).toEqual([
+      { title: 'A spotlight', itemIds: ['itm_a1', 'itm_b2'] },
+      { title: 'A grid', itemIds: ['itm_c3', 'itm_d4'], layout: 'grid' },
+    ]);
   });
 
   it('publishes a first edition for a reader with 8 saves, at any hour, and skips excluded owners', async () => {

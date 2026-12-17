@@ -290,7 +290,7 @@ export function mcpHandler(callApi: CallApi) {
       'zine_home_edition',
       {
         description:
-          'Preview or publish the reader\'s Home edition: themed collections of their own open saves, in order (each collection shows its first four; the rest wait as its backlog). mode "preview" (the default) saves nothing and returns how Home would look plus editorial warnings. mode "publish" replaces the current edition only if it is still expectedEditionId (the id zine_home_candidates returned, or null when there is none); a conflict means Home changed, so read candidates again. Read zine_home_candidates and its guidance first.',
+          'Preview or publish the reader\'s Home edition: themed collections of their own open saves, in order (a collection shows its first four, or twelve with layout "grid"; the rest wait as its backlog). mode "preview" (the default) saves nothing and returns how Home would look plus editorial warnings. mode "publish" replaces the current edition only if it is still expectedEditionId (the id zine_home_candidates returned, or null when there is none); a conflict means Home changed, so read candidates again. Read zine_home_candidates and its guidance first.',
         inputSchema: z.object({
           mode: z.enum(['preview', 'publish']).default('preview'),
           draft: homeDraftInputSchema,
@@ -401,7 +401,7 @@ export function mcpHandler(callApi: CallApi) {
       'zine_create_zine',
       {
         description:
-          'Start a zine draft from the reader\'s own items: a title, an optional intro and sections. Each section has an id you choose (unique, e.g. "s1"), a title, a layout ("lead": a big card with rows beside it, in blocks of four; "rail": a sideways row of tiles) and items, each an itemId with an optional note in the reader\'s voice. Any library item can go in (saved, archived or finished), each once; at most 12 sections, 20 items a section, 120 in all. Saves nothing public. Returns the zine read back with warnings. Read the guidance from zine_list_zines first.',
+          'Start a zine draft from the reader\'s own items: a title, an optional intro and sections. Each section has an id you choose (unique, e.g. "s1"), a title, a layout ("lead": a big card with rows beside it, in blocks of four; "rail": a sideways row of tiles; "grid": a tight grid of small cards, two columns and three rows, in swipeable pages of six) and items, each an itemId with an optional note in the reader\'s voice. Any library item can go in (saved, archived or finished), each once; at most 12 sections, 20 items a section, 120 in all. Saves nothing public. Returns the zine read back with warnings. Read the guidance from zine_list_zines first.',
         inputSchema: zineCreateSchema,
         annotations: { ...write, idempotentHint: false },
       },

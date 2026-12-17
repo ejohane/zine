@@ -172,12 +172,15 @@ enum NextHomeElement: Hashable, Identifiable, Sendable {
     case rail(id: String, title: String, cards: [NextCardItem])
     /// A heading over one or more blocks: Just saved, an edition's collection.
     case section(id: String, title: String, blocks: [NextHomeBlock])
+    /// A heading over a tight grid of small cards, two columns and three rows to a page, in pages
+    /// swiped sideways with dots under them: a `grid` collection (Erik, 17 Dec 2026).
+    case grid(id: String, title: String, cards: [NextCardItem])
     /// A block of the open saves; `heading` titles the first block of the tail.
     case block(NextHomeBlock, heading: String?)
 
     var id: String {
         switch self {
-        case let .rail(id, _, _), let .section(id, _, _): id
+        case let .rail(id, _, _), let .section(id, _, _), let .grid(id, _, _): id
         case let .block(block, _): block.id
         }
     }
@@ -185,7 +188,7 @@ enum NextHomeElement: Hashable, Identifiable, Sendable {
     /// Every card the element shows.
     var cards: [NextCardItem] {
         switch self {
-        case let .rail(_, _, cards): cards
+        case let .rail(_, _, cards), let .grid(_, _, cards): cards
         case let .section(_, _, blocks): blocks.flatMap { [$0.spread.hero] + $0.spread.rows }
         case let .block(block, _): [block.spread.hero] + block.spread.rows
         }
@@ -266,6 +269,8 @@ enum NextHomeFeed {
                 recentlyOpened.append(.rail(id: id, title: title.isEmpty ? recentlyOpenedTitle : title, cards: cards))
             case "missed":
                 gotAway.append(.rail(id: id, title: title.isEmpty ? missedFallbackTitle : title, cards: cards))
+            case "collection" where section.layout == "grid":
+                spotlight.append(.grid(id: id, title: title, cards: Array(cards.prefix(gridCardLimit))))
             default:
                 // `recent`, `collection`, and any kind this app does not know yet. Blocks are
                 // numbered in page order (rails have none), so sides alternate down the page.
@@ -326,6 +331,10 @@ enum NextHomeFeed {
     /// The most cards a Spotlight section shows: its big card and a list of three (Erik, 4 Dec
     /// 2026: "a spotlight card with list of 3 next to it, not 4"), on every layout.
     static let sectionCardLimit = 4
+    /// The most cards a `grid` collection shows: two pages of six (the API sends at most this).
+    static let gridCardLimit = 12
+    /// Cards on one page of a grid: two columns, three rows.
+    static let gridPage = 6
 
     /// A section's one block: a big card and up to three rows, from its first
     /// `sectionCardLimit` cards. The section's later cards are its backlog: they are not drawn
@@ -431,6 +440,12 @@ enum NextCardFormat {
         if card.progress.completedAt != nil { return "Finished" }
         if card.archived == true { return "Archived" }
         return nil
+    }
+
+    /// "39 min", "9 min read"; nil for a post or without a length.
+    static func length(_ item: NextCardItem) -> String? {
+        guard item.kind != .post, let minutes = item.durationMinutes, minutes > 0 else { return nil }
+        return item.kind == .article ? "\(duration(minutes)) read" : duration(minutes)
     }
 
     /// The rest of the footer after `left`: length, then when it was saved.

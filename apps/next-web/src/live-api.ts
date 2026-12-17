@@ -78,6 +78,8 @@ export type HomeSection = {
   cards: HomeCard[];
   /** On a collection: how many more of its cards wait to fill a finished card's slot. Not shown. */
   backlog?: number;
+  /** On a collection, when not the default spotlight: `grid`, pages of six small cells. */
+  layout?: 'spotlight' | 'grid' | (string & {});
 };
 export type Home = {
   editionId: string | null;

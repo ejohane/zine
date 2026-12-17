@@ -303,6 +303,7 @@ struct NextZineEditorView: View {
                 ) {
                     Label("Big card and rows", systemImage: "rectangle.split.2x1").tag(NextZineSection.Layout.lead)
                     Label("Rail of tiles", systemImage: "rectangle.split.3x1").tag(NextZineSection.Layout.rail)
+                    Label("Compact grid", systemImage: "square.grid.2x2").tag(NextZineSection.Layout.grid)
                 }
                 if index > 0 {
                     Button("Move up", systemImage: "arrow.up") { edit { $0.swapAt(index, index - 1) } }

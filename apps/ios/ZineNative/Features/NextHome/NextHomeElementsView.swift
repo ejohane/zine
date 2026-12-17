@@ -31,6 +31,13 @@ struct NextHomeElementsView<CardAccessory: View, HeadingAccessory: View>: View {
                 railPlaceholder(title, layout: layout)
             case let .rail(id, title, cards):
                 rail(id, title, cards: cards, layout: layout, origins: origins)
+            case let .grid(id, title, cards):
+                VStack(alignment: .leading, spacing: Self.headingGap) {
+                    headed(id, title, layout: layout)
+                    NextGridPages(
+                        cards: cards, layout: layout, transition: transition, page: page, open: open,
+                        cardAccessory: cardAccessory, origins: origins)
+                }
             case let .section(id, title, blocks):
                 VStack(alignment: .leading, spacing: Self.headingGap) {
                     headed(id, title, layout: layout)
@@ -186,6 +193,98 @@ extension NextHomeElementsView where CardAccessory == EmptyView, HeadingAccessor
         self.init(
             elements: elements, layout: layout, transition: transition, page: page, open: open,
             cardAccessory: { _ in EmptyView() }, headingAccessory: { _ in EmptyView() })
+    }
+}
+
+/// A `grid` section's cards: pages of six small cells, two columns and three rows, side by side
+/// in a sideways scroll that rests on a page at a time, with a dot per page under them (the old
+/// Home's Jump Back In dots: orange for the page in view). On a phone a page takes Home's width;
+/// on an opened Duo each column sits on its own side of the fold (Erik, 17 Dec 2026).
+private struct NextGridPages<CardAccessory: View>: View {
+    let cards: [NextCardItem]
+    let layout: NextHomeLayout
+    let transition: Namespace.ID?
+    let page: NextContentFilter
+    let open: (NextCardItem, NextCardSourceID) -> Void
+    let cardAccessory: (NextCardItem) -> CardAccessory
+    let origins: [String: NextOpenContext]
+
+    @State private var shown: Int? = 0
+
+    private var pages: [[NextCardItem]] {
+        stride(from: 0, to: cards.count, by: NextHomeFeed.gridPage).map {
+            Array(cards[$0..<min($0 + NextHomeFeed.gridPage, cards.count)])
+        }
+    }
+
+    var body: some View {
+        let columns = layout.gridColumns
+        let pages = pages
+        VStack(alignment: .center, spacing: 12) {
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: layout.margin) {
+                    ForEach(Array(pages.enumerated()), id: \.offset) { index, cells in
+                        grid(cells, columns: columns)
+                            .frame(width: layout.content, alignment: .topLeading)
+                            .id(index)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollIndicators(.hidden)
+            .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
+            .scrollPosition(id: $shown)
+            .scrollClipDisabled()
+            if pages.count > 1 {
+                HStack(spacing: 7) {
+                    ForEach(pages.indices, id: \.self) { index in
+                        Circle()
+                            .fill(index == (shown ?? 0) ? Ember.accent : Ember.muted.opacity(0.3))
+                            .frame(width: 7, height: 7)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Pages")
+                .accessibilityValue("Page \((shown ?? 0) + 1) of \(pages.count)")
+            }
+        }
+        .onChange(of: cards.map(\.id)) { _, _ in
+            shown = min(shown ?? 0, max(pages.count - 1, 0))
+        }
+    }
+
+    /// One page: cells fill the left column top to bottom, then the right, with a rule between rows.
+    private func grid(_ cells: [NextCardItem], columns: NextHomeLayout.GridColumns) -> some View {
+        let rows = NextHomeFeed.gridPage / 2
+        return HStack(alignment: .top, spacing: columns.gap) {
+            ForEach(0..<2, id: \.self) { column in
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(0..<rows, id: \.self) { row in
+                        let index = column * rows + row
+                        if row > 0 {
+                            Rectangle().fill(Ember.line).frame(height: 1)
+                        }
+                        Group {
+                            if cells.indices.contains(index) {
+                                cell(cells[index], width: column == 0 ? columns.left : columns.right)
+                            } else {
+                                Color.clear.frame(height: NextCardDesign.compact * layout.gridScale)
+                            }
+                        }
+                        .padding(.vertical, columns.rowPadding)
+                    }
+                }
+                .frame(width: column == 0 ? columns.left : columns.right, alignment: .topLeading)
+            }
+        }
+    }
+
+    private func cell(_ item: NextCardItem, width: CGFloat) -> some View {
+        NextCardView(item: item, size: .compact, scale: layout.gridScale, width: width,
+                     transition: transition, page: page, open: open)
+            .overlay(alignment: .topTrailing) { cardAccessory(item) }
+            .modifier(NextHomeCardActivity(itemID: item.id, origin: origins[item.id]))
     }
 }
 

@@ -7,7 +7,9 @@ export const ZINE_EDITORIAL_GUIDANCE = `# Zine editorials
 
 A zine is an edition the reader makes by hand from their own library and shares with people by
 link. It is laid out like Home: a title, a short intro, then sections. A "lead" section shows a
-big card with rows beside it, in blocks of four; a "rail" section is a sideways row of tiles. The
+big card with rows beside it, in blocks of four; a "rail" section is a sideways row of tiles; a
+"grid" section is a tight grid of small cards, two columns and three rows, in pages of six the
+reader swipes between. The
 reader may add a note to any item; it shows in place of the item's description, after the
 reader's name ("Erik: why this matters"). You build the zine for them in their voice.
 
@@ -29,7 +31,8 @@ reader's name ("Erik: why this matters"). You build the zine for them in their v
 - 2 to 5 sections of 3 to 8 items suits most zines; one tight section of 4 to 6 is fine for a
   small one. Never pad a section to reach a size.
 - Use "lead" for the main sections. Use "rail" for a lighter "also good" or "more from" row of 4
-  or more items.
+  or more items. Use "grid" for a long list of items of similar weight (6 or more), such as a
+  reading list or a run of episodes; notes do not show in a grid, so put notes on lead items.
 - Lead with the strongest item, and with one that has an image (hasImage).
 - Mix formats (articles, videos, podcasts, posts) where the material allows.
 - Each item appears once.

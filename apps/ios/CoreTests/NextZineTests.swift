@@ -23,6 +23,8 @@ final class NextZineTests: XCTestCase {
          "sections":[
           {"id":"s1","title":"Lead","layout":"lead","cards":[\(card("a", note: "Watch this first")),\(card("b")),\(card("c")),\(card("d")),\(card("e"))]},
           {"id":"s2","title":"Rail","layout":"rail","cards":[\(card("f")),\(card("g"))]},
+          {"id":"s4","title":"Grid","layout":"grid","cards":[\(card("h")),\(card("i"))]},
+          {"id":"s5","title":"Future","layout":"mosaic","cards":[\(card("j"))]},
           {"id":"s3","title":"Empty","layout":"lead","cards":[]}]}
         """
         let shared = try JSONDecoder().decode(NextSharedZine.self, from: Data(json.utf8))
@@ -30,7 +32,7 @@ final class NextZineTests: XCTestCase {
         XCTAssertEqual(sections.first?.cards.first?.description, "Erik: Watch this first")
 
         let elements = NextZineFeed.elements(sections)
-        XCTAssertEqual(elements.count, 2, "an empty section is left out")
+        XCTAssertEqual(elements.count, 4, "an empty section is left out")
         guard case let .section(id, title, blocks) = elements[0] else { return XCTFail("lead is a section") }
         XCTAssertEqual(id, "zine-s1")
         XCTAssertEqual(title, "Lead")
@@ -38,5 +40,9 @@ final class NextZineTests: XCTestCase {
         guard case let .rail(railID, _, cards) = elements[1] else { return XCTFail("rail is a rail") }
         XCTAssertEqual(NextZineFeed.sectionID(railID), "s2")
         XCTAssertEqual(cards.map(\.id), ["f", "g"])
+        guard case let .grid(_, gridTitle, gridCards) = elements[2] else { return XCTFail("grid is a grid") }
+        XCTAssertEqual(gridTitle, "Grid")
+        XCTAssertEqual(gridCards.map(\.id), ["h", "i"])
+        guard case .section = elements[3] else { return XCTFail("an unknown layout reads as lead") }
     }
 }
