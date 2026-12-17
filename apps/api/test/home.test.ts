@@ -465,7 +465,9 @@ describe('personal Home editorial', () => {
     expect(ids(grid.cards)).toEqual(many.slice(0, 12));
     const candidates = await call(token, '/home/candidates?days=30');
     expect(
-      candidates.body.edition.collections.map(({ layout }: { layout?: string }) => layout)
+      (
+        candidates.body as unknown as { edition: { collections: { layout?: string }[] } }
+      ).edition.collections.map(({ layout }) => layout)
     ).toEqual(['spotlight', 'grid']);
     expect(
       (
