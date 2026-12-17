@@ -13,6 +13,8 @@ struct NextZineReaderView: View {
     let client: NextAPIClient
     /// Called once saves landed, so the Library and Home read again.
     let saved: () -> Void
+    /// Called once the zine has opened (the welcome's first step says so only then).
+    var opened: (NextSharedZine) -> Void = { _ in }
 
     @State private var phase: Phase = .loading
     @State private var saveState: SaveState = .idle
@@ -216,7 +218,9 @@ struct NextZineReaderView: View {
         phase = .loading
         let name = NextZineText.authorName(first: Clerk.shared.user?.firstName, last: Clerk.shared.user?.lastName)
         do {
-            phase = .loaded(try await client.openZineLink(code: code, name: name))
+            let zine = try await client.openZineLink(code: code, name: name)
+            phase = .loaded(zine)
+            opened(zine)
         } catch let NextAPIError.service(status, _, message, _) where status == 410 || status == 404 {
             if status == 410, let preview = try? await client.zineLinkPreview(code: code) {
                 phase = .spent(title: preview.title, author: preview.author.name)

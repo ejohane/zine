@@ -11,6 +11,11 @@ enum SettingsRoute: CaseIterable, Hashable {
     case appearance
     case stats
     case status
+
+    /// Settings > Insights' pages, shown only to admins (`GET /v1/me`).
+    static func insights(isAdmin: Bool) -> [SettingsRoute] {
+        isAdmin ? [.stats, .status] : []
+    }
 }
 
 @MainActor
@@ -64,6 +69,7 @@ struct AppSettingsView: View {
     @Environment(\.zineTabNavigationActions) private var navigation
     @State private var store = SettingsStore()
     @State private var push = ZinePush.shared
+    @State private var admin = ZineAdmin.shared
     @State private var isShowingSourcesReplay = false
     @AppStorage(PodcastPlayer.preferenceKey) private var podcastPlayer = PodcastPlayer.overcast.rawValue
     @AppStorage(NextBookmarkPreference.pageColourKey) private var usesNextBookmarkColour = NextBookmarkPreference.pageColourDefault
@@ -173,13 +179,15 @@ struct AppSettingsView: View {
                     nextBookmarkCard
                 }
 
-                VStack(alignment: .leading, spacing: 12) {
-                    settingsSectionTitle("Insights")
-                    routeCard(.stats, symbol: "chart.bar.xaxis", title: "Your stats",
-                              detail: "What you opened, finished and saved", identifier: "settings-stats")
-                    routeCard(.status, symbol: "waveform.path.ecg", title: "Status",
-                              detail: "Zine’s service, alerts and this device", identifier: "settings-status")
-                    alertsCard
+                if !SettingsRoute.insights(isAdmin: admin.isAdmin).isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        settingsSectionTitle("Insights")
+                        routeCard(.stats, symbol: "chart.bar.xaxis", title: "Your stats",
+                                  detail: "What you opened, finished and saved", identifier: "settings-stats")
+                        routeCard(.status, symbol: "waveform.path.ecg", title: "Status",
+                                  detail: "Zine’s service, alerts and this device", identifier: "settings-status")
+                        alertsCard
+                    }
                 }
 
                 VStack(alignment: .leading, spacing: 12) {
@@ -203,7 +211,9 @@ struct AppSettingsView: View {
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .nextScreen("settings")
-        .task { await push.refreshAuthorization() }
+        .task(id: admin.isAdmin) {
+            if admin.isAdmin { await push.refreshAuthorization() }
+        }
     }
 
     /// A row that opens one of Settings' pages.

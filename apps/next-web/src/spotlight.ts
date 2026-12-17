@@ -113,8 +113,18 @@ export type HomeElement =
     }
   /** A heading over its block: Just saved, an edition's collection. */
   | { type: 'section'; key: string; title: string; blocks: HomeBlock[] }
+  /**
+   * A heading over a tight grid of small cards, two columns and three rows to a page, in pages
+   * that scroll sideways with a dot each: a `grid` collection (Erik, 17 Dec 2026).
+   */
+  | { type: 'grid'; key: string; title: string; cards: CardItem[] }
   /** A block of the open saves; `heading` titles the first block of the tail. */
   | { type: 'block'; key: string; block: HomeBlock; heading?: string };
+
+/** The most cards a `grid` collection shows (the API sends at most this): two pages of six. */
+export const GRID_CARD_LIMIT = 12;
+/** Cells on one page of a grid: two columns, three rows. */
+export const GRID_PAGE = 6;
 
 /** The heading over the open saves that follow an edition's sections. */
 export const TAIL_TITLE = 'Everything else';
@@ -125,7 +135,7 @@ const RAIL_MINIMUM = 3;
 
 /** Every card an element shows. */
 export const elementCards = (element: HomeElement): CardItem[] =>
-  element.type === 'rail'
+  element.type === 'rail' || element.type === 'grid'
     ? element.cards
     : (element.type === 'section' ? element.blocks : [element.block]).flatMap((block) => [
         block.spread.hero,
@@ -220,6 +230,13 @@ export function homePage(
         rail: 'missed',
         title: title || MISSED_TITLE,
         cards: sectionCards,
+      });
+    else if (source.kind === 'collection' && source.layout === 'grid')
+      spotlight.push({
+        type: 'grid',
+        key,
+        title,
+        cards: sectionCards.slice(0, GRID_CARD_LIMIT).map(adjust),
       });
     else {
       if (source.kind === 'recent' && spotlight.length === 0) leadsWithJustSaved = true;

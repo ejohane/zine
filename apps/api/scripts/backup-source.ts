@@ -23,12 +23,18 @@ export async function latestBackup() {
   const objects = await cloudflare<{ key: string }[]>(
     `r2/buckets/${BACKUPS}/objects?prefix=backups/production/&per_page=1000`
   );
+  // An archive over Wrangler's upload limit is stored as `<key>.part000`, `.part001`, ...
+  // (`backup-storage.ts`); its key is the whole archive's either way.
   const latest = objects
-    .filter((object) => /^backups\/production\/[^/]+\/[a-f0-9]{64}\.tar\.gz$/.test(object.key))
-    .sort((a, b) => a.key.localeCompare(b.key))
+    .map(
+      (object) =>
+        /^(backups\/production\/[^/]+\/[a-f0-9]{64}\.tar\.gz)(\.part\d{3})?$/.exec(object.key)?.[1]
+    )
+    .filter((key): key is string => Boolean(key))
+    .sort((a, b) => a.localeCompare(b))
     .at(-1);
   assert.ok(latest, 'No production backup found; run the API private backup workflow first');
-  return latest.key;
+  return latest;
 }
 
 /** Downloads (or reuses) the archive into `directory`, verifying its content address. */
@@ -42,9 +48,7 @@ export async function downloadBackup(key: string, directory: string) {
     )
   )
     return archive;
-  const response = await cloudflareR2Object(BACKUPS, key);
-  assert.equal(response.status, 200, `Backup download failed (HTTP ${response.status})`);
-  const bytes = new Uint8Array(await response.arrayBuffer());
+  const bytes = await backupBytes(key);
   // Archives are content-addressed: the file name is the archive's SHA-256.
   assert.equal(`${sha256(bytes)}.tar.gz`, name, 'Backup archive is corrupt');
   await writeFile(archive, bytes, { mode: 0o600 });
@@ -52,6 +56,21 @@ export async function downloadBackup(key: string, directory: string) {
   for (const other of await readdir(directory))
     if (other.endsWith('.tar.gz') && other !== name) await rm(`${directory}/${other}`);
   return archive;
+}
+
+/** The archive at `key`, joined from its numbered parts when it was stored split. */
+async function backupBytes(key: string) {
+  const whole = await cloudflareR2Object(BACKUPS, key);
+  if (whole.status === 200) return new Uint8Array(await whole.arrayBuffer());
+  assert.equal(whole.status, 404, `Backup download failed (HTTP ${whole.status})`);
+  const parts: Uint8Array[] = [];
+  for (let index = 0; ; index++) {
+    const part = await cloudflareR2Object(BACKUPS, `${key}.part${String(index).padStart(3, '0')}`);
+    if (part.status === 404 && index > 0) break;
+    assert.equal(part.status, 200, `Backup download failed (HTTP ${part.status})`);
+    parts.push(new Uint8Array(await part.arrayBuffer()));
+  }
+  return new Uint8Array(Buffer.concat(parts));
 }
 
 /** Extracts an archive and returns its manifest, checking it is a production backup. */

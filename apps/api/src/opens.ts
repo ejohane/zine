@@ -6,6 +6,7 @@
  */
 import { all, canonicalItemOperation, now, ownedItem, stmt } from './lib';
 import { getItems } from './items';
+import { withReadingFacts } from './home';
 import { openActivityStatement, type ActivitySource, type OpenContext } from './activity';
 import type { Env } from './types';
 
@@ -42,14 +43,29 @@ export async function recordOpen(
   });
 }
 
+export type RecentlyOpenedOptions = {
+  /** Also list archived and finished items, which are left out by default. */
+  includeFinished?: boolean;
+  /** Read each article's retained text for `content.readMinutes`; the text is not returned. */
+  readingFacts?: boolean;
+};
+
 /** The ids of the owner's most recently opened open items, newest first. */
-export async function recentlyOpenedIds(env: Env, owner: string, limit: number) {
+export async function recentlyOpenedIds(
+  env: Env,
+  owner: string,
+  limit: number,
+  { includeFinished = false }: RecentlyOpenedOptions = {}
+) {
+  const open = includeFinished
+    ? ''
+    : `AND p.archived=0
+      AND NOT EXISTS(SELECT 1 FROM progress pr WHERE pr.item_id=p.id AND pr.completed_at IS NOT NULL)`;
   return all<{ id: string; openedAt: string }>(
     env.DB,
     `SELECT o.item_id AS id,o.opened_at AS openedAt FROM item_opens o
       JOIN personal_items p ON p.id=o.item_id AND p.owner_id=o.owner_id
-    WHERE o.owner_id=? AND p.status IN ('saved','received') AND p.archived=0
-      AND NOT EXISTS(SELECT 1 FROM progress pr WHERE pr.item_id=p.id AND pr.completed_at IS NOT NULL)
+    WHERE o.owner_id=? AND p.status IN ('saved','received') ${open}
       AND NOT EXISTS(SELECT 1 FROM item_aliases a WHERE a.owner_id=o.owner_id AND a.alias_item_id=o.item_id)
     ORDER BY o.opened_at DESC,o.item_id LIMIT ?`,
     owner,
@@ -57,12 +73,16 @@ export async function recentlyOpenedIds(env: Env, owner: string, limit: number) 
   );
 }
 
-export async function recentlyOpened(env: Env, owner: string, limit: number) {
-  const rows = await recentlyOpenedIds(env, owner, limit);
-  const items = await getItems(
-    env,
-    owner,
-    rows.map((row) => row.id)
-  );
+export async function recentlyOpened(
+  env: Env,
+  owner: string,
+  limit: number,
+  options: RecentlyOpenedOptions = {}
+) {
+  const rows = await recentlyOpenedIds(env, owner, limit, options);
+  const ids = rows.map((row) => row.id);
+  const items = options.readingFacts
+    ? (await getItems(env, owner, ids, ['article'])).map((item) => withReadingFacts(item, false))
+    : await getItems(env, owner, ids);
   return { items: items.map((item, index) => ({ ...item, openedAt: rows[index].openedAt })) };
 }

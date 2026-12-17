@@ -15,6 +15,9 @@ enum NextCardSize: Equatable {
     case row
     /// The inbox rail.
     case tile
+    /// A cell of a `grid` section: a small thumbnail beside a two-line title and one line of
+    /// creator and length (Erik, 17 Dec 2026: "something a lot tighter").
+    case compact
 }
 
 /// Text style in designed units: size, line height, weight.
@@ -59,6 +62,7 @@ struct NextCardView: View {
         case .large: .hero
         case .row: .row
         case .tile: .inbox
+        case .compact: .grid
         }
         return NextCardSourceID(placement: placement, itemID: item.id, page: page)
     }
@@ -91,6 +95,7 @@ struct NextCardView: View {
             hasStage ? stage + NextCardDesign.largeText * scale : NextCardDesign.large * scale
         case .row: NextCardDesign.row * scale
         case .tile: tileHeight * scale
+        case .compact: NextCardDesign.compact * scale
         }
     }
 
@@ -99,7 +104,7 @@ struct NextCardView: View {
         switch size {
         case .large: !isPost && item.hasPicture
         case .tile: !isPost
-        case .row: false
+        case .row, .compact: false
         }
     }
 
@@ -119,6 +124,7 @@ struct NextCardView: View {
         case .large where item.kind == .article && !item.hasPicture: CardFont(size: 28, line: 30, weight: .bold)
         case .large, .row: CardFont(size: 16, line: 18, weight: .bold)
         case .tile: CardFont(size: NextTileDesign.titleSize, line: NextTileDesign.titleLine, weight: .bold)
+        case .compact: CardFont(size: 13.5, line: 16.5, weight: .semibold)
         }
     }
 
@@ -127,12 +133,13 @@ struct NextCardView: View {
         case .large: isPost ? 2 : (item.hasPicture ? 3 : 4)
         case .row: isPost ? 1 : 2
         case .tile: isPost ? 2 : NextTileDesign.titleLines
+        case .compact: 2
         }
     }
 
     private var summaryFont: CardFont {
         switch size {
-        case .large, .row: CardFont(size: 13, line: 18, weight: .regular)
+        case .large, .row, .compact: CardFont(size: 13, line: 18, weight: .regular)
         case .tile: CardFont(size: NextTileDesign.summarySize, line: NextTileDesign.summaryLine, weight: .regular)
         }
     }
@@ -141,7 +148,7 @@ struct NextCardView: View {
         switch size {
         case .large where isPost: CardFont(size: 15, line: 21, weight: .medium)
         case .large where !item.hasPicture: CardFont(size: 16, line: 23, weight: .regular)
-        case .large, .row: CardFont(size: 14, line: 18, weight: .medium)
+        case .large, .row, .compact: CardFont(size: 14, line: 18, weight: .medium)
         case .tile: CardFont(size: 13, line: 18, weight: .medium)
         }
     }
@@ -157,7 +164,35 @@ struct NextCardView: View {
         case let .large(stage): stacked(stage: stage)
         case .tile where isPost: stacked(stage: 0)
         case .tile: tileContent
+        case .compact: compactContent
         }
+    }
+
+    /// A grid cell: a 16:9 thumbnail (the creator's initial when there is no picture), then the
+    /// title over one muted line of creator and length, all centred on the thumbnail.
+    private var compactContent: some View {
+        let thumb = NextCardPictures.compactThumb(scale: scale)
+        let left = NextCardFormat.state(item) ?? NextCardFormat.left(item)
+        let meta = [item.creator.name, left ?? NextCardFormat.length(item)]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        return HStack(alignment: .center, spacing: 10 * scale) {
+            NextCardStage(item: item, scale: scale, radius: 7, size: thumb)
+                .frame(width: thumb.width, height: thumb.height)
+            VStack(alignment: .leading, spacing: 3 * scale) {
+                Text(item.title ?? item.body ?? "")
+                    .card(titleFont, scale, tracking: -0.01)
+                    .foregroundStyle(Ember.ink)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(meta)
+                    .font(.system(size: 11.5 * scale, weight: .medium))
+                    .foregroundStyle(left != nil ? Ember.accentText : Ember.muted)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxHeight: .infinity)
     }
 
     /// A rail tile: the creator sits right under the title however many lines it takes, then the
@@ -363,7 +398,7 @@ private struct NextCardStage: View {
                 }
             } else {
                 Text(item.creator.name.prefix(1).uppercased())
-                    .font(.system(size: 34 * scale, weight: .bold))
+                    .font(.system(size: min(34 * scale, size.height * 0.45), weight: .bold))
                     .foregroundStyle(Ember.muted)
             }
         }
@@ -437,6 +472,11 @@ private struct NextCardButtonStyle: ButtonStyle {
 enum NextCardPictures {
     static func rowHeight(scale: CGFloat) -> CGFloat { (84 - 26) * scale }
 
+    /// A grid cell's thumbnail: 16:9, 40 designed units high.
+    static func compactThumb(scale: CGFloat) -> CGSize {
+        CGSize(width: 40 * 16 / 9 * scale, height: 40 * scale)
+    }
+
     /// A list row's thumbnail: 16:9 for a video, square otherwise.
     static func rowThumb(_ item: NextCardItem, height: CGFloat) -> CGSize {
         CGSize(width: item.kind == .video ? height * 16 / 9 : height, height: height)
@@ -458,7 +498,7 @@ enum NextCardPictures {
         switch size {
         case let .large(stage): item.kind != .post && item.hasPicture ? CGSize(width: width, height: stage) : nil
         case .tile: item.kind != .post ? CGSize(width: width, height: width * 9 / 16) : nil
-        case .row: nil
+        case .row, .compact: nil
         }
     }
 
@@ -472,11 +512,13 @@ enum NextCardPictures {
                 wanted.append((url, item.kind == .podcast ? podcastCover(stage: stage) : stage, .fill))
             } else if size == .row {
                 wanted.append((url, rowThumb(item, height: rowHeight(scale: scale)), .fill))
+            } else if size == .compact {
+                wanted.append((url, compactThumb(scale: scale), .fill))
             } else if item.kind == .post {
                 wanted.append((url, postPicture(width: width), .fit))
             }
         }
-        if let avatar = item.creator.avatarURL {
+        if size != .compact, let avatar = item.creator.avatarURL {
             let side = Self.avatar(size) * scale
             wanted.append((avatar, CGSize(width: side, height: side), .fill))
         }

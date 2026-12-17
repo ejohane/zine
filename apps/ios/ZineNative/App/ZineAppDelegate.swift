@@ -57,9 +57,37 @@ final class ZineDeepLinks {
     var pending: URL?
 }
 
+// MARK: - Admin
+
+/// Whether the signed-in account is an admin (`GET /v1/me`), read once after sign-in and kept
+/// for the session. Settings > Insights, push alerts and the Status screen are for admins only;
+/// a failed read counts as not admin until the next sign-in or launch.
+@MainActor
+@Observable
+final class ZineAdmin {
+    static let shared = ZineAdmin()
+
+    private(set) var isAdmin = false
+    @ObservationIgnored private var userID: String?
+
+    func load(client: NextAPIClient, userID: String) async {
+        guard !ZineAppDelegate.isFixture, self.userID != userID else { return }
+        self.userID = userID
+        isAdmin = false
+        let admin = await client.isAdmin()
+        if self.userID == userID { isAdmin = admin }
+    }
+
+    func signOut() {
+        userID = nil
+        isAdmin = false
+    }
+}
+
 // MARK: - Push
 
-/// Push notifications for service alerts. Permission is asked from Settings, never at launch.
+/// Push notifications for service alerts, for admins only (`ZineAdmin`). Permission is asked from
+/// Settings, never at launch.
 /// Once allowed, each signed-in launch registers the APNs token with `POST /v1/devices`; signing
 /// out deletes it there (`DELETE /v1/devices/{id}`).
 @MainActor

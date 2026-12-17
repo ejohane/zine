@@ -1,27 +1,32 @@
 import ClerkKit
 import SwiftUI
 
-/// Email authentication stays in Zine while Clerk handles identities and sessions.
+private typealias Ember = ZineNextTokens.Colors
+
+/// Email authentication stays in Zine while Clerk handles identities and sessions. It starts by
+/// asking for the address, then signs in, or creates the account when Clerk has no one with it.
 struct ZineEmailAuthFlowView: View {
     enum Mode { case signIn, signUp }
 
-    private enum Step {
-        case loading, password, createPassword, emailCode, resetCode, newPassword
+    enum Step {
+        case enterEmail, loading, password, createPassword, emailCode, resetCode, newPassword
         case secondFactor, secondFactorOptions, additionalDetails
     }
 
     @Environment(Clerk.self) private var clerk
     @Environment(\.dismiss) private var dismiss
 
-    let mode: Mode
-    let emailAddress: String
+    /// The zine someone arrived with, kept in view as a chip ("From Erik").
+    let zine: NextFirstRunZine?
 
-    @State private var step: Step = .loading
+    @State private var mode: Mode = .signIn
+    @State private var emailAddress: String
+    @State private var step: Step
     @State private var signIn: SignIn?
     @State private var signUp: SignUp?
     @State private var password = ""
     @State private var confirmation = ""
-    @State private var code = ""
+    @State private var code: String
     @State private var firstName = ""
     @State private var lastName = ""
     @State private var username = ""
@@ -31,7 +36,15 @@ struct ZineEmailAuthFlowView: View {
     @State private var errorMessage: String?
     @FocusState private var focusedField: Field?
 
-    private enum Field: Hashable { case password, confirmation, code, firstName, lastName, username }
+    private enum Field: Hashable { case email, password, confirmation, code, firstName, lastName, username }
+
+    /// `step`, `emailAddress` and `code` are for screenshots; the app starts at the address.
+    init(zine: NextFirstRunZine?, step: Step = .enterEmail, emailAddress: String = "", code: String = "") {
+        self.zine = zine
+        _step = State(initialValue: step)
+        _emailAddress = State(initialValue: emailAddress)
+        _code = State(initialValue: code)
+    }
 
     private var passwordIsEnabled: Bool {
         clerk.environment?.userSettings.attributes["password"]?.enabled == true
@@ -59,62 +72,75 @@ struct ZineEmailAuthFlowView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    Image("ZineMark")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 48, height: 48)
-                        .background(.black)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .padding(.bottom, 30)
-
-                    Text(title)
-                        .font(.system(size: 32, weight: .bold))
-                        .tracking(-1.3)
-                        .foregroundStyle(ZineTheme.primaryText)
-                        .padding(.bottom, 9)
-
-                    Text(subtitle)
-                        .font(.system(size: 16))
-                        .foregroundStyle(ZineTheme.secondaryText)
-                        .padding(.bottom, 30)
-
-                    content
-
-                    if let errorMessage {
-                        Text(errorMessage)
-                            .font(.system(size: 14))
-                            .foregroundStyle(.red)
-                            .padding(.top, 18)
-                            .accessibilityAddTraits(.updatesFrequently)
-                    }
-                }
-                .frame(maxWidth: 440, alignment: .leading)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 25)
-                .padding(.top, 30)
-                .padding(.bottom, 32)
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .background(ZineTheme.canvas.ignoresSafeArea())
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Back", systemImage: "chevron.left") { goBack() }
-                        .foregroundStyle(ZineTheme.primaryText)
-                }
-            }
+        GeometryReader { proxy in
+            // On an opened Duo, one face (the fold never runs through a field).
+            let region = FirstRunFold.readingRegion(proxy)
+            form
+                .frame(width: region.width)
+                .offset(x: region.minX)
+                .frame(width: proxy.size.width, alignment: .leading)
         }
+        .background(Ember.canvas.ignoresSafeArea())
+        .firstRunDark()
         .task { await start() }
+    }
+
+    private var form: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                FirstRunHeadline(text: title, size: 32)
+                    .padding(.bottom, 10)
+
+                subtitleText
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(Ember.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 28)
+
+                content
+
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Color(red: 1, green: 0.48, blue: 0.42))
+                        .padding(.top, 18)
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
+            }
+            .frame(maxWidth: 440, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 24)
+            .padding(.top, 24)
+            .padding(.bottom, 32)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack {
+                FirstRunCircleButton(systemImage: "chevron.left", label: "Back") { goBack() }
+                Spacer()
+                if let zine { FirstRunZineChip(zine: zine) }
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 6)
+        }
+    }
+
+    private var subtitleText: Text {
+        switch step {
+        case .emailCode, .resetCode:
+            Text("We sent a 6-digit code to ") + Text(emailAddress).foregroundStyle(Ember.ink) + Text(".")
+        default:
+            Text(subtitle)
+        }
     }
 
     private var title: String {
         switch step {
+        case .enterEmail: return "What’s your email?"
         case .loading: return errorMessage == nil ? "One moment…" : "Check your email."
         case .password: return "Enter your password."
         case .createPassword: return "Create a password."
-        case .emailCode: return mode == .signUp ? "Verify your email." : "Check your email."
+        case .emailCode: return "Check your email"
         case .resetCode: return "Reset your password."
         case .newPassword: return "Set a new password."
         case .secondFactor, .secondFactorOptions: return "One more step."
@@ -124,6 +150,7 @@ struct ZineEmailAuthFlowView: View {
 
     private var subtitle: String {
         switch step {
+        case .enterEmail: return "We’ll sign you in, or make your account if you’re new."
         case .loading: return errorMessage == nil ? "Getting things ready for \(emailAddress)." : emailAddress
         case .password, .createPassword, .additionalDetails: return emailAddress
         case .emailCode, .resetCode: return "Enter the code we sent to \(emailAddress)."
@@ -135,23 +162,50 @@ struct ZineEmailAuthFlowView: View {
 
     @ViewBuilder private var content: some View {
         switch step {
+        case .enterEmail:
+            TextField(
+                "", text: $emailAddress,
+                prompt: Text(verbatim: "you@example.com").foregroundStyle(Ember.muted)
+            )
+                .textContentType(.username)
+                .keyboardType(.emailAddress)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.continue)
+                .focused($focusedField, equals: .email)
+                .onSubmit { Task { await continueWithEmail() } }
+                .modifier(AuthInputStyle(focused: focusedField == .email))
+                .onAppear { focusedField = .email }
+                .accessibilityIdentifier("auth-email-field")
+            primaryButton("Continue") { await continueWithEmail() }
+            if SourcesOnboardingReplayAccess.isAvailable(email: emailAddress) {
+                Button("Sign in to preview source setup") {
+                    ActionRowHaptics.play()
+                    SourcesOnboardingReplayAccess.requestPreview()
+                    Task { await continueWithEmail() }
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Ember.ink)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .accessibilityIdentifier("signup-preview-source-setup")
+            }
         case .loading:
             if errorMessage == nil {
-                ProgressView().frame(maxWidth: .infinity)
+                ProgressView().tint(Ember.ink).frame(maxWidth: .infinity)
             } else {
-                primaryButton("Try again") { ActionRowHaptics.play(); await start() }
+                primaryButton("Try again") { await beginSignIn() }
             }
         case .password:
             passwordField("Password", contentType: .password)
             primaryButton("Sign in") { ActionRowHaptics.play(); await submitPassword() }
             Button("Forgot password?") { Task { await startPasswordReset() } }
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(ZineTheme.inlineLink)
+                .foregroundStyle(Ember.ink)
                 .frame(maxWidth: .infinity, minHeight: 48)
             if signIn?.supportedFirstFactors?.contains(where: { $0.strategy == .emailCode }) == true {
                 Button("Email me a sign-in code instead") { Task { await sendSignInCode() } }
-                    .font(.system(size: 15))
-                    .foregroundStyle(ZineTheme.inlineLink)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Ember.muted)
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
         case .createPassword:
@@ -160,35 +214,36 @@ struct ZineEmailAuthFlowView: View {
                 .textContentType(.newPassword)
                 .textInputAutocapitalization(.never)
                 .focused($focusedField, equals: .confirmation)
-                .modifier(AuthInputStyle())
+                .modifier(AuthInputStyle(focused: false))
                 .padding(.top, 12)
             if legalConsentIsEnabled { legalConsent }
             primaryButton("Create account") { ActionRowHaptics.play(); await createAccount() }
         case .emailCode, .resetCode, .secondFactor:
-            labeledField(
-                isBackupCode ? "Backup code" : "Verification code",
-                text: $code,
-                contentType: .oneTimeCode,
-                keyboard: isBackupCode ? .default : .numberPad
-            )
-                .focused($focusedField, equals: .code)
+            if isBackupCode {
+                labeledField("Backup code", text: $code, contentType: .oneTimeCode)
+                    .focused($focusedField, equals: .code)
+            } else {
+                FirstRunCodeBoxes(code: $code, focused: $focusedField, field: .code) {
+                    Task { await submitCode() }
+                }
+            }
             primaryButton(step == .resetCode ? "Verify code" : "Continue") { await submitCode() }
             if step != .secondFactor {
                 Button("Send a new code") { Task { await resendCode() } }
-                    .font(.system(size: 15))
-                    .foregroundStyle(ZineTheme.inlineLink)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Ember.muted)
                     .frame(maxWidth: .infinity, minHeight: 48)
             } else {
                 if canResendSecondFactor {
                     Button("Send a new code") { Task { await resendSecondFactor() } }
-                        .font(.system(size: 15))
-                        .foregroundStyle(ZineTheme.inlineLink)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Ember.muted)
                         .frame(maxWidth: .infinity, minHeight: 48)
                 }
                 if supportedSecondFactors.count > 1 {
                     Button("Use another method") { ActionRowHaptics.play(); step = .secondFactorOptions }
-                        .font(.system(size: 15))
-                        .foregroundStyle(ZineTheme.inlineLink)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Ember.muted)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
             }
@@ -199,12 +254,11 @@ struct ZineEmailAuthFlowView: View {
                     Task { await selectSecondFactor(factor.strategy) }
                 }
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(ZineTheme.primaryText)
-                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                .padding(.horizontal, 15)
-                .background(ZineTheme.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 13))
-                .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(ZineTheme.border) }
+                .foregroundStyle(Ember.ink)
+                .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+                .padding(.horizontal, 18)
+                .background(Ember.raised, in: .capsule)
+                .overlay { Capsule().strokeBorder(Ember.outline) }
                 .padding(.bottom, 10)
             }
         case .newPassword:
@@ -213,7 +267,7 @@ struct ZineEmailAuthFlowView: View {
                 .textContentType(.newPassword)
                 .textInputAutocapitalization(.never)
                 .focused($focusedField, equals: .confirmation)
-                .modifier(AuthInputStyle())
+                .modifier(AuthInputStyle(focused: false))
                 .padding(.top, 12)
             primaryButton("Save new password") { ActionRowHaptics.play(); await saveNewPassword() }
         case .additionalDetails:
@@ -225,12 +279,12 @@ struct ZineEmailAuthFlowView: View {
     private func passwordField(_ label: String, contentType: UITextContentType) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             Text(label).font(.system(size: 14, weight: .medium))
-                .foregroundStyle(ZineTheme.primaryText)
+                .foregroundStyle(Ember.muted)
             SecureField(label, text: $password)
                 .textContentType(contentType)
                 .textInputAutocapitalization(.never)
                 .focused($focusedField, equals: .password)
-                .modifier(AuthInputStyle())
+                .modifier(AuthInputStyle(focused: focusedField == .password))
         }
     }
 
@@ -240,13 +294,13 @@ struct ZineEmailAuthFlowView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             Text(label).font(.system(size: 14, weight: .medium))
-                .foregroundStyle(ZineTheme.primaryText)
+                .foregroundStyle(Ember.muted)
             TextField(label, text: text)
                 .textContentType(contentType)
                 .keyboardType(keyboard)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .modifier(AuthInputStyle())
+                .modifier(AuthInputStyle(focused: false))
         }
     }
 
@@ -255,17 +309,12 @@ struct ZineEmailAuthFlowView: View {
             ActionRowHaptics.play()
             Task { await action() }
         } label: {
-            HStack {
-                if isWorking { ProgressView().tint(ZineTheme.onAccent) }
+            HStack(spacing: 8) {
+                if isWorking { ProgressView().tint(Ember.canvas) }
                 Text(title)
-                    .font(.system(size: 17, weight: .semibold))
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: 50)
         }
-        .foregroundStyle(ZineTheme.onAccent)
-        .background(ZineTheme.brandAccent)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .buttonStyle(FirstRunPillStyle(kind: .primary))
         .disabled(isWorking)
         .padding(.top, 24)
     }
@@ -294,7 +343,7 @@ struct ZineEmailAuthFlowView: View {
     private var legalConsent: some View {
         VStack(alignment: .leading, spacing: 6) {
             Toggle("I agree to the terms", isOn: $acceptedTerms)
-                .tint(ZineTheme.brandAccent)
+                .tint(Ember.accent)
             HStack(spacing: 16) {
                 if let value = clerk.environment?.displayConfig.termsUrl,
                    let url = URL(string: value) {
@@ -306,22 +355,57 @@ struct ZineEmailAuthFlowView: View {
                 }
             }
             .font(.system(size: 13))
-            .foregroundStyle(ZineTheme.inlineLink)
+            .foregroundStyle(Ember.ink)
         }
         .padding(.top, 18)
     }
 
-    private func start() async {
-        guard step == .loading else { return }
-        if mode == .signUp {
-            step = passwordIsEnabled ? .createPassword : .loading
-            if !passwordIsEnabled { await createAccount() }
+    /// Screenshots open on a later step with no Clerk behind them; the app always starts at the
+    /// address, so there is nothing to do here.
+    private func start() async {}
+
+    private func continueWithEmail() async {
+        let identifier = emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !identifier.isEmpty else {
+            focusedField = .email
             return
         }
+        guard identifier.contains("@"), identifier.split(separator: "@").count == 2,
+              identifier.split(separator: "@")[1].contains(".") else {
+            errorMessage = "Enter a valid email address."
+            focusedField = .email
+            return
+        }
+        guard clerk.environment != nil else { return }
+        emailAddress = identifier
+        focusedField = nil
+        SourcesOnboardingProgress.recordAuthAttempt()
+        await beginSignIn()
+    }
+
+    /// Signs in with the address; when Clerk has no account for it, makes one instead.
+    private func beginSignIn() async {
+        mode = .signIn
+        signIn = nil
+        signUp = nil
+        step = .loading
+        var isNew = false
         await perform {
-            let attempt = try await clerk.auth.signIn(emailAddress)
-            signIn = attempt
-            await advance(attempt)
+            do {
+                let attempt = try await clerk.auth.signIn(emailAddress)
+                signIn = attempt
+                await advance(attempt)
+            } catch let error as ClerkAPIError
+                where ["form_identifier_not_found", "invitation_account_not_exists"].contains(error.code) {
+                isNew = true
+            }
+        }
+        guard isNew else { return }
+        mode = .signUp
+        if passwordIsEnabled {
+            step = .createPassword
+        } else {
+            await createAccount()
         }
     }
 
@@ -587,22 +671,101 @@ struct ZineEmailAuthFlowView: View {
     }
 
     private func goBack() {
-        if step == .secondFactorOptions { step = .secondFactor }
-        else { dismiss() }
+        focusedField = nil
+        errorMessage = nil
+        switch step {
+        case .secondFactorOptions: step = .secondFactor
+        case .enterEmail: dismiss()
+        default:
+            // Back to the address, to fix a typo or start over.
+            signIn = nil
+            signUp = nil
+            password = ""
+            confirmation = ""
+            code = ""
+            mode = .signIn
+            step = .enterEmail
+        }
     }
 }
 
+/// A roomy dark field, ringed in orange while it has focus.
 private struct AuthInputStyle: ViewModifier {
+    let focused: Bool
+
     func body(content: Content) -> some View {
         content
-            .font(.system(size: 17))
-            .padding(.horizontal, 15)
-            .frame(height: 52)
-            .background(ZineTheme.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 13))
+            .font(.system(size: 18, weight: .medium))
+            .foregroundStyle(Ember.ink)
+            .tint(Ember.accent)
+            .padding(.horizontal, 18)
+            .frame(height: 58)
+            .background(Ember.raised, in: .rect(cornerRadius: 14))
             .overlay {
-                RoundedRectangle(cornerRadius: 13)
-                    .strokeBorder(ZineTheme.border, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 14)
+                    .strokeBorder(focused ? Ember.accent : Ember.outline, lineWidth: focused ? 2 : 1)
             }
+    }
+}
+
+/// A six-digit code as six boxes over one hidden field, so the system's code suggestion and
+/// paste still work. The box being typed has the orange ring; a full code submits itself.
+private struct FirstRunCodeBoxes<Field: Hashable>: View {
+    @Binding var code: String
+    var focused: FocusState<Field?>.Binding
+    let field: Field
+    let complete: () -> Void
+
+    private let length = 6
+
+    var body: some View {
+        ZStack {
+            TextField("", text: $code)
+                .textContentType(.oneTimeCode)
+                .keyboardType(.numberPad)
+                .focused(focused, equals: field)
+                .foregroundStyle(.clear)
+                .tint(.clear)
+                .frame(height: 1)
+                .opacity(0.02)
+                .accessibilityLabel("Verification code")
+                .accessibilityIdentifier("auth-code-field")
+            HStack(spacing: 8) {
+                ForEach(0..<length, id: \.self) { index in
+                    box(index)
+                }
+            }
+            .contentShape(.rect)
+            .onTapGesture { focused.wrappedValue = field }
+            .accessibilityHidden(true)
+        }
+        .onAppear { focused.wrappedValue = field }
+        .onChange(of: code) { _, value in
+            let digits = String(value.filter(\.isNumber).prefix(length))
+            if digits != value { code = digits }
+            if digits.count == length { complete() }
+        }
+    }
+
+    private func box(_ index: Int) -> some View {
+        let characters = Array(code)
+        let isCurrent = focused.wrappedValue == field && index == min(characters.count, length - 1)
+            && characters.count < length
+        return ZStack {
+            if characters.indices.contains(index) {
+                Text(String(characters[index]))
+                    .font(.system(size: 28, weight: .bold))
+                    .foregroundStyle(Ember.ink)
+            } else if isCurrent {
+                Capsule().fill(Ember.accent).frame(width: 2, height: 28)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 64)
+        .background(Ember.raised, in: .rect(cornerRadius: 14))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(isCurrent ? Ember.accent : Ember.outline, lineWidth: isCurrent ? 2 : 1)
+        }
     }
 }

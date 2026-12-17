@@ -43,6 +43,30 @@ struct NextHomeLayout: Equatable {
         return left >= Self.foldColumnMin && right >= Self.foldColumnMin ? (left, right) : nil
     }
 
+    /// A `grid` section's two columns: either side of a fold when there is one, else halves of
+    /// the content width.
+    struct GridColumns: Equatable {
+        var left: CGFloat
+        var right: CGFloat
+        var gap: CGFloat
+        /// Above and below each cell, inside the rules between rows.
+        var rowPadding: CGFloat
+    }
+
+    var gridColumns: GridColumns {
+        let padding: CGFloat = pageWidth <= 520 ? 9 : 11
+        if let fold = foldColumns {
+            return GridColumns(left: fold.left, right: fold.right,
+                               gap: max(0, content - fold.left - fold.right), rowPadding: padding)
+        }
+        let gap: CGFloat = pageWidth <= 520 ? 14 : content <= 720 ? 28 : 42
+        let half = max(0, (content - gap) / 2)
+        return GridColumns(left: half, right: half, gap: gap, rowPadding: padding)
+    }
+
+    /// A grid cell's magnification: designed size on a phone, a little larger on wider pages.
+    var gridScale: CGFloat { pageWidth <= 520 ? 1 : 1.12 }
+
     /// Only a page as narrow as a phone stacks the big card over its rows.
     var twoColumns: Bool { foldColumns != nil || content > 540 }
     /// Between blocks, and around the rails: between Home's sections. Tightened by about a sixth
@@ -145,6 +169,8 @@ enum NextCardDesign {
     static let largeText: CGFloat = large - stage
     /// A list row on Home: the compact card plus room between its text and footer.
     static let row: CGFloat = 84 + 20
+    /// A grid cell (`NextCardSize.compact`): its 40-unit thumbnail and two lines of title.
+    static let compact: CGFloat = 48
     static let tileWidth: CGFloat = NextTileDesign.width
     static var tileHeight: CGFloat { NextTileDesign.height }
 }
@@ -251,6 +277,7 @@ enum NextCardPlacement: String, Hashable, Sendable {
     case hero
     case row
     case inbox
+    case grid
 }
 
 /// The matched-transition source of one card on Home. Each filter is its own page and an item can

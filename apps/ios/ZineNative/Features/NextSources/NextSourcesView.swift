@@ -229,27 +229,61 @@ struct NextOPMLImportView: View {
 
     @State private var picking = false
     @State private var state: NextSourcesActionState = .idle
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text("Bring your podcasts from Overcast")
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundStyle(Ember.ink)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 14) {
+                    Image(systemName: "dot.radiowaves.left.and.right")
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 52, height: 52)
+                        // Overcast's own orange: the provider's colour, not the app's accent.
+                        .background(Color(red: 0.99, green: 0.49, blue: 0.06), in: .rect(cornerRadius: 12))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Podcasts from Overcast")
+                            .font(.system(size: 24, weight: .bold))
+                            .tracking(-0.7)
+                            .foregroundStyle(Ember.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("Your subscriptions file, about a minute")
+                            .font(.system(size: 14))
+                            .foregroundStyle(Ember.muted)
+                    }
+                }
                 NextSourcesSteps(steps: [
-                    "Open Overcast, tap the Overcast logo at the top left, then Settings.",
-                    "Scroll down and tap Export OPML, then Save to Files.",
-                    "Come back here and choose that file.",
+                    "Open Overcast, tap the logo at the top left, then Settings.",
+                    "Scroll to the bottom and tap Export OPML, then Save to Files.",
+                    "Come back and choose that file. Zine follows every show in it.",
                 ])
                 Text("Other podcast apps (Pocket Casts, Castro, Apple Podcasts via an exporter) make the same kind of file.")
                     .font(.system(size: 14))
                     .foregroundStyle(Ember.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                NextSourcesPrimaryButton(
-                    title: "Choose the OPML file", working: state == .working
-                ) { picking = true }
-                .accessibilityIdentifier("sources-opml-choose")
+                HStack(spacing: 10) {
+                    Button {
+                        if let url = URL(string: "overcast://") { openURL(url) }
+                    } label: {
+                        Text("Open Overcast")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(Ember.ink)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .padding(.horizontal, 18)
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                            .background(Ember.raised, in: .capsule)
+                            .overlay { Capsule().strokeBorder(Ember.outline, lineWidth: 1) }
+                            .contentShape(.capsule)
+                    }
+                    .buttonStyle(.nextBookmark)
+                    .accessibilityIdentifier("sources-opml-open-overcast")
+                    NextSourcesPrimaryButton(
+                        title: "Choose file", working: state == .working
+                    ) { picking = true }
+                    .accessibilityIdentifier("sources-opml-choose")
+                }
                 if let caption = state.caption {
                     Text(caption)
                         .font(.system(size: 15, weight: .medium))
@@ -262,7 +296,7 @@ struct NextOPMLImportView: View {
             .frame(maxWidth: .infinity)
         }
         .background(Ember.canvas.ignoresSafeArea())
-        .navigationTitle("Overcast")
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .fileImporter(
             isPresented: $picking,
@@ -334,6 +368,7 @@ struct NextYouTubeChannelsView: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Follow the channels you already watch")
                     .font(.system(size: 28, weight: .bold))
+                    .tracking(-0.9)
                     .foregroundStyle(Ember.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 Text("Sign in with Google and Zine lists the channels you subscribe to. Pick the ones you want new videos from in your Inbox.")
@@ -495,19 +530,23 @@ struct NextSourcesSteps: View {
     let steps: [String]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        // Orange numerals on hairlines, as in the first run.
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text("\(index + 1)")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(Ember.canvas)
-                        .frame(width: 24, height: 24)
-                        .background(Ember.ink, in: .circle)
+                        .font(.system(size: 22))
+                        .tracking(-0.6)
+                        .foregroundStyle(Ember.accentText)
+                        .frame(width: 28, alignment: .leading)
                     Text(step)
-                        .font(.system(size: 16))
+                        .font(.system(size: 16, weight: .medium))
                         .foregroundStyle(Ember.ink)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .padding(.vertical, 14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .top) { Rectangle().fill(Ember.line).frame(height: 1) }
             }
         }
     }

@@ -25,7 +25,7 @@ export const zineSectionSchema = z
   .object({
     id: z.string().trim().min(1).max(40),
     title: z.string().trim().min(1).max(100),
-    layout: z.enum(['lead', 'rail']).default('lead'),
+    layout: z.enum(['lead', 'rail', 'grid']).default('lead'),
     items: z
       .array(z.object({ itemId, note: z.string().trim().max(500).nullable().optional() }).strict())
       .max(ZINE_SECTION_ITEMS),

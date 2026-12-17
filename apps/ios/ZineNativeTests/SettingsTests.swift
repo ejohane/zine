@@ -7,6 +7,18 @@ struct SettingsTests {
         #expect(SettingsRoute.allCases == [.sources, .following, .imports, .appearance, .stats, .status])
     }
 
+    @Test func showsInsightsOnlyToAdmins() {
+        #expect(SettingsRoute.insights(isAdmin: true) == [.stats, .status])
+        #expect(SettingsRoute.insights(isAdmin: false).isEmpty)
+    }
+
+    @MainActor
+    @Test func startsEachLaunchAsNotAdmin() {
+        #expect(!ZineAdmin.shared.isAdmin)
+        ZineAdmin.shared.signOut()
+        #expect(!ZineAdmin.shared.isAdmin)
+    }
+
     @MainActor
     @Test func signOutRequiresConfirmationBeforeRunningTheAuthAction() async {
         let store = SettingsStore()

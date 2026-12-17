@@ -4,98 +4,48 @@ import ClerkKitUI
 import CryptoKit
 import SwiftUI
 
-/// Zine's first signed-out screen.
-struct ZineAuthEntryView: View {
-    private enum Mode {
-        case signIn
-        case signUp
-    }
+private typealias Ember = ZineNextTokens.Colors
 
+/// Zine's first signed-out screen. One screen for new and returning people: Apple, Google and email
+/// each sign in or create the account as needed. Someone who arrived from a zine link sees that
+/// zine as the hero (who sent it, its title, what is in it); anyone else sees a wall of artwork.
+struct ZineAuthEntryView: View {
     private enum AuthRoute: Identifiable {
-        case email(ZineEmailAuthFlowView.Mode, String)
+        case email
         case socialContinuation
 
         var id: String {
             switch self {
-            case .email(let mode, let identifier): return "email-\(mode)-\(identifier)"
-            case .socialContinuation: return "social-continuation"
+            case .email: "email"
+            case .socialContinuation: "social-continuation"
             }
         }
     }
 
-    @Environment(Clerk.self) private var clerk
-    @Environment(\.colorScheme) private var colorScheme
+    /// The new API, read without signing in for a zine link's preview.
+    var nextAPIBaseURL: URL?
+    /// A zine link tapped before signing in.
+    var zineCode: String?
 
-    @State private var mode: Mode = .signIn
-    @State private var emailAddress = ""
+    @Environment(Clerk.self) private var clerk
+
+    @State private var zine: NextFirstRunZine?
     @State private var authRoute: AuthRoute?
     @State private var isAuthenticating = false
     @State private var errorMessage: String?
-    @FocusState private var emailIsFocused: Bool
-
-    private var isSignUp: Bool { mode == .signUp }
 
     var body: some View {
-        NavigationStack {
-            GeometryReader { geometry in
-                let isCompact = geometry.size.height < 720
-
-                ScrollViewReader { scroll in
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            if isSignUp {
-                                signUpHeading(compact: isCompact)
-                            } else {
-                                signInHeading(compact: isCompact)
-                            }
-
-                            authenticationChoices
-
-                            Spacer(minLength: 24)
-
-                            accountSwitch
-                        }
-                        .padding(.horizontal, 25)
-                        .padding(.top, isSignUp || isCompact ? 10 : 68)
-                        .padding(.bottom, isCompact ? 16 : 32)
-                        .frame(maxWidth: 440)
-                        .frame(maxWidth: .infinity)
-                        .frame(minHeight: geometry.size.height, alignment: .top)
-                    }
-                    .scrollDismissesKeyboard(.interactively)
-                    .onChange(of: emailIsFocused) { _, focused in
-                        if focused {
-                            withAnimation { scroll.scrollTo("email-continue", anchor: .bottom) }
-                        }
-                    }
-                    .onChange(of: geometry.size.height) { _, _ in
-                        if emailIsFocused {
-                            withAnimation { scroll.scrollTo("email-continue", anchor: .bottom) }
-                        }
-                    }
-                }
-                .background(ZineTheme.canvas.ignoresSafeArea())
-            }
-            .toolbar(isSignUp ? .visible : .hidden, for: .navigationBar)
-            .toolbar {
-                if isSignUp {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Back", systemImage: "chevron.left") {
-                            ActionRowHaptics.play()
-                            switchMode(to: .signIn)
-                        }
-                        .foregroundStyle(ZineTheme.primaryText)
-                    }
-                }
-            }
+        FirstRunSignInLayout(zine: zine, arrivedFromZine: zineCode != nil, legalLinks: legalLinks) {
+            authenticationChoices
         }
+        .task(id: zineCode) { await loadPreview() }
         .fullScreenCover(item: $authRoute) { route in
             switch route {
-            case .email(let mode, let identifier):
-                ZineEmailAuthFlowView(mode: mode, emailAddress: identifier)
+            case .email:
+                ZineEmailAuthFlowView(zine: zineCode == nil ? nil : zine ?? NextFirstRunZine(pictures: []))
             case .socialContinuation:
                 AuthView(mode: .signInOrUp)
-                    .tint(ZineTheme.brandAccent)
+                    .tint(Ember.accent)
             }
         }
         .alert("Couldn’t continue", isPresented: Binding(
@@ -106,248 +56,79 @@ struct ZineAuthEntryView: View {
         } message: {
             Text(errorMessage ?? "Please try again.")
         }
-    }
-
-    private func signInHeading(compact: Bool) -> some View {
-        VStack(spacing: 14) {
-            zineMark(size: 70)
-            Text("Welcome to Zine.")
-                .font(.system(size: 31, weight: .bold, design: .default))
-                .tracking(-1.5)
-                .foregroundStyle(ZineTheme.primaryText)
-                .minimumScaleFactor(0.8)
-                .lineLimit(1)
-            Text("A home for what you follow.")
-                .font(.system(size: 15))
-                .foregroundStyle(ZineTheme.secondaryText)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.bottom, compact ? 24 : 46)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func signUpHeading(compact: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            zineMark(size: 43)
-                .padding(.bottom, 23)
-
-            Text("START YOUR ZINE")
-                .font(.system(size: 10, weight: .bold))
-                .tracking(1.6)
-                .foregroundStyle(ZineTheme.brandAccent)
-                .padding(.bottom, 10)
-
-            Text("Create your account.")
-                .font(.system(size: 33, weight: .bold))
-                .tracking(-1.5)
-                .foregroundStyle(ZineTheme.primaryText)
-                .minimumScaleFactor(0.75)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.bottom, compact ? 20 : 36)
+        .firstRunDark()
     }
 
     private var authenticationChoices: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(spacing: 10) {
             if providerIsAvailable(.apple) {
-                SignInWithAppleButton(isSignUp ? .signUp : .signIn) { request in
+                SignInWithAppleButton(.continue) { request in
                     SourcesOnboardingProgress.recordAuthAttempt()
                     request.requestedScopes = [.email, .fullName]
                     request.nonce = appleRequestNonce()
                 } onCompletion: { result in
                     handleAppleAuthorization(result)
                 }
-                .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
-                .frame(height: 50)
+                .signInWithAppleButtonStyle(.white)
+                .frame(height: 54)
                 .overlay {
-                    providerButtonLabel(
-                        isSignUp ? "Sign up with Apple" : "Sign in with Apple",
-                        logo: Image(systemName: "apple.logo")
-                            .font(.system(size: 20)),
-                        foreground: colorScheme == .dark ? .black : .white,
-                        background: colorScheme == .dark ? .white : .black,
-                        border: .clear
-                    )
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+                    // Apple's button underneath takes the tap; this is how it looks.
+                    FirstRunAppleLabel()
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 13))
-                .id("\(isSignUp)-\(colorScheme == .dark)")
-                .disabled(isAuthenticating || clerk.environment == nil)
-            }
-
-            if providerIsAvailable(.google) {
-                Button {
-                    ActionRowHaptics.play()
-                    Task { await authenticateWithGoogle() }
-                } label: {
-                    providerButtonLabel(
-                        isSignUp ? "Sign up with Google" : "Sign in with Google",
-                        logo: Image("GoogleG")
-                            .resizable()
-                            .scaledToFit(),
-                        foreground: Color(red: 31 / 255, green: 31 / 255, blue: 31 / 255),
-                        background: .white,
-                        border: Color(red: 116 / 255, green: 119 / 255, blue: 117 / 255)
-                    )
-                }
+                .clipShape(.capsule)
                 .disabled(isAuthenticating || clerk.environment == nil)
             }
 
             HStack(spacing: 10) {
-                Rectangle().frame(height: 1)
-                Text("OR CONTINUE WITH EMAIL")
-                    .font(.system(size: 10, weight: .bold))
-                    .tracking(1)
-                    .fixedSize()
-                Rectangle().frame(height: 1)
-            }
-            .foregroundStyle(ZineTheme.secondaryText)
-            .padding(.vertical, 10)
-
-            Text("Email address")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(ZineTheme.primaryText)
-
-            TextField(
-                "",
-                text: $emailAddress,
-                prompt: Text(verbatim: "you@example.com")
-                    .foregroundStyle(ZineTheme.tertiaryText)
-            )
-                .textContentType(.username)
-                .keyboardType(.emailAddress)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .font(.system(size: 17))
-                .padding(.horizontal, 15)
-                .frame(height: 52)
-                .background(ZineTheme.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 13))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 13)
-                        .strokeBorder(ZineTheme.border, lineWidth: 1)
+                if providerIsAvailable(.google) {
+                    Button {
+                        ActionRowHaptics.play()
+                        Task { await authenticateWithGoogle() }
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image("GoogleG").resizable().scaledToFit().frame(width: 18, height: 18)
+                            Text("Google")
+                        }
+                    }
+                    .buttonStyle(FirstRunPillStyle(kind: .secondary))
+                    .disabled(isAuthenticating || clerk.environment == nil)
+                    .accessibilityLabel("Continue with Google")
                 }
-                .submitLabel(.continue)
-                .focused($emailIsFocused)
-                .onSubmit(continueWithEmail)
-
-            Button {
-                ActionRowHaptics.play()
-                continueWithEmail()
-            } label: {
-                Text("Continue with email")
-                    .font(.system(size: 17, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 50)
+                Button {
+                    ActionRowHaptics.play()
+                    authRoute = .email
+                } label: {
+                    Label("Email", systemImage: "envelope")
+                }
+                .buttonStyle(FirstRunPillStyle(kind: .secondary))
+                .disabled(clerk.environment == nil)
+                .accessibilityLabel("Continue with email")
+                .accessibilityIdentifier("auth-email")
             }
-            .foregroundStyle(ZineTheme.onAccent)
-            .background(ZineTheme.brandAccent)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .padding(.top, 4)
-            .disabled(clerk.environment == nil)
-            .id("email-continue")
 
             if isAuthenticating {
-                ProgressView()
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 8)
-            }
-
-            if isSignUp && SourcesOnboardingReplayAccess.isAvailable(email: emailAddress) {
-                Button("Sign in to preview source setup") {
-                    ActionRowHaptics.play()
-                    emailIsFocused = false
-                    SourcesOnboardingReplayAccess.requestPreview()
-                    authRoute = .email(.signIn, emailAddress.trimmingCharacters(in: .whitespacesAndNewlines))
-                }
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(ZineTheme.inlineLink)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .disabled(clerk.environment == nil)
-                .accessibilityIdentifier("signup-preview-source-setup")
+                ProgressView().tint(Ember.ink).padding(.top, 4)
             }
         }
     }
 
-    private var accountSwitch: some View {
-        HStack(spacing: 4) {
-            Text(isSignUp ? "Already have an account?" : "New to Zine?")
-                .foregroundStyle(ZineTheme.secondaryText)
-            Button(isSignUp ? "Sign in" : "Create account") {
-                ActionRowHaptics.play()
-                switchMode(to: isSignUp ? .signIn : .signUp)
-            }
-            .fontWeight(.bold)
-            .foregroundStyle(ZineTheme.inlineLink)
-            .frame(minHeight: 44)
-        }
-        .font(.system(size: 15))
-        .frame(maxWidth: .infinity)
+    private var legalLinks: (terms: URL?, privacy: URL?) {
+        (clerk.environment?.displayConfig.termsUrl.flatMap(URL.init(string:)),
+         clerk.environment?.displayConfig.privacyPolicyUrl.flatMap(URL.init(string:)))
     }
 
-    private func providerButtonLabel<Logo: View>(
-        _ title: String,
-        logo: Logo,
-        foreground: Color,
-        background: Color,
-        border: Color
-    ) -> some View {
-        ZStack {
-            Text(title)
-                .font(.system(size: 17, weight: .semibold))
-                .frame(maxWidth: .infinity)
-
-            HStack {
-                logo
-                    .frame(width: 19, height: 19)
-                Spacer()
-            }
-            .padding(.leading, 17)
-        }
-        .foregroundStyle(foreground)
-        .frame(height: 50)
-        .background(background)
-        .clipShape(RoundedRectangle(cornerRadius: 13))
-        .overlay {
-            RoundedRectangle(cornerRadius: 13)
-                .strokeBorder(border, lineWidth: 1)
-        }
-    }
-
-    private func zineMark(size: CGFloat) -> some View {
-        Image("ZineMark")
-            .resizable()
-            .scaledToFit()
-            .frame(width: size, height: size)
-            .background(.black)
-            .clipShape(RoundedRectangle(cornerRadius: size * 0.24))
-            .accessibilityHidden(true)
-    }
-
-    private func switchMode(to newMode: Mode) {
-        emailIsFocused = false
-        mode = newMode
-        emailAddress = ""
-        errorMessage = nil
-    }
-
-    private func continueWithEmail() {
-        guard clerk.environment != nil else { return }
-        let identifier = emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !identifier.isEmpty else {
-            emailIsFocused = true
+    private func loadPreview() async {
+        guard let zineCode, let nextAPIBaseURL else {
+            zine = nil
             return
         }
-        guard identifier.contains("@"), identifier.split(separator: "@").count == 2,
-              identifier.split(separator: "@")[1].contains(".") else {
-            errorMessage = "Enter a valid email address."
-            emailIsFocused = true
-            return
+        // `GET /v1/shared/zines/{code}` is public: it needs no token.
+        let client = NextAPIClient(baseURL: nextAPIBaseURL, tokenProvider: { "" })
+        if let preview = try? await client.zineLinkPreview(code: zineCode) {
+            zine = NextFirstRunZine(shared: preview)
         }
-        SourcesOnboardingProgress.recordAuthAttempt()
-        authRoute = .email(isSignUp ? .signUp : .signIn, identifier)
     }
 
     private func providerIsAvailable(_ provider: OAuthProvider) -> Bool {
@@ -363,12 +144,8 @@ struct ZineAuthEntryView: View {
         isAuthenticating = true
         defer { isAuthenticating = false }
         do {
-            let result = if isSignUp {
-                try await clerk.auth.signUpWithOAuth(provider: .google)
-            } else {
-                try await clerk.auth.signInWithOAuth(provider: .google)
-            }
-            continueIfNeeded(result)
+            // Transferable: a new Google account becomes a sign-up, an existing one signs in.
+            continueIfNeeded(try await clerk.auth.signInWithOAuth(provider: .google))
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -388,7 +165,7 @@ struct ZineAuthEntryView: View {
                 defer { isAuthenticating = false }
                 do {
                     let canCreateAccount = clerk.environment?.userSettings.signUp.mode == "public"
-                    let result = if isSignUp || canCreateAccount {
+                    let result = if canCreateAccount {
                         try await clerk.auth.signUpWithIdToken(
                             token,
                             provider: .apple,
@@ -435,5 +212,187 @@ struct ZineAuthEntryView: View {
         if !isComplete {
             authRoute = .socialContinuation
         }
+    }
+}
+
+/// "Continue with Apple" as the first run draws it: a light pill.
+struct FirstRunAppleLabel: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "apple.logo").font(.system(size: 19))
+            Text("Continue with Apple")
+        }
+        .font(.system(size: 17, weight: .semibold))
+        .tracking(-0.2)
+        .foregroundStyle(Ember.canvas)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Ember.ink)
+    }
+}
+
+/// The sign-in screen's layout, apart from Clerk so screenshots can draw it: the hero, the words,
+/// then the buttons and the terms at the bottom.
+struct FirstRunSignInLayout<Buttons: View>: View {
+    let zine: NextFirstRunZine?
+    let arrivedFromZine: Bool
+    var legalLinks: (terms: URL?, privacy: URL?) = (nil, nil)
+    @ViewBuilder let buttons: () -> Buttons
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .top) {
+                Ember.canvas.ignoresSafeArea()
+                if let fold = FirstRunFold.vertical(proxy) {
+                    folded(proxy, fold)
+                } else {
+                    stacked(proxy)
+                }
+            }
+        }
+        .accessibilityIdentifier("auth-entry")
+    }
+
+    private func glow(center: UnitPoint, radius: CGFloat) -> some View {
+        RadialGradient(
+            colors: [Ember.accent.opacity(0.24), Ember.accent.opacity(0.08), .clear],
+            center: center, startRadius: 0, endRadius: radius)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    /// A phone, or a closed Duo: the hero on top, then the words, then the buttons.
+    private func stacked(_ proxy: GeometryProxy) -> some View {
+        let compact = proxy.size.height < 700
+        let heroHeight = proxy.size.height * (compact ? 0.34 : 0.40)
+        return ZStack(alignment: .top) {
+            if arrivedFromZine {
+                glow(center: UnitPoint(x: 0.5, y: compact ? 0.18 : 0.22), radius: proxy.size.width * 0.85)
+            } else {
+                FirstRunArtworkWall()
+                    .frame(height: heroHeight + proxy.safeAreaInsets.top + 40)
+                    .ignoresSafeArea(edges: [.top, .horizontal])
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                if arrivedFromZine {
+                    FirstRunZineFan(pictures: zine?.pictures ?? [])
+                        .frame(height: heroHeight)
+                        .padding(.horizontal, -24)
+                        .padding(.bottom, 16)
+                } else {
+                    Spacer().frame(height: heroHeight)
+                }
+                words(compact: compact)
+                Spacer(minLength: 20)
+                buttons()
+                terms
+                    .padding(.top, 16)
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, compact ? 8 : 14)
+            .frame(maxWidth: 480)
+            .frame(maxWidth: .infinity)
+            .scrollsWhenShort(proxy)
+        }
+    }
+
+    /// An opened Duo: the hero fills the left face, the words and buttons sit on the right, so
+    /// the fold never runs through text or a button.
+    private func folded(_ proxy: GeometryProxy, _ fold: ClosedRange<CGFloat>) -> some View {
+        HStack(spacing: 0) {
+            ZStack {
+                if arrivedFromZine {
+                    glow(center: .center, radius: fold.lowerBound * 0.9)
+                    FirstRunZineFan(pictures: zine?.pictures ?? [])
+                        .frame(height: min(proxy.size.height * 0.6, fold.lowerBound * 0.8))
+                } else {
+                    FirstRunArtworkWall()
+                        .ignoresSafeArea()
+                }
+            }
+            .frame(width: max(0, fold.lowerBound))
+            .frame(maxHeight: .infinity)
+            .clipped()
+            Color.clear.frame(width: fold.upperBound - fold.lowerBound)
+            VStack(alignment: .leading, spacing: 0) {
+                Spacer(minLength: 24)
+                words(compact: false)
+                Spacer(minLength: 32)
+                buttons()
+                terms.padding(.top, 16)
+            }
+            .padding(.horizontal, 32)
+            .padding(.bottom, 14)
+            .frame(maxWidth: 480)
+            .frame(maxWidth: .infinity)
+            .scrollsWhenShort(proxy)
+        }
+    }
+
+    @ViewBuilder private func words(compact: Bool) -> some View {
+        if arrivedFromZine {
+            VStack(alignment: .leading, spacing: 0) {
+                FirstRunSentLine(text: zine?.sentLine ?? "A friend sent you a zine")
+                FirstRunHeadline(text: zine?.title ?? "Your zine is ready", size: compact ? 30 : 36)
+                    .lineLimit(3)
+                    .padding(.top, 14)
+                if let meta = zine?.metaLine {
+                    Text(meta)
+                        .font(.system(size: 14))
+                        .foregroundStyle(Ember.muted)
+                        .padding(.top, 10)
+                }
+                Text("Make an account to open it. It stays on your Home, and anything in it saves with one tap.")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(Ember.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, compact ? 12 : 18)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                Image("ZineMark")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 44, height: 44)
+                    .background(.black)
+                    .clipShape(.rect(cornerRadius: 11))
+                    .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(Ember.line, lineWidth: 1) }
+                    .accessibilityHidden(true)
+                FirstRunHeadline(text: "Everything you follow, in one place.", size: compact ? 32 : 36)
+                    .padding(.top, 18)
+                Text("Podcasts, videos and reading, a daily edition built from them, and zines to share the best with friends.")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(Ember.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 12)
+            }
+        }
+    }
+
+    @ViewBuilder private var terms: some View {
+        let text: Text = {
+            guard let terms = legalLinks.terms, let privacy = legalLinks.privacy else {
+                return Text("By continuing you agree to the Terms and Privacy Policy.")
+            }
+            return Text(.init("By continuing you agree to the [Terms](\(terms.absoluteString)) and [Privacy Policy](\(privacy.absoluteString))."))
+        }()
+        text
+            .font(.system(size: 12))
+            .foregroundStyle(Ember.muted)
+            .tint(Ember.ink)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+    }
+}
+
+private extension View {
+    /// Fills the screen when everything fits, and scrolls when it doesn't (a landscape iPhone),
+    /// so the sign-in buttons can always be reached.
+    func scrollsWhenShort(_ proxy: GeometryProxy) -> some View {
+        ScrollView {
+            frame(minHeight: proxy.size.height, alignment: .top)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicators(.hidden)
     }
 }

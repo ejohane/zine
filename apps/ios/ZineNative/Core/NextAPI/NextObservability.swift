@@ -4,6 +4,40 @@ import Foundation
 // (`/v1/devices`) and the app's own MetricKit summary. apps/api/docs/observability.md and
 // apps/api/docs/activity.md describe the server side.
 
+// MARK: - Admin
+
+/// `GET /v1/me`. Only admins (`ADMIN_OWNERS` on the API, apps/api/docs/admin.md) see Settings >
+/// Insights, push alerts and the Status screen; `/v1/stats` and `/v1/status` answer 404 to
+/// everyone else. A missing or malformed `admin` field reads as not admin.
+struct NextMe: Decodable, Equatable, Sendable {
+    var id: String
+    var admin: Bool
+
+    init(id: String, admin: Bool) {
+        self.id = id
+        self.admin = admin
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, admin }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(String.self, forKey: .id) ?? ""
+        admin = (try? container.decodeIfPresent(Bool.self, forKey: .admin)) ?? false
+    }
+}
+
+extension NextAPIClient {
+    func me() async throws -> NextMe {
+        try await get("/v1/me")
+    }
+
+    /// Whether this account is an admin; any failure means not.
+    func isAdmin() async -> Bool {
+        (try? await me())?.admin ?? false
+    }
+}
+
 // MARK: - Status
 
 struct NextStatus: Decodable, Equatable, Sendable {

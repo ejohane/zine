@@ -30,7 +30,7 @@ describe('usage history (activity)', () => {
     (await request('/v1/saves', 'POST', { url }, owner)).body.item.id as string;
 
   beforeAll(async () => {
-    runtime = await runtimeHarness();
+    runtime = await runtimeHarness({ bindings: { ADMIN_OWNERS: 'activity-stats' } });
     const tokens = new Map<string, string>();
     request = async (path, method = 'GET', body, owner = 'activity-owner') => {
       if (!tokens.has(owner)) tokens.set(owner, await runtime.token(owner));
@@ -259,5 +259,11 @@ describe('usage history (activity)', () => {
     expect(status.status).toBe(200);
     expect(responseContract('GET', '/v1/status', 200)!.safeParse(status.body).success).toBe(true);
     expect(status.body.push).toEqual({ devices: 0, configured: false });
+
+    // Stats and status are admin-only: everyone else gets not found.
+    expect((await request('/v1/stats', 'GET', undefined, 'activity-stats-other')).status).toBe(404);
+    expect((await request('/v1/status', 'GET', undefined, 'activity-stats-other')).status).toBe(
+      404
+    );
   });
 });

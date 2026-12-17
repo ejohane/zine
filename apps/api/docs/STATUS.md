@@ -3,6 +3,30 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## `zine_recently_opened` MCP tool (2026-12-15, in review)
+
+- For a "Jump back in" Home Screen widget in the Claude app, which reads Zine over MCP. One
+  read-only call returns `{at, items, more}`: each item has every key (null when unknown):
+  whole title, creator, type, source (platform name or host), `url` =
+  `https://myzine.app/item/<itm id>` (the app's universal link), `sourceUrl`, `imageUrl` on the
+  image proxy (`https://api-next.myzine.app/v1/img/items/<id>/thumbnail?v=`), `lastOpenedAt`,
+  `savedAt`, `progress` 0..1, `durationSeconds`, `readingMinutes`, `finished`.
+- `GET /v1/items/opened` gained `include=finished` (also archived and finished items) and
+  `include=readMinutes` (reads retained article text for `content.readMinutes`).
+- iOS: `myzine.app/item/itm_…` links now open the new bookmark page; before, they went to the
+  legacy bookmark lookup and failed. Needs a TestFlight build to take effect.
+- Known gaps: the image proxy serves the source's original bytes (no resizing to ~240 px; most
+  are under 512 KB but not guaranteed). `/item/*` on the web without the app has no item page.
+
+## Admin usage view (2026-12-14, in review)
+
+- Usage analytics moved out of readers' reach. `ADMIN_OWNERS` (Erik) gates `/v1/stats`,
+  `/v1/status` and the new `/v1/admin/*` routes; everyone else gets 404. `/v1/me` says `admin`.
+- `/admin` is a web view of usage across every account: totals, active accounts per day, one
+  row per account (with Clerk name and email when `CLERK_SECRET_KEY` is set) and each account's
+  stats and status. `zine_admin_usage` MCP tool. See docs/admin.md.
+- The app shows Settings > Insights to admins only (separate iOS change).
+
 ## Following sources and received zines (2026-12-14, in review)
 
 - Why: friends alpha stage 2. A friend brings their podcasts (Overcast OPML) and YouTube channels
@@ -23,7 +47,7 @@ for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run d
 - Tests: `test/home-daily.test.ts`. Not yet run against production; after release check
   `home_daily_editions` logs and `home_daily_runs`.
 
-## Usage history (2026-12-13, in review)
+## Usage history (2026-12-13, released)
 
 - Why: Erik asked for an observability and analytics plan before feed preferences; step one
   is recording what he does. Migration `0041_activity.sql`, `src/activity.ts`, rules in

@@ -184,6 +184,9 @@ struct NextHomeSection: Decodable, Hashable, Identifiable, Sendable {
     var kind: String
     var title: String
     var cards: [NextHomeCard]
+    /// Collections only, when not the default spotlight: `grid` (a tight two-column, three-row
+    /// grid in swipeable pages of six). Absent on everything else.
+    var layout: String? = nil
 }
 
 struct NextHomeCounts: Decodable, Hashable, Sendable {

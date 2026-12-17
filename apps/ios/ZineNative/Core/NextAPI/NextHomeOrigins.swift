@@ -20,7 +20,7 @@ extension NextHomeFeed {
         var loosePosition = 0
         for element in elements {
             switch element {
-            case let .rail(_, title, cards):
+            case let .rail(_, title, cards), let .grid(_, title, cards):
                 place(cards, section: title, from: 0)
             case let .section(_, title, blocks):
                 place(blocks.flatMap { [$0.spread.hero] + $0.spread.rows }, section: title, from: 0)

@@ -65,7 +65,7 @@ struct AppRootView: View {
                 )
                 .id("\(user.id)-\(user.primaryEmailAddress?.emailAddress ?? "")-\(configuration.apiBaseURL.absoluteString)")
             } else {
-                ZineAuthEntryView()
+                ZineAuthEntryView(nextAPIBaseURL: configuration.nextAPIBaseURL, zineCode: pendingZineLink?.code)
             }
         }
         .onChange(of: clerk.user?.id, initial: true) { _, userID in
@@ -162,6 +162,7 @@ struct AuthenticatedAppView: View {
     /// When the app last went to the background, for a new `session_started` after 30 minutes.
     @State private var leftAt: Date?
     @State private var sessionStarted = false
+    @State private var admin = ZineAdmin.shared
 
     private let configuration: AppConfiguration
     private let userID: String
@@ -325,7 +326,10 @@ struct AuthenticatedAppView: View {
         .environment(\.nextItemCache, nextItemCache)
         .environment(\.recordNextOpen, NextOpenRecorder { recordNextOpen($0, context: $1) })
         .environment(\.nextActivity, NextActivityLog(recorder: activityRecorder))
-        .sheet(isPresented: $pendingStatusLink) {
+        // Status is for admins; a non-admin's `zine://status` link is dropped.
+        .sheet(isPresented: Binding(
+            get: { pendingStatusLink && admin.isAdmin },
+            set: { pendingStatusLink = $0 })) {
             NavigationStack {
                 NextStatusView(client: nextClient)
                     .toolbar {
@@ -342,7 +346,13 @@ struct AuthenticatedAppView: View {
                 sessionStarted = true
                 recordSessionStart()
             }
-            await ZinePush.shared.activate(client: nextClient, userID: userID)
+            // Usage events record for everyone; alerts and their push registration are for admins.
+            await ZineAdmin.shared.load(client: nextClient, userID: userID)
+            if ZineAdmin.shared.isAdmin {
+                await ZinePush.shared.activate(client: nextClient, userID: userID)
+            } else {
+                pendingStatusLink = false
+            }
             await activityRecorder?.flush()
             // Then every 30 seconds while the app runs.
             while !Task.isCancelled {
@@ -416,6 +426,17 @@ struct AuthenticatedAppView: View {
         }
         .task(id: pendingBookmarkLink?.id) {
             guard let request = pendingBookmarkLink else { return }
+            if JumpBackInWidgetItem.isNextItemID(request.bookmarkID) {
+                // A new-API item link (such as the Claude widget's myzine.app/item/itm_… permalink):
+                // the new bookmark page on Home's stack, which reads it through the signed-in API.
+                pendingBookmarkLink = nil
+                navigationPath = NavigationPath()
+                nextHomePath = NavigationPath()
+                selectedTab = .home
+                let route = NextBookmarkRoute(id: request.bookmarkID, origin: NextOpenContext(surface: "link"))
+                if usesNextHome { nextHomePath.append(route) } else { navigationPath.append(route) }
+                return
+            }
             do {
                 // Resolve through the signed-in API; links never bypass ownership checks.
                 let bookmark = try await client.getBookmark(id: request.bookmarkID)
@@ -627,6 +648,7 @@ struct AuthenticatedAppView: View {
                         compactTitle: compactTitle, collapseProgress: 0, collapseState: collapseState,
                         barVisibility: isReaderImmersive ? .hidden : .visible
                     )
+                    .zineTabStackRoot(showsTabBar: !isReaderImmersive)
                     .transform { shellDestinations($0) }
             }
             .environment(\.zineTabStackPageTabBar, .hidden)
@@ -819,6 +841,7 @@ struct AuthenticatedAppView: View {
                 tabReselection: homeTabReselection
             )
             .toolbarVisibility(.hidden, for: .navigationBar)
+            .zineTabStackRoot()
             .transform { shellDestinations($0) }
         }
         // Its pages cover the tab bar on a phone and sit beside it on an opened Duo.
@@ -843,6 +866,7 @@ struct AuthenticatedAppView: View {
                 }
             }
             .toolbarVisibility(.hidden, for: .navigationBar)
+            .zineTabStackRoot()
             .transform { shellDestinations($0) }
         }
         .environment(\.zineTabStackPageTabBar, .hidden)
@@ -855,6 +879,7 @@ struct AuthenticatedAppView: View {
             NextLibraryView(client: nextClient, cache: nextItemCache)
                 .nextScreen("library")
                 .toolbarVisibility(.hidden, for: .navigationBar)
+                .zineTabStackRoot()
                 .transform { shellDestinations($0) }
         }
         .environment(\.zineTabStackPageTabBar, .hidden)
@@ -866,6 +891,7 @@ struct AuthenticatedAppView: View {
             NextPeopleView(client: nextClient, cache: nextItemCache)
                 .nextScreen("people")
                 .toolbarVisibility(.hidden, for: .navigationBar)
+                .zineTabStackRoot()
                 .transform { shellDestinations($0) }
         }
         .environment(\.zineTabStackPageTabBar, .hidden)
@@ -881,6 +907,7 @@ struct AuthenticatedAppView: View {
                     nextClient: nextClient,
                     beforeSignOut: {
                         await ZinePush.shared.signOut()
+                        ZineAdmin.shared.signOut()
                         await activityRecorder?.flush()
                     },
                     onSignedOut: {
@@ -1247,9 +1274,9 @@ struct AuthenticatedAppView: View {
         case .appearance:
             AppearanceSettingsView()
         case .stats:
-            NextStatsView(client: nextClient)
+            if admin.isAdmin { NextStatsView(client: nextClient) }
         case .status:
-            NextStatusView(client: nextClient)
+            if admin.isAdmin { NextStatusView(client: nextClient) }
         }
     }
 

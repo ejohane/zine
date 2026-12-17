@@ -9,6 +9,7 @@ import { DAILY_HOME_EDITION_GUIDANCE } from './home-guidance';
 import { zineCreateSchema, zinePublishSchema, zineUpdateSchema } from './zines';
 import { compactZine, zineWarnings, type ZineDetail } from './zine-mcp';
 import { ZINE_EDITORIAL_GUIDANCE } from './zine-guidance';
+import { recentlyOpenedResult } from './recently-opened-mcp';
 
 type HomeCandidates = Awaited<ReturnType<typeof homeCandidates>>;
 const CANDIDATE_COLUMNS = [
@@ -201,7 +202,7 @@ export function mcpHandler(callApi: CallApi) {
       'zine_stats',
       {
         description:
-          "The reader's usage over the last `days` (default 7): days active, sessions, cards shown, opens, finishes, saves and searches; backlog change; Inbox arrivals, saves, dismissals and median hours to triage; Home editions published and opens by Home section; opens and finishes by content type; top creators by opens and finishes (with dismissals); and a per-day series. Use it to answer questions like what they finished this week or which creators they actually open.",
+          "Admin only (other accounts get not found). The reader's usage over the last `days` (default 7): days active, sessions, cards shown, opens, finishes, saves and searches; backlog change; Inbox arrivals, saves, dismissals and median hours to triage; Home editions published and opens by Home section; opens and finishes by content type; top creators by opens and finishes (with dismissals); and a per-day series. Use it to answer questions like what they finished this week or which creators they actually open.",
         inputSchema: z.object({ days: z.number().int().min(1).max(365).optional() }),
         annotations: read,
       },
@@ -211,11 +212,49 @@ export function mcpHandler(callApi: CallApi) {
       'zine_ops',
       {
         description:
-          "Zine's service status for the reader: open alerts and those resolved in the last 7 days (codes such as jobs_failed, cron_stale, home_edition_stale, cloudflare_monitor), the scheduler's last run, failed and waiting background jobs, subscription freshness, when the Home edition last published, and whether push notifications are set up. Use it when asked whether something is broken or what an alert was.",
+          "Admin only (other accounts get not found). Zine's service status for the reader: open alerts and those resolved in the last 7 days (codes such as jobs_failed, cron_stale, home_edition_stale, cloudflare_monitor), the scheduler's last run, failed and waiting background jobs, subscription freshness, when the Home edition last published, and whether push notifications are set up. Use it when asked whether something is broken or what an alert was.",
         inputSchema: z.object({}),
         annotations: read,
       },
       async () => result('/v1/status')
+    );
+    server.registerTool(
+      'zine_admin_usage',
+      {
+        description:
+          'Admin only (other accounts get not found). Usage across every Zine account over the last `days` (default 7): how many accounts there are and how many were active, a per-day series of active accounts, opens, finishes and saves, and one row per account (name and email when known, last active, days active, sessions, opens, finishes, saves, Inbox triage, searches, app/web/MCP split, library and Inbox size, sources followed, last Home edition). Use it to answer how friends are using Zine.',
+        inputSchema: z.object({ days: z.number().int().min(1).max(365).optional() }),
+        annotations: read,
+      },
+      async ({ days }) => result(`/v1/admin/usage${days ? `?days=${days}` : ''}`)
+    );
+    server.registerTool(
+      'zine_recently_opened',
+      {
+        description:
+          "The reader's most recently opened Zine items, newest open first, in one small call (built for a Home Screen widget). Each item has its whole title, creator, type, source, a permalink on myzine.app that opens it in the Zine app, the original address, a thumbnail on Zine's image host, when it was last opened and saved, progress (0 to 1), length and whether it is finished; unknown values are null. `more` is true when older opened items exist beyond `limit`. Finished and archived items are left out unless includeFinished is true.",
+        inputSchema: z.object({
+          limit: z.number().int().min(1).max(12).default(6),
+          includeFinished: z.boolean().default(false),
+        }),
+        annotations: { ...read, idempotentHint: true },
+      },
+      async ({ limit, includeFinished }) => {
+        const include = ['readMinutes', ...(includeFinished ? ['finished'] : [])];
+        const response = await result(
+          `/v1/items/opened?limit=${limit + 1}&include=${include.join(',')}`
+        );
+        if (response.isError || !response.structuredContent) return response;
+        const { items } = response.structuredContent.result as {
+          items: Parameters<typeof recentlyOpenedResult>[0];
+        };
+        const structuredContent = await recentlyOpenedResult(items, limit);
+        return {
+          isError: false,
+          content: [{ type: 'text' as const, text: JSON.stringify(structuredContent) }],
+          structuredContent,
+        };
+      }
     );
     server.registerTool(
       'zine_home_candidates',
@@ -251,7 +290,7 @@ export function mcpHandler(callApi: CallApi) {
       'zine_home_edition',
       {
         description:
-          'Preview or publish the reader\'s Home edition: themed collections of their own open saves, in order (each collection shows its first four; the rest wait as its backlog). mode "preview" (the default) saves nothing and returns how Home would look plus editorial warnings. mode "publish" replaces the current edition only if it is still expectedEditionId (the id zine_home_candidates returned, or null when there is none); a conflict means Home changed, so read candidates again. Read zine_home_candidates and its guidance first.',
+          'Preview or publish the reader\'s Home edition: themed collections of their own open saves, in order (a collection shows its first four, or twelve with layout "grid"; the rest wait as its backlog). mode "preview" (the default) saves nothing and returns how Home would look plus editorial warnings. mode "publish" replaces the current edition only if it is still expectedEditionId (the id zine_home_candidates returned, or null when there is none); a conflict means Home changed, so read candidates again. Read zine_home_candidates and its guidance first.',
         inputSchema: z.object({
           mode: z.enum(['preview', 'publish']).default('preview'),
           draft: homeDraftInputSchema,
@@ -362,7 +401,7 @@ export function mcpHandler(callApi: CallApi) {
       'zine_create_zine',
       {
         description:
-          'Start a zine draft from the reader\'s own items: a title, an optional intro and sections. Each section has an id you choose (unique, e.g. "s1"), a title, a layout ("lead": a big card with rows beside it, in blocks of four; "rail": a sideways row of tiles) and items, each an itemId with an optional note in the reader\'s voice. Any library item can go in (saved, archived or finished), each once; at most 12 sections, 20 items a section, 120 in all. Saves nothing public. Returns the zine read back with warnings. Read the guidance from zine_list_zines first.',
+          'Start a zine draft from the reader\'s own items: a title, an optional intro and sections. Each section has an id you choose (unique, e.g. "s1"), a title, a layout ("lead": a big card with rows beside it, in blocks of four; "rail": a sideways row of tiles; "grid": a tight grid of small cards, two columns and three rows, in swipeable pages of six) and items, each an itemId with an optional note in the reader\'s voice. Any library item can go in (saved, archived or finished), each once; at most 12 sections, 20 items a section, 120 in all. Saves nothing public. Returns the zine read back with warnings. Read the guidance from zine_list_zines first.',
         inputSchema: zineCreateSchema,
         annotations: { ...write, idempotentHint: false },
       },

@@ -75,6 +75,8 @@ export function zineWarnings(zine: ReturnType<typeof compactZine>) {
       warnings.push(`"${title}" has only ${items.length} item(s); a lead section reads thin.`);
     if (layout === 'rail' && items.length < 4)
       warnings.push(`"${title}" is a rail of ${items.length}; rails read best with 4 or more.`);
+    if (layout === 'grid' && items.length < 4)
+      warnings.push(`"${title}" is a grid of ${items.length}; grids read best with 4 or more.`);
     if (!items[0].hasImage) warnings.push(`"${title}" leads with an item that has no image.`);
     if (layout === 'lead' && !items.some((item) => item.note))
       warnings.push(`"${title}" has no notes.`);

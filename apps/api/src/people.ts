@@ -8,6 +8,7 @@ import {
   derivePeople,
   emptyEdits,
   fullName,
+  joinKey,
   handleMatches,
   mentionsOf,
   normName,
@@ -34,7 +35,7 @@ import type { AppEnv, Env } from './types';
 /** `mentions`: missing from builds cached before people named on saves. */
 type Build = { creators: CreatorFacts[]; mentions?: Mention[] };
 /** Bumped when what a build holds changes, so cached builds are made again. */
-const BUILD_VERSION = 2;
+const BUILD_VERSION = 3;
 
 async function build(env: Env, owner: string): Promise<Build> {
   // Rebuilt when the library changes, any source is newly resolved or anyone's socials are found.
@@ -463,13 +464,17 @@ peopleRoutes.get('/people', async (c) => {
   const pick = async (chosen: Person[]) =>
     Promise.all(chosen.map((person) => summary(person, byName, image)));
   // `name` (repeatable): the people an item names, so a bookmark page can open their pages.
-  const names = new Set(
+  const asked =
     c.req
       .queries('name')
       ?.slice(0, 40)
-      .map((name) => normName(name.slice(0, 300)))
-      .filter(Boolean) ?? []
-  );
+      .map((name) => name.slice(0, 300)) ?? [];
+  const names = new Set(asked.map(normName).filter(Boolean));
+  // Also as people join: middle initials and quoted nicknames aside.
+  const joined = new Set(asked.map(joinKey).filter(Boolean));
+  // And a name that is someone's handle run together ("Chris Willx" for @chriswillx).
+  const handleOf = (person: Person) =>
+    person.links.some((link) => names.has(link.handle.toLowerCase().replace(/[^a-z0-9]/g, '')));
   if (query.creator || names.size)
     return c.json({
       people: await pick(
@@ -478,6 +483,8 @@ peopleRoutes.get('/people', async (c) => {
             (person) =>
               (query.creator && person.makes.some((make) => make.creator === query.creator)) ||
               names.has(normName(person.name)) ||
+              joined.has(joinKey(person.name)) ||
+              handleOf(person) ||
               // Also by the names they were joined from, so a renamed or merged person still matches.
               person.parts.some((part) => names.has(part.slice(2)))
           )
