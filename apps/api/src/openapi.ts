@@ -459,7 +459,7 @@ const schemaSources: Record<string, z.ZodType> = {
         z.object({
           id: z.string(),
           title: z.string(),
-          layout: z.enum(['lead', 'rail']),
+          layout: z.enum(['lead', 'rail', 'grid']),
           // Home cards without personal state, each with the author's note.
           cards: z.array(z.looseObject({ id: z.string(), note: nullableString })),
         })
@@ -728,6 +728,11 @@ const schemaSources: Record<string, z.ZodType> = {
         ),
         /** Collections only: further eligible ids waiting behind the shown cards. */
         backlog: z.number().int().min(0).optional(),
+        /**
+         * Collections only, when not the default spotlight: `grid` draws the cards as a tight
+         * two-column, three-row grid in swipeable pages of six.
+         */
+        layout: z.enum(['spotlight', 'grid']).optional(),
       })
     ),
   }),

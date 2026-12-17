@@ -43,12 +43,21 @@ Never pad a collection to reach a size; a smaller honest edition beats a padded 
 - Each save appears in at most one collection.
 
 ## Order within a collection
-- Home shows the first 4 open saves of a collection; the rest wait as its backlog and move up
-  as the reader finishes or archives shown ones.
+- Home shows the first 4 open saves of a spotlight collection (12 of a grid); the rest wait as
+  its backlog and move up as the reader finishes or archives shown ones.
 - Put the strongest and newest saves first. The first card should have an image (hasImage).
-- Do not put saves marked live ("recentlyOpened" or "justSaved") in a collection's first four:
+- Do not put saves marked live ("recentlyOpened" or "justSaved") in a collection's shown cards:
   Home already shows them. They may sit in the backlog.
 - Order the backlog newest first.
+
+## Layouts
+- Each collection has a layout. "spotlight" (the default; leave layout out or send it) shows a
+  big card beside a list of three: Home shows its first 4 open saves.
+- "grid" shows a tight grid of small cards, two columns and three rows, in pages the reader
+  swipes between: Home shows its first 12 open saves, six to a page. Use it for a collection
+  with many saves of similar weight (8 or more), or one where few saves have strong artwork.
+- Use grid for at most about a third of the collections, and never for two collections in a
+  row, so Home keeps its rhythm of big cards. The first collection stays a spotlight.
 
 ## Order of collections
 - The collection with the newest saves leads. Set leadBeforeRecent to false; Just saved stays
@@ -57,7 +66,7 @@ Never pad a collection to reach a size; a smaller honest edition beats a padded 
 ## Day to day
 - Continuity: keep yesterday's collections whose themes still hold, with the same title, so the
   reader recognises them. Add new saves to them.
-- Freshness: when the pool allows, at least half of the cards shown in collections' first four
+- Freshness: when the pool allows, at least half of the cards shown in collections
   should differ from yesterday's (the edition column's shown flag).
 - Retire a collection when nothing new has joined its theme in 30 days or fewer than 4 of its
   saves remain open.

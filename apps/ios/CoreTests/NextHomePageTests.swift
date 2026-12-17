@@ -34,6 +34,7 @@ final class NextHomePageTests: XCTestCase {
         elements.map { element in
             switch element {
             case let .rail(_, title, cards): "rail \(title) \(cards.map(\.id))"
+            case let .grid(_, title, cards): "grid \(title) \(cards.map(\.id))"
             case let .section(_, title, blocks): "section \(title) \(blocks.map { $0.spread.rows.count + 1 })"
             case let .block(block, heading): "block \(heading ?? "-") \(block.spread.hero.id)"
             }
@@ -78,7 +79,7 @@ final class NextHomePageTests: XCTestCase {
         func titles(_ sections: [NextHomeSection]) -> [String] {
             NextHomeFeed.page(home: home(sections), saves: [], inbox: [], filter: .all).map { element in
                 switch element {
-                case let .rail(_, title, _), let .section(_, title, _): title
+                case let .rail(_, title, _), let .section(_, title, _), let .grid(_, title, _): title
                 case .block: "block"
                 }
             }
@@ -130,6 +131,19 @@ final class NextHomePageTests: XCTestCase {
         let after = NextHomeFeed.page(home: finished, saves: saves.filter { $0.id != "d1" }, inbox: [], filter: .all)
         XCTAssertEqual(after.map(\.id), page.map(\.id), "The section keeps its place and id")
         XCTAssertEqual(after.flatMap(\.cards).map(\.id), ["d0", "d2", "d3", "d4", "s0"])
+    }
+
+    func testAGridCollectionShowsTwelveCardsAsAGrid() {
+        var grid = section("hed-g0", "collection", "Grid", ids(14, "g"))
+        grid.layout = "grid"
+        let saves = (ids(14, "g") + ["s0"]).map { item($0) }
+        let page = NextHomeFeed.page(home: home([grid]), saves: saves, inbox: [], filter: .all)
+        XCTAssertEqual(outline(page).first, "grid Grid \(ids(12, "g"))")
+        XCTAssertEqual(page.flatMap(\.cards).map(\.id), ids(12, "g") + ["s0"],
+                       "Its later cards wait as its backlog, out of the tail")
+        let origins = NextHomeFeed.origins(page, surface: "home", editionId: "hed", fallbackSection: "Home")
+        XCTAssertEqual(origins["g7"]?.section, "Grid")
+        XCTAssertEqual(origins["g7"]?.position, 7)
     }
 
     func testInboxRailFollowsJustSavedOrLeadsWithoutIt() {

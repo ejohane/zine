@@ -613,6 +613,133 @@
   }
 }
 
+/* A grid collection: pages of six small cells, two columns of three, snapping a page at a time,
+   with a dot per page. The columns keep the blocks' gap, so on an opened Duo they sit either side
+   of the fold. */
+.sp-grid {
+  gap: 14px;
+}
+.sp-grid__track {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.sp-grid__track::-webkit-scrollbar {
+  display: none;
+}
+.sp-grid__page {
+  flex: 0 0 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: repeat(3, auto);
+  grid-auto-flow: column;
+  column-gap: var(--sp-grid-gap, clamp(40px, 6cqw, 112px));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  scroll-snap-align: start;
+}
+.sp-grid__page li {
+  min-width: 0;
+  padding: 11px 0;
+}
+.sp-grid__page li:not(:nth-child(3n + 1)) {
+  border-top: 1px solid var(--zn-color-line);
+}
+.sp-grid__cell {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  color: inherit;
+  text-decoration: none;
+}
+.sp-grid__cell:active {
+  opacity: 0.6;
+}
+.sp-grid__thumb {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 80px;
+  height: 45px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--zn-color-line);
+  color: var(--zn-color-muted);
+  font: 700 18px var(--zn-font);
+}
+.sp-grid__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.sp-grid__text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.sp-grid__title {
+  display: -webkit-box;
+  overflow: hidden;
+  font: 600 15px/1.22 var(--zn-font);
+  letter-spacing: -0.01em;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.sp-grid__meta {
+  overflow: hidden;
+  font: 500 12.5px var(--zn-font);
+  color: var(--zn-color-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-grid__meta--left {
+  color: var(--zn-color-accent-text);
+}
+.sp-grid__dots {
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+}
+.sp-grid__dots button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+}
+.sp-grid__dots button::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--zn-color-muted) 30%, transparent);
+}
+.sp-grid__dots button[aria-current='true']::before {
+  background: var(--zn-color-accent);
+}
+@media (max-width: 520px) {
+  .sp-grid__page {
+    --sp-grid-gap: 14px;
+  }
+  .sp-grid__page li {
+    padding: 9px 0;
+  }
+  .sp-grid__thumb {
+    width: 71px;
+    height: 40px;
+    border-radius: 7px;
+  }
+  .sp-grid__title {
+    font-size: 13.5px;
+  }
+  .sp-grid__meta {
+    font-size: 11.5px;
+  }
+}
+
 /* The other feeds' cards keep a surface of their own against the canvas. */
 .story-card {
   --paper: var(--zn-color-bubble);

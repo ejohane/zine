@@ -147,6 +147,36 @@ describe('zines', () => {
     expect((await call(`/zines/${zineId}`)).status).toBe(404);
   });
 
+  it('keeps a grid section through a save and a publish', async () => {
+    const created = await call('/zines', 'POST', {
+      title: 'Quick ones',
+      sections: [
+        {
+          id: 'g',
+          title: 'A grid',
+          layout: 'grid',
+          items: [{ itemId: items[0] }, { itemId: items[1] }],
+        },
+      ],
+    });
+    expect(created.status).toBe(201);
+    expect(created.body.sections[0].layout).toBe('grid');
+    const published = await call(`/zines/${created.body.id}/publish`, 'POST', {
+      authorName: 'Erik',
+      public: true,
+    });
+    contract('POST', '/v1/zines/{zineId}/publish', 200, published.body);
+    const shared = await call(
+      `/shared/zines/${published.body.published.slug}`,
+      'GET',
+      undefined,
+      null
+    );
+    contract('GET', '/v1/shared/zines/{slug}', 200, shared.body);
+    expect(shared.body.sections[0].layout).toBe('grid');
+    expect((await call(`/zines/${created.body.id}`, 'DELETE')).status).toBe(204);
+  });
+
   it("spends a personal link on its first reader and puts the two in each other's circle", async () => {
     const third = await runtime.token('zine-forwarded');
     const created = await call('/zines', 'POST', {

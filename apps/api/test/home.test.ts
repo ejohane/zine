@@ -439,6 +439,46 @@ describe('personal Home editorial', () => {
     );
   });
 
+  it('shows twelve cards in a grid collection and reports its layout', async () => {
+    const token = await runtime.token('grid-owner');
+    await saveAged(token, 'grid-fresh', [1, 2, 3, 4, 5]);
+    const many = await saveAged(
+      token,
+      'grid-many',
+      Array.from({ length: 15 }, (_, index) => 10 + index)
+    );
+    const lead = await saveAged(token, 'grid-lead', [40, 41, 42]);
+    const draft = {
+      leadBeforeRecent: false,
+      collections: [
+        { title: 'Lead', itemIds: lead, layout: 'spotlight' },
+        { title: 'Many', itemIds: many, layout: 'grid' },
+      ],
+    };
+    expect(
+      (await call(token, '/home/edition', 'PUT', { draft, expectedEditionId: null })).status
+    ).toBe(200);
+    const home = await read(token);
+    const [first, grid] = collections(home);
+    expect(first.layout).toBeUndefined();
+    expect(grid).toMatchObject({ title: 'Many', layout: 'grid', backlog: 3 });
+    expect(ids(grid.cards)).toEqual(many.slice(0, 12));
+    const candidates = await call(token, '/home/candidates?days=30');
+    expect(
+      (
+        candidates.body as unknown as { edition: { collections: { layout?: string }[] } }
+      ).edition.collections.map(({ layout }) => layout)
+    ).toEqual(['spotlight', 'grid']);
+    expect(
+      (
+        await call(token, '/home/edition', 'PUT', {
+          draft: { ...draft, collections: [{ title: 'Bad', itemIds: lead, layout: 'mosaic' }] },
+          expectedEditionId: home.editionId,
+        })
+      ).status
+    ).toBe(422);
+  });
+
   it('drops finished, archived and deleted cards from the live sections and the rail', async () => {
     const token = await runtime.token('live-removal');
     const owner = 'live-removal';

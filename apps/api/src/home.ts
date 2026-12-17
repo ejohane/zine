@@ -18,6 +18,20 @@ export const HOME_COLLECTION_IDS = 20;
 export const HOME_EDITION_IDS = 120;
 /** Cards one collection shows; later eligible ids wait as its backlog. */
 export const HOME_COLLECTION_CARDS = 4;
+/**
+ * Cards a `grid` collection shows: pages of `HOME_GRID_PAGE` compact cells (two columns, three
+ * rows) that the reader swipes between (Erik, 17 Dec 2026).
+ */
+export const HOME_GRID_CARDS = 12;
+export const HOME_GRID_PAGE = 6;
+/**
+ * How a collection is drawn. `spotlight` (the default, left out when stored): a big card beside
+ * a list of three. `grid`: a tight two-column, three-row grid of small cards in swipeable pages.
+ */
+export const homeLayoutSchema = z.enum(['spotlight', 'grid']);
+export type HomeLayout = z.infer<typeof homeLayoutSchema>;
+const shownCards = (layout: HomeLayout | undefined) =>
+  layout === 'grid' ? HOME_GRID_CARDS : HOME_COLLECTION_CARDS;
 export const HOME_RESUME_CARDS = 6;
 export const HOME_RECENT_CARDS = 5;
 
@@ -33,6 +47,7 @@ export const homeDraftSchema = z
               .array(z.string().regex(/^itm_[a-f0-9]+$/))
               .min(2)
               .max(HOME_COLLECTION_IDS),
+            layout: homeLayoutSchema.optional(),
           })
           .strict()
       )
@@ -260,6 +275,8 @@ export type PlannedSection = {
   title: string;
   itemIds: string[];
   backlog?: number;
+  /** Only on collections drawn as something other than the default spotlight. */
+  layout?: HomeLayout;
 };
 
 /**
@@ -267,7 +284,7 @@ export type PlannedSection = {
  * Live ids come from queries that already apply the Home rules; `eligible` holds the edition ids
  * that currently meet them. Sections fill in order and an id
  * is shown once: Recently opened, then Just saved, then each collection. A collection shows its
- * first `HOME_COLLECTION_CARDS` eligible ids not shown above; the rest of its eligible ids are
+ * first `HOME_COLLECTION_CARDS` (`HOME_GRID_CARDS` for a grid) eligible ids not shown above; the rest of its eligible ids are
  * its backlog and move up as shown ones are finished, archived or removed. A collection with
  * fewer than two such ids is omitted.
  */
@@ -303,15 +320,17 @@ export function planHome(
     },
     1
   );
-  edition?.draft.collections.forEach(({ title, itemIds }) => {
+  edition?.draft.collections.forEach(({ title, itemIds, layout }) => {
     const waiting = open(itemIds).filter((itemId) => eligible.has(itemId));
+    const shown = shownCards(layout);
     append(
       {
         id: `${edition.id}-${itemIds[0]}`,
         kind: 'collection',
         title,
-        itemIds: waiting.slice(0, HOME_COLLECTION_CARDS),
-        backlog: Math.max(0, waiting.length - HOME_COLLECTION_CARDS),
+        itemIds: waiting.slice(0, shown),
+        backlog: Math.max(0, waiting.length - shown),
+        ...(layout && layout !== 'spotlight' ? { layout } : {}),
       },
       2
     );
@@ -340,6 +359,7 @@ export function assembleHome(
     title: string;
     cards: HomeCard[];
     backlog?: number;
+    layout?: HomeLayout;
   }[] = [];
   const used = new Set<string>();
   for (const { itemIds, backlog, ...section } of plan) {
@@ -809,8 +829,9 @@ export async function homeCandidates(
           id: edition.id,
           generatedAt: edition.generatedAt,
           leadBeforeRecent: edition.draft.leadBeforeRecent,
-          collections: edition.draft.collections.map(({ title, itemIds }) => ({
+          collections: edition.draft.collections.map(({ title, itemIds, layout }) => ({
             title,
+            ...(layout ? { layout } : {}),
             itemIds: itemIds.filter((itemId) => eligible.has(itemId)),
             dropped: itemIds.filter((itemId) => !eligible.has(itemId)).length,
           })),

@@ -177,9 +177,11 @@ describe('the Home page with an edition', () => {
     page.map((element) =>
       element.type === 'rail'
         ? `rail ${element.title} ${ids(element.cards).join(',')}`
-        : element.type === 'section'
-          ? `section ${element.title} ${element.blocks.map((b) => b.spread.rows.length + 1).join(',')}`
-          : `block ${element.heading ?? '-'} ${element.block.spread.hero.id}`
+        : element.type === 'grid'
+          ? `grid ${element.title} ${ids(element.cards).join(',')}`
+          : element.type === 'section'
+            ? `section ${element.title} ${element.blocks.map((b) => b.spread.rows.length + 1).join(',')}`
+            : `block ${element.heading ?? '-'} ${element.block.spread.hero.id}`
     );
 
   const editionHome = edition([
@@ -190,6 +192,15 @@ describe('the Home page with an edition', () => {
     section('missed', 'missed', 'Ones you missed', ['m0', 'm1', 'm2']),
   ]);
   const saves = library(['n0', 's0', 'c1', 'r0', 's1', 'd3', 's2', 's3', 's4', 'm1']);
+
+  test('a grid collection shows twelve cards as a grid; the rest wait as its backlog', () => {
+    const grid = { ...section('hed-g0', 'collection', 'Grid', many(14, 'g')), layout: 'grid' };
+    const page = homePage(edition([grid]), library([...many(14, 'g'), 's0']), [], 'Home');
+    expect(outline(page)).toEqual([
+      `grid Grid ${many(12, 'g').join(',')}`,
+      'block Everything else s0',
+    ]);
+  });
 
   test('Just saved leads, even ahead of a lead collection, then rails frame the rest', () => {
     const page = homePage(editionHome, saves, waiting(many(3, 'i')), 'Home');

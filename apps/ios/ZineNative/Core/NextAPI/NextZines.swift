@@ -37,7 +37,12 @@ struct NextZineEntry: Codable, Hashable, Sendable {
 /// A section: a heading over a big card with rows beside it (`lead`) or a rail of tiles (`rail`).
 struct NextZineSection: Codable, Hashable, Identifiable, Sendable {
     enum Layout: String, Codable, Sendable, CaseIterable {
-        case lead, rail
+        case lead, rail, grid
+
+        /// A layout this app does not know yet reads as `lead`, so a newer zine still opens.
+        init(from decoder: Decoder) throws {
+            self = Layout(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .lead
+        }
     }
 
     var id: String
@@ -201,7 +206,8 @@ struct NextZineLinkRequest: Identifiable, Equatable, Sendable {
 }
 
 /// A zine as Home elements: a `lead` section is Home's big card with rows beside it, in blocks of
-/// four; a `rail` section is a sideways rail of tiles. The owner's note on an item takes the place
+/// four; a `rail` section is a sideways rail of tiles; a `grid` section is Home's compact grid,
+/// two columns and three rows to a page. The owner's note on an item takes the place
 /// of its description, after the owner's name.
 enum NextZineFeed {
     struct Section: Sendable {
@@ -219,6 +225,8 @@ enum NextZineFeed {
             switch section.layout {
             case .rail:
                 return .rail(id: id, title: section.title, cards: section.cards)
+            case .grid:
+                return .grid(id: id, title: section.title, cards: section.cards)
             case .lead:
                 let blocks = NextHomeFeed.spreads(section.cards).enumerated().map { slot, spread in
                     defer { blockIndex += 1 }
