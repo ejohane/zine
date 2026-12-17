@@ -302,7 +302,7 @@ class ReleaseTests(unittest.TestCase):
         approved = self.audience_response(f'/v1/betaGroups/{r.GROUP}')['data']
         tester = [{'attributes': {'email': 'ejohane@gmail.com'}}]
         friends = {'id': 'friends', 'attributes': {
-            'name': 'Friends alpha', 'isInternalGroup': False, 'publicLinkEnabled': True,
+            'name': 'External Testers', 'isInternalGroup': False, 'publicLinkEnabled': True,
             'publicLink': 'https://testflight.apple.com/join/abc'}}
         def collection(path):
             return [approved, friends] if '/betaGroups?' in path else tester
@@ -329,7 +329,7 @@ class ReleaseTests(unittest.TestCase):
 
     FRIENDS = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
 
-    def friends_response(self, path, name='Friends alpha', internal=False, link=False, review='READY_FOR_BETA_SUBMISSION'):
+    def friends_response(self, path, name='External Testers', internal=False, link=False, review='READY_FOR_BETA_SUBMISSION'):
         if path == f'/v1/betaGroups/{self.FRIENDS}':
             return {'data': {'id': self.FRIENDS, 'attributes': {
                 'name': name, 'isInternalGroup': internal, 'publicLinkEnabled': link}}}
@@ -372,7 +372,7 @@ class ReleaseTests(unittest.TestCase):
                     with self.assertRaisesRegex(r.ReleaseError, 'Friends group must be'):
                         r.share_friends(self.path, self.m)
             with patch.dict(r.os.environ, {r.FRIENDS_GROUP_ENV: ''}), patch.object(r, 'guard_audience'):
-                with self.assertRaisesRegex(r.ReleaseError, 'Friends alpha group id'):
+                with self.assertRaisesRegex(r.ReleaseError, 'External Testers group id'):
                     r.share_friends(self.path, self.m)
             external.assert_not_called()
 

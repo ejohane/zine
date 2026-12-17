@@ -25,7 +25,7 @@ GROUP = '83615578-9adf-46d6-9ffd-a6b30d319160'
 # The friends alpha (Erik, 14 Dec 2026): one external group, named exactly this, with no public
 # link. Its id comes from ZINE_TF_FRIENDS_GROUP_ID (an identifier, not a credential). Builds reach
 # it only through `share-friends`, after the build is ready for Erik Internal, and Beta App Review.
-FRIENDS_GROUP_NAME = 'Friends alpha'
+FRIENDS_GROUP_NAME = 'External Testers'
 FRIENDS_GROUP_ENV = 'ZINE_TF_FRIENDS_GROUP_ID'
 CERT = '089C7A0D222C10692C5CCCF0A1E0F13875313822'
 PROFILES = {'ZineNative': '87993fb3-51ec-4f97-8ebb-809355265827',
@@ -125,7 +125,7 @@ def group_excludes_new_builds(attrs):
     # when it is explicitly external and has no public link. Any other missing
     # or changed value still fails closed; exact build membership is rechecked
     # by guard_build_groups before distribution.
-    # The one exception is Friends alpha (Erik, Dec 14 2026: friends join by its public
+    # The one exception is the External Testers group (Erik, Dec 14 2026: friends join by its public
     # link, no emails up front): external, so it still gets a build only by
     # share-friends and Beta App Review, whatever its public link says.
     if attrs.get('hasAccessToAllBuilds') is False:
@@ -472,20 +472,20 @@ def guard_build_groups(build_id):
 
 def guard_friends_group():
     group_id = friends_group_id()
-    require(group_id, f'Set {FRIENDS_GROUP_ENV} to the Friends alpha group id')
+    require(group_id, f'Set {FRIENDS_GROUP_ENV} to the {FRIENDS_GROUP_NAME} group id')
     group = get(f'/v1/betaGroups/{group_id}')['data']
     attrs = group['attributes']
     require(group['id'] == group_id and attrs['name'] == FRIENDS_GROUP_NAME
             and attrs.get('isInternalGroup') is False
             and attrs.get('hasAccessToAllBuilds') is not True,
-            'Friends group must be external and named Friends alpha')
+            f'Friends group must be external and named {FRIENDS_GROUP_NAME}')
     owner = get(f'/v1/betaGroups/{group_id}/app')['data']
     require(owner['id'] == APP, 'Friends group belongs to another app')
     return group_id
 
 
 def share_friends(path, manifest):
-    """Adds a ready Erik Internal build to Friends alpha and submits it for Beta App Review.
+    """Adds a ready Erik Internal build to External Testers and submits it for Beta App Review.
 
     The group may have its public link on: whoever has the link can install this build once
     Apple approves it. Run only when Erik says to share a build with friends.

@@ -7,9 +7,9 @@ for exact-build processing and internal group assignment. No App Store release,
 external testing, tester creation, profile/certificate generation, expiration or
 revocation operation is implemented.
 
-## Friends alpha (external group)
+## Public TestFlight (External Testers group)
 
-Since Dec 14, 2026 a ready build can also go to one external group, **Friends alpha**,
+Since Dec 14, 2026 a ready build can also go to one external group, **External Testers**,
 after it is ready for Erik Internal:
 
 ```sh
@@ -17,14 +17,14 @@ export ZINE_TF_FRIENDS_GROUP_ID=<the group's id from App Store Connect>
 scripts/testflight-release share-friends "<the release's manifest.json>"
 ```
 
-The command checks the group is external, named exactly `Friends alpha`, without
+The command checks the group is external, named exactly `External Testers`, without
 automatic access, and belongs to Zine; adds the exact build; and submits it for Beta
 App Review when Apple says it is ready for submission. It records `friends` in the
 manifest and is safe to run again (it reads membership back first). `publish` still
 distributes only to Erik Internal; with the variable set, the exact build may also
-sit in Friends alpha.
+sit in External Testers.
 
-Friends join by the group's **public link**, not by email (Erik, Dec 14 2026): no
+Testers join by the group's **public link**, not by email (Erik, Dec 14 2026; opened to anyone Dec 17): no
 emails up front, and the app has no sign-up allowlist, so anyone Erik sends the link
 (with his zine link) can install the build and sign up. The link only offers builds
 Apple has approved for the group, and only builds `share-friends` added, so run it
@@ -60,7 +60,7 @@ is on.
   public link disabled, automatic distribution (`hasAccessToAllBuilds`) off,
   and exactly one tester: `ejohane@gmail.com`. Every app group must report automatic
   access disabled, except an external group with its public link disabled (or the
-  external `Friends alpha` group, public link on or off), for
+  external `External Testers` group, public link on or off), for
   which Apple omits that field (external groups only receive a build after an
   explicit add and Beta App Review). Any other automatic or unknown-access group
   blocks upload. Exact
