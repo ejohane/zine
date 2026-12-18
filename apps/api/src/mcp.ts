@@ -222,11 +222,27 @@ export function mcpHandler(callApi: CallApi) {
       'zine_admin_usage',
       {
         description:
-          'Admin only (other accounts get not found). Usage across every Zine account over the last `days` (default 7): how many accounts there are and how many were active, a per-day series of active accounts, opens, finishes and saves, and one row per account (name and email when known, last active, days active, sessions, opens, finishes, saves, Inbox triage, searches, app/web/MCP split, library and Inbox size, sources followed, last Home edition). Use it to answer how friends are using Zine.',
+          'Admin only (other accounts get not found). Usage across every Zine account over the last `days` (default 7): how many accounts there are and how many were active, a per-day series of active accounts, opens, finishes and saves, and one row per account (name and email when known, last active, days active, sessions, opens, finishes, saves, Inbox triage, searches, app/web/MCP split, library and Inbox size, sources followed, last Home edition, app version and device, crashes, hangs and failed requests). Use it to answer how friends are using Zine, then zine_admin_user for the sessions of one account.',
         inputSchema: z.object({ days: z.number().int().min(1).max(365).optional() }),
         annotations: read,
       },
       async ({ days }) => result(`/v1/admin/usage${days ? `?days=${days}` : ''}`)
+    );
+    server.registerTool(
+      'zine_admin_user',
+      {
+        description:
+          'Admin only (other accounts get not found). What one account did over the last `days` (default 7), from its id in zine_admin_usage: each session newest first with its start, length, app version, the screens opened in order and every event (cards shown, opens, progress, saves, triage, searches; items by content type and creator, never titles), the first-run steps they reached and whether they finished or skipped it, the sources they follow, their app version and device, and crash, hang and failed-request reports. Use it to answer what a friend actually did in Zine or where they got stuck.',
+        inputSchema: z.object({
+          owner: z.string().min(1).max(128),
+          days: z.number().int().min(1).max(365).optional(),
+        }),
+        annotations: read,
+      },
+      async ({ owner, days }) =>
+        result(
+          `/v1/admin/users/${encodeURIComponent(owner)}/timeline${days ? `?days=${days}` : ''}`
+        )
     );
     server.registerTool(
       'zine_recently_opened',

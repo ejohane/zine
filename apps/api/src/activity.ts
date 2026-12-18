@@ -2,8 +2,8 @@
  * Activity: the owner's usage history, for stats and feed preferences.
  *
  * Two writers. Apps send what only they can see (`POST /v1/activity`: a session starting, a card
- * shown, a progress milestone, a search) in batches with their own event ids, so a retry after a
- * dropped connection never counts twice. The API adds what it decides itself (saves, Inbox triage,
+ * shown, a progress milestone, a search, a first-run step, a failed request, a crash report) in
+ * batches with their own event ids, so a retry after a dropped connection never counts twice. The API adds what it decides itself (saves, Inbox triage,
  * archives, finishes, opens, edition publishes) in the same D1 batch as the change, through
  * `activityStatement`.
  *
@@ -38,6 +38,12 @@ export const clientActivityTypes = [
   'item_shown',
   'item_progressed',
   'search_run',
+  // Visibility for admins (docs/admin.md, Timeline): leaving the app, first-run steps, failed
+  // requests and MetricKit's crash and hang reports. Labels and numbers only, like the rest.
+  'app_backgrounded',
+  'onboarding_step',
+  'app_error',
+  'app_diagnostic',
 ] as const;
 const itemTypes = new Set<string>(['item_shown', 'item_progressed']);
 

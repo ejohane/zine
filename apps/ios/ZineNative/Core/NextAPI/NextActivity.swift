@@ -51,6 +51,14 @@ struct NextActivityEvent: Codable, Hashable, Identifiable, Sendable {
         case itemShown = "item_shown"
         case itemProgressed = "item_progressed"
         case searchRun = "search_run"
+        /// The app went to the background, with how long it was in front (`foregroundSeconds`).
+        case appBackgrounded = "app_backgrounded"
+        /// A first-run step: `step` (zine, follow, save), `action` (viewed, completed, skipped).
+        case onboardingStep = "onboarding_step"
+        /// A request that failed: `kind`, `route` (ids replaced by `:id`), `status`, `code`.
+        case appError = "app_error"
+        /// A MetricKit crash, hang or exception report: `kind`, `build`, `detail`.
+        case appDiagnostic = "app_diagnostic"
     }
 
     /// Made on the device, so a batch sent twice after a lost answer counts once.
@@ -224,6 +232,105 @@ struct NextSearchActivity: Sendable {
         if let filter = pending.filter { props["filter"] = .string(filter) }
         if let openedPosition { props["openedPosition"] = .number(Double(openedPosition)) }
         return NextActivityEvent(.searchRun, at: date, surface: surface, props: props)
+    }
+}
+
+/// Which app this is, sent with `session_started` so an admin can tell builds and devices apart.
+enum NextAppInfo {
+    static var props: [String: NextActivityValue] {
+        var props: [String: NextActivityValue] = ["os": .string(os), "device": .string(device)]
+        let info = Bundle.main.infoDictionary
+        if let version = info?["CFBundleShortVersionString"] as? String { props["appVersion"] = .string(version) }
+        if let build = info?["CFBundleVersion"] as? String { props["build"] = .string(build) }
+        return props
+    }
+
+    /// "iOS 26.2" (or "macOS 15.1" in headless tests).
+    static var os: String {
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        #if os(iOS)
+        let name = "iOS"
+        #else
+        let name = "macOS"
+        #endif
+        let patch = version.patchVersion > 0 ? ".\(version.patchVersion)" : ""
+        return "\(name) \(version.majorVersion).\(version.minorVersion)\(patch)"
+    }
+
+    /// The model identifier, such as "iPhone17,1" or "iPad14,5".
+    static var device: String {
+        if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] {
+            return simulated + " (Simulator)"
+        }
+        var system = utsname()
+        uname(&system)
+        return withUnsafeBytes(of: &system.machine) { buffer in
+            String(decoding: buffer.prefix(while: { $0 != 0 }), as: UTF8.self)
+        }
+    }
+}
+
+/// A request that failed, as `app_error` reports it: never the path's ids, a query or a body.
+struct NextAPIFailure: Equatable, Sendable {
+    enum Kind: String, Sendable {
+        /// The server answered with an error status.
+        case service
+        /// No answer: offline, timed out, TLS.
+        case transport
+        /// An answer this build cannot read.
+        case decode
+        /// The sign-in token could not be fetched.
+        case token
+    }
+
+    var kind: Kind
+    var method: String
+    var route: String
+    var status: Int?
+    var code: String?
+
+    init(kind: Kind, method: String, path: String, status: Int? = nil, code: String? = nil) {
+        self.kind = kind
+        self.method = method
+        self.route = Self.route(path)
+        self.status = status
+        self.code = code.map { String($0.prefix(40)) }
+    }
+
+    /// `/v1/items/itm_123/opened?x=1` becomes `/v1/items/:id/opened`: a segment stays only when it
+    /// is a plain lowercase word (a route's own name) or a version (`v1`), so ids never leave.
+    static func route(_ path: String) -> String {
+        let bare = path.split(separator: "?", maxSplits: 1).first.map(String.init) ?? path
+        let segments = bare.split(separator: "/", omittingEmptySubsequences: false).map { segment -> String in
+            if segment.isEmpty { return "" }
+            let scalars = segment.unicodeScalars
+            let word = scalars.allSatisfy { ("a"..."z").contains($0) || $0 == "_" || $0 == "-" }
+            let version = scalars.first == "v" && scalars.count > 1 && scalars.dropFirst().allSatisfy { ("0"..."9").contains($0) }
+            return (word && segment.count <= 24 && segment.first != "-") || version ? String(segment) : ":id"
+        }
+        return String(segments.joined(separator: "/").prefix(70))
+    }
+
+    var key: String { "\(kind.rawValue) \(method) \(route) \(status.map(String.init) ?? "-")" }
+
+    var event: NextActivityEvent {
+        var props: [String: NextActivityValue] = ["kind": .string(kind.rawValue), "route": .string("\(method) \(route)")]
+        if let status { props["status"] = .number(Double(status)) }
+        if let code { props["code"] = .string(code) }
+        return NextActivityEvent(.appError, props: props)
+    }
+}
+
+/// The same failure is reported once per ten minutes, so a screen retrying offline sends one event.
+struct NextFailureThrottle: Sendable {
+    static let window: TimeInterval = 10 * 60
+    private var lastSent: [String: Date] = [:]
+
+    mutating func allows(_ failure: NextAPIFailure, at date: Date = Date()) -> Bool {
+        if let last = lastSent[failure.key], date.timeIntervalSince(last) < Self.window { return false }
+        lastSent = lastSent.filter { date.timeIntervalSince($0.value) < Self.window }
+        lastSent[failure.key] = date
+        return true
     }
 }
 

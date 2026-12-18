@@ -35,6 +35,9 @@ tbody tr{cursor:pointer}tbody tr:hover{background:#f1f3ef}tbody tr[aria-selected
 .who{display:flex;flex-direction:column}.who .id{color:var(--muted);font-size:12px}.badge{display:inline-block;font-size:11px;border:1px solid var(--strong-line);border-radius:999px;padding:0 6px;margin-left:6px;color:var(--muted)}
 .detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:20px}.list{margin:0;padding:0;list-style:none}.list li{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-bottom:1px solid var(--line);font-size:14px}.list li span:last-child{font-variant-numeric:tabular-nums;color:var(--muted)}
 #message{margin:40px 0;color:var(--muted)}
+.sessions{margin-top:8px}.session{border-top:1px solid var(--line);padding:10px 0}.session summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.session summary strong{font-variant-numeric:tabular-nums}
+.path{color:var(--muted);font-size:14px}.events{margin:8px 0 0;padding:0;list-style:none;font-size:13px}.events li{display:grid;grid-template-columns:90px 150px 1fr;gap:10px;padding:3px 0;border-bottom:1px dashed var(--line)}.events li span:first-child{color:var(--muted);font-variant-numeric:tabular-nums}.events .problem{color:#9b2c1f}
+.wide{grid-column:1/-1}
 @media(max-width:760px){main{padding:20px 16px}header{flex-direction:column;align-items:flex-start}}
 </style>
 ${key ? `<script nonce="${nonce}" defer crossorigin="anonymous" src="${escape(issuer)}/npm/@clerk/ui@1/dist/ui.browser.js"></script><script nonce="${nonce}" defer crossorigin="anonymous" data-clerk-publishable-key="${escape(key)}" src="${escape(issuer)}/npm/@clerk/clerk-js@6/dist/clerk.browser.js"></script>` : ''}
@@ -46,7 +49,7 @@ ${key ? `<script nonce="${nonce}" defer crossorigin="anonymous" src="${escape(is
  <div class="controls"><label for="days" class="muted">Period</label><select id="days"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last year</option></select><span id="updated" class="muted"></span></div>
  <div class="tiles" id="tiles"></div>
  <section class="panel"><h2>Active accounts per day</h2><div class="chart" id="chart" role="img" aria-label="Active accounts per day"></div><div class="axis"><span id="axis-from"></span><span id="axis-max" class="muted"></span><span id="axis-to"></span></div></section>
- <section class="panel"><h2>Accounts</h2><p class="muted" id="profiles-note" hidden>Names and emails are unavailable: the API has no Clerk secret key, so accounts show by id.</p><div class="table-wrap"><table><thead><tr><th>Account</th><th>Last active</th><th>Days active</th><th>Sessions</th><th>Opens</th><th>Finishes</th><th>Saves</th><th>Triaged</th><th>Searches</th><th>App / web / MCP</th><th>Library</th><th>Inbox</th><th>Following</th><th>Home edition</th></tr></thead><tbody id="users"></tbody></table></div></section>
+ <section class="panel"><h2>Accounts</h2><p class="muted" id="profiles-note" hidden>Names and emails are unavailable: the API has no Clerk secret key, so accounts show by id.</p><div class="table-wrap"><table><thead><tr><th>Account</th><th>Last active</th><th>Days active</th><th>Sessions</th><th>Opens</th><th>Finishes</th><th>Saves</th><th>Triaged</th><th>Searches</th><th>App / web / MCP</th><th>Library</th><th>Inbox</th><th>Following</th><th>Home edition</th><th>App</th><th>Problems</th></tr></thead><tbody id="users"></tbody></table></div></section>
  <section class="panel" id="detail" hidden><h2 id="detail-title"></h2><div class="muted" id="detail-sub"></div><div class="detail-grid" id="detail-body"></div></section>
 </div>
 <div id="tip" hidden></div>
@@ -58,6 +61,42 @@ const n=(value)=>new Intl.NumberFormat().format(value??0);
 const ago=(iso)=>{if(!iso)return '—';const s=(Date.now()-Date.parse(iso))/1000;if(s<90)return 'just now';const m=s/60;if(m<90)return Math.round(m)+' min ago';const h=m/60;if(h<36)return Math.round(h)+' h ago';return Math.round(h/24)+' d ago';};
 const day=(iso)=>new Date(iso+'T00:00:00Z').toLocaleDateString(undefined,{month:'short',day:'numeric',timeZone:'UTC'});
 let selected=null;
+const problemsText=(p)=>{const parts=[];if(p.crashes)parts.push(n(p.crashes)+' crash'+(p.crashes===1?'':'es'));if(p.hangs)parts.push(n(p.hangs)+' hang'+(p.hangs===1?'':'s'));if(p.errors)parts.push(n(p.errors)+' error'+(p.errors===1?'':'s'));return parts.join(' · ')||'—';};
+const clock=(iso)=>new Date(iso).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+const time=(iso)=>new Date(iso).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit',second:'2-digit'});
+const length=(s)=>s<60?s+' s':s<3600?Math.round(s/60)+' min':(s/3600).toFixed(1)+' h';
+const eventLabels={session_started:'Session started',screen_viewed:'Screen',item_shown:'Card shown',item_opened:'Opened',item_progressed:'Progress',item_finished:'Finished',item_saved:'Saved',inbox_triaged:'Inbox',item_archived:'Archived',item_unarchived:'Unarchived',search_run:'Search',app_backgrounded:'Left the app',onboarding_step:'First run',app_error:'Error',app_diagnostic:'Crash report',edition_published:'Home edition',item_feedback:'Feedback'};
+function describe(e){
+ const p=e.props||{};const item=e.item?[e.item.type,e.item.creator].filter(Boolean).join(' by '):'';
+ switch(e.type){
+  case 'session_started':return [e.surface?'on '+e.surface:'',p.appVersion?'app '+p.appVersion:'',p.os||'',p.device||''].filter(Boolean).join(' · ');
+  case 'screen_viewed':return String(p.screen??'');
+  case 'item_shown':return [item,e.surface,p.section].filter(Boolean).join(' · ');
+  case 'item_opened':return [item,e.surface?'from '+e.surface:'',p.section,p.destination?'in '+p.destination:''].filter(Boolean).join(' · ');
+  case 'item_progressed':return [item,p.percent!=null?p.percent+'%':'',p.seconds!=null?length(Number(p.seconds)):''].filter(Boolean).join(' · ');
+  case 'inbox_triaged':return [String(p.action??''),item].filter(Boolean).join(' · ');
+  case 'search_run':return [p.mode,p.results!=null?p.results+' results':'',p.openedPosition!=null?'opened #'+(Number(p.openedPosition)+1):''].filter(Boolean).join(' · ');
+  case 'app_backgrounded':return p.foregroundSeconds!=null?'after '+length(Number(p.foregroundSeconds)):'';
+  case 'onboarding_step':return [p.step,p.action,p.podcasts!=null?p.podcasts+' podcasts':'',p.channels!=null?p.channels+' channels':''].filter(Boolean).join(' · ');
+  case 'app_error':return [p.kind,p.route,p.status,p.code].filter((v)=>v!=null&&v!=='').join(' · ');
+  case 'app_diagnostic':return [p.kind,p.detail,p.build?'build '+p.build:''].filter(Boolean).join(' · ');
+  default:return [item,e.surface].filter(Boolean).join(' · ');
+ }
+}
+const eventRow=(e,withDate)=>el('li',{class:e.type==='app_error'||e.type==='app_diagnostic'?'problem':''},el('span',{text:withDate?clock(e.at):time(e.at)}),el('span',{text:eventLabels[e.type]||e.type}),el('span',{text:describe(e)}));
+function timeline(t){
+ const box=el('div',{class:'wide'});
+ const app=t.app?[t.app.version?'Zine '+t.app.version+(t.app.build?' ('+t.app.build+')':''):'',t.app.os,t.app.device].filter(Boolean).join(' · '):'No app session yet';
+ const ob=t.onboarding;const obText=ob.ended?(ob.ended.action==='completed'?'Finished':'Skipped')+(ob.ended.step?' at '+ob.ended.step:'')+' '+ago(ob.ended.at):ob.steps.length?'Stopped at '+(ob.lastStep||'?'):'No first-run steps recorded';
+ const sessions=t.sessions.map((s)=>{const c=s.counts;const bits=[c.opened&&n(c.opened)+' opens',c.shown&&n(c.shown)+' cards shown',c.saved&&n(c.saved)+' saves',c.triaged&&n(c.triaged)+' triaged',c.searches&&n(c.searches)+' searches',c.errors&&n(c.errors)+' errors'].filter(Boolean).join(' · ');
+  return el('details',{class:'session'},el('summary',{},el('strong',{text:clock(s.startedAt)}),el('span',{text:length(s.seconds)}),el('span',{class:'muted',text:s.source+(s.appVersion?' '+s.appVersion:'')}),el('span',{class:'path',text:s.screens.join(' → ')||'no screens'}),el('span',{class:'muted',text:bits})),el('ul',{class:'events'},...s.events.map((e)=>eventRow(e,false))));});
+ box.append(
+  el('h3',{text:'App and first run'}),el('ul',{class:'list'},el('li',{},el('span',{text:'App'}),el('span',{text:app})),el('li',{},el('span',{text:'First run'}),el('span',{text:obText})),el('li',{},el('span',{text:'Steps reached'}),el('span',{text:ob.steps.map((x)=>x.step).join(', ')||'—'}))),
+  el('h3',{text:'Following ('+t.following.length+')'}),t.following.length?el('ul',{class:'list'},...t.following.map((f)=>el('li',{},el('span',{text:(f.name||f.url)+(f.active?'':' (unfollowed)')}),el('span',{text:f.platform+' · '+ago(f.followedAt)})))):el('p',{class:'muted',text:'Nothing yet.'}),
+  el('h3',{text:'Problems: '+[t.problems.crashes+' crashes',t.problems.hangs+' hangs',t.problems.errors+' failed requests'].join(', ')}),t.problems.recent.length?el('ul',{class:'events'},...t.problems.recent.map((e)=>eventRow(e,true))):el('p',{class:'muted',text:'None reported.'}),
+  el('h3',{text:'Sessions ('+t.sessions.length+(t.truncated?', oldest left out':'')+')'}),t.sessions.length?el('div',{class:'sessions'},...sessions):el('p',{class:'muted',text:'No activity in this period.'}));
+ return box;
+}
 async function api(path){
  const token=await Clerk.session.getToken();if(!token)throw new Error('Your session ended. Sign in again.');
  const response=await fetch(path,{headers:{authorization:'Bearer '+token}});
@@ -83,7 +122,7 @@ function users(list){
   const who=el('div',{class:'who'},el('span',{},u.name||u.email||u.id,u.admin?el('span',{class:'badge',text:'admin'}):null),el('span',{class:'id',text:u.name&&u.email?u.email:(u.name||u.email?u.id:(u.signedUpAt?'joined '+ago(u.signedUpAt):''))}));
   const p=u.period;const row=el('tr',{tabindex:'0','data-id':u.id,'aria-selected':String(selected===u.id)},
    el('td',{},who),el('td',{text:ago(u.lastActiveAt)}),el('td',{text:n(p.daysActive)}),el('td',{text:n(p.sessions)}),el('td',{text:n(p.opened)}),el('td',{text:n(p.finished)}),el('td',{text:n(p.saved)}),el('td',{text:n(p.triaged)}),el('td',{text:n(p.searches)}),
-   el('td',{text:n(p.bySource.app)+' / '+n(p.bySource.web)+' / '+n(p.bySource.mcp)}),el('td',{text:n(u.library.saved)}),el('td',{text:n(u.library.inbox)}),el('td',{text:n(u.library.subscriptions)}),el('td',{text:ago(u.homeEditionAt)}));
+   el('td',{text:n(p.bySource.app)+' / '+n(p.bySource.web)+' / '+n(p.bySource.mcp)}),el('td',{text:n(u.library.saved)}),el('td',{text:n(u.library.inbox)}),el('td',{text:n(u.library.subscriptions)}),el('td',{text:ago(u.homeEditionAt)}),el('td',{text:u.app&&u.app.version?u.app.version+(u.app.build?' ('+u.app.build+')':''):'—'}),el('td',{text:problemsText(p)}));
   const open=()=>detail(u);row.addEventListener('click',open);row.addEventListener('keydown',(e)=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});return row;}));
 }
 const list=(title,rows,render)=>el('div',{},el('h3',{text:title}),rows.length?el('ul',{class:'list'},...rows.map((r)=>{const [a,b]=render(r);return el('li',{},el('span',{text:a}),el('span',{text:b}));})):el('p',{class:'muted',text:'Nothing yet.'}));
@@ -92,7 +131,7 @@ async function detail(u){
  $('detail').hidden=false;$('detail-title').textContent=u.name||u.email||u.id;$('detail-sub').textContent='Loading…';$('detail-body').replaceChildren();
  try{
   const days=$('days').value;const id=encodeURIComponent(u.id);
-  const [s,status]=await Promise.all([api('/v1/admin/users/'+id+'/stats?days='+days),api('/v1/admin/users/'+id+'/status')]);
+  const [s,status,t]=await Promise.all([api('/v1/admin/users/'+id+'/stats?days='+days),api('/v1/admin/users/'+id+'/status'),api('/v1/admin/users/'+id+'/timeline?days='+days)]);
   if(selected!==u.id)return;
   $('detail-sub').textContent=u.id+(u.email&&u.name?' · '+u.email:'')+' · '+(status.healthy?'no open alerts':status.alerts.filter((a)=>a.status==='open').length+' open alerts');
   $('detail-body').replaceChildren(
@@ -101,7 +140,8 @@ async function detail(u){
    list('Opens and finishes by type',s.byType,(r)=>[r.type,n(r.opened)+' / '+n(r.finished)]),
    list('Top creators (opens / finishes)',s.creators,(r)=>[r.name,n(r.opened)+' / '+n(r.finished)]),
    list('Home opens by section',s.home.opensBySection,(r)=>[(r.section||r.surface||'—'),n(r.opened)]),
-   list('Service',[['Failed jobs',status.jobs.failed],['Waiting jobs',status.jobs.ready],['Home edition',ago(status.homeEdition.generatedAt)],['Push devices',status.push.devices]],([a,b])=>[a,typeof b==='number'?n(b):b]));
+   list('Service',[['Failed jobs',status.jobs.failed],['Waiting jobs',status.jobs.ready],['Home edition',ago(status.homeEdition.generatedAt)],['Push devices',status.push.devices]],([a,b])=>[a,typeof b==='number'?n(b):b]),
+   timeline(t));
  }catch(error){$('detail-sub').textContent=error.message||'Could not load this account.';}
 }
 async function load(){

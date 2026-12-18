@@ -27,12 +27,35 @@ struct NextActivityLog: Sendable {
         Task { await recorder.recordShown(itemID: itemID, origin: origin) }
     }
 
+    /// `onboarding_step`: a first-run step (`zine`, `follow`, `save`) was `viewed`, `completed` (the
+    /// last step's button) or `skipped` (left from the header), with any counts worth knowing.
+    func onboarding(step: String, action: String, extra: [String: NextActivityValue] = [:]) {
+        var props = extra
+        props["step"] = .string(step)
+        props["action"] = .string(action)
+        record(NextActivityEvent(.onboardingStep, surface: "welcome", props: props))
+    }
+
     /// `item_progressed` at a milestone (25, 50 or 90 percent), with the seconds since the item
     /// was opened.
     func progressed(itemID: String, surface: String, percent: Int, seconds: TimeInterval) {
         record(NextActivityEvent(
             .itemProgressed, itemID: itemID, surface: surface,
             props: ["percent": .number(Double(percent)), "seconds": .number(max(0, seconds.rounded()))]))
+    }
+}
+
+/// Records failed requests as `app_error`, the same failure at most once per ten minutes.
+final class NextFailureReporter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var throttle = NextFailureThrottle()
+    private let log: NextActivityLog
+
+    init(log: NextActivityLog) { self.log = log }
+
+    func report(_ failure: NextAPIFailure) {
+        guard lock.withLock({ throttle.allows(failure) }) else { return }
+        log.record(failure.event)
     }
 }
 

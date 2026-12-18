@@ -310,6 +310,67 @@ final class NextActivityTests: XCTestCase {
             surface: "home", editionId: nil, fallbackSection: "Videos")
         XCTAssertEqual(plain["x"], NextOpenContext(surface: "home", section: "Videos", position: 0))
     }
+
+    // MARK: Visibility events
+
+    func testFailureRouteKeepsOnlyRouteWords() {
+        XCTAssertEqual(NextAPIFailure.route("/v1/items/itm_8f2a91/opened"), "/v1/items/:id/opened")
+        XCTAssertEqual(NextAPIFailure.route("/v1/inbox?limit=40&cursor=abc"), "/v1/inbox")
+        XCTAssertEqual(NextAPIFailure.route("/v1/zines/Ab3dE/open"), "/v1/zines/:id/open")
+        XCTAssertEqual(NextAPIFailure.route("/v1/people/%40someone"), "/v1/people/:id")
+        XCTAssertEqual(NextAPIFailure.route("/v1/home/edition"), "/v1/home/edition")
+    }
+
+    func testFailureEventCarriesLabelsAndNumbersOnly() throws {
+        let failure = NextAPIFailure(kind: .service, method: "GET", path: "/v1/items/itm_1/reader", status: 500, code: "internal")
+        let event = failure.event
+        XCTAssertEqual(event.type, "app_error")
+        XCTAssertEqual(event.props?["route"], .string("GET /v1/items/:id/reader"))
+        XCTAssertEqual(event.props?["status"], .number(500))
+        XCTAssertEqual(event.props?["kind"], .string("service"))
+        XCTAssertEqual(event.props?["code"], .string("internal"))
+        XCTAssertNil(event.itemId)
+    }
+
+    func testTheSameFailureIsReportedOncePerTenMinutes() {
+        var throttle = NextFailureThrottle()
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        let offline = NextAPIFailure(kind: .transport, method: "GET", path: "/v1/inbox", status: -1009)
+        let other = NextAPIFailure(kind: .transport, method: "GET", path: "/v1/library", status: -1009)
+        XCTAssertTrue(throttle.allows(offline, at: start))
+        XCTAssertFalse(throttle.allows(offline, at: start.addingTimeInterval(60)))
+        XCTAssertTrue(throttle.allows(other, at: start.addingTimeInterval(60)))
+        XCTAssertTrue(throttle.allows(offline, at: start.addingTimeInterval(11 * 60)))
+    }
+
+    func testAppInfoNamesTheSystemAndDevice() {
+        let props = NextAppInfo.props
+        guard case let .string(os)? = props["os"], case let .string(device)? = props["device"] else {
+            return XCTFail("os and device are strings")
+        }
+        XCTAssertFalse(os.isEmpty)
+        XCTAssertFalse(device.isEmpty)
+    }
+
+    func testDiagnosticsAreSentOnceWithStableIDs() throws {
+        let suite = "NextDiagnosticsUploadTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var summary = NextDiagnosticsSummary()
+        let crash = NextDiagnosticsSummary.Diagnostic(kind: .crash, date: Date().addingTimeInterval(-3600), build: "2026121801", detail: "signal 11")
+        let hang = NextDiagnosticsSummary.Diagnostic(kind: .hang, date: Date().addingTimeInterval(-60), build: "2026121801", detail: "2.1 s")
+        summary.add(diagnostics: [crash, hang])
+
+        var recorded: [NextActivityEvent] = []
+        NextDiagnosticsUpload.send(summary: summary, defaults: defaults) { recorded.append($0) }
+        XCTAssertEqual(recorded.map(\.type), ["app_diagnostic", "app_diagnostic"])
+        XCTAssertEqual(recorded.first?.id, "diag_" + crash.id.uuidString)
+        XCTAssertEqual(recorded.first?.props?["kind"], .string("crash"))
+        XCTAssertEqual(recorded.first?.props?["detail"], .string("signal 11"))
+
+        NextDiagnosticsUpload.send(summary: summary, defaults: defaults) { recorded.append($0) }
+        XCTAssertEqual(recorded.count, 2, "nothing is sent twice")
+    }
 }
 
 /// Holds a send until the test opens it.

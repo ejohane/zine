@@ -299,7 +299,8 @@ extension NextAPIClient {
 
 /// The last 30 days of what MetricKit reported on this device: crashes, hangs, CPU and disk
 /// exceptions (`MXDiagnosticPayload`), and launch and hang times (`MXMetricPayload`). Kept on the
-/// device only and shown on the Status screen.
+/// device and shown on the Status screen; each diagnostic is also sent once as `app_diagnostic`
+/// (`NextDiagnosticsUpload`), so an admin sees a friend's crashes.
 struct NextDiagnosticsSummary: Codable, Equatable, Sendable {
     struct Diagnostic: Codable, Equatable, Identifiable, Sendable {
         enum Kind: String, Codable, Sendable {
@@ -383,4 +384,36 @@ struct NextDiagnosticsSummary: Codable, Equatable, Sendable {
         decoder.dateDecodingStrategy = .iso8601
         return decoder
     }()
+}
+
+// MARK: - Sending diagnostics
+
+/// Each MetricKit diagnostic goes once as an `app_diagnostic` event, with an id made from the
+/// diagnostic's own, so sending it again (a lost answer, a reinstall) still counts it once.
+enum NextDiagnosticsUpload {
+    static let sentKey = "next.diagnostics.sent"
+
+    /// The diagnostics not sent yet, oldest first.
+    static func pending(_ summary: NextDiagnosticsSummary, sent: Set<String>) -> [NextDiagnosticsSummary.Diagnostic] {
+        summary.diagnostics.filter { !sent.contains($0.id.uuidString) }.sorted { $0.date < $1.date }
+    }
+
+    static func event(_ diagnostic: NextDiagnosticsSummary.Diagnostic) -> NextActivityEvent {
+        var props: [String: NextActivityValue] = ["kind": .string(diagnostic.kind.rawValue), "build": .string(diagnostic.build)]
+        if let detail = diagnostic.detail { props["detail"] = .string(detail) }
+        return NextActivityEvent(.appDiagnostic, at: diagnostic.date, props: props, id: "diag_" + diagnostic.id.uuidString)
+    }
+
+    /// Hands what is waiting to `record` and remembers it as sent. The ids kept are those still in
+    /// the summary, so the list never grows past its 200 diagnostics.
+    static func send(
+        summary: NextDiagnosticsSummary, defaults: UserDefaults = .standard, record: (NextActivityEvent) -> Void
+    ) {
+        let sent = Set(defaults.stringArray(forKey: sentKey) ?? [])
+        let waiting = pending(summary, sent: sent)
+        guard !waiting.isEmpty else { return }
+        waiting.forEach { record(event($0)) }
+        let current = Set(summary.diagnostics.map(\.id.uuidString))
+        defaults.set(Array(sent.union(waiting.map(\.id.uuidString)).intersection(current)), forKey: sentKey)
+    }
 }
