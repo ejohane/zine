@@ -24,10 +24,29 @@ All `GET`, admin only, `library:read` for tokens and OAuth (the admin check is t
   any owner with saves, activity or subscriptions. Legacy-imported activity is left out.
 - `/v1/admin/users/{owner}/stats?days=30`: one account's `/v1/stats`.
 - `/v1/admin/users/{owner}/status`: one account's `/v1/status`.
+- `/v1/admin/users/{owner}/timeline?days=7`: one account's sessions, newest first (src/timeline.ts).
+
+## Timeline
+
+What one account actually did. Choosing an account on `/admin` shows it under its stats; the
+`zine_admin_user` MCP tool returns the same object.
+
+- **Sessions.** A `session_started` or a 30 minute gap starts a new one (as the app counts), and so
+  does a change of source (app, web, MCP). Each has its start, length (first to last event, so the
+  last `app_backgrounded` closes it), app version, the screens in order, counts, and every event.
+  Items show their content type and creator, never a title. Capped at the newest 3,000 events.
+- **App.** Version, build, iOS version and device model from the newest `session_started` that has
+  them (apps from Dec 18, 2026 on).
+- **First run.** The `onboarding_step` steps reached and whether it was finished or skipped, and where.
+  Sign-in screens are before the account exists, so they are not recorded.
+- **Following.** Every subscription with its source's name, platform and feed address.
+- **Problems.** MetricKit crash, hang and exception reports (`app_diagnostic`, listed apart: Apple
+  delivers them a day later) and failed requests (`app_error`). The accounts table shows the
+  period's crashes, hangs and errors and each account's app version.
 
 `/v1/stats` and `/v1/status` (the app's Your stats and Status screens, and the `zine_stats` and
 `zine_ops` MCP tools) are admin-only too. `GET /v1/me` returns `admin: true|false` so the app can
-show Settings > Insights to admins only. The `zine_admin_usage` MCP tool reads `/v1/admin/usage`.
+show Settings > Insights to admins only. The `zine_admin_usage` MCP tool reads `/v1/admin/usage`; `zine_admin_user` reads one account's timeline.
 
 ## Names and emails
 

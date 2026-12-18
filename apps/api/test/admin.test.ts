@@ -119,6 +119,7 @@ describe('admin usage across accounts', () => {
       '/v1/admin/usage',
       `/v1/admin/users/${ADMIN}/stats`,
       `/v1/admin/users/${ADMIN}/status`,
+      `/v1/admin/users/${ADMIN}/timeline`,
       '/v1/stats',
       '/v1/status',
     ]) {
@@ -127,6 +128,116 @@ describe('admin usage across accounts', () => {
       expect(refused.body.error.code).toBe('not_found');
     }
     expect((await request('/v1/stats')).status).toBe(200);
+  });
+
+  it("shows an admin one account's sessions, first run, sources and problems", async () => {
+    const item = (
+      await request('/v1/saves', FRIEND, 'POST', { url: 'https://example.com/timeline-item' })
+    ).body.item.id as string;
+    const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+    const sent = await request('/v1/activity', FRIEND, 'POST', {
+      events: [
+        {
+          id: 'timeline-1',
+          type: 'session_started',
+          at: at(120),
+          surface: 'home',
+          props: { appVersion: '1.4', build: '2026121801', os: 'iOS 26.2', device: 'iPhone' },
+        },
+        {
+          id: 'timeline-2',
+          type: 'onboarding_step',
+          at: at(119),
+          props: { step: 'zine', action: 'viewed' },
+        },
+        {
+          id: 'timeline-3',
+          type: 'onboarding_step',
+          at: at(118),
+          props: { step: 'follow', action: 'viewed' },
+        },
+        {
+          id: 'timeline-4',
+          type: 'onboarding_step',
+          at: at(117),
+          props: { step: 'follow', action: 'skipped', podcasts: 0, channels: 2 },
+        },
+        { id: 'timeline-5', type: 'screen_viewed', at: at(116), props: { screen: 'home' } },
+        { id: 'timeline-6', type: 'screen_viewed', at: at(115), props: { screen: 'inbox' } },
+        {
+          id: 'timeline-7',
+          type: 'app_error',
+          at: at(114),
+          props: { kind: 'service', route: 'GET /v1/inbox', status: 500, code: 'internal' },
+        },
+        {
+          id: 'timeline-8',
+          type: 'app_backgrounded',
+          at: at(110),
+          props: { foregroundSeconds: 600 },
+        },
+        {
+          id: 'timeline-9',
+          type: 'app_diagnostic',
+          at: at(2000),
+          props: { kind: 'crash', build: '2026121801', detail: 'signal 11' },
+        },
+        { id: 'timeline-10', type: 'session_started', at: at(30), surface: 'inbox' },
+        { id: 'timeline-11', type: 'screen_viewed', at: at(29), props: { screen: 'inbox' } },
+        {
+          id: 'timeline-12',
+          type: 'item_shown',
+          at: at(28),
+          itemId: item,
+          surface: 'inbox',
+          props: { position: 0 },
+        },
+      ],
+    });
+    expect(sent.status).toBe(200);
+    expect(sent.body.accepted).toBe(12);
+
+    const timeline = await request(`/v1/admin/users/${FRIEND}/timeline?days=7`);
+    expect(timeline.status).toBe(200);
+    expect(
+      responseContract('GET', '/v1/admin/users/{owner}/timeline', 200)!.safeParse(timeline.body)
+        .success
+    ).toBe(true);
+    const body = timeline.body;
+    expect(body.app).toMatchObject({ version: '1.4', os: 'iOS 26.2', device: 'iPhone' });
+    expect(body.onboarding.steps.map((step: { step: string }) => step.step)).toEqual([
+      'zine',
+      'follow',
+    ]);
+    expect(body.onboarding.ended).toMatchObject({ action: 'skipped', step: 'follow' });
+    expect(body.problems).toMatchObject({ crashes: 1, hangs: 0, errors: 1 });
+    expect(body.problems.recent[0].type).toBe('app_error');
+    // The latest app session first; saves and opens from the web earlier are sessions of their own.
+    const appSessions = body.sessions.filter(
+      (session: { events: { type: string }[] }) => session.events[0]?.type === 'session_started'
+    );
+    expect(appSessions).toHaveLength(2);
+    expect(appSessions[0]).toMatchObject({ screens: ['inbox'], counts: { shown: 1 } });
+    expect(appSessions[0].events.at(-1).item).toMatchObject({ type: expect.any(String) });
+    expect(appSessions[1]).toMatchObject({
+      appVersion: '1.4',
+      screens: ['home', 'inbox'],
+      seconds: 600,
+      counts: { errors: 1 },
+    });
+    expect(
+      body.sessions.flatMap((session: { events: { type: string }[] }) =>
+        session.events.map((event) => event.type)
+      )
+    ).not.toContain('app_diagnostic');
+
+    const usage = await request('/v1/admin/usage?days=7');
+    const friend = usage.body.users.find((user: { id: string }) => user.id === FRIEND);
+    expect(friend.period).toMatchObject({ errors: 1, crashes: 1, hangs: 0 });
+    expect(friend.app).toMatchObject({ version: '1.4', device: 'iPhone' });
+    expect(responseContract('GET', '/v1/admin/usage', 200)!.safeParse(usage.body).success).toBe(
+      true
+    );
   });
 
   it('serves the admin page as a data-free shell', async () => {

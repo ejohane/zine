@@ -9,6 +9,7 @@ import { Hono, type MiddlewareHandler } from 'hono';
 import { z } from 'zod4';
 import { all, ApiError } from './lib';
 import { ownerStatus, statsQuerySchema, usageStats } from './stats';
+import { adminTimeline } from './timeline';
 import type { AppEnv, Env } from './types';
 
 export function adminOwners(env: Env): string[] {
@@ -95,9 +96,28 @@ function periodStart(days: number) {
   return from.toISOString();
 }
 
+/** The app version and device from a `session_started`'s props; null for none or an older app. */
+function appFromProps(text?: string) {
+  if (!text) return null;
+  try {
+    const props = JSON.parse(text) as Record<string, unknown>;
+    const pick = (key: string) =>
+      typeof props[key] === 'string' && props[key] ? (props[key] as string) : null;
+    const app = {
+      version: pick('appVersion'),
+      build: pick('build'),
+      os: pick('os'),
+      device: pick('device'),
+    };
+    return Object.values(app).some(Boolean) ? app : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function adminUsage(env: Env, days: number) {
   const from = periodStart(days);
-  const [owners, period, lifetime, library, editions, daily] = await Promise.all([
+  const [owners, period, lifetime, apps, library, editions, daily] = await Promise.all([
     all<{ owner: string; firstSeenAt: string | null }>(
       env.DB,
       `SELECT owner_id AS owner,MIN(at) AS firstSeenAt FROM (
@@ -119,10 +139,13 @@ export async function adminUsage(env: Env, days: number) {
       fromApp: number;
       fromWeb: number;
       fromMcp: number;
+      errors: number;
+      crashes: number;
+      hangs: number;
     }>(
       env.DB,
       `SELECT owner_id AS owner,
-        COUNT(DISTINCT substr(occurred_at,1,10)) AS daysActive,
+        COUNT(DISTINCT CASE WHEN type!='app_diagnostic' THEN substr(occurred_at,1,10) END) AS daysActive,
         COALESCE(SUM(type='session_started'),0) AS sessions,
         COALESCE(SUM(type='item_shown'),0) AS shown,
         COALESCE(SUM(type='item_opened'),0) AS opened,
@@ -132,14 +155,24 @@ export async function adminUsage(env: Env, days: number) {
         COALESCE(SUM(type='search_run'),0) AS searches,
         COALESCE(SUM(source='app'),0) AS fromApp,
         COALESCE(SUM(source='web'),0) AS fromWeb,
-        COALESCE(SUM(source IN ('mcp','token')),0) AS fromMcp
+        COALESCE(SUM(source IN ('mcp','token')),0) AS fromMcp,
+        COALESCE(SUM(type='app_error'),0) AS errors,
+        COALESCE(SUM(type='app_diagnostic' AND json_extract(props_json,'$.kind')='crash'),0) AS crashes,
+        COALESCE(SUM(type='app_diagnostic' AND json_extract(props_json,'$.kind')='hang'),0) AS hangs
       FROM activity WHERE occurred_at>=? AND source!='legacy' GROUP BY owner_id`,
       from
     ),
     all<{ owner: string; lastActiveAt: string | null }>(
       env.DB,
       `SELECT owner_id AS owner,MAX(occurred_at) AS lastActiveAt FROM activity
-      WHERE source!='legacy' GROUP BY owner_id`
+      WHERE source!='legacy' AND type!='app_diagnostic' GROUP BY owner_id`
+    ),
+    all<{ owner: string; props: string }>(
+      env.DB,
+      `SELECT owner_id AS owner,props_json AS props FROM activity a
+      WHERE type='session_started' AND json_extract(props_json,'$.appVersion') IS NOT NULL
+        AND occurred_at=(SELECT MAX(occurred_at) FROM activity b WHERE b.owner_id=a.owner_id
+          AND b.type='session_started' AND json_extract(b.props_json,'$.appVersion') IS NOT NULL)`
     ),
     all<{ owner: string; saved: number; inbox: number; subscriptions: number }>(
       env.DB,
@@ -165,7 +198,8 @@ export async function adminUsage(env: Env, days: number) {
         COALESCE(SUM(type='item_opened'),0) AS opened,
         COALESCE(SUM(type='item_finished'),0) AS finished,
         COALESCE(SUM(type='item_saved'),0) AS saved
-      FROM activity WHERE occurred_at>=? AND source!='legacy' GROUP BY date ORDER BY date`,
+      FROM activity WHERE occurred_at>=? AND source!='legacy' AND type!='app_diagnostic'
+      GROUP BY date ORDER BY date`,
       from
     ),
   ]);
@@ -173,6 +207,7 @@ export async function adminUsage(env: Env, days: number) {
     new Map(rows.map((row) => [row.owner, row]));
   const periods = byOwner(period);
   const lasts = byOwner(lifetime);
+  const latestApps = byOwner(apps);
   const libraries = byOwner(library);
   const homes = byOwner(editions);
   const profiles = await clerkProfiles(
@@ -184,6 +219,7 @@ export async function adminUsage(env: Env, days: number) {
       const p = periods.get(owner);
       const l = libraries.get(owner);
       const profile = profiles?.get(owner);
+      const app = appFromProps(latestApps.get(owner)?.props);
       return {
         id: owner,
         admin: isAdmin(env, owner),
@@ -203,7 +239,11 @@ export async function adminUsage(env: Env, days: number) {
           triaged: p?.triaged ?? 0,
           searches: p?.searches ?? 0,
           bySource: { app: p?.fromApp ?? 0, web: p?.fromWeb ?? 0, mcp: p?.fromMcp ?? 0 },
+          errors: p?.errors ?? 0,
+          crashes: p?.crashes ?? 0,
+          hangs: p?.hangs ?? 0,
         },
+        app,
         library: {
           saved: l?.saved ?? 0,
           inbox: l?.inbox ?? 0,
@@ -246,6 +286,10 @@ adminRoutes.get('/admin/usage', async (c) => {
 adminRoutes.get('/admin/users/:owner/stats', async (c) => {
   const { days } = statsQuerySchema.parse(c.req.query());
   return c.json(await usageStats(c.env, ownerParam.parse(c.req.param('owner')), days));
+});
+adminRoutes.get('/admin/users/:owner/timeline', async (c) => {
+  const { days } = statsQuerySchema.parse(c.req.query());
+  return c.json(await adminTimeline(c.env, ownerParam.parse(c.req.param('owner')), days));
 });
 adminRoutes.get('/admin/users/:owner/status', async (c) =>
   c.json(await ownerStatus(c.env, ownerParam.parse(c.req.param('owner'))))

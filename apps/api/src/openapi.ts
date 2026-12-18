@@ -205,6 +205,20 @@ const job = z.object({
 const pending = z.object({ jobId: z.string(), status: z.string() });
 const material = z.object({ field: z.string(), value: z.unknown(), provenance: z.unknown() });
 
+const appVersionSchema = z.object({
+  version: z.string().nullable(),
+  build: z.string().nullable(),
+  os: z.string().nullable(),
+  device: z.string().nullable(),
+});
+const timelineEventSchema = z.object({
+  at: z.string(),
+  type: z.string(),
+  surface: z.string().nullable(),
+  itemId: z.string().nullable(),
+  item: z.object({ type: z.string().nullable(), creator: z.string().nullable() }).nullable(),
+  props: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
+});
 const schemaSources: Record<string, z.ZodType> = {
   SaveInput: saveSchema,
   SaveReceipt: receipt,
@@ -1136,13 +1150,68 @@ const schemaSources: Record<string, z.ZodType> = {
             web: z.number().int(),
             mcp: z.number().int(),
           }),
+          errors: z.number().int(),
+          crashes: z.number().int(),
+          hangs: z.number().int(),
         }),
+        app: appVersionSchema.nullable(),
         library: z.object({
           saved: z.number().int(),
           inbox: z.number().int(),
           subscriptions: z.number().int(),
         }),
         homeEditionAt: z.string().nullable(),
+      })
+    ),
+  }),
+  AdminTimeline: z.object({
+    owner: z.string(),
+    period: z.object({ days: z.number().int(), from: z.string(), to: z.string() }),
+    truncated: z.boolean(),
+    app: appVersionSchema.extend({ seenAt: z.string() }).nullable(),
+    onboarding: z.object({
+      steps: z.array(z.object({ step: z.string(), at: z.string() })),
+      lastStep: z.string().nullable(),
+      ended: z
+        .object({ at: z.string(), action: z.string(), step: z.string().nullable() })
+        .nullable(),
+    }),
+    following: z.array(
+      z.object({
+        name: z.string().nullable(),
+        platform: z.string(),
+        url: z.string(),
+        active: z.boolean(),
+        autoSave: z.boolean(),
+        followedAt: z.string(),
+      })
+    ),
+    problems: z.object({
+      crashes: z.number().int(),
+      hangs: z.number().int(),
+      otherDiagnostics: z.number().int(),
+      errors: z.number().int(),
+      recent: z.array(timelineEventSchema),
+    }),
+    sessions: z.array(
+      z.object({
+        startedAt: z.string(),
+        endedAt: z.string(),
+        seconds: z.number().int(),
+        source: z.string(),
+        appVersion: z.string().nullable(),
+        screens: z.array(z.string()),
+        counts: z.object({
+          shown: z.number().int(),
+          opened: z.number().int(),
+          progressed: z.number().int(),
+          finished: z.number().int(),
+          saved: z.number().int(),
+          triaged: z.number().int(),
+          searches: z.number().int(),
+          errors: z.number().int(),
+        }),
+        events: z.array(timelineEventSchema),
       })
     ),
   }),
@@ -1701,6 +1770,13 @@ op(
 );
 op(
   'get',
+  `${p}/admin/users/{owner}/timeline`,
+  "Admin only. One account's sessions over the last `days` (1 to 365, default 7), newest first, each with its length, app version, screens in order and events (items by content type and creator, never titles), plus first-run steps, followed sources, app version and device, and crash, hang and failed-request reports",
+  undefined,
+  'AdminTimeline'
+);
+op(
+  'get',
   `${p}/admin/users/{owner}/status`,
   "Admin only. One account's service status, the same shape as /v1/status",
   undefined,
@@ -1709,7 +1785,7 @@ op(
 op(
   'post',
   `${p}/activity`,
-  'Record app usage events (session started, screen viewed, card shown, progress milestone, search run) in batches of up to 100. Event ids make retries safe; item events for items the owner does not have are ignored. Holds ids, labels and numbers only',
+  'Record app usage events (session started, screen viewed, card shown, progress milestone, search run, app backgrounded, first-run step, failed request, crash or hang report) in batches of up to 100. Event ids make retries safe; item events for items the owner does not have are ignored. Holds ids, labels and numbers only',
   'ActivityBatch',
   'ActivityReceipt'
 );

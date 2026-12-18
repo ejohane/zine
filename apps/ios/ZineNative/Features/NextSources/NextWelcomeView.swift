@@ -23,10 +23,20 @@ struct NextWelcomeView: View {
     @State private var lastCode: String?
     @State private var pasteFailure: String?
     @State private var sheet: SourceSheet?
+    @Environment(\.nextActivity) private var activity
     private let isFixture: Bool
 
     enum Step: Int, CaseIterable {
         case zine, follow, save
+
+        /// The step's name in `onboarding_step`.
+        var name: String {
+            switch self {
+            case .zine: "zine"
+            case .follow: "follow"
+            case .save: "save"
+            }
+        }
     }
 
     /// What the first step says. It says the zine opened only when it did.
@@ -72,7 +82,7 @@ struct NextWelcomeView: View {
                 folded(proxy, fold)
             } else {
                 VStack(spacing: 0) {
-                    FirstRunStepHeader(step: step.rawValue, count: Step.allCases.count) { finished() }
+                    FirstRunStepHeader(step: step.rawValue, count: Step.allCases.count) { leave(.skipped) }
                         .padding(.top, 6)
                     page(.all)
                     footer
@@ -102,7 +112,13 @@ struct NextWelcomeView: View {
             }
             .firstRunDark()
         }
-        .onAppear(perform: openPending)
+        .onAppear {
+            if !isFixture { activity.onboarding(step: step.name, action: "viewed") }
+            openPending()
+        }
+        .onChange(of: step) { _, step in
+            if !isFixture { activity.onboarding(step: step.name, action: "viewed") }
+        }
         .onChange(of: pendingZineLink) { openPending() }
         .task {
             guard !isFixture else { return }
@@ -296,13 +312,19 @@ struct NextWelcomeView: View {
                     title: "Podcasts", detail: "From Overcast, about a minute",
                     done: podcasts.isEmpty ? nil : NextFirstRunFollowing.count(podcasts.count, one: "show", many: "shows"),
                     action: "Import", artwork: AnyView(podcastArt)
-                ) { sheet = .podcasts }
+                ) {
+                    activity.onboarding(step: "follow", action: "podcasts_opened")
+                    sheet = .podcasts
+                }
                 .accessibilityIdentifier("welcome-podcasts")
                 sourceRow(
                     title: "YouTube", detail: "Pick the channels you watch",
                     done: channels.isEmpty ? nil : NextFirstRunFollowing.count(channels.count, one: "channel", many: "channels"),
                     action: "Connect", artwork: AnyView(channelArt)
-                ) { sheet = .youtube }
+                ) {
+                    activity.onboarding(step: "follow", action: "youtube_opened")
+                    sheet = .youtube
+                }
                 .accessibilityIdentifier("welcome-youtube")
                 Rectangle().fill(Ember.line).frame(height: 1)
             }
@@ -443,7 +465,7 @@ struct NextWelcomeView: View {
     private func folded(_ proxy: GeometryProxy, _ fold: ClosedRange<CGFloat>) -> some View {
         HStack(alignment: .top, spacing: 0) {
             VStack(spacing: 0) {
-                FirstRunStepHeader(step: step.rawValue, count: Step.allCases.count) { finished() }
+                FirstRunStepHeader(step: step.rawValue, count: Step.allCases.count) { leave(.skipped) }
                     .padding(.top, 6)
                 page(.lead)
             }
@@ -473,7 +495,7 @@ struct NextWelcomeView: View {
                     .padding(.horizontal, 6)
             }
             Button(step == .save ? "Go to Home" : "Next") {
-                if step == .save { finished() } else { move(1) }
+                if step == .save { leave(.completed) } else { move(1) }
             }
             .buttonStyle(FirstRunPillStyle(kind: step == .save ? .accent : .primary))
             .accessibilityIdentifier("welcome-next")
@@ -482,6 +504,22 @@ struct NextWelcomeView: View {
         .padding(.top, 10)
         .padding(.bottom, 8)
         .background(Ember.canvas.ignoresSafeArea())
+    }
+
+    private enum Leaving: String { case completed, skipped }
+
+    /// Leaving the first run, from the last step's button or the header: recorded with what was
+    /// done on the way, so an admin can see where a new account stopped.
+    private func leave(_ how: Leaving) {
+        if !isFixture {
+            let all = sources ?? []
+            activity.onboarding(step: step.name, action: how.rawValue, extra: [
+                "zineOpened": .bool(openedZine != nil),
+                "podcasts": .number(Double(NextFirstRunFollowing.podcasts(all).count)),
+                "channels": .number(Double(NextFirstRunFollowing.channels(all).count)),
+            ])
+        }
+        finished()
     }
 
     private func move(_ delta: Int) {

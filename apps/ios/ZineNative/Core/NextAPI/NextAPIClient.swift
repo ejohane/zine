@@ -102,6 +102,7 @@ struct NextAPIClient: Sendable {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
             log("unreadable \(T.self) for \(method) \(path): \(String(reflecting: error))")
+            report(NextAPIFailure(kind: .decode, method: method, path: path))
             throw NextAPIError.invalidResponse
         }
     }
@@ -162,6 +163,7 @@ struct NextAPIClient: Sendable {
             throw error
         } catch {
             Self.log("token failed for \(path): \(String(reflecting: error))")
+            if !(error is CancellationError) { Self.report(NextAPIFailure(kind: .token, method: method, path: path)) }
             throw NextAPIError.token(Self.describe(error))
         }
         perfToken = NextPerf.now() - perfStart
@@ -172,6 +174,9 @@ struct NextAPIClient: Sendable {
         } catch {
             Self.log("request failed for \(path) (task cancelled: \(Task.isCancelled)): \(String(reflecting: error))")
             let code = (error as? URLError)?.errorCode ?? (error as NSError).code
+            if !(error is CancellationError), code != NSURLErrorCancelled {
+                Self.report(NextAPIFailure(kind: .transport, method: method, path: path, status: code))
+            }
             throw NextAPIError.transport(path: path, code: code, description: Self.describe(error))
         }
         guard let http = response as? HTTPURLResponse else { throw NextAPIError.invalidResponse }
@@ -184,6 +189,8 @@ struct NextAPIClient: Sendable {
                 return try await exchange(method, path, query: query, body: body, retrying: true)
             }
             let body = (try? JSONDecoder().decode(NextErrorEnvelope.self, from: data))?.error
+            Self.report(NextAPIFailure(
+                kind: .service, method: method, path: path, status: http.statusCode, code: body?.code))
             throw NextAPIError.service(
                 status: http.statusCode,
                 code: body?.code ?? "request_failed",
@@ -226,6 +233,15 @@ extension NextAPIClient {
         else { return "unreadable" }
         let azp = claims["azp"].map { "\($0)" } ?? "absent"
         return "azp=\(azp) sid=\(claims["sid"] != nil) aud=\(claims["aud"] != nil) keys=\(claims.keys.sorted())"
+    }
+
+    /// Told of every failed request (`app_error`), set by the signed-in app. Failures of
+    /// `/v1/activity` itself are left out, so reporting can never feed on its own failures.
+    nonisolated(unsafe) static var failureObserver: (@Sendable (NextAPIFailure) -> Void)?
+
+    static func report(_ failure: NextAPIFailure) {
+        guard !failure.route.hasPrefix("/v1/activity") else { return }
+        failureObserver?(failure)
     }
 
     /// Printed so a device console (`devicectl ... --console`) shows what went wrong.

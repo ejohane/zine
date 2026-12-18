@@ -8,11 +8,15 @@ belongs to is the observability and analytics plan (Dec 13, 2026).
 
 | Event                              | Written by                                                    | Properties                                                          |
 | ---------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `session_started`                  | App, `POST /v1/activity`                                      |                                                                     |
+| `session_started`                  | App, `POST /v1/activity`                                      | `appVersion`, `build`, `os`, `device` (model id), from Dec 18, 2026 |
 | `screen_viewed`                    | App                                                           | `screen`                                                            |
 | `item_shown`                       | App, once per item per surface per day                        | `section`, `position`, `editionId`                                  |
 | `item_progressed`                  | App, crossing 25, 50 or 90 percent                            | `percent`, `seconds`                                                |
 | `search_run`                       | App                                                           | `mode`, `results`, `openedPosition` (never the query)               |
+| `app_backgrounded`                 | App, on going to the background                               | `foregroundSeconds`                                                 |
+| `onboarding_step`                  | App, first run (surface `welcome`)                            | `step`, `action` (`viewed`, `completed`, `skipped`, `*_opened`)     |
+| `app_error`                        | App, a failed request (same one once per 10 minutes)          | `kind`, `route` (ids replaced by `:id`), `status`, `code`           |
+| `app_diagnostic`                   | App, once per MetricKit crash, hang or exception report       | `kind`, `build`, `detail`                                           |
 | `item_opened`                      | API, `POST /v1/items/{id}/opened` with an optional body       | `section`, `position`, `editionId`, `destination`; `surface` column |
 | `item_saved`                       | API, `POST /v1/saves`                                         | `outcome`, `fromInbox`                                              |
 | `inbox_triaged`                    | API, `PATCH /v1/items/{id}` from received                     | `action` (`saved`, `dismissed`), `hoursInInbox`                     |

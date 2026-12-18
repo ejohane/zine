@@ -161,6 +161,8 @@ struct AuthenticatedAppView: View {
     private let activityRecorder: NextActivityRecorder?
     /// When the app last went to the background, for a new `session_started` after 30 minutes.
     @State private var leftAt: Date?
+    /// When the app last came to the front, for `app_backgrounded`'s `foregroundSeconds`.
+    @State private var activeSince = Date()
     @State private var sessionStarted = false
     @State private var admin = ZineAdmin.shared
 
@@ -275,6 +277,11 @@ struct AuthenticatedAppView: View {
                 NextWelcomeView(client: nextClient, pendingZineLink: $pendingZineLink) {
                     finishSourcesPresentation(sourcesPresentation)
                 }
+                .environment(\.nextActivity, NextActivityLog(recorder: activityRecorder))
+                // A new account starts here, before the shell: its session and first-run steps
+                // are recorded and sent from here too.
+                .task { await runActivity() }
+                .onChange(of: scenePhase) { _, phase in activityPhaseChanged(phase) }
             } else {
                 ChooseSourcesView(client: client, configuration: configuration) {
                     finishSourcesPresentation(sourcesPresentation)
@@ -341,11 +348,6 @@ struct AuthenticatedAppView: View {
             .environment(\.nextActivity, NextActivityLog(recorder: activityRecorder))
         }
         .task {
-            // A cold launch: a session, what was kept from last time, and this device's alerts.
-            if !sessionStarted {
-                sessionStarted = true
-                recordSessionStart()
-            }
             // Usage events record for everyone; alerts and their push registration are for admins.
             await ZineAdmin.shared.load(client: nextClient, userID: userID)
             if ZineAdmin.shared.isAdmin {
@@ -353,26 +355,9 @@ struct AuthenticatedAppView: View {
             } else {
                 pendingStatusLink = false
             }
-            await activityRecorder?.flush()
-            // Then every 30 seconds while the app runs.
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
-                guard !Task.isCancelled else { return }
-                await activityRecorder?.flush()
-            }
+            await runActivity()
         }
-        .onChange(of: scenePhase) { _, phase in
-            switch phase {
-            case .background:
-                leftAt = Date()
-                flushActivityInBackground()
-            case .active:
-                if NextActivity.startsSession(leftAt: leftAt, now: Date()) { recordSessionStart() }
-                leftAt = nil
-            default:
-                break
-            }
-        }
+        .onChange(of: scenePhase) { _, phase in activityPhaseChanged(phase) }
         .environment(\.articleReaderImmersion, ArticleReaderImmersionAction { id, immersive in
             if immersive { immersiveReaders.insert(id) } else { immersiveReaders.remove(id) }
         })
@@ -908,6 +893,7 @@ struct AuthenticatedAppView: View {
                     beforeSignOut: {
                         await ZinePush.shared.signOut()
                         ZineAdmin.shared.signOut()
+                        NextAPIClient.failureObserver = nil
                         await activityRecorder?.flush()
                     },
                     onSignedOut: {
@@ -1305,7 +1291,51 @@ struct AuthenticatedAppView: View {
     /// also sent to the previous app's API by link, for its Jump Back In when new Home is off. The
     /// open usually sends Zine to the background (YouTube, Spotify, X, Podcasts), so the requests
     /// run under a background task.
-    /// `session_started`, with the screen it starts on.
+    /// A cold launch's session, failed requests and crash reports from now on, then what is waiting
+    /// sent now and every 30 seconds while the view is up.
+    private func runActivity() async {
+        if !sessionStarted {
+            sessionStarted = true
+            recordSessionStart()
+        }
+        let log = NextActivityLog(recorder: activityRecorder)
+        if log.isActive {
+            let reporter = NextFailureReporter(log: log)
+            NextAPIClient.failureObserver = { reporter.report($0) }
+            NextDiagnosticsUpload.send(summary: ZineDiagnostics.summary()) { log.record($0) }
+        }
+        await activityRecorder?.flush()
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(30))
+            guard !Task.isCancelled else { return }
+            // MetricKit delivers yesterday's reports some time after launch.
+            if log.isActive { NextDiagnosticsUpload.send(summary: ZineDiagnostics.summary()) { log.record($0) } }
+            await activityRecorder?.flush()
+        }
+    }
+
+    /// Leaving: how long the app was in front, then what is waiting goes. Coming back after 30
+    /// minutes away: a new session.
+    private func activityPhaseChanged(_ phase: ScenePhase) {
+        switch phase {
+        case .background:
+            guard leftAt == nil else { return }
+            leftAt = Date()
+            let seconds = max(0, Date().timeIntervalSince(activeSince).rounded())
+            NextActivityLog(recorder: activityRecorder).record(NextActivityEvent(
+                .appBackgrounded, props: ["foregroundSeconds": .number(seconds)]))
+            flushActivityInBackground()
+        case .active:
+            guard let away = leftAt else { return }
+            activeSince = Date()
+            if NextActivity.startsSession(leftAt: away, now: Date()) { recordSessionStart() }
+            leftAt = nil
+        default:
+            break
+        }
+    }
+
+    /// `session_started`, with the screen it starts on and which app and device this is.
     private func recordSessionStart() {
         let surface: String = switch selectedTab {
         case .home: "home"
@@ -1314,7 +1344,10 @@ struct AuthenticatedAppView: View {
         case .inbox: "inbox"
         case .search: "search"
         }
-        NextActivityLog(recorder: activityRecorder).record(NextActivityEvent(.sessionStarted, surface: surface))
+        activeSince = Date()
+        NextActivityLog(recorder: activityRecorder).record(
+            NextActivityEvent(.sessionStarted, surface: sourcesPresentation != nil && usesNextHome ? "welcome" : surface,
+                              props: NextAppInfo.props))
     }
 
     /// Leaving the app: what is waiting goes now, under a background task, as an open does.
