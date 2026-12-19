@@ -127,7 +127,14 @@ export async function improveRedditExtraction(
       field,
       value,
       category: 'source',
-      provenance: { sourceUrl, method, inputContributionIds: [] },
+      // Recorded as web extraction so a later run replaces an earlier run's generic "Reddit"
+      // title rather than sitting behind it (equal-priority contributions keep the oldest).
+      provenance: {
+        sourceUrl,
+        method: 'web-extraction',
+        description: method === 'reddit-oembed' ? "Reddit's oEmbed" : 'The Reddit link itself',
+        inputContributionIds: [],
+      },
     });
   };
   if (!genericRedditTitle(oembed?.title))

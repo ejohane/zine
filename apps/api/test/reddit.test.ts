@@ -79,7 +79,10 @@ describe('Reddit links', () => {
     const result = await extractWeb(POST);
     expect(field(result, 'title')).toBe('Tennis player Mirra Andreeva gets her serve back');
     expect(field(result, 'creator')).toBe('r/MadeMeSmile');
-    expect(result.contributions.filter((value) => value.field === 'title')).toHaveLength(1);
+    const titles = result.contributions.filter((value) => value.field === 'title');
+    expect(titles).toHaveLength(1);
+    // Same slot as the page's own title, so it replaces an earlier generic one.
+    expect(titles[0].provenance).toMatchObject({ method: 'web-extraction', sourceUrl: POST });
     expect(result.components).toContainEqual({ component: 'metadata', status: 'available' });
     expect(requested.find((url) => url.includes('/oembed'))).toContain(
       encodeURIComponent('/r/MadeMeSmile/comments/1yndz62/')
