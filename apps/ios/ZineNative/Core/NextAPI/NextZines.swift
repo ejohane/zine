@@ -205,8 +205,8 @@ struct NextZineLinkRequest: Identifiable, Equatable, Sendable {
     let code: String
 }
 
-/// A zine as Home elements: a `lead` section is Home's big card with rows beside it, in blocks of
-/// four; a `rail` section is a sideways rail of tiles; a `grid` section is Home's compact grid,
+/// A zine as Home elements: a `lead` section is Home's big card with three rows beside it, and
+/// any more cards in Home's tight two-column grid under it; a `rail` section is a sideways rail of tiles; a `grid` section is Home's compact grid,
 /// two columns and three rows to a page. The owner's note on an item takes the place
 /// of its description, after the owner's name.
 enum NextZineFeed {
@@ -228,12 +228,30 @@ enum NextZineFeed {
             case .grid:
                 return .grid(id: id, title: section.title, cards: section.cards)
             case .lead:
-                let blocks = NextHomeFeed.spreads(section.cards).enumerated().map { slot, spread in
-                    defer { blockIndex += 1 }
-                    return NextHomeBlock(group: id, spread: spread, index: blockIndex, slot: slot)
+                // Like an edition's collection on Home: one big card beside three rows, never a
+                // short block whose big card stands beside a lone row. Two or three cards are a
+                // tight grid alone; past four, the rest follow the block as that grid (Erik,
+                // 19 Dec 2026: "awkward white space throughout").
+                let (lead, more) = leadSplit(section.cards)
+                var blocks: [NextHomeBlock] = []
+                if let lead {
+                    blocks.append(NextHomeBlock(group: id, spread: lead, index: blockIndex, slot: 0))
+                    blockIndex += 1
                 }
-                return .section(id: id, title: section.title, blocks: blocks)
+                return .section(id: id, title: section.title, blocks: blocks, more: more)
             }
+        }
+    }
+
+    /// A `lead` section's big block, if it has one, and the cards that follow it as a grid.
+    static func leadSplit(_ cards: [NextCardItem]) -> (block: NextSpread?, more: [NextCardItem]) {
+        switch cards.count {
+        case 0: return (nil, [])
+        case 1: return (NextHomeFeed.spreads(cards).first, [])
+        case 2...3: return (nil, cards)
+        default:
+            let block = NextHomeFeed.spreads(Array(cards.prefix(NextHomeFeed.sectionCardLimit)))[0]
+            return (block, Array(cards.dropFirst(NextHomeFeed.sectionCardLimit)))
         }
     }
 
@@ -248,6 +266,7 @@ enum NextZineFeed {
         guard var item = NextCardItem(card) else { return nil }
         if let note = note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
             item.description = author.map { "\($0): \(note)" } ?? note
+            item.note = item.description
         }
         return item
     }

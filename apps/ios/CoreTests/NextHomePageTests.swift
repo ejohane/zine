@@ -35,7 +35,7 @@ final class NextHomePageTests: XCTestCase {
             switch element {
             case let .rail(_, title, cards): "rail \(title) \(cards.map(\.id))"
             case let .grid(_, title, cards): "grid \(title) \(cards.map(\.id))"
-            case let .section(_, title, blocks): "section \(title) \(blocks.map { $0.spread.rows.count + 1 })"
+            case let .section(_, title, blocks, _): "section \(title) \(blocks.map { $0.spread.rows.count + 1 })"
             case let .block(block, heading): "block \(heading ?? "-") \(block.spread.hero.id)"
             }
         }
@@ -79,7 +79,7 @@ final class NextHomePageTests: XCTestCase {
         func titles(_ sections: [NextHomeSection]) -> [String] {
             NextHomeFeed.page(home: home(sections), saves: [], inbox: [], filter: .all).map { element in
                 switch element {
-                case let .rail(_, title, _), let .section(_, title, _), let .grid(_, title, _): title
+                case let .rail(_, title, _), let .section(_, title, _, _), let .grid(_, title, _): title
                 case .block: "block"
                 }
             }
