@@ -67,7 +67,7 @@ const time=(iso)=>new Date(iso).toLocaleTimeString(undefined,{hour:'numeric',min
 const length=(s)=>s<60?s+' s':s<3600?Math.round(s/60)+' min':(s/3600).toFixed(1)+' h';
 const eventLabels={session_started:'Session started',screen_viewed:'Screen',item_shown:'Card shown',item_opened:'Opened',item_progressed:'Progress',item_finished:'Finished',item_saved:'Saved',inbox_triaged:'Inbox',item_archived:'Archived',item_unarchived:'Unarchived',search_run:'Search',app_backgrounded:'Left the app',onboarding_step:'First run',app_error:'Error',app_diagnostic:'Crash report',edition_published:'Home edition',item_feedback:'Feedback'};
 function describe(e){
- const p=e.props||{};const item=e.item?[e.item.type,e.item.creator].filter(Boolean).join(' by '):'';
+ const p=e.props||{};const item=e.item?[e.item.title?'“'+e.item.title+'”':'',[e.item.type,e.item.creator].filter(Boolean).join(' by ')].filter(Boolean).join(' · '):'';
  switch(e.type){
   case 'session_started':return [e.surface?'on '+e.surface:'',p.appVersion?'app '+p.appVersion:'',p.os||'',p.device||''].filter(Boolean).join(' · ');
   case 'screen_viewed':return String(p.screen??'');

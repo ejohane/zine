@@ -4,8 +4,9 @@
  * screens and items in order, the first-run steps they reached, the sources they follow, and the
  * crashes, hangs and failed requests their app reported. Read from `activity` (docs/activity.md),
  * so it holds what that table holds: ids, labels and numbers, plus each item's content type and
- * creator. Never an item's title, a search's words or saved text. See docs/admin.md.
+ * creator, and its title when ADMIN_ITEM_TITLES is on. Never a search's words or saved text. See docs/admin.md.
  */
+import { adminTitlesShown, SHOWN_TITLE } from './admin-content';
 import { all } from './lib';
 import { SHOWN_CREATOR_NAME } from './query';
 import type { Env } from './types';
@@ -27,6 +28,7 @@ type Row = {
   props: string;
   itemType: string | null;
   creator: string | null;
+  title: string | null;
 };
 
 export type TimelineEvent = {
@@ -34,7 +36,7 @@ export type TimelineEvent = {
   type: string;
   surface: string | null;
   itemId: string | null;
-  item: { type: string | null; creator: string | null } | null;
+  item: { type: string | null; creator: string | null; title: string | null } | null;
   props: Props;
 };
 
@@ -159,12 +161,14 @@ export function sessionize(events: (TimelineEvent & { source: string })[]): Sess
 
 export async function adminTimeline(env: Env, owner: string, days: number) {
   const from = periodStart(days);
+  const titles = adminTitlesShown(env);
   const [rows, following] = await Promise.all([
     all<Row>(
       env.DB,
       `SELECT a.type,a.occurred_at AS at,a.item_id AS itemId,a.surface,a.source,a.props_json AS props,
         COALESCE(p.content_type,c.kind) AS itemType,
-        CASE WHEN p.id IS NULL THEN NULL ELSE ${SHOWN_CREATOR_NAME} END AS creator
+        CASE WHEN p.id IS NULL THEN NULL ELSE ${SHOWN_CREATOR_NAME} END AS creator,
+        ${titles ? `CASE WHEN p.id IS NULL THEN NULL ELSE ${SHOWN_TITLE} END` : 'NULL'} AS title
       FROM activity a
       LEFT JOIN personal_items p ON p.id=a.item_id AND p.owner_id=a.owner_id
       LEFT JOIN content_items c ON c.id=p.content_id
@@ -195,7 +199,7 @@ export async function adminTimeline(env: Env, owner: string, days: number) {
     type: row.type,
     surface: row.surface,
     itemId: row.itemId,
-    item: row.itemId ? { type: row.itemType, creator: row.creator } : null,
+    item: row.itemId ? { type: row.itemType, creator: row.creator, title: row.title } : null,
     props: parseProps(row.props),
     source: row.source,
   }));

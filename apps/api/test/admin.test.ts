@@ -451,6 +451,17 @@ describe("admin view of one account's subscriptions, Inbox and Home", () => {
       const { body } = await get(`/v1/admin/users/${FRIEND}/content`);
       expect(body.titles).toBe('shown');
       expect(body.inbox[0].title).toBe('Secret title itm_a1');
+      await runtime.db
+        .prepare(
+          "INSERT INTO activity(id,owner_id,type,item_id,surface,source,props_json,occurred_at,recorded_at) VALUES('act_adm',?,'item_opened','itm_a4','home','app','{}',?,?)"
+        )
+        .bind(FRIEND, new Date().toISOString(), new Date().toISOString())
+        .run();
+      const timeline = await get(`/v1/admin/users/${FRIEND}/timeline`);
+      const opened = timeline.body.sessions[0].events.find(
+        (event: { type: string }) => event.type === 'item_opened'
+      );
+      expect(opened.item.title).toBe('Secret title itm_a4');
     } finally {
       await runtime.close();
     }

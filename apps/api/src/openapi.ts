@@ -217,7 +217,13 @@ const timelineEventSchema = z.object({
   type: z.string(),
   surface: z.string().nullable(),
   itemId: z.string().nullable(),
-  item: z.object({ type: z.string().nullable(), creator: z.string().nullable() }).nullable(),
+  item: z
+    .object({
+      type: z.string().nullable(),
+      creator: z.string().nullable(),
+      title: z.string().nullable(),
+    })
+    .nullable(),
   props: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
 });
 const adminItemSchema = z.object({

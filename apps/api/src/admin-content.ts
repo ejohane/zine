@@ -21,7 +21,7 @@ export function adminTitlesShown(env: Env) {
   return env.ADMIN_ITEM_TITLES?.trim().toLowerCase() === 'on';
 }
 
-const SHOWN_TITLE = `(SELECT json_extract(d.value_json,'$') FROM contributions d WHERE d.content_id=p.content_id AND d.field='title' AND (d.owner_id IS NULL OR d.owner_id=p.owner_id) ORDER BY CASE WHEN d.category='correction' THEN 1 ELSE 0 END DESC,d.priority DESC,d.created_at,d.id LIMIT 1)`;
+export const SHOWN_TITLE = `(SELECT json_extract(d.value_json,'$') FROM contributions d WHERE d.content_id=p.content_id AND d.field='title' AND (d.owner_id IS NULL OR d.owner_id=p.owner_id) ORDER BY CASE WHEN d.category='correction' THEN 1 ELSE 0 END DESC,d.priority DESC,d.created_at,d.id LIMIT 1)`;
 
 type ItemRow = {
   id: string;

@@ -35,7 +35,7 @@ What one account actually did. Choosing an account on `/admin` shows it under it
 - **Sessions.** A `session_started` or a 30 minute gap starts a new one (as the app counts), and so
   does a change of source (app, web, MCP). Each has its start, length (first to last event, so the
   last `app_backgrounded` closes it), app version, the screens in order, counts, and every event.
-  Items show their content type and creator, never a title. Capped at the newest 3,000 events.
+  Items show their content type and creator, and their title while `ADMIN_ITEM_TITLES` is on. Capped at the newest 3,000 events.
 - **App.** Version, build, iOS version and device model from the newest `session_started` that has
   them (apps from Dec 18, 2026 on).
 - **First run.** The `onboarding_step` steps reached and whether it was finished or skipped, and where.
@@ -66,9 +66,10 @@ MCP tool returns the same object.
 - **Home now.** The current Home edition, whether the starter edition, the server's daily edition or
   an agent built it, its section titles and items, and the starter and daily runs' last outcome.
 
-Item titles are left out by default (Erik's privacy line, Dec 18, 2026). Setting the Worker var
-`ADMIN_ITEM_TITLES` to `on` in `wrangler.jsonc` adds each item's `title` and the page shows them;
-`titles` in the answer says `shown` or `hidden`. Section titles of a Home edition are always shown.
+Item titles follow the Worker var `ADMIN_ITEM_TITLES` in `wrangler.jsonc`. Erik first chose to
+hide them (Dec 18, 2026), then turned them on (Dec 19, 2026), so it is `on`: each item, here and in
+the timeline's events, carries its `title`, and the page shows it. Any other value hides them, and
+`titles` in this answer says `shown` or `hidden`. Section titles of a Home edition are always shown.
 
 ## Names and emails
 
