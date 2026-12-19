@@ -226,6 +226,9 @@ export function identify(input: string): Identity {
     if (key.startsWith('utm_') || ['fbclid', 'gclid', 'igshid', 'mc_cid', 'mc_eid'].includes(key))
       url.searchParams.delete(key);
   }
+  // Reddit's share sheet adds per-share tracking, which would split one post into many saves.
+  if (/(^|\.)reddit\.com$/.test(host))
+    for (const key of ['share_id', 'rdt', 'ref', 'ref_source']) url.searchParams.delete(key);
   url.searchParams.sort();
   const normalized = url.toString();
   return {
