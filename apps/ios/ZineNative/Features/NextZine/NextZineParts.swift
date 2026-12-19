@@ -18,7 +18,10 @@ struct NextZineActivityView: UIViewControllerRepresentable {
     let item: NextZineShareItem
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [item.message, item.url], applicationActivities: nil)
+        // With no message, the link alone, so Messages shows only its preview.
+        UIActivityViewController(
+            activityItems: item.message.isEmpty ? [item.url] : [item.message, item.url],
+            applicationActivities: nil)
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}

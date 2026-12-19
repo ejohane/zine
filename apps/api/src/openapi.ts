@@ -1,5 +1,6 @@
 import { z } from 'zod4';
 import { tokenInputSchema } from './access';
+import { itemShareSchema } from './item-shares';
 import { tokenScopes } from './permissions';
 import { alertSchema } from './operations';
 import { eventSchema, webhookSchema, webhookInputSchema, webhookPatchSchema } from './events';
@@ -488,6 +489,17 @@ const schemaSources: Record<string, z.ZodType> = {
     }),
   ]),
   ZineInvite: z.object({ code: z.string(), url: z.string(), createdAt: z.string() }),
+  ItemShareInput: itemShareSchema,
+  ItemShare: z.object({ code: z.string(), url: z.string(), createdAt: z.string() }),
+  SharedItem: z.object({
+    kind: z.literal('item'),
+    code: z.string(),
+    url: z.string(),
+    author: z.object({ name: nullableString }),
+    sharedAt: z.string(),
+    // A Home card without personal state.
+    card: z.looseObject({ id: z.string(), content: z.looseObject({ url: z.string() }) }),
+  }),
   ZineLinkOpen: inviteClaimSchema,
   FollowRequest: z.object({ urls: z.array(z.string()).min(1).max(150) }),
   OpmlRequest: z.object({ opml: z.string() }),
@@ -1461,6 +1473,26 @@ op(
   'SharedZine'
 );
 op('get', `${p}/circle`, 'The people in your circle', undefined, 'Circle');
+Object.assign(
+  op(
+    'post',
+    `${p}/items/{itemId}/share`,
+    'A link to one item for anyone: the same link each time for the same item. It shows what the item is, never your saved date, progress or status, and stops working when the item is deleted',
+    'ItemShareInput',
+    'ItemShare'
+  ),
+  { optionalInput: true }
+);
+Object.assign(
+  op(
+    'get',
+    `${p}/shared/items/{code}`,
+    "An item link, for anyone holding it: the item's card as it is now, without the owner's state, and the sharer's name. 404 once the item is deleted",
+    undefined,
+    'SharedItem'
+  ),
+  { public: true } satisfies Partial<Operation>
+);
 op(
   'post',
   `${p}/zine-links/{code}/follow`,

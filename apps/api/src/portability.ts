@@ -26,6 +26,7 @@ const sections: Record<string, string> = {
   collections: 'SELECT d.*,d.id AS exportKey FROM collections d WHERE d.owner_id=?',
   zines: 'SELECT d.*,d.id AS exportKey FROM zines d WHERE d.owner_id=?',
   zineInvites: 'SELECT d.*,d.code AS exportKey FROM zine_invites d WHERE d.owner_id=?',
+  itemShares: 'SELECT d.*,d.code AS exportKey FROM item_shares d WHERE d.owner_id=?',
   circle:
     "SELECT d.*,d.owner_id||':'||d.member_id AS exportKey FROM circle_members d WHERE d.owner_id=?",
   personEdits: 'SELECT d.*,d.id AS exportKey FROM person_edits d WHERE d.owner_id=?',
@@ -183,6 +184,7 @@ export async function eraseAccountData(env: Env, owner: string) {
       'collections',
       'zine_invites',
       'zines',
+      'item_shares',
       'circle_members',
       'person_edits',
       'people_builds',

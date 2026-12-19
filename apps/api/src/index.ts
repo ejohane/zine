@@ -51,6 +51,7 @@ import { adminRoutes, isAdmin, requireAdmin } from './admin';
 import { adminPage } from './admin-page';
 import { eventRoutes } from './events';
 import { circleRoutes, sharedZine, zineRoutes } from './zines';
+import { itemShareRoutes, sharedItem } from './item-shares';
 import { peopleRoutes } from './people';
 import { inspector } from './inspector';
 import { ProviderError } from './remote';
@@ -150,6 +151,10 @@ app.get('/v1/img/x/:handle', xAvatarProxy);
 // Public by design: a published zine is for anyone holding its link (see zines.ts).
 app.get('/v1/shared/zines/:slug', async (c) =>
   c.json(await clientImages(c, await sharedZine(c.env, c.req.param('slug'))))
+);
+// Public by design: a shared item is for anyone holding its link (see item-shares.ts).
+app.get('/v1/shared/items/:code', async (c) =>
+  c.json(await clientImages(c, await sharedItem(c.env, c.req.param('code'))))
 );
 app.use('/v1/*', authenticate);
 app.use('/v1/*', accountRequestUsage);
@@ -493,6 +498,7 @@ app.route('/v1', importRoutes);
 app.route('/v1', portabilityRoutes);
 app.route('/v1', memberRoutes);
 app.route('/v1', zineRoutes);
+app.route('/v1', itemShareRoutes);
 app.route('/v1', circleRoutes);
 app.route('/v1', peopleRoutes);
 app.notFound((c) =>

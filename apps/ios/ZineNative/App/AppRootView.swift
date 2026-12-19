@@ -46,6 +46,7 @@ struct AppRootView: View {
     @State private var pendingBookmarkLink: BookmarkLinkRequest?
     @State private var pendingWidgetURL: URL?
     @State private var pendingZineLink: NextZineLinkRequest?
+    @State private var pendingItemLink: NextItemLinkRequest?
     @State private var showsWidgetAppearance = false
     /// `zine://status`, from a tapped alert notification or a link: the Status screen.
     @State private var pendingStatusLink = false
@@ -62,6 +63,7 @@ struct AppRootView: View {
                     userEmail: user.primaryEmailAddress?.emailAddress,
                     pendingWidgetURL: $pendingWidgetURL,
                     pendingZineLink: $pendingZineLink,
+                    pendingItemLink: $pendingItemLink,
                     pendingStatusLink: $pendingStatusLink
                 )
                 .id("\(user.id)-\(user.primaryEmailAddress?.emailAddress ?? "")-\(configuration.apiBaseURL.absoluteString)")
@@ -87,6 +89,9 @@ struct AppRootView: View {
             if let url = activity.webpageURL, let code = NextZineLink.code(from: url) {
                 showsWidgetAppearance = false
                 pendingZineLink = NextZineLinkRequest(code: code)
+            } else if let url = activity.webpageURL, let code = NextItemLink.code(from: url) {
+                showsWidgetAppearance = false
+                pendingItemLink = NextItemLinkRequest(code: code)
             } else if let url = activity.webpageURL, let bookmarkID = BookmarkLink.bookmarkID(from: url) {
                 showsWidgetAppearance = false
                 pendingWidgetURL = nil
@@ -118,6 +123,9 @@ struct AppRootView: View {
         } else if let code = NextZineLink.code(from: url) {
             showsWidgetAppearance = false
             pendingZineLink = NextZineLinkRequest(code: code)
+        } else if let code = NextItemLink.code(from: url) {
+            showsWidgetAppearance = false
+            pendingItemLink = NextItemLinkRequest(code: code)
         } else if let bookmarkID = BookmarkLink.bookmarkID(from: url) {
             showsWidgetAppearance = false
             pendingWidgetURL = nil
@@ -166,6 +174,8 @@ struct AuthenticatedAppView: View {
     @State private var widgetOpenError: String?
     /// A zine link opened from Messages or Safari, shown over everything.
     @Binding private var pendingZineLink: NextZineLinkRequest?
+    /// An item someone shared by link (`myzine.app/s/…`), shown over everything.
+    @Binding private var pendingItemLink: NextItemLinkRequest?
     /// `zine://status` (a tapped alert notification): the Status screen, over everything.
     @Binding private var pendingStatusLink: Bool
     /// Usage events for this user (`POST /v1/activity`); nil in screenshot fixtures.
@@ -228,9 +238,10 @@ struct AuthenticatedAppView: View {
     /// The Search tab's own stack with new Home on; the older Home's Search shares the shell's.
     @State private var searchPath = NavigationPath()
 
-    init(configuration: AppConfiguration, pendingBookmarkLink: Binding<BookmarkLinkRequest?> = .constant(nil), userID: String, userCreatedAt: Date, userEmail: String?, initialSession: AuthenticatedAppSession? = nil, pendingWidgetURL: Binding<URL?> = .constant(nil), pendingZineLink: Binding<NextZineLinkRequest?> = .constant(nil), pendingStatusLink: Binding<Bool> = .constant(false)) {
+    init(configuration: AppConfiguration, pendingBookmarkLink: Binding<BookmarkLinkRequest?> = .constant(nil), userID: String, userCreatedAt: Date, userEmail: String?, initialSession: AuthenticatedAppSession? = nil, pendingWidgetURL: Binding<URL?> = .constant(nil), pendingZineLink: Binding<NextZineLinkRequest?> = .constant(nil), pendingItemLink: Binding<NextItemLinkRequest?> = .constant(nil), pendingStatusLink: Binding<Bool> = .constant(false)) {
         self.configuration = configuration
         _pendingZineLink = pendingZineLink
+        _pendingItemLink = pendingItemLink
         _pendingStatusLink = pendingStatusLink
         self._pendingBookmarkLink = pendingBookmarkLink
         self.userID = userID
@@ -414,6 +425,12 @@ struct AuthenticatedAppView: View {
         .environment(\.nativeCommandSession, commandSession)
         .fullScreenCover(item: $pendingZineLink) { request in
             NextZineReaderView(code: request.code, client: nextClient, saved: markBookmarkContentChanged)
+        }
+        .sheet(item: $pendingItemLink) { request in
+            NextSharedItemView(
+                code: request.code, client: nextClient, saved: markBookmarkContentChanged,
+                openSaved: { itemID in pendingBookmarkLink = BookmarkLinkRequest(bookmarkID: itemID) })
+                .presentationDetents([.large])
         }
         .sheet(isPresented: $isShowingAddBookmark) {
             AddBookmarkSheet(
