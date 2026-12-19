@@ -13,9 +13,10 @@ import type { Env } from './types';
  * People "Lately" (docs/people.md, "Lately"): where the people in your People tab turned up in
  * the last two weeks, from what Zine already ingests for you. No X, no new fetching.
  *
- * - **The pool** is your own items from the window: your Inbox (the shows, channels and
- *   newsletters you follow) and your saves, with the fields you may see. Contributions are
- *   private to the account they were made for, so another account's items never enter it.
+ * - **The pool** is your own items from the window (your Inbox and saves, with the fields you
+ *   may see), plus what anyone's subscriptions brought in from public sources (YouTube and
+ *   feeds anyone can read), with only the fields Zine took from the source itself and never
+ *   who has it (`buildPublicPool`).
  * - **Matching** is against your People: a person's full name (as People joins names), the
  *   names they were joined from, and their social handles run together.
  * - **What it was:** `made` when it comes from something they make; `appeared` when the title
@@ -55,77 +56,184 @@ const parse = (value: string | null) => {
 };
 const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
 
+interface Row {
+  content_id: string;
+  seen: string;
+  canonical_url: string;
+  platform: string | null;
+  kind: string | null;
+  entities: string | null;
+  title: string | null;
+  creator: string | null;
+  published: string | null;
+  duration: string | null;
+  thumbnail: string | null;
+}
+const COLUMNS = (field: (name: string) => string) =>
+  `${field('entities')} AS entities,${field('title')} AS title,${field('creator')} AS creator,
+  ${field('publishedAt')} AS published,${field('durationSeconds')} AS duration,
+  ${field('thumbnail')} AS thumbnail`;
+
+function poolItem(row: Row): PoolItem | null {
+  const entities = parse(row.entities);
+  const people = Array.isArray(entities)
+    ? entities
+        .filter(
+          (entity): entity is { name: string; kind: string } =>
+            typeof entity?.name === 'string' &&
+            typeof entity?.kind === 'string' &&
+            entity.kind.trim().toLowerCase() === 'person'
+        )
+        .map((entity) => entity.name.trim().replace(/\s+/g, ' '))
+        .filter(Boolean)
+    : [];
+  const creatorValue = parse(row.creator);
+  const creator =
+    creatorValue && typeof creatorValue === 'object' && !Array.isArray(creatorValue)
+      ? text((creatorValue as { name?: unknown }).name)
+      : text(creatorValue);
+  // Nothing to match without people, unless it is someone's own thing (matched by creator).
+  if (!people.length && !creator) return null;
+  const duration = parse(row.duration);
+  const thumbnail = text(parse(row.thumbnail));
+  return {
+    contentId: row.content_id,
+    url: row.canonical_url,
+    platform: row.platform,
+    type: row.kind,
+    title: text(parse(row.title)),
+    creator,
+    publishedAt: text(parse(row.published)),
+    seenAt: row.seen,
+    durationSeconds: typeof duration === 'number' && Number.isFinite(duration) ? duration : null,
+    thumbnail: thumbnail?.startsWith('https://') ? thumbnail : null,
+    people: [...new Set(people)].slice(0, 20),
+  };
+}
+
 /**
  * The owner's items from the window (saved, in the Inbox or dismissed, so a dismissal can be
  * honoured), with the people their summaries name. Fields are read as the owner sees them:
  * public ones and their own, their corrections first.
  */
-export async function lately(env: Env, owner: string, at = Date.now()): Promise<PoolItem[]> {
+export async function ownPool(env: Env, owner: string, at = Date.now()): Promise<PoolItem[]> {
   const since = new Date(at - (LATELY_DAYS + 1) * DAY).toISOString();
   const field = (name: string) =>
     `(SELECT d.value_json FROM contributions d WHERE d.content_id=p.content_id AND d.field='${name}' AND (d.owner_id IS NULL OR d.owner_id=p.owner_id) ORDER BY CASE WHEN d.category='correction' THEN 1 ELSE 0 END DESC,d.priority DESC,d.created_at,d.id LIMIT 1)`;
-  const rows = await all<{
-    content_id: string;
-    seen: string;
-    canonical_url: string;
-    platform: string | null;
-    kind: string | null;
-    entities: string | null;
-    title: string | null;
-    creator: string | null;
-    published: string | null;
-    duration: string | null;
-    thumbnail: string | null;
-  }>(
+  const rows = await all<Row>(
     env.DB,
     `SELECT p.content_id,COALESCE(p.ingested_at,p.saved_at,p.created_at) AS seen,c.canonical_url,c.platform,c.kind,
-      ${field('entities')} AS entities,${field('title')} AS title,${field('creator')} AS creator,
-      ${field('publishedAt')} AS published,${field('durationSeconds')} AS duration,
-      ${field('thumbnail')} AS thumbnail
+      ${COLUMNS(field)}
     FROM personal_items p JOIN content_items c ON c.id=p.content_id
     WHERE p.owner_id=? AND p.status IN ('saved','received','dismissed')
       AND COALESCE(p.ingested_at,p.saved_at,p.created_at)>=?`,
     owner,
     since
   );
+  return rows.map(poolItem).filter((item): item is PoolItem => !!item);
+}
+
+/**
+ * Whether a feed address is one anyone can read: https, no sign-in, no query and no path part
+ * that looks like a key (a paid or personal feed: `?token=`, `/feed/podcast/<secret>`).
+ * YouTube channel feeds are public.
+ */
+export function publicFeedUrl(raw: string) {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:' || url.username || url.password) return false;
+  const host = url.hostname.replace(/^www\./, '');
+  if (host === 'youtube.com' && url.pathname === '/feeds/videos.xml')
+    return [...url.searchParams.keys()].every((key) => key === 'channel_id');
+  if (url.search) return false;
+  return !url.pathname
+    .split('/')
+    .some(
+      (part) =>
+        /^[0-9a-f]{16,}$/i.test(part) ||
+        (part.length >= 20 && /[0-9]/.test(part) && /[a-z]/i.test(part) && /^[\w-]+$/.test(part))
+    );
+}
+
+/** How long the shared public pool is reused before it is worked out again. */
+export const PUBLIC_POOL_FRESH_MS = 60 * 60_000;
+const PUBLIC_POOL_KEY = 'people-lately/public-v1.json';
+/** The contributors whose fields come from the public source itself, never from a person. */
+const PUBLIC_CONTRIBUTORS = ['zine:provider', 'zine:identity', 'zine:understanding'];
+
+/**
+ * What any account's subscriptions brought in from public sources in the window: YouTube
+ * channels and feeds anyone can read (`publicFeedUrl`). Only fields Zine itself took from the
+ * source or derived from it are read (`PUBLIC_CONTRIBUTORS`, never corrections), and never who
+ * has it. Items people saved by hand, and anything from a private or paid feed, stay out.
+ */
+export async function buildPublicPool(env: Env, at = Date.now()): Promise<PoolItem[]> {
+  const since = new Date(at - (LATELY_DAYS + 1) * DAY).toISOString();
+  const routes = await all<{ content_id: string; seen: string; url: string; kind: string }>(
+    env.DB,
+    `SELECT p.content_id,COALESCE(p.ingested_at,p.created_at) AS seen,r.url,r.kind
+    FROM personal_items p
+    JOIN save_occurrences o ON o.item_id=p.id AND o.route='subscription'
+    JOIN subscriptions s ON s.id=o.subscription_id
+    JOIN source_routes r ON r.id=s.route_id
+    WHERE p.status!='deleted' AND COALESCE(p.ingested_at,p.created_at)>=?`,
+    since
+  );
+  const seen = new Map<string, string>();
+  for (const route of routes) {
+    if (!publicFeedUrl(route.url)) continue;
+    const before = seen.get(route.content_id);
+    if (!before || route.seen < before) seen.set(route.content_id, route.seen);
+  }
+  const contributors = PUBLIC_CONTRIBUTORS.map((name) => `'${name}'`).join(',');
+  const field = (name: string) =>
+    `(SELECT d.value_json FROM contributions d WHERE d.content_id=c.id AND d.field='${name}' AND d.category!='correction' AND d.contributor IN (${contributors}) ORDER BY CASE WHEN d.owner_id IS NULL THEN 0 ELSE 1 END,d.priority DESC,d.created_at,d.id LIMIT 1)`;
+  const ids = [...seen.keys()];
   const items: PoolItem[] = [];
-  for (const row of rows) {
-    const entities = parse(row.entities);
-    const people = Array.isArray(entities)
-      ? entities
-          .filter(
-            (entity): entity is { name: string; kind: string } =>
-              typeof entity?.name === 'string' &&
-              typeof entity?.kind === 'string' &&
-              entity.kind.trim().toLowerCase() === 'person'
-          )
-          .map((entity) => entity.name.trim().replace(/\s+/g, ' '))
-          .filter(Boolean)
-      : [];
-    const creatorValue = parse(row.creator);
-    const creator =
-      creatorValue && typeof creatorValue === 'object' && !Array.isArray(creatorValue)
-        ? text((creatorValue as { name?: unknown }).name)
-        : text(creatorValue);
-    // Nothing to match without people, unless it is someone's own thing (matched by creator).
-    if (!people.length && !creator) continue;
-    const duration = parse(row.duration);
-    const thumbnail = text(parse(row.thumbnail));
-    items.push({
-      contentId: row.content_id,
-      url: row.canonical_url,
-      platform: row.platform,
-      type: row.kind,
-      title: text(parse(row.title)),
-      creator,
-      publishedAt: text(parse(row.published)),
-      seenAt: row.seen,
-      durationSeconds: typeof duration === 'number' && Number.isFinite(duration) ? duration : null,
-      thumbnail: thumbnail?.startsWith('https://') ? thumbnail : null,
-      people: [...new Set(people)].slice(0, 20),
-    });
+  for (let start = 0; start < ids.length; start += 400) {
+    const rows = await all<Omit<Row, 'seen'>>(
+      env.DB,
+      `SELECT c.id AS content_id,c.canonical_url,c.platform,c.kind,${COLUMNS(field)}
+      FROM json_each(?) j JOIN content_items c ON c.id=j.value`,
+      JSON.stringify(ids.slice(start, start + 400))
+    );
+    for (const row of rows) {
+      const item = poolItem({ ...row, seen: seen.get(row.content_id)! });
+      // A public item needs its own title to be shown.
+      if (item?.title) items.push(item);
+    }
   }
   return items;
+}
+
+/** The shared public pool, worked out again when it is over an hour old. */
+export async function publicPool(env: Env, at = Date.now()): Promise<PoolItem[]> {
+  const object = await env.ARTIFACTS.get(PUBLIC_POOL_KEY);
+  if (object) {
+    const pool = await object.json<{ builtAt: string; items: PoolItem[] }>().catch(() => null);
+    if (pool && at - Date.parse(pool.builtAt) < PUBLIC_POOL_FRESH_MS && Array.isArray(pool.items))
+      return pool.items;
+  }
+  const items = await buildPublicPool(env, at);
+  await env.ARTIFACTS.put(
+    PUBLIC_POOL_KEY,
+    JSON.stringify({ builtAt: new Date(at).toISOString(), items }),
+    { httpMetadata: { contentType: 'application/json' } }
+  );
+  return items;
+}
+
+/**
+ * The owner's pool: their own items, then public items they don't have. Their own copy wins.
+ */
+export async function lately(env: Env, owner: string, at = Date.now()): Promise<PoolItem[]> {
+  const [own, shared] = await Promise.all([ownPool(env, owner, at), publicPool(env, at)]);
+  const mine = new Set(own.map((item) => item.contentId));
+  return [...own, ...shared.filter((item) => !mine.has(item.contentId))];
 }
 
 export type LatelyKind = 'appeared' | 'made' | 'mentioned';

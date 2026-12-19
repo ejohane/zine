@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { latelyEntries, latelyPicks, type PoolItem } from '../src/people-lately';
+import { latelyEntries, latelyPicks, publicFeedUrl, type PoolItem } from '../src/people-lately';
 import type { CreatorFacts, Person } from '../src/people-derive';
 
 const AT = Date.parse('2026-11-14T12:00:00.000Z');
@@ -149,5 +149,16 @@ describe('people lately', () => {
       ['made', thorsten.key],
     ]);
     expect(picks[1].shows).toHaveLength(3);
+  });
+  it('tells public feeds from paid or personal ones', () => {
+    expect(publicFeedUrl('https://feeds.example.com/show.xml')).toBe(true);
+    expect(publicFeedUrl('https://www.youtube.com/feeds/videos.xml?channel_id=UCabc')).toBe(true);
+    expect(publicFeedUrl('https://example.substack.com/feed?token=abc')).toBe(false);
+    expect(
+      publicFeedUrl('https://stratechery.passport.online/feed/podcast/Ab3dEf6hIj9kLm2nOp5q')
+    ).toBe(false);
+    expect(publicFeedUrl('https://pod.example/rss/0123456789abcdef0123')).toBe(false);
+    expect(publicFeedUrl('http://feeds.example.com/show.xml')).toBe(false);
+    expect(publicFeedUrl('https://user:pass@feeds.example.com/show.xml')).toBe(false);
   });
 });

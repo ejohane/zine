@@ -559,7 +559,7 @@ async function latelyJson(
 ) {
   const mine = owned.get(entry.contentId);
   const item = entry.item;
-  // Through the item image proxy, as every item picture is.
+  // Your own copy goes through the item image proxy; a public item keeps its https URL.
   const picture =
     mine && item.thumbnail
       ? ((await clientImages(c, { id: mine.id, content: { thumbnail: item.thumbnail } })).content

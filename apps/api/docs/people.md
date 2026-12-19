@@ -16,10 +16,15 @@ Public sharing of a zine is a way to share, not a group of people.
 in the last two weeks, newest first, from what Zine already ingests for you: no X, no new fetching.
 `src/people-lately.ts`:
 
-- **Pool:** your own items from the last 15 days: your Inbox (the shows, channels and newsletters
-  you follow) and your saves, with the fields you may see (public ones and your own, your
-  corrections first). Contributions are private to the account they were made for, so another
-  account's items never enter your Lately.
+- **Pool:** your own items from the last 15 days (your Inbox and saves, with the fields you may
+  see, your corrections first), plus public items from anyone's subscriptions (Erik, 19 Dec
+  2026). A public item came in through a subscription to a YouTube channel or a feed anyone can
+  read (`publicFeedUrl`: https, no sign-in, no query, no key-like path part, so paid and personal
+  feeds stay out). Only fields Zine took from the source or derived from it are read
+  (`zine:provider`, `zine:identity`, `zine:understanding`, never corrections or anything a person
+  or agent contributed), never who has it, and hand saves never count. That pool is worked out
+  at most once an hour for everyone and kept in R2 (`people-lately/public-v1.json`). Your own copy
+  of an item wins over the public one.
 - **Matching:** a person's full name as People joins names (and the names they were joined from),
   or a social handle written as a name ("Chris Willx"). Bare first names never match.
 - **Kinds:** `made` (from something they make), `appeared` (the title names them: a guest spot),
@@ -27,7 +32,8 @@ in the last two weeks, newest first, from what Zine already ingests for you: no 
 - **Folding:** per person and show, a guest spot takes that show's other entries for them (its
   clips) under the longest one; other mentions fold under the newest; their own things show the
   newest two. The rest is counted in `more`. Things you dismissed are left out.
-- **Where it lives:** `itemId` and `status` (`saved` or `inbox`).
+- **Where it lives:** `itemId` and `status` (`saved` or `inbox`) when it is yours; a public item
+  has only its link and picture, and opens where it lives.
 - **Filters:** `kind`, `person` (a person id), `limit` and `cursor`.
 
 `GET /v1/people/lately/picks` gives Home at most three from the last week, one per person: guest

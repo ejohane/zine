@@ -5,7 +5,8 @@ private typealias Ember = ZineNextTokens.Colors
 /// People "Lately" (Erik, 19 Dec 2026, from `people-lately-mockups`): a plain timeline, newest
 /// first, of where the people you follow and the people who keep turning up in your saves were
 /// lately: guest spots, their own new things and shows that talked about them, found in your own
-/// Inbox and saves. Each opens its bookmark page.
+/// Inbox and saves and in public shows anyone follows. Yours opens its bookmark page; a public
+/// one opens where it lives.
 
 /// One row: a dot on the timeline, who and what happened, then the thing itself.
 struct NextLatelyRow: View {
