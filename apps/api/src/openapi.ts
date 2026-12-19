@@ -532,7 +532,7 @@ const schemaSources: Record<string, z.ZodType> = {
   }),
   ZineLinkOpen: inviteClaimSchema,
   FollowRequest: z.object({ urls: z.array(z.string()).min(1).max(150) }),
-  OpmlRequest: z.object({ opml: z.string() }),
+  OpmlRequest: z.object({ opml: z.string(), offset: z.number().int().optional() }),
   FollowResult: z.object({
     followed: z.number().int(),
     already: z.number().int(),
@@ -564,7 +564,11 @@ const schemaSources: Record<string, z.ZodType> = {
         })
       ),
     })
-    .extend({ total: z.number().int() }),
+    .extend({
+      total: z.number().int(),
+      offset: z.number().int(),
+      next: z.number().int().nullable(),
+    }),
   ZineFollowResult: z
     .object({
       followed: z.number().int(),
@@ -605,6 +609,7 @@ const schemaSources: Record<string, z.ZodType> = {
         lastSuccessAt: nullableString,
         lastErrorCode: nullableString,
         waiting: z.number().int(),
+        podcast: z.boolean(),
       })
     ),
   }),
@@ -1628,7 +1633,7 @@ op(
 op(
   'post',
   `${p}/sources/opml`,
-  "Follow every feed in an OPML export (Overcast's Export OPML, other podcast apps and feed readers). At most 150",
+  "Follow every feed in an OPML export (Overcast's Export OPML, other podcast apps and feed readers such as NetNewsWire). Up to 150 per request from offset; next is where the following batch starts, or null",
   'OpmlRequest',
   'OpmlResult'
 );

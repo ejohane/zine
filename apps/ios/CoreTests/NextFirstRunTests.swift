@@ -58,4 +58,27 @@ final class NextFirstRunTests: XCTestCase {
                        "Following Hard Fork, Dithering, Sharp Tech and 1 more")
         XCTAssertNil(NextFirstRunFollowing.summary([]))
     }
+
+    func testRSSFeedsAreLabelledApartFromPodcasts() throws {
+        let json = #"""
+        {"sources":[
+          {"subscriptionId":"a","sourceId":"a","name":"Daring Fireball","url":"https://daringfireball.net","platform":"rss","createdAt":"","waiting":0,"podcast":false},
+          {"subscriptionId":"b","sourceId":"b","name":"Dithering","url":"https://dithering.fm","platform":"rss","createdAt":"","waiting":2,"podcast":true},
+          {"subscriptionId":"c","sourceId":"c","name":"Older answer","url":"https://example.com","platform":"rss","createdAt":"","waiting":0}
+        ]}
+        """#
+        struct List: Decodable { var sources: [NextFollowedSource] }
+        let sources = try JSONDecoder().decode(List.self, from: Data(json.utf8)).sources
+        XCTAssertEqual(sources.map(\.platformLabel), ["RSS", "Podcast", "RSS"])
+        XCTAssertEqual(sources.map(\.isBlogFeed), [true, false, true])
+        XCTAssertEqual(sources[0].symbol, "dot.radiowaves.up.forward")
+        XCTAssertEqual(sources[1].symbol, "dot.radiowaves.left.and.right")
+    }
+
+    func testImportResultCarriesTheNextBatch() throws {
+        let json = #"{"followed":150,"already":0,"failed":0,"results":[],"total":320,"offset":0,"next":150}"#
+        let result = try JSONDecoder().decode(NextFollowResult.self, from: Data(json.utf8))
+        XCTAssertEqual(result.next, 150)
+        XCTAssertEqual(result.total, 320)
+    }
 }

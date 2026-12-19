@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { opmlFeeds, summarize } from '../src/follow';
+import { FOLLOW_LIMIT, opmlBatch, opmlFeeds, summarize } from '../src/follow';
 import { identify } from '../src/identity';
 import { requiredScope } from '../src/permissions';
 
@@ -21,6 +21,20 @@ describe('following many sources', () => {
       'https://feeds.transistor.fm/acquired',
     ]);
     expect(opmlFeeds('<html><body>nothing</body></html>')).toEqual([]);
+  });
+
+  it('splits a big reader export into batches the app walks with next', () => {
+    const feeds = Array.from({ length: 320 }, (_, i) => `https://blog${i}.example/feed`);
+    const first = opmlBatch(feeds);
+    expect(first.batch).toHaveLength(FOLLOW_LIMIT);
+    expect(first.next).toBe(FOLLOW_LIMIT);
+    const second = opmlBatch(feeds, first.next!);
+    expect(second.batch[0]).toBe('https://blog150.example/feed');
+    const last = opmlBatch(feeds, second.next!);
+    expect(last.batch).toHaveLength(20);
+    expect(last.next).toBeNull();
+    expect(opmlBatch(feeds.slice(0, 3))).toEqual({ batch: feeds.slice(0, 3), next: null });
+    expect(opmlBatch(feeds, 999)).toEqual({ batch: [], next: null });
   });
 
   it('counts outcomes', () => {
