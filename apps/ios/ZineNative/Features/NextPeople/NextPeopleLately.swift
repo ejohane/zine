@@ -130,11 +130,11 @@ struct NextLatelyQuote: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             RoundedRectangle(cornerRadius: 1)
-                .fill(Ember.accent.opacity(0.7))
+                .fill(ZineTheme.brandAccent.opacity(0.7))
                 .frame(width: 2.5)
             Text(text)
                 .font(.system(size: 14.5).italic())
-                .foregroundStyle(Ember.ink.opacity(0.82))
+                .foregroundStyle(ZineTheme.secondaryText)
                 .lineLimit(lines)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
