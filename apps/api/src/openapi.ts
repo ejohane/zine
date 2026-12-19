@@ -713,6 +713,7 @@ const schemaSources: Record<string, z.ZodType> = {
         itemId: nullableString,
         status: z.enum(['saved', 'inbox']).nullable(),
         more: z.number().int(),
+        quote: nullableString,
         people: z.array(
           z.object({
             id: z.string(),

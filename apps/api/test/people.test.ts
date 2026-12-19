@@ -13,6 +13,7 @@ import {
 import { ProviderError } from '../src/remote';
 import { lookUpPendingProfiles, type ProfileContext } from '../src/people-profiles';
 import { resolvePendingSources, type SourceFacts } from '../src/people-sources';
+import { makeQuote } from '../src/people-quotes';
 import type { Env } from '../src/types';
 
 const ORIGIN = 'https://api.test';
@@ -263,6 +264,9 @@ describe('people', () => {
       creator: 'Near Show',
       thumbnail: 'https://img.example/carla.jpg',
       entities: [{ name: 'Carla Ruiz', kind: 'person' }],
+      transcript: {
+        text: `${'Welcome back to the show, everyone. '.repeat(20)}I spent ten years building tools that nobody asked for, and every one of them taught me more than the ones people wanted. ${'Thanks for listening. '.repeat(10)}`,
+      },
     });
     // Another account's items: what their subscriptions brought in from a public source (a
     // YouTube channel) shows, with only the fields Zine took from the source and matched by its
@@ -447,6 +451,86 @@ describe('people', () => {
       status: 'saved',
     });
     expect(guest!.itemId).toMatch(/^itm_/);
+    // No quote yet; one is worked out from your transcript and kept only when it is word for word.
+    expect(guest!.quote).toBeNull();
+    const said =
+      'I spent ten years building tools that nobody asked for, and every one of them taught me more than the ones people wanted.';
+    const asked: string[] = [];
+    const ai = (quote: string) =>
+      ({
+        run: async (_model: string, input: { messages: { content: string }[] }) => {
+          asked.push(input.messages[0].content);
+          return { response: { quote } };
+        },
+      }) as unknown as Env['AI'];
+    await makeQuote(
+      { ...env, AI: ai('Carla Ruiz said something she never said at all on this show.') },
+      OWNER.userId,
+      guest!.itemId as string,
+      'Carla Ruiz'
+    );
+    let again = ((await call('/people/lately')).body.entries as Json[]).find(
+      (entry) => entry.id === guest!.id
+    );
+    expect(again!.quote).toBeNull();
+    await sql('DELETE FROM people_quotes');
+    await makeQuote(
+      { ...env, AI: ai(`“${said}”`) },
+      OWNER.userId,
+      guest!.itemId as string,
+      'Carla Ruiz'
+    );
+    expect(asked[1]).toContain('Carla Ruiz is a guest');
+    again = ((await call('/people/lately')).body.entries as Json[]).find(
+      (entry) => entry.id === guest!.id
+    );
+    expect(again!.quote).toBe(said);
+    contract('GET', '/v1/people/lately', 200, { entries: [again], nextCursor: null });
+    // A newer transcript is read again.
+    const [{ content_id: carlaContent }] = (
+      await runtime.db
+        .prepare('SELECT content_id FROM personal_items WHERE id=?')
+        .bind(guest!.itemId)
+        .all<{ content_id: string }>()
+    ).results;
+    await sql(
+      "INSERT INTO contributions(id,content_id,owner_id,field,value_json,artifact_key,provenance_json,contributor,category,priority,created_at,updated_at) VALUES('enr_quote_new',?,NULL,'transcript',?,NULL,'{}','fixture','source',5,?,?)",
+      carlaContent,
+      JSON.stringify({ text: 'A different transcript, read again.' }),
+      new Date().toISOString(),
+      new Date().toISOString()
+    );
+    again = ((await call('/people/lately')).body.entries as Json[]).find(
+      (entry) => entry.id === guest!.id
+    );
+    expect(again!.quote).toBeNull();
+    await sql("DELETE FROM contributions WHERE id='enr_quote_new'");
+    // The same transcript, replaced in place: read again.
+    await sql('DELETE FROM people_quotes');
+    await makeQuote({ ...env, AI: ai(said) }, OWNER.userId, guest!.itemId as string, 'Carla Ruiz');
+    await sql(
+      "UPDATE contributions SET updated_at=? WHERE content_id=? AND field='transcript'",
+      new Date(Date.now() + 1000).toISOString(),
+      carlaContent
+    );
+    again = ((await call('/people/lately')).body.entries as Json[]).find(
+      (entry) => entry.id === guest!.id
+    );
+    expect(again!.quote).toBeNull();
+    // Deleted while the quote was being worked out: nothing is kept.
+    await sql('DELETE FROM people_quotes');
+    const vanishing = {
+      run: async () => {
+        await sql("UPDATE personal_items SET status='deleted' WHERE id=?", guest!.itemId);
+        return { response: { quote: said } };
+      },
+    } as unknown as Env['AI'];
+    await makeQuote({ ...env, AI: vanishing }, OWNER.userId, guest!.itemId as string, 'Carla Ruiz');
+    expect(
+      (await runtime.db.prepare('SELECT COUNT(*) AS n FROM people_quotes').first<{ n: number }>())!
+        .n
+    ).toBe(0);
+    await sql("UPDATE personal_items SET status='saved' WHERE id=?", guest!.itemId);
     // People's own things are left to Made; hosts' shows count as theirs.
     expect(entries.some((entry) => entry.kind === 'made')).toBe(false);
     const made = (await call('/people/lately?kind=made')).body.entries as Json[];
@@ -461,6 +545,26 @@ describe('people', () => {
     const picks = await call('/people/lately/picks');
     contract('GET', '/v1/people/lately/picks', 200, picks.body);
     expect(picks.body.picks.length).toBeLessThanOrEqual(3);
+    // Deleting the item removes its quote.
+    const doomed = await save(
+      env,
+      OWNER,
+      saveSchema.parse({ url: 'https://example.com/quote-doomed' })
+    );
+    await sql(
+      "INSERT INTO people_quotes(owner_id,item_id,person,generation,source,quote,created_at) VALUES(?,?,'Carla Ruiz',0,'enr_x','A line.',?)",
+      OWNER.userId,
+      doomed.body.item.id,
+      new Date().toISOString()
+    );
+    const count = async () =>
+      (await runtime.db
+        .prepare('SELECT COUNT(*) AS n FROM people_quotes WHERE item_id=?')
+        .bind(doomed.body.item.id)
+        .first<{ n: number }>())!.n;
+    expect(await count()).toBe(1);
+    expect((await call(`/items/${doomed.body.item.id}`, 'DELETE')).status).toBe(204);
+    expect(await count()).toBe(0);
   });
 
   it('shows a person, and lets the owner merge, rename, fix links and unlink shows', async () => {

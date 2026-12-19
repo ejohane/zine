@@ -310,7 +310,15 @@ export async function reconcileVerifiedIdentity(
         owner,
         sourceItemId
       ),
-      stmt(env.DB, 'DELETE FROM understanding_requests WHERE item_id=?', sourceItemId)
+      stmt(env.DB, 'DELETE FROM understanding_requests WHERE item_id=?', sourceItemId),
+      // Quotes from the retired item's transcript go with it; a suppressed target's go too.
+      stmt(
+        env.DB,
+        'DELETE FROM people_quotes WHERE owner_id=? AND item_id IN (?,?)',
+        owner,
+        sourceItemId,
+        suppressed ? targetId : sourceItemId
+      )
     );
     if (suppressed) {
       statements.push(

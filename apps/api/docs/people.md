@@ -48,7 +48,18 @@ in the last two weeks, newest first, from what Zine already ingests for you: no 
 `GET /v1/people/lately/picks` gives Home at most three from the last week, one per person: guest
 spots first (more so on shows you don't follow, never one you saved), then someone three or more
 shows talked about (`talked`, with `shows`), then their own new things; people you follow go ahead
-on a tie.
+on a tie. Only someone with a real picture who you follow or have saved several times (3 saves
+from or naming them, `homeWorthy`) gets a pick (Erik, 19 Dec 2026), so strangers who happened to
+guest somewhere stay on the full timeline.
+
+**Quotes** (`src/people-quotes.ts`, Erik, 19 Dec 2026): a guest spot in your own items carries
+`quote`, one line the guest said, pulled from your transcript by Workers AI (their own lines when
+the transcript names speakers, else a window past the introduction). It is kept only when it is
+word for word in the transcript and 8 to 45 words long. Quotes are worked out in the background,
+two per request, only for items that have a transcript, and kept per owner, item generation and
+transcript in `people_quotes` (a row with no quote means none was found in that transcript; a
+newer transcript is read again). A quote is written only if the item is still theirs at the same
+generation and transcript, is removed with the item, and is erased with the account. Public items have no quote.
 
 ## Resolving sources
 

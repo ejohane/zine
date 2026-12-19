@@ -359,6 +359,8 @@ struct NextLatelyEntry: Decodable, Hashable, Identifiable, Sendable {
     var status: String?
     /// Clips of the same guest spot, other mentions on the same show or more of their own.
     var more: Int
+    /// A line they said in it, from your own transcript of a guest spot.
+    var quote: String?
     /// Everyone on this thing, `person` first, each with how they turned up (one card per thing).
     var people: [Member]?
 
@@ -454,6 +456,12 @@ extension NextPeopleText {
         case 3: "\(names[0]), \(names[1]) and \(names[2])"
         default: "\(names[0]), \(names[1]) and \(names.count - 2) more"
         }
+    }
+
+    /// The quote, in curly quotes, when there is one.
+    static func latelyQuote(_ entry: NextLatelyEntry) -> String? {
+        guard let quote = entry.quote?.trimmingCharacters(in: .whitespacesAndNewlines), !quote.isEmpty else { return nil }
+        return "\u{201C}\(quote)\u{201D}"
     }
 
     /// The people who turned up another way on the same thing: "also Bo Martin".

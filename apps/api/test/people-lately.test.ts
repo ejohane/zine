@@ -9,6 +9,7 @@ import {
   type PoolItem,
 } from '../src/people-lately';
 import type { CreatorFacts, Person } from '../src/people-derive';
+import { quoteMaterial, verifiedQuote } from '../src/people-quotes';
 import type { Env } from '../src/types';
 
 const AT = Date.parse('2026-11-14T12:00:00.000Z');
@@ -144,20 +145,37 @@ describe('people lately', () => {
       people: ['Venki Ramakrishnan'],
     });
     const own = item({ creator: 'Amp' });
-    const entries = latelyEntries([...shows, guest, own], people, { at: AT });
-    const picks = latelyPicks(
-      entries,
-      new Map(people.map((p) => [p.key, p])),
-      new Map<string, CreatorFacts>(),
-      new Set(),
-      { at: AT }
-    );
+    // A stranger's guest spot: no picture, never followed or saved, so not on Home.
+    const stranger = item({
+      title: 'Chris Williamson on Amp',
+      creator: 'Ryan Peterman',
+      people: ['Chris Williamson'],
+    });
+    const entries = latelyEntries([...shows, guest, own, stranger], people, { at: AT });
+    const known = new Map([
+      [venki.key, { ...venki, image: 'https://img.example/v.jpg', mentioned: 3 }],
+      [jensen.key, { ...jensen, image: 'https://img.example/j.jpg', total: 4 }],
+      [thorsten.key, { ...thorsten, image: 'https://img.example/t.jpg' }],
+      [chris.key, chris],
+    ]);
+    expect(entries.some((entry) => entry.person === chris.key)).toBe(true);
+    const picks = latelyPicks(entries, known, new Map<string, CreatorFacts>(), new Set(), {
+      at: AT,
+    });
     expect(picks.map((pick) => [pick.kind, pick.entry.person])).toEqual([
       ['appeared', venki.key],
       ['talked', jensen.key],
       ['made', thorsten.key],
     ]);
     expect(picks[1].shows).toHaveLength(3);
+    // Without a picture, even someone saved often stays off Home.
+    const faceless = new Map(known);
+    faceless.set(venki.key, { ...venki, mentioned: 9 });
+    expect(
+      latelyPicks(entries, faceless, new Map<string, CreatorFacts>(), new Set(), { at: AT }).map(
+        (pick) => pick.entry.person
+      )
+    ).toEqual([jensen.key, thorsten.key]);
   });
   it('lets in only sources known to be public', () => {
     const channel = 'https://www.youtube.com/feeds/videos.xml?channel_id=UCabcdefghijklmnop';
@@ -231,5 +249,85 @@ describe('people lately', () => {
     expect((await publicVideos({} as Env, ids)).size).toBe(0);
     vi.stubGlobal('fetch', async () => new Response('down', { status: 503 }));
     expect((await publicVideos(keyed, ids)).size).toBe(0);
+  });
+  it('keeps a quote only when it is word for word and picks their own lines', () => {
+    const material =
+      'So I told them: we ship small things every day, and the big things take care of themselves. Then we moved on.';
+    expect(
+      verifiedQuote(
+        '"We ship small things every day, and the big things take care of themselves."',
+        material
+      )
+    ).toBe('We ship small things every day, and the big things take care of themselves.');
+    expect(
+      verifiedQuote(
+        'We ship big things every week and small things take care of themselves.',
+        material
+      )
+    ).toBeNull();
+    expect(verifiedQuote('Then we moved on.', material)).toBeNull();
+    // Any script: an invented line never matches, a real one does.
+    const russian =
+      'Мы выпускаем маленькие вещи каждый день, и большие вещи заботятся о себе сами. Потом мы пошли дальше.';
+    expect(
+      verifiedQuote('Это совершенно другая фраза, которой нет в тексте этой беседы вообще', russian)
+    ).toBeNull();
+    expect(
+      verifiedQuote(
+        'Мы выпускаем маленькие вещи каждый день, и большие вещи заботятся о себе сами.',
+        russian
+      )
+    ).toBe('Мы выпускаем маленькие вещи каждый день, и большие вещи заботятся о себе сами.');
+    expect(verifiedQuote('— — — — — — — — — —', 'anything at all')).toBeNull();
+    const labelled = quoteMaterial(
+      {
+        segments: [
+          { speaker: 'Host', text: 'Welcome.' },
+          { speaker: 'Carla Ruiz', text: 'Thanks for having me.' },
+          { speaker: 'RUIZ', text: 'It was a long road.' },
+        ],
+      },
+      'Carla Ruiz'
+    );
+    expect(labelled).toEqual({ text: 'Thanks for having me.', speaker: true });
+    expect(
+      quoteMaterial(
+        {
+          segments: [
+            { speaker: 'Host', text: 'Hi.' },
+            { speaker: 'RUIZ', text: 'It was a long road.' },
+          ],
+        },
+        'Carla Ruiz'
+      )
+    ).toEqual({ text: 'It was a long road.', speaker: true });
+    expect(quoteMaterial({ text: 'x'.repeat(100) }, 'Carla Ruiz').speaker).toBe(false);
+    // A host sharing the surname: only the exact name counts, and two surname-only matches don't.
+    const family = [
+      { speaker: 'Alice Smith', text: 'Host line.' },
+      { speaker: 'Bob Smith', text: 'Guest line.' },
+    ];
+    expect(quoteMaterial({ segments: family }, 'Bob Smith')).toEqual({
+      text: 'Guest line.',
+      speaker: true,
+    });
+    expect(
+      quoteMaterial(
+        { segments: family.map((s) => ({ ...s, speaker: s.speaker.split(' ')[0] + ' S. Smith' })) },
+        'Bob Smith'
+      ).speaker
+    ).toBe(false);
+    // Another speaker whose first name is the guest's surname is not the guest.
+    expect(
+      quoteMaterial(
+        {
+          segments: [
+            { speaker: 'Scott Galloway', text: 'Host line.' },
+            { speaker: 'Guest', text: 'Guest line.' },
+          ],
+        },
+        'Adam Scott'
+      ).speaker
+    ).toBe(false);
   });
 });
