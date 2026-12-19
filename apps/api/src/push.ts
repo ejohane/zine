@@ -120,11 +120,25 @@ export async function pushToOwner(
   return result;
 }
 
+function localTimeZoneKnown(timeZone: string) {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const deviceSchema = z
   .object({
     token: z.string().regex(/^[0-9a-fA-F]{32,200}$/),
     environment: z.enum(['sandbox', 'production']),
     appVersion: z.string().max(40).optional(),
+    /** IANA time zone, for pushes meant for the reader's morning. */
+    timeZone: z
+      .string()
+      .regex(/^[A-Za-z][A-Za-z0-9_+\-/]{1,63}$/)
+      .optional(),
   })
   .strict();
 
@@ -137,9 +151,10 @@ deviceRoutes.post('/devices', async (c) => {
   // A token is one device: re-registering it (even after a sign-in as someone else) moves it.
   const row = await stmt(
     c.env.DB,
-    `INSERT INTO devices(id,owner_id,token,environment,app_version,created_at,updated_at) VALUES(?,?,?,?,?,?,?)
+    `INSERT INTO devices(id,owner_id,token,environment,app_version,created_at,updated_at,time_zone) VALUES(?,?,?,?,?,?,?,?)
     ON CONFLICT(token) DO UPDATE SET owner_id=excluded.owner_id,environment=excluded.environment,
-      app_version=excluded.app_version,updated_at=excluded.updated_at,last_error=NULL
+      app_version=excluded.app_version,updated_at=excluded.updated_at,last_error=NULL,
+      time_zone=COALESCE(excluded.time_zone,devices.time_zone)
     RETURNING id,environment,created_at AS createdAt,updated_at AS updatedAt`,
     id('dev'),
     owner,
@@ -147,7 +162,8 @@ deviceRoutes.post('/devices', async (c) => {
     input.environment,
     input.appVersion ?? null,
     timestamp,
-    timestamp
+    timestamp,
+    input.timeZone && localTimeZoneKnown(input.timeZone) ? input.timeZone : null
   ).first();
   return c.json(row);
 });

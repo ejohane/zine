@@ -44,6 +44,8 @@ export const clientActivityTypes = [
   'onboarding_step',
   'app_error',
   'app_diagnostic',
+  // The reader opened the app from a push (props: kind), so pushes can be judged by their opens.
+  'push_opened',
 ] as const;
 const itemTypes = new Set<string>(['item_shown', 'item_progressed']);
 

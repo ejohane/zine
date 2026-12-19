@@ -295,7 +295,7 @@ export async function following(env: Env, owner: string) {
     `SELECT u.id AS subscriptionId,s.id AS sourceId,s.name,s.url,s.platform,u.created_at AS createdAt,
       u.last_success_at AS lastSuccessAt,u.last_error_code AS lastErrorCode,
       (SELECT COUNT(*) FROM save_occurrences o JOIN personal_items p ON p.id=o.item_id
-        WHERE o.subscription_id=u.id AND o.owner_id=u.owner_id AND p.status='received' AND p.archived=0) AS waiting
+        WHERE o.subscription_id=u.id AND o.owner_id=u.owner_id AND p.status='received' AND p.starter=0 AND p.archived=0) AS waiting
     FROM subscriptions u JOIN sources s ON s.id=u.source_id
     WHERE u.owner_id=? AND u.status='active'
     ORDER BY u.created_at DESC LIMIT 500`,

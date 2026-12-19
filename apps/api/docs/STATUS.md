@@ -3,6 +3,18 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Starter edition for new readers (2026-12-19, in review)
+
+- Why: the first friend followed six sources and Home stayed empty. Rules in
+  [starter-edition.md](starter-edition.md).
+- Following takes 5 recent back-catalog items per source as starter items (outside Inbox) for
+  readers under 8 saves; the cron builds them a starter edition and sends one push at 8 AM local
+  the next day (one more on day 5 if nothing was opened). Migration `0045_starter_edition.sql`.
+- Editions may now hold waiting (received) items; opening a starter item saves it.
+- Tests: `test/starter.test.ts`. Not yet run against production. After release check
+  `starter_editions`, `starter_editions` logs and the friend's admin timeline; APNs secrets must be
+  set for the push to send.
+
 ## `zine_recently_opened` MCP tool (2026-12-15, in review)
 
 - For a "Jump back in" Home Screen widget in the Claude app, which reads Zine over MCP. One
