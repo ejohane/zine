@@ -11,7 +11,14 @@ export async function registerOffline(
   try {
     const registration = await navigator.serviceWorker.register(
       import.meta.env.BASE_URL + 'sw.js',
-      { scope: import.meta.env.BASE_URL, updateViaCache: 'none' }
+      // myzine.app serves the app at its root (the worker allows the wider scope); previews
+      // keep it under /next/.
+      {
+        scope: location.pathname.startsWith(import.meta.env.BASE_URL)
+          ? import.meta.env.BASE_URL
+          : '/',
+        updateViaCache: 'none',
+      }
     );
     if (registration.waiting) onUpdate(registration);
     registration.addEventListener('updatefound', () => {

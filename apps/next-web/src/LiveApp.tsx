@@ -19,7 +19,7 @@ import { bookmarkChange, readPageColour, writePageColour } from './bookmark';
 import { LibraryTabs } from './LibraryTabs';
 import { progress, resumeLabel, safeURL, timestamp } from './model';
 import type { Item, Section } from './model';
-import { API, ServiceError, apiOrigin, appURL, message } from './live-api';
+import { API, ServiceError, appURL, isSupportedOrigin, message } from './live-api';
 import type { RemoteItem, Collection, Material, Home } from './live-api';
 import { loadAuth, token } from './auth';
 import type { Identity } from './auth';
@@ -100,7 +100,7 @@ export function ConnectedApp() {
   const [authError, setAuthError] = useState('');
   const [signedOut, setSignedOut] = useState(false);
   const mount = useRef<HTMLDivElement>(null);
-  const supported = location.origin === apiOrigin;
+  const supported = isSupportedOrigin(location.origin);
   useEffect(() => {
     if (!supported) return;
     let active = true;

@@ -28,12 +28,22 @@ const ASSETS=${JSON.stringify(assets)};
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS))));
 self.addEventListener('message',event=>{if(event.data==='ACTIVATE_UPDATE')self.skipWaiting();});
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('zine-next-connected-')&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));
+// On myzine.app the worker controls the whole site (scope /): it answers app pages from the
+// cache when offline, but leaves the public pages and links to the network.
+const ROOT=new URL(self.registration.scope).pathname==='/';
+const PUBLIC=/^\\/(about|privacy|terms|z|s|api|trpc|\\.well-known)(\\/|$)/;
 self.addEventListener('fetch',event=>{
  const url=new URL(event.request.url);
- if(event.request.method!=='GET'||url.origin!==self.location.origin||!url.pathname.startsWith('/next/')||event.request.headers.has('authorization'))return;
- if(event.request.mode==='navigate')event.respondWith(fetch(event.request).catch(()=>caches.open(CACHE).then(cache=>cache.match('/next/index.html'))));
+ if(event.request.method!=='GET'||url.origin!==self.location.origin||event.request.headers.has('authorization'))return;
+ if(event.request.mode==='navigate'){if(url.pathname.startsWith('/next/')||(ROOT&&!PUBLIC.test(url.pathname)))event.respondWith(fetch(event.request).catch(()=>caches.open(CACHE).then(cache=>cache.match('/next/index.html'))));}
  else if(ASSETS.includes(url.pathname))event.respondWith(caches.open(CACHE).then(async cache=>(await cache.match(url.pathname))||fetch(event.request)));
 });
 `
 );
-console.log('Connected shell ' + version + ': ' + entries.length + ' assets; /next/ scope only.');
+console.log(
+  'Connected shell ' +
+    version +
+    ': ' +
+    entries.length +
+    ' assets; scope / on myzine.app, /next/ on previews.'
+);

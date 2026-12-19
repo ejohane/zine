@@ -58,8 +58,9 @@ legacy web app as part of these experiments.
   was only checked at 1440 and on a phone collapsed Home to one column on his iPad.
 - Erik authorized production-account integration on 2026-11-10. The connected
   app uses real Clerk sessions and the independent production `/v1` service.
-- Serve at `https://api-next.myzine.app/next/` with a separate asset Worker and
-  path-scoped service worker. Merging to `main` publishes it
+- Serve at `https://myzine.app/` (since 2026-12-19, Erik: "make that latest one ... become the
+  one on myzine.app"): the apps/web Worker hands it every non-public path; `api-next.myzine.app/next/`
+  pages redirect there. See README "Hosting boundary". Merging to `main` publishes it
   (`.github/workflows/next-web-release.yml`). Preserve the backend deployment and auth policies.
 - Local development uses `apps/api` `local:pull`/`local:dev` data through the Vite
   proxy; see `../api/docs/environments.md` (also branch previews and phone access). Never point local work at production.

@@ -1,6 +1,8 @@
 // Browser-only /v1 boundary; mirrors apps/api/client retry and idempotency semantics.
 export const libraryPageSize = 30;
 export const productionOrigin = 'https://api-next.myzine.app';
+/** Where people use the app: myzine.app, which talks to the production API across origins. */
+export const webOrigin = 'https://myzine.app';
 /** Origins that serve this app next to their own /v1 API: production and branch previews. */
 export const isAppOrigin = (origin: string) =>
   origin === productionOrigin || /^https:\/\/next-[a-z0-9-]{1,20}\.myzine\.app$/.test(origin);
@@ -10,7 +12,14 @@ export const apiOrigin =
   typeof location !== 'undefined' && (import.meta.env?.DEV || isAppOrigin(location.origin))
     ? location.origin
     : productionOrigin;
-export const appURL = apiOrigin + '/next/';
+/** True where the app can sign in and load a library: myzine.app, previews and local development. */
+export const isSupportedOrigin = (origin: string) =>
+  origin === webOrigin || isAppOrigin(origin) || !!import.meta.env?.DEV;
+// myzine.app serves the app at its root; previews (and local development) keep it under /next/.
+export const appURL =
+  typeof location !== 'undefined' && location.origin === webOrigin
+    ? webOrigin + '/'
+    : apiOrigin + '/next/';
 export type RemoteItem = {
   id: string;
   status: 'saved' | 'received' | 'dismissed';

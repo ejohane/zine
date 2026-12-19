@@ -544,7 +544,7 @@ export function App() {
                         setInstall(undefined);
                       }}
                     >
-                      Install Zine Next
+                      Install Zine
                     </button>
                   ) : (
                     <div className="settings-group">
