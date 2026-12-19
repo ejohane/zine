@@ -90,6 +90,7 @@
 - Override the mobile/API host with `ZINE_DEV_HOST=<host> bun run dev:worktree`.
 - Override the public API port with `ZINE_API_PORT=<port> bun run dev:worktree`.
 - Override the simulator with `ZINE_SIMULATOR_NAME=<name>` or `ZINE_SIMULATOR_UDID=<udid>`.
+- When creating or booting a Simulator by hand (`simctl create`/`boot`), prefer an iOS 27.2 runtime, including for iPhone Duo. If it must be iOS 27.3, run `scripts/simulator-quiet-crashes.sh <udid>` after creating it and before the first boot; otherwise Apple's `identityservicesd` crash-loops inside it and fills Erik's Mac with "quit unexpectedly" popups. `dev:worktree` does this itself.
 - Skip an intentional repeat native build with `ZINE_SKIP_IOS_BUILD=1 bun run dev:worktree`.
 
 ### Required Local Development and Verification Workflow
