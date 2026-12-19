@@ -28,13 +28,14 @@ legacy web app as part of these experiments.
   tabs and floats them too. The upright menu button stays unpinned above them and scrolls away.
 - The format filters are tabs with names only (`LibraryTabs.tsx`); Erik asked on 2026-11-28 for
   no counts there or beside the Inbox rail. Home also draws its cards at a 0.88 type scale
-  (`TYPE_SCALE` in `SpotlightHome.tsx`) and pins the list rows' footer to the bottom of the row, 20px below the text. Navigation is an icon rail by default that expands to a labelled sidebar (no
-  divider line, muted items, current one marked by an orange icon), with Save as a small circle at its top
-  (`DestinationNav.tsx`); upright screens get one unpinned menu button that opens a drawer
-  (no word beside it, no search or Save up top; Erik asked for that on 2026-11-27). Erik tried a floating
-  pill on 2026-11-27 and asked for the sidebar back the same day. `spotlight-home.css` holds
-  both and points the app's colour and font variables at the Zine Next tokens; do not add a
-  second palette. Library, Inbox and Search keep their older feeds.
+  (`TYPE_SCALE` in `SpotlightHome.tsx`) and pins the list rows' footer to the bottom of the row, 20px below the text. Since 2026-12-19 (Erik: the web app should have "the same design language and look and feel"
+  as the redesigned iPhone app) navigation is the iPhone tab bar on every screen size: a floating
+  frosted capsule at the bottom with Home, Library, People and Inbox, Search in its own circle
+  (`DestinationNav.tsx`; this replaces the sidebar Erik chose on 2026-11-27). Home's filter row is
+  All, Videos, Podcasts, Articles, Posts with round Save and Settings buttons at its right;
+  Settings holds what was the footer. Library is the iPhone's "Shelves and artwork" and People its
+  three sections (`LibraryPage.tsx`, `PeoplePage.tsx`, `library-page.css`); Inbox and Search show
+  the same artwork tiles.
 - Every card opens the bookmark page (2026-11-29; `BookmarkPage.tsx`, address `?bookmark=<id>`);
   the page's main button opens the original and the three dots still open the sheet (`#item=`).
   With "Page colour" on (a footer setting, off by default since 2026-12-02 while Erik tries the

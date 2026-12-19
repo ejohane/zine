@@ -24,28 +24,33 @@
 
 /* ----- The page ----- */
 
-/* Beside the sidebar the page starts at the top. On upright screens the menu button sits above
-   it, in the page's flow, and takes the page's top padding. */
+/* The page starts at the top on every screen and leaves room for the floating tab bar. */
 .destination-shell .page {
-  --page-left: max(30px, env(safe-area-inset-left));
-  --page-right: max(30px, env(safe-area-inset-right));
-  padding: 8px var(--page-right) max(44px, env(safe-area-inset-bottom)) var(--page-left);
+  --page-left: max(24px, env(safe-area-inset-left));
+  --page-right: max(24px, env(safe-area-inset-right));
+  padding: calc(20px + env(safe-area-inset-top)) var(--page-right)
+    calc(120px + env(safe-area-inset-bottom)) var(--page-left);
 }
-@media (min-width: 720px) and (orientation: landscape) {
+@media (min-width: 720px) {
   .destination-shell .page {
-    padding-top: calc(20px + env(safe-area-inset-top));
+    --page-left: max(40px, env(safe-area-inset-left));
+    --page-right: max(40px, env(safe-area-inset-right));
   }
 }
 .destination-shell .page.page--spotlight {
-  --page-left: max(48px, env(safe-area-inset-left));
-  --page-right: max(48px, env(safe-area-inset-right));
   max-width: 1720px;
+}
+@media (min-width: 1100px) {
+  .destination-shell .page.page--spotlight {
+    --page-left: max(48px, env(safe-area-inset-left));
+    --page-right: max(48px, env(safe-area-inset-right));
+  }
 }
 .destination-shell .heading-row:has(.sr-only) {
   margin: 0;
 }
 .destination-shell .heading-row h1 {
-  font: 700 26px/1 var(--zn-font);
+  font: 700 34px/1.1 var(--zn-font);
   letter-spacing: var(--zn-tracking-display);
 }
 .sp-tabs :focus-visible,
@@ -63,24 +68,17 @@
    is transparent and lets clicks through between the pills; the padding above and below keeps
    the pills' shadows and focus rings from being clipped by the sideways scroller. */
 .destination-shell .page {
-  /* Where the row's box sticks; the pills sit 8px lower. On upright screens the unpinned menu
-     button scrolls away above it. */
-  --sp-tabs-stick: calc(4px + env(safe-area-inset-top));
-}
-@media (min-width: 720px) and (orientation: landscape) {
-  .destination-shell .page {
-    /* The same as the page's top padding, so the row does not move when it starts to stick:
-       the pills sit 28px from the top, a little over half their height. */
-    --sp-tabs-stick: calc(20px + env(safe-area-inset-top));
-  }
+  /* Where the row's box sticks: the same as the page's top padding, so the row does not move
+     when it starts to stick. */
+  --sp-tabs-stick: calc(20px + env(safe-area-inset-top));
 }
 .sp-tabs {
   position: sticky;
   top: var(--sp-tabs-stick);
   z-index: 5;
   display: flex;
-  /* Spread out, as on iOS (Erik, 2026-12-03; 20px on wide screens since 2026-12-04). */
-  gap: 16px;
+  /* Spread out, as on iOS (Erik, 2026-12-03). */
+  gap: 12px;
   margin: 0 calc(-1 * var(--page-right)) 24px calc(-1 * var(--page-left));
   padding: 8px var(--page-right) 16px var(--page-left);
   overflow-x: auto;
@@ -112,11 +110,12 @@
 :root:has(.destination-shell .page:not([hidden]) > .sp-tabs) {
   scroll-padding-top: 104px;
 }
-.sp-tabs > :first-child {
+/* Pills start at the left, as on the iPhone; the round buttons sit at the far right. */
+.sp-tabs > .sp-tabs__end {
+  display: flex;
+  gap: 12px;
   margin-left: auto;
-}
-.sp-tabs > :last-child {
-  margin-right: auto;
+  padding-left: 4px;
 }
 .sp-tabs::-webkit-scrollbar {
   display: none;
@@ -191,6 +190,21 @@
 }
 .sp-tabs button[aria-pressed='true'] svg {
   color: var(--zn-color-accent);
+}
+/* The round buttons in the row keep their own shape. */
+.sp-tabs .round-button {
+  justify-content: center;
+  width: 48px;
+  padding: 0;
+  border-radius: 50%;
+}
+.sp-tabs .round-button svg {
+  width: 22px;
+  height: 22px;
+  color: var(--zn-color-ink);
+}
+.sp-tabs .round-button--accent svg {
+  color: var(--zn-color-accent-text);
 }
 
 /* ----- Home: one big card beside three rows ----- */
@@ -357,202 +371,126 @@
   font: 500 16px/1 var(--zn-font);
 }
 
-/* ----- Navigation: an icon rail that expands to a labelled sidebar; a menu and drawer when upright.
-   It sits on the page with no dividing line or panel of its own, and stays quiet: muted items,
-   the current one marked by weight and an orange icon, Save as a small orange circle. ----- */
-.destination-shell {
-  --destination-width: 148px;
-}
-.destination-sidebar {
-  display: none;
-}
-.destination-brand {
-  margin: 0 11px 18px;
-  font-size: 1.5rem;
-  font-weight: 750;
-  letter-spacing: -0.03em;
-}
-.destination-sidebar-header {
+/* ----- Navigation: the iPhone tab bar (Dec 2026) -----
+   A floating frosted capsule at the bottom centre with Home, Library, People and Inbox, the
+   current tab on a raised pill with its icon and name in orange, and Search in its own circle
+   beside it. The same on every screen size; pages leave room for it at the bottom. */
+.tab-bar {
+  position: fixed;
+  left: 50%;
+  bottom: max(18px, calc(env(safe-area-inset-bottom) + 6px));
+  z-index: 20;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: 18px;
+  gap: 12px;
+  transform: translateX(-50%);
 }
-.destination-sidebar-header .destination-brand {
-  margin-bottom: 0;
+.tab-bar__capsule,
+.tab-bar__search {
+  border: 1px solid color-mix(in srgb, var(--zn-color-outline) 55%, transparent);
+  background: color-mix(in srgb, var(--zn-color-bubble) 74%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.7);
+  backdrop-filter: blur(22px) saturate(1.7);
+  box-shadow: 0 8px 28px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.5));
 }
-.destination-toggle {
-  color: var(--zn-color-outline);
-}
-.destination-toggle:hover {
-  color: var(--zn-color-ink);
-}
-.destination-toggle svg {
-  width: 19px;
-  height: 19px;
-}
-.destination-links {
-  display: grid;
-  gap: 4px;
-}
-.destination-links button,
-.destination-trigger {
+.tab-bar__capsule {
   display: flex;
+  gap: 2px;
+  padding: 5px;
+  border-radius: 999px;
+}
+.tab-bar__tab {
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  border-radius: 12px;
-  padding: 0 11px;
-  text-align: left;
-}
-.destination-links button {
-  color: var(--zn-color-muted);
-  font-weight: 600;
-}
-.destination-links button:hover {
+  justify-content: center;
+  gap: 3px;
+  width: 78px;
+  height: 56px;
+  border-radius: 999px;
   color: var(--zn-color-ink);
+  font: 600 11px/1 var(--zn-font);
+  letter-spacing: 0;
+  transition: background-color 160ms ease;
 }
-.destination-links button[aria-current='page'] {
-  color: var(--zn-color-ink);
+.tab-bar__tab svg,
+.tab-bar__search svg {
+  width: 23px;
+  height: 23px;
+  stroke-width: 2.1;
 }
-.destination-links button[aria-current='page'] svg {
+.tab-bar__tab:hover {
+  background: color-mix(in srgb, var(--zn-color-ink) 5%, transparent);
+}
+.tab-bar__tab[aria-current='page'],
+.tab-bar__search[aria-current='page'] {
   color: var(--zn-color-accent-text);
 }
-.destination-links svg,
-.destination-trigger svg {
-  width: 19px;
-  height: 19px;
-  flex: none;
+.tab-bar__tab[aria-current='page'] {
+  background: color-mix(in srgb, var(--zn-color-ink) 9%, transparent);
 }
-/* Upright screens: one menu button at the top of the page. It is not pinned; it scrolls away. */
-.destination-mobile {
-  display: flex;
-  padding: calc(10px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 0
-    max(16px, env(safe-area-inset-left));
-}
-.destination-mobile .destination-trigger {
-  justify-content: center;
-  width: 44px;
-  padding: 0;
+.tab-bar__search {
+  display: grid;
+  place-items: center;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
   color: var(--zn-color-ink);
 }
-.destination-mobile .destination-trigger svg {
+.tab-bar :focus-visible {
+  outline: 2px solid var(--zn-color-accent);
+  outline-offset: 2px;
+}
+@media (max-width: 420px) {
+  .tab-bar {
+    gap: 8px;
+  }
+  .tab-bar__tab {
+    width: 66px;
+    height: 52px;
+  }
+  .tab-bar__search {
+    width: 62px;
+    height: 62px;
+  }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .tab-bar__capsule,
+  .tab-bar__search {
+    background: var(--zn-color-bubble);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .tab-bar__capsule,
+  .tab-bar__search {
+    background: var(--zn-color-bubble);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+/* Round glass buttons at the end of a filter row or beside a page title: Save and Settings on
+   Home, Search and New collection on Library, as on the iPhone. */
+.round-button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border: 1px solid color-mix(in srgb, var(--zn-color-outline) 55%, transparent);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--zn-color-bubble) 78%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+  box-shadow: 0 4px 14px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.4));
+  color: var(--zn-color-ink);
+}
+.round-button svg {
   width: 22px;
   height: 22px;
 }
-
-.destination-drawer {
-  inset: 0 auto 0 0;
-  width: min(270px, 82vw);
-  height: 100dvh;
-  max-height: none;
-  max-width: none;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  color: var(--ink);
-  background: var(--paper);
-}
-.destination-drawer::backdrop {
-  background: rgb(0 0 0 / 0.55);
-}
-.destination-drawer-body {
-  padding: max(16px, env(safe-area-inset-top)) 12px 20px;
-}
-.destination-drawer-title {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 12px;
-}
-.destination-drawer-title .destination-brand {
-  margin-bottom: 0;
-}
-@media (min-width: 720px) and (orientation: landscape) {
-  .destination-shell {
-    margin-left: var(--destination-width);
-  }
-  .destination-sidebar {
-    position: fixed;
-    inset: 0 auto 0 0;
-    display: block;
-    width: var(--destination-width);
-    padding: 22px 10px;
-    overflow: auto;
-  }
-  .destination-mobile {
-    display: none;
-  }
-  .destination-shell:has(.destination-sidebar[data-collapsed='true']) {
-    --destination-width: 72px;
-  }
-  .destination-sidebar[data-collapsed='true'] .destination-sidebar-header {
-    flex-direction: column;
-    gap: 8px;
-  }
-  .destination-sidebar[data-collapsed='true'] .destination-brand {
-    margin-inline: 0;
-  }
-  .destination-sidebar[data-collapsed='true'] .destination-links button {
-    justify-content: center;
-    padding: 0;
-  }
-  .destination-sidebar[data-collapsed='true'] .destination-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-}
-.destination-drawer {
-  background: var(--zn-color-canvas);
-}
-.destination-save {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 44px;
-  margin-bottom: 14px;
-  border-radius: var(--zn-radius-pill);
-  background: var(--zn-color-accent);
-  color: var(--zn-color-on-accent);
-  font: 700 15px/1 var(--zn-font);
-}
-.destination-save svg {
-  width: 20px;
-  height: 20px;
-  flex: none;
-}
-.destination-drawer .destination-save {
-  margin-bottom: 12px;
-}
-/* In the sidebar Save is a small circle in both states; its name stays for screen readers. */
-.destination-sidebar .destination-save {
-  width: 44px;
-  margin: 0 0 16px 4px;
-  border-radius: 50%;
-}
-.destination-sidebar .destination-save .destination-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-@media (min-width: 720px) and (orientation: landscape) {
-  .destination-sidebar[data-collapsed='true'] .destination-save {
-    margin-inline: auto;
-  }
-  .destination-sidebar[data-collapsed='true'] .destination-links button[aria-current='page'] {
-    color: var(--zn-color-accent-text);
-  }
+.round-button--accent svg {
+  color: var(--zn-color-accent-text);
+  stroke-width: 2.4;
 }
 
 /* ----- The big card sits over its rows only when there is no room beside it -----
@@ -585,11 +523,6 @@
   }
   .sp-tabs {
     margin-bottom: 12px;
-  }
-}
-@media (min-width: 1100px) and (orientation: landscape) {
-  .sp-tabs {
-    gap: 20px;
   }
 }
 @media (max-width: 520px) {

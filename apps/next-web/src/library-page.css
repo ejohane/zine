@@ -1,0 +1,463 @@
+/* Library and People, as on the iPhone (Dec 2026). Ember tokens only. */
+.lib {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 36px;
+  max-width: 1180px;
+  margin: 0 auto;
+}
+.lib-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.lib-title h1 {
+  flex: 1;
+  margin: 0;
+  font: 700 34px/1.1 var(--zn-font);
+  letter-spacing: var(--zn-tracking-display);
+}
+.lib-title--shelf h1 {
+  font-size: 28px;
+}
+.lib-title--shelf .round-button {
+  order: -1;
+}
+
+/* The places: rounded pill rows, two across, three on wide screens. */
+.lib-places {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (min-width: 760px) {
+  .lib-places {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.lib-places button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 54px;
+  padding: 0 14px 0 18px;
+  border-radius: 999px;
+  background: var(--zn-color-bubble);
+  color: var(--zn-color-ink);
+  font: 500 16px/1.2 var(--zn-font);
+  text-align: start;
+}
+.lib-places button:hover {
+  background: color-mix(in srgb, var(--zn-color-bubble) 88%, var(--zn-color-ink));
+}
+.lib-places svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--zn-color-accent-text);
+}
+.lib-places__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lib-places__count {
+  color: var(--zn-color-muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.lib-places .lib-places__chevron {
+  width: 16px;
+  height: 16px;
+  color: var(--zn-color-muted);
+}
+@media (max-width: 420px) {
+  .lib-places button {
+    gap: 8px;
+    padding: 0 10px 0 14px;
+    font-size: 15px;
+  }
+  .lib-places .lib-places__chevron {
+    display: none;
+  }
+}
+
+/* Section headings: a heavy title, then anything beside it, then "See all" at the right. */
+.lib-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-bottom: 16px;
+}
+.lib-heading h2 {
+  margin: 0;
+  font: 700 22px/1.2 var(--zn-font);
+  letter-spacing: var(--zn-tracking-title);
+}
+.lib-heading--stacked p {
+  flex-basis: 100%;
+  margin: -6px 0 0;
+  color: var(--zn-color-muted);
+  font: 500 15px/1.3 var(--zn-font);
+}
+.lib-see-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  color: var(--zn-color-muted);
+  font: 500 15px/1 var(--zn-font);
+}
+.lib-see-all svg {
+  width: 16px;
+  height: 16px;
+}
+.lib-see-all:hover {
+  color: var(--zn-color-ink);
+}
+
+/* The type filter beside "Recently saved": small pills, the chosen one solid. */
+.lib-filter {
+  display: flex;
+  min-width: 0;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.lib-filter button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 32px;
+  padding: 0 14px 0 11px;
+  border-radius: 999px;
+  background: var(--zn-color-bubble);
+  color: var(--zn-color-ink);
+  font: 600 13px/1 var(--zn-font);
+}
+.lib-filter svg {
+  width: 14px;
+  height: 14px;
+  color: var(--zn-color-accent-text);
+}
+.lib-filter button[aria-pressed='true'] {
+  background: var(--zn-color-ink);
+  color: var(--zn-color-canvas);
+}
+.lib-filter button[aria-pressed='true'] svg {
+  color: var(--zn-color-accent);
+}
+@media (max-width: 640px) {
+  .lib-heading .lib-filter {
+    order: 3;
+    flex-basis: 100%;
+  }
+}
+
+/* Artwork tiles: the picture, a one-line title, then creator and when. */
+.lib-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(168px, 42vw), 1fr));
+  gap: 22px 16px;
+}
+.lib-tile {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+.lib-tile__art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 10;
+  margin-bottom: 6px;
+  overflow: hidden;
+  border-radius: var(--zn-radius-media);
+  background: var(--zn-color-bubble);
+}
+.lib-tile__art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* Podcast covers stay whole and square, centred on the tile's panel. */
+.lib-tile__art--square img {
+  width: auto;
+  height: 100%;
+  aspect-ratio: 1;
+  border-radius: 8px;
+}
+.lib-tile__initial {
+  color: var(--zn-color-muted);
+  font: 700 30px/1 var(--zn-font);
+}
+.lib-tile__progress {
+  position: absolute;
+  inset: auto 10px 9px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.35);
+}
+.lib-tile__progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #fff;
+}
+.lib-tile__title {
+  overflow: hidden;
+  font: 600 15px/1.25 var(--zn-font);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lib-tile__meta {
+  overflow: hidden;
+  color: var(--zn-color-muted);
+  font: 500 13px/1.25 var(--zn-font);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lib-tile__dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--zn-color-accent);
+  vertical-align: 1px;
+}
+.lib-tile:hover .lib-tile__title {
+  text-decoration: underline;
+}
+.lib-empty {
+  color: var(--zn-color-muted);
+}
+
+/* Collections: plain rows with a hairline between them. */
+.lib-collections {
+  display: grid;
+}
+.lib-collections button {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  border-bottom: 1px solid var(--zn-color-line);
+  color: var(--zn-color-ink);
+  font: 600 17px/1.2 var(--zn-font);
+  text-align: start;
+}
+.lib-collections__name {
+  flex: 1;
+}
+.lib-collections svg {
+  width: 18px;
+  height: 18px;
+  color: var(--zn-color-muted);
+}
+
+/* Round pictures of people and creators. */
+.avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 64px;
+  height: 64px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--zn-color-bubble);
+  color: var(--zn-color-muted);
+  font: 700 22px/1 var(--zn-font);
+}
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.lib-people {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 22px 12px;
+}
+.lib-people > * {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: inherit;
+  text-align: center;
+}
+.lib-people .avatar {
+  width: 96px;
+  height: 96px;
+  margin-bottom: 6px;
+  font-size: 32px;
+}
+.lib-people__name {
+  max-width: 100%;
+  overflow: hidden;
+  font: 600 15px/1.25 var(--zn-font);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lib-people__meta {
+  color: var(--zn-color-muted);
+  font: 500 13px/1.2 var(--zn-font);
+}
+
+/* People: the circle on the left and Following and Network on the right when wide. */
+.ppl-columns {
+  display: grid;
+  gap: 44px;
+}
+.ppl-rest {
+  display: grid;
+  gap: 44px;
+}
+@media (min-width: 980px) {
+  .ppl-columns {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+    gap: 56px;
+    align-items: start;
+  }
+}
+.ppl-count {
+  margin-left: auto;
+  color: var(--zn-color-muted);
+}
+.ppl-rows {
+  display: grid;
+}
+.ppl-rows button {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 92px;
+  border-bottom: 1px solid var(--zn-color-line);
+  color: inherit;
+  text-align: start;
+}
+.ppl-rows__text {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+.ppl-rows__name {
+  font: 600 18px/1.2 var(--zn-font);
+}
+.ppl-rows__makes {
+  overflow: hidden;
+  color: var(--zn-color-muted);
+  font: 500 15px/1.3 var(--zn-font);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ppl-rows__new {
+  color: var(--zn-color-accent-text);
+  font: 600 15px/1 var(--zn-font);
+  white-space: nowrap;
+}
+.ppl-rows .ppl-rows__chevron {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--zn-color-muted);
+}
+.ppl-activity {
+  display: grid;
+  margin: 20px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ppl-activity li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--zn-color-line);
+  font: 500 15px/1.35 var(--zn-font);
+}
+.ppl-activity .avatar {
+  width: 36px;
+  height: 36px;
+  font-size: 14px;
+}
+.ppl-empty {
+  display: grid;
+  gap: 10px;
+  padding: 26px;
+  border-radius: 24px;
+  background: var(--zn-color-bubble);
+  color: var(--zn-color-ink);
+}
+.ppl-empty svg {
+  width: 28px;
+  height: 28px;
+  color: var(--zn-color-accent-text);
+}
+.ppl-empty h3 {
+  margin: 0;
+  font: 700 20px/1.25 var(--zn-font);
+  letter-spacing: var(--zn-tracking-title);
+}
+.ppl-empty p {
+  margin: 0;
+  color: var(--zn-color-muted);
+  font: 500 15px/1.45 var(--zn-font);
+}
+
+/* Settings: the old footer as a sheet of rounded rows. */
+.settings-panel {
+  display: grid;
+  gap: 14px;
+}
+.settings-panel > p {
+  margin: 0;
+  color: var(--zn-color-muted);
+  font: 500 14px/1.4 var(--zn-font);
+}
+.settings-panel .footer-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  gap: 10px;
+}
+.settings-panel .quiet-button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: var(--zn-color-bubble);
+  color: var(--zn-color-ink);
+  font: 500 16px/1 var(--zn-font);
+}
+.settings-panel .quiet-button svg {
+  color: var(--zn-color-accent-text);
+}
+.settings-panel .footer-actions .quiet-button {
+  width: 100%;
+}
+/* Search: one rounded field, as the iPhone's search bar. */
+.destination-shell .destination-search input {
+  min-height: 48px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--zn-color-bubble);
+  color: var(--zn-color-ink);
+  font: 500 16px/1 var(--zn-font);
+}
+.destination-shell .destination-search .primary {
+  min-height: 48px;
+  border-radius: 999px;
+}
