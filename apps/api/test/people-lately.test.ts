@@ -1,12 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   latelyCards,
   latelyEntries,
   latelyPicks,
   publicRoute,
+  publicVideos,
+  youtubeVideoId,
   type PoolItem,
 } from '../src/people-lately';
 import type { CreatorFacts, Person } from '../src/people-derive';
+import type { Env } from '../src/types';
 
 const AT = Date.parse('2026-11-14T12:00:00.000Z');
 const day = (n: number) => new Date(AT - n * 86_400_000).toISOString();
@@ -200,5 +203,33 @@ describe('people lately', () => {
     expect(withMade).toHaveLength(2);
     const card = withMade.find((one) => one.lead.contentId === video.contentId)!;
     expect(card.others.map((entry) => entry.kind)).toEqual(['mentioned', 'made']);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  it('asks YouTube, signed out, which playlist videos are public', async () => {
+    expect(youtubeVideoId('https://www.youtube.com/watch?v=carlafar001')).toBe('carlafar001');
+    expect(youtubeVideoId('https://example.com/watch?v=carlafar001')).toBeNull();
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', async (input: URL | string) => {
+      const url = new URL(String(input));
+      asked.push(url.toString());
+      return Response.json({
+        items: [
+          { id: 'aaaaaaaaaaa', status: { privacyStatus: 'public' } },
+          { id: 'bbbbbbbbbbb', status: { privacyStatus: 'private' } },
+          { id: 'ccccccccccc', status: { privacyStatus: 'unlisted' } },
+        ],
+      });
+    });
+    const keyed = { YOUTUBE_API_KEY: 'synthetic-key' } as Env;
+    const ids = ['aaaaaaaaaaa', 'bbbbbbbbbbb', 'ccccccccccc'];
+    expect([...(await publicVideos(keyed, ids))]).toEqual(['aaaaaaaaaaa']);
+    expect(asked).toHaveLength(1);
+    expect(new URL(asked[0]).searchParams.get('key')).toBe('synthetic-key');
+    // No key, or YouTube can't answer: none are known to be public.
+    expect((await publicVideos({} as Env, ids)).size).toBe(0);
+    vi.stubGlobal('fetch', async () => new Response('down', { status: 503 }));
+    expect((await publicVideos(keyed, ids)).size).toBe(0);
   });
 });

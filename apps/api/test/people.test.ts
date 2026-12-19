@@ -388,14 +388,8 @@ describe('people', () => {
       'fixture',
       channel
     );
-    // Their own channel's uploads, read with their Google sign-in, may hold private videos.
-    const stamp = new Date().toISOString();
-    await sql(
-      "INSERT INTO connections(owner_id,provider,credentials,status,created_at,updated_at) VALUES(?,'google','sealed','active',?,?)",
-      FRIEND,
-      stamp,
-      stamp
-    );
+    // A video only an uploads playlist brought in waits until YouTube, asked signed out, calls
+    // it public; with no key to ask, it stays out.
     await friendItem(
       'https://www.youtube.com/watch?v=carlaown001',
       carla('Carla Ruiz, unlisted cut', 'Own Channel Show'),

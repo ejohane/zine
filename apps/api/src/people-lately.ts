@@ -1,4 +1,5 @@
 import { all } from './lib';
+import { youtubeRequest } from './providers/youtube-api';
 import {
   fullName,
   joinKey,
@@ -176,6 +177,46 @@ export const PUBLIC_POOL_FRESH_MS = 60 * 60_000;
 const PUBLIC_POOL_KEY = 'people-lately/public-v2.json';
 const PUBLIC_PLATFORMS = ['youtube', 'spotify'];
 
+/** A YouTube watch link's video id. */
+export function youtubeVideoId(raw: string) {
+  try {
+    const url = new URL(raw);
+    const id = url.searchParams.get('v');
+    return url.hostname.replace(/^(www|m)\./, '') === 'youtube.com' && id && /^[\w-]{11}$/.test(id)
+      ? id
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Which of these videos YouTube calls public, asked with the app's own key and nobody's
+ * sign-in (1 quota unit per 50). Without a key, or when YouTube can't answer, none are.
+ */
+export async function publicVideos(env: Env, ids: string[]): Promise<Set<string>> {
+  const visible = new Set<string>();
+  if (!env.YOUTUBE_API_KEY) return visible;
+  const unique = [...new Set(ids)];
+  for (let start = 0; start < unique.length; start += 50) {
+    try {
+      const page = await youtubeRequest(env, undefined, 'videos', {
+        part: 'status',
+        id: unique.slice(start, start + 50).join(','),
+        maxResults: '50',
+      });
+      for (const video of page.items) {
+        const status = video.status as { privacyStatus?: unknown } | undefined;
+        if (typeof video.id === 'string' && status?.privacyStatus === 'public')
+          visible.add(video.id);
+      }
+    } catch {
+      // Not known to be public: left out.
+    }
+  }
+  return visible;
+}
+
 /**
  * What any account's subscriptions brought in from public sources in the window
  * (`publicRoute`), and never who has it. Only what the source itself published is read: Zine's
@@ -194,11 +235,10 @@ export async function buildPublicPool(env: Env, at = Date.now()): Promise<PoolIt
     url: string;
     kind: string;
     platform: string | null;
-    google: number;
+    canonical_url: string;
   }>(
     env.DB,
-    `SELECT p.content_id,p.owner_id,COALESCE(p.ingested_at,p.created_at) AS seen,r.url,r.kind,c.platform,
-      EXISTS(SELECT 1 FROM connections g WHERE g.owner_id=p.owner_id AND g.provider='google') AS google
+    `SELECT p.content_id,p.owner_id,COALESCE(p.ingested_at,p.created_at) AS seen,r.url,r.kind,c.platform,c.canonical_url
     FROM personal_items p
     JOIN content_items c ON c.id=p.content_id
     JOIN save_occurrences o ON o.item_id=p.id AND o.route='subscription'
@@ -207,17 +247,35 @@ export async function buildPublicPool(env: Env, at = Date.now()): Promise<PoolIt
     WHERE p.status!='deleted' AND COALESCE(p.ingested_at,p.created_at)>=?`,
     since
   );
-  const found = new Map<string, { seen: string; owners: Set<string> }>();
+  const found = new Map<
+    string,
+    { seen: string; owners: Set<string>; signedOut: boolean; url: string }
+  >();
   for (const route of routes) {
     if (!route.platform || !PUBLIC_PLATFORMS.includes(route.platform)) continue;
     if (!publicRoute(route.url, route.kind)) continue;
-    // With a Google connection, an uploads playlist is read as that account, so it can list
-    // their own private videos. The channel feed is always read signed out.
-    if (route.kind === 'youtube_playlist' && route.google) continue;
-    const entry = found.get(route.content_id) ?? { seen: route.seen, owners: new Set<string>() };
+    const entry = found.get(route.content_id) ?? {
+      seen: route.seen,
+      owners: new Set<string>(),
+      signedOut: false,
+      url: route.canonical_url,
+    };
     if (route.seen < entry.seen) entry.seen = route.seen;
     entry.owners.add(route.owner_id);
+    // The channel feed and Spotify are always read signed out. An uploads playlist may have
+    // been read with someone's Google sign-in, which lists their own private videos too.
+    if (route.kind !== 'youtube_playlist') entry.signedOut = true;
     found.set(route.content_id, entry);
+  }
+  // So a video only a playlist brought in shows once YouTube says, signed out, it is public.
+  const unchecked = [...found].filter(([, entry]) => !entry.signedOut);
+  const visible = await publicVideos(
+    env,
+    unchecked.map(([, entry]) => youtubeVideoId(entry.url)).filter((id): id is string => !!id)
+  );
+  for (const [contentId, entry] of unchecked) {
+    const video = youtubeVideoId(entry.url);
+    if (!video || !visible.has(video)) found.delete(contentId);
   }
   // Never a summary's people: see above.
   const field = (name: string) =>
