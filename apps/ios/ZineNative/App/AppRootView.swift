@@ -93,6 +93,11 @@ struct AppRootView: View {
                 pendingBookmarkLink = BookmarkLinkRequest(bookmarkID: bookmarkID)
             }
         }
+        // A follow anywhere, first run included: Home offers tomorrow's edition
+        // (docs/starter-edition.md). Here, because the root stays mounted through the welcome flow.
+        .onReceive(NotificationCenter.default.publisher(for: NextSourcesFollowed.name).receive(on: RunLoop.main)) {
+            ZineEditionReminder.shared.followed(NextSourcesFollowed.count($0))
+        }
         .onChange(of: deepLinks.pending, initial: true) { _, url in
             guard let url else { return }
             deepLinks.pending = nil
@@ -363,10 +368,6 @@ struct AuthenticatedAppView: View {
             await runActivity()
         }
         .onChange(of: scenePhase) { _, phase in activityPhaseChanged(phase) }
-        // A follow anywhere in the app: Home offers tomorrow's edition (docs/starter-edition.md).
-        .onReceive(NotificationCenter.default.publisher(for: NextSourcesFollowed.name).receive(on: RunLoop.main)) {
-            ZineEditionReminder.shared.followed(NextSourcesFollowed.count($0))
-        }
         .onChange(of: deepLinks.pushOpened, initial: true) { _, kind in
             guard let kind else { return }
             deepLinks.pushOpened = nil
