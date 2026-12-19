@@ -266,6 +266,7 @@ enum NextZineFeed {
         guard var item = NextCardItem(card) else { return nil }
         if let note = note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
             item.description = author.map { "\($0): \(note)" } ?? note
+            item.note = item.description
         }
         return item
     }

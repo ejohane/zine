@@ -158,11 +158,21 @@ struct NextHomeElementsView<CardAccessory: View, HeadingAccessory: View>: View {
                 HStack(alignment: .top, spacing: columns.gap) {
                     ForEach(Array(pair.enumerated()), id: \.element.id) { column, item in
                         let width = column == 0 ? columns.left : columns.right
-                        NextCardView(item: item, size: .compact, scale: layout.gridScale, width: width,
-                                     transition: transition, page: page, open: open)
-                            .overlay(alignment: .topTrailing) { cardAccessory(item) }
-                            .modifier(NextHomeCardActivity(itemID: item.id, origin: origins[item.id]))
-                            .frame(width: width, alignment: .topLeading)
+                        VStack(alignment: .leading, spacing: 6) {
+                            NextCardView(item: item, size: .compact, scale: layout.gridScale, width: width,
+                                         transition: transition, page: page, open: open)
+                                .overlay(alignment: .topTrailing) { cardAccessory(item) }
+                                .modifier(NextHomeCardActivity(itemID: item.id, origin: origins[item.id]))
+                            // The zine owner's note, which a small cell has no line for.
+                            if let note = item.note {
+                                Text(note)
+                                    .font(.system(size: 13 * layout.gridScale))
+                                    .foregroundStyle(Ember.muted)
+                                    .lineLimit(2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .frame(width: width, alignment: .topLeading)
                     }
                 }
                 .padding(.vertical, columns.rowPadding)

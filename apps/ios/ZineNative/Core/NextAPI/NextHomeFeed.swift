@@ -30,6 +30,9 @@ struct NextCardItem: Hashable, Identifiable, Sendable {
     var progress: Double?
     /// The card as the API sent it, so the bookmark page opens on what the card already knows.
     var seed: NextCardSeed? = nil
+    /// A zine owner's note on the card, after their name ("Erik: Watch this first"). Small grid
+    /// cells have no description line, so a zine draws this under them instead.
+    var note: String? = nil
 
     var hasPicture: Bool { pictureURL != nil }
 }

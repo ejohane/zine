@@ -30,6 +30,8 @@ final class NextZineTests: XCTestCase {
         let shared = try JSONDecoder().decode(NextSharedZine.self, from: Data(json.utf8))
         let sections = NextZineFeed.sections(shared)
         XCTAssertEqual(sections.first?.cards.first?.description, "Erik: Watch this first")
+        XCTAssertEqual(sections.first?.cards.first?.note, "Erik: Watch this first", "a grid cell shows the note too")
+        XCTAssertNil(sections.first?.cards.last?.note)
 
         let elements = NextZineFeed.elements(sections)
         XCTAssertEqual(elements.count, 4, "an empty section is left out")
