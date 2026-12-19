@@ -701,6 +701,15 @@ const schemaSources: Record<string, z.ZodType> = {
         itemId: nullableString,
         status: z.enum(['saved', 'inbox']).nullable(),
         more: z.number().int(),
+        people: z.array(
+          z.object({
+            id: z.string(),
+            name: z.string(),
+            imageUrl: nullableString,
+            following: z.boolean(),
+            kind: z.enum(['appeared', 'made', 'mentioned']),
+          })
+        ),
       })
     ),
     nextCursor: nullableString,
@@ -1536,7 +1545,7 @@ Object.assign(
   op(
     'get',
     `${p}/people/lately`,
-    'Where the people in your People tab turned up in the last two weeks, newest first: guest spots (`appeared`), their own new things (`made`) and summaries that name them (`mentioned`), from your own Inbox and saves. Clips of one guest spot and further mentions on one show fold into `more`',
+    'Where the people in your People tab turned up in the last two weeks, newest first: guest spots (`appeared`), their own new things (`made`) and summaries that name them (`mentioned`), from your own Inbox and saves and from public sources (YouTube channels, Spotify shows) that any account’s subscriptions brought in, never saying whose. Clips of one guest spot and further mentions on one show fold into `more`. One entry per thing, with everyone on it in `people` (the lead, `person`, first); without `kind` or `person`, people’s own things are left to `kind=made`',
     undefined,
     'PeopleLately'
   ),

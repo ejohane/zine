@@ -334,7 +334,7 @@ enum NextPeopleText {
 
 /// Where someone in your People tab turned up lately (`GET /v1/people/lately`): a guest spot
 /// (`appeared`), their own new thing (`made`) or a summary that names them (`mentioned`), from
-/// your own Inbox and saves. `itemId` is your copy.
+/// your own Inbox and saves or public shows anyone follows. `itemId` is your copy, when you have one.
 struct NextLatelyEntry: Decodable, Hashable, Identifiable, Sendable {
     struct Person: Decodable, Hashable, Sendable {
         var id: String
@@ -359,6 +359,27 @@ struct NextLatelyEntry: Decodable, Hashable, Identifiable, Sendable {
     var status: String?
     /// Clips of the same guest spot, other mentions on the same show or more of their own.
     var more: Int
+    /// Everyone on this thing, `person` first, each with how they turned up (one card per thing).
+    var people: [Member]?
+
+    struct Member: Decodable, Hashable, Sendable {
+        var id: String
+        var name: String
+        var imageUrl: String?
+        var following: Bool
+        var kind: String
+    }
+
+    /// Everyone on it; an older server sends only `person`.
+    var everyone: [Member] {
+        if let people, !people.isEmpty { return people }
+        return [Member(id: person.id, name: person.name, imageUrl: person.imageUrl, following: person.following, kind: kind)]
+    }
+
+    /// The people who turned up the way `person` did: they share the headline.
+    var alike: [Member] { everyone.filter { $0.kind == kind } }
+    /// The rest, who turned up another way ("also …").
+    var others: [Member] { everyone.filter { $0.kind != kind } }
 }
 
 struct NextLatelyPage: Decodable, Sendable {
@@ -414,13 +435,31 @@ extension NextAPIClient {
 }
 
 extension NextPeopleText {
-    /// What happened, after their name: "was on", "posted on", "came up on".
+    /// What happened, after their names: "was on" ("were on" for two or more), "posted on",
+    /// "came up on".
     static func latelyVerb(_ entry: NextLatelyEntry) -> String {
         switch entry.kind {
-        case "appeared": "was on"
+        case "appeared": entry.alike.count > 1 ? "were on" : "was on"
         case "made": "posted on"
         default: "came up on"
         }
+    }
+
+    /// "Robert Krulwich", "Robert Krulwich and Mark Rober", "Robert Krulwich, Mark Rober and 2 more".
+    static func latelyNames(_ names: [String]) -> String {
+        switch names.count {
+        case 0: ""
+        case 1: names[0]
+        case 2: "\(names[0]) and \(names[1])"
+        case 3: "\(names[0]), \(names[1]) and \(names[2])"
+        default: "\(names[0]), \(names[1]) and \(names.count - 2) more"
+        }
+    }
+
+    /// The people who turned up another way on the same thing: "also Bo Martin".
+    static func latelyAlso(_ entry: NextLatelyEntry) -> String? {
+        let others = entry.others.map(\.name)
+        return others.isEmpty ? nil : "also " + latelyNames(others)
     }
 
     /// "YouTube · 1 h 14 m · in your Inbox · + 3 clips".
@@ -472,7 +511,7 @@ extension NextPeopleText {
         return formatter.string(from: date)
     }
 
-    /// Entries in order, under their day headings.
+    /// Entries under their day headings; within a day, guest spots lead, then the rest newest first.
     static func latelyDays(_ entries: [NextLatelyEntry], now: Date = Date(), calendar: Calendar = .current)
         -> [(day: String, entries: [NextLatelyEntry])]
     {
@@ -481,7 +520,10 @@ extension NextPeopleText {
             let day = latelyDay(entry.at, now: now, calendar: calendar)
             if days.last?.day == day { days[days.count - 1].entries.append(entry) } else { days.append((day, [entry])) }
         }
-        return days
+        return days.map { day in
+            let guests = day.entries.filter { $0.kind == "appeared" }
+            return (day.day, guests + day.entries.filter { $0.kind != "appeared" })
+        }
     }
 
     /// A Home pick's line under the person's name.

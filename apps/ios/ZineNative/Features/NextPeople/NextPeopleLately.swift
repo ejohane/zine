@@ -3,9 +3,10 @@ import SwiftUI
 private typealias Ember = ZineNextTokens.Colors
 
 /// People "Lately" (Erik, 19 Dec 2026, from `people-lately-mockups`): a plain timeline, newest
-/// first, of where the people you follow and the people who keep turning up in your saves were
+/// first, one card per thing with everyone on it, of where the people you follow and the people who keep turning up in your saves were
 /// lately: guest spots, their own new things and shows that talked about them, found in your own
-/// Inbox and saves. Each opens its bookmark page.
+/// Inbox and saves and in public shows anyone follows. Yours opens its bookmark page; a public
+/// one opens where it lives.
 
 /// One row: a dot on the timeline, who and what happened, then the thing itself.
 struct NextLatelyRow: View {
@@ -32,7 +33,7 @@ struct NextLatelyRow: View {
                             .zinePushedDestinationChrome()
                     } label: {
                         HStack(spacing: 8) {
-                            NextPersonAvatar(name: entry.person.name, imageURL: entry.person.imageUrl, side: 22)
+                            avatars
                             headline
                         }
                     }
@@ -47,14 +48,29 @@ struct NextLatelyRow: View {
         .padding(.bottom, 18)
     }
 
-    /// "Venki Ramakrishnan was on Ryan Peterman".
+    /// Up to three faces, overlapping: everyone who shares the headline.
+    private var avatars: some View {
+        HStack(spacing: -7) {
+            ForEach(Array(entry.alike.prefix(3).enumerated()), id: \.offset) { index, member in
+                NextPersonAvatar(name: member.name, imageURL: member.imageUrl, side: 22)
+                    .padding(1.5)
+                    .background(Ember.canvas, in: .circle)
+                    .zIndex(Double(3 - index))
+            }
+        }
+    }
+
+    /// "Robert Krulwich and Mark Rober came up on Johnny Harris · also Bo Martin".
     private var headline: some View {
         let verb = NextPeopleText.latelyVerb(entry)
-        let name = showsPerson ? Text(entry.person.name).fontWeight(.semibold).foregroundStyle(Ember.ink) + Text(" ") : Text("")
+        let names = NextPeopleText.latelyNames(entry.alike.map(\.name))
+        let name = showsPerson ? Text(names).fontWeight(.semibold).foregroundStyle(Ember.ink) + Text(" ") : Text("")
+        let also = showsPerson ? NextPeopleText.latelyAlso(entry) : nil
         return (name
             + Text(showsPerson ? verb : verb.prefix(1).uppercased() + verb.dropFirst())
                 .foregroundStyle(entry.kind == "appeared" ? Ember.accentText : Ember.muted)
-            + Text(" " + (entry.creator ?? "a show")).foregroundStyle(Ember.ink))
+            + Text(" " + (entry.creator ?? "a show")).foregroundStyle(Ember.ink)
+            + Text(also.map { " · " + $0 } ?? "").foregroundStyle(Ember.muted))
             .font(.system(size: 14.5))
             .lineLimit(2)
             .multilineTextAlignment(.leading)

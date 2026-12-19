@@ -16,10 +16,20 @@ Public sharing of a zine is a way to share, not a group of people.
 in the last two weeks, newest first, from what Zine already ingests for you: no X, no new fetching.
 `src/people-lately.ts`:
 
-- **Pool:** your own items from the last 15 days: your Inbox (the shows, channels and newsletters
-  you follow) and your saves, with the fields you may see (public ones and your own, your
-  corrections first). Contributions are private to the account they were made for, so another
-  account's items never enter your Lately.
+- **Pool:** your own items from the last 15 days (your Inbox and saves, with the fields you may
+  see, your corrections first), plus public items from anyone's subscriptions (Erik, 19 Dec
+  2026). A public item came in through a subscription to a source known to be public from what
+  it is, not how its address looks (`publicRoute`): a YouTube channel's feed or uploads, or a
+  Spotify show. A video only a channel's uploads playlist brought in also has to be public when
+  YouTube is asked with the app's key and nobody's sign-in (`publicVideos`), since a signed-in read
+  lists that account's private videos. Podcast and newsletter feeds and other playlists stay out, since any of them can
+  be paid or private. Only what the source published is read: Zine's provider fields
+  (`zine:provider`, category `source`) recorded for an account whose public subscription brought
+  it in, or for none. Summaries and their people stay out (they can be drawn from someone's
+  private copy), so a public item matches by a whole full name in its title, or its creator. Never
+  who has it, and hand saves never count. That pool is worked out at most once an hour for
+  everyone and kept in R2 (`people-lately/public-v2.json`). Your own copy of an item wins over
+  the public one.
 - **Matching:** a person's full name as People joins names (and the names they were joined from),
   or a social handle written as a name ("Chris Willx"). Bare first names never match.
 - **Kinds:** `made` (from something they make), `appeared` (the title names them: a guest spot),
@@ -27,7 +37,12 @@ in the last two weeks, newest first, from what Zine already ingests for you: no 
 - **Folding:** per person and show, a guest spot takes that show's other entries for them (its
   clips) under the longest one; other mentions fold under the newest; their own things show the
   newest two. The rest is counted in `more`. Things you dismissed are left out.
-- **Where it lives:** `itemId` and `status` (`saved` or `inbox`).
+- **Cards** (Erik, 19 Dec 2026): one entry per thing, with everyone on it in `people`, led by a
+  guest before a mention before its maker, people you follow first (`latelyCards`). Without
+  `kind` or `person`, people's own things are left to `kind=made`, since the Inbox already shows
+  them; a thing still shows when someone else turned up on it.
+- **Where it lives:** `itemId` and `status` (`saved` or `inbox`) when it is yours; a public item
+  has only its link and picture, and opens where it lives.
 - **Filters:** `kind`, `person` (a person id), `limit` and `cursor`.
 
 `GET /v1/people/lately/picks` gives Home at most three from the last week, one per person: guest
