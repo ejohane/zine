@@ -36,6 +36,10 @@ in the last two weeks, newest first, from what Zine already ingests for you: no 
 - **Folding:** per person and show, a guest spot takes that show's other entries for them (its
   clips) under the longest one; other mentions fold under the newest; their own things show the
   newest two. The rest is counted in `more`. Things you dismissed are left out.
+- **Cards** (Erik, 19 Dec 2026): one entry per thing, with everyone on it in `people`, led by a
+  guest before a mention before its maker, people you follow first (`latelyCards`). Without
+  `kind` or `person`, people's own things are left to `kind=made`, since the Inbox already shows
+  them; a thing still shows when someone else turned up on it.
 - **Where it lives:** `itemId` and `status` (`saved` or `inbox`) when it is yours; a public item
   has only its link and picture, and opens where it lives.
 - **Filters:** `kind`, `person` (a person id), `limit` and `cursor`.

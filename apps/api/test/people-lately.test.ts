@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { latelyEntries, latelyPicks, publicRoute, type PoolItem } from '../src/people-lately';
+import {
+  latelyCards,
+  latelyEntries,
+  latelyPicks,
+  publicRoute,
+  type PoolItem,
+} from '../src/people-lately';
 import type { CreatorFacts, Person } from '../src/people-derive';
 
 const AT = Date.parse('2026-11-14T12:00:00.000Z');
@@ -173,5 +179,26 @@ describe('people lately', () => {
         'youtube_feed'
       )
     ).toBe(false);
+  });
+  it('shows one card per thing with everyone on it, own things only under Made', () => {
+    const video = item({
+      title: 'This Town is Being Buried Alive',
+      creator: 'Amp',
+      people: ['Venki Ramakrishnan', 'Jensen Huang'],
+    });
+    const own = item({ title: 'Something new', creator: 'Amp' });
+    const entries = latelyEntries([video, own], people, { at: AT });
+    const byKey = new Map(people.map((one) => [one.key, one]));
+    const all = latelyCards(entries, byKey, { made: false });
+    expect(all).toHaveLength(1);
+    expect(all[0].lead.contentId).toBe(video.contentId);
+    expect([all[0].lead, ...all[0].others].map((entry) => [entry.person, entry.kind])).toEqual([
+      ['m:Jensen Huang', 'mentioned'],
+      ['m:Venki Ramakrishnan', 'mentioned'],
+    ]);
+    const withMade = latelyCards(entries, byKey);
+    expect(withMade).toHaveLength(2);
+    const card = withMade.find((one) => one.lead.contentId === video.contentId)!;
+    expect(card.others.map((entry) => entry.kind)).toEqual(['mentioned', 'made']);
   });
 });

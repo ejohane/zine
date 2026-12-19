@@ -453,10 +453,10 @@ describe('people', () => {
       status: 'saved',
     });
     expect(guest!.itemId).toMatch(/^itm_/);
-    // Hosts' shows count as theirs.
-    const hosted = entries.find(
-      (entry) => entry.kind === 'made' && entry.creator === 'Two Hosts Pod'
-    );
+    // People's own things are left to Made; hosts' shows count as theirs.
+    expect(entries.some((entry) => entry.kind === 'made')).toBe(false);
+    const made = (await call('/people/lately?kind=made')).body.entries as Json[];
+    const hosted = made.find((entry) => entry.creator === 'Two Hosts Pod');
     expect(hosted).toMatchObject({ status: 'saved', person: { following: true } });
 
     const only = await call(`/people/lately?kind=appeared&person=${guest!.person.id}`);

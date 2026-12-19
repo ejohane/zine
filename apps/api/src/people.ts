@@ -25,6 +25,7 @@ import { xAvatarNow, xAvatars } from './people-avatars';
 import { noteSources, resolutionStamp, sourceFacts, sourceKey } from './people-sources';
 import {
   lately,
+  latelyCards,
   latelyEntries,
   latelyPicks,
   type LatelyEntry,
@@ -555,9 +556,18 @@ async function latelyJson(
   entry: LatelyEntry,
   person: Person,
   owned: Map<string, { id: string; status: string }>,
-  image: Image
+  image: Image,
+  /** Everyone else on the same thing (`latelyCards`). */
+  others: { entry: LatelyEntry; person: Person }[] = []
 ) {
   const mine = owned.get(entry.contentId);
+  const who = async (one: Person, kind: string) => ({
+    id: personId(one.key),
+    name: one.name,
+    imageUrl: await image(one.image),
+    following: one.following,
+    kind,
+  });
   const item = entry.item;
   // Your own copy goes through the item image proxy; a public item keeps its https URL.
   const picture =
@@ -585,6 +595,10 @@ async function latelyJson(
     itemId: mine?.id ?? null,
     status: mine ? (mine.status === 'saved' ? 'saved' : 'inbox') : null,
     more: entry.more,
+    people: await Promise.all([
+      who(person, entry.kind),
+      ...others.map((other) => who(other.person, other.entry.kind)),
+    ]),
   };
 }
 
@@ -595,17 +609,30 @@ peopleRoutes.get('/people/lately', async (c) => {
   const { list, owned, entries } = await latelyFor(c.env, owner);
   const byKey = new Map(list.map((person) => [person.key, person]));
   const only = query.person ? find(list, query.person) : null;
-  const chosen = entries.filter(
-    (entry) => (!query.kind || entry.kind === query.kind) && (!only || entry.person === only.key)
+  // One card per thing, with everyone on it. "All" leaves people's own things to Made, unless
+  // someone else turned up on them; one person's page keeps theirs.
+  const chosen = latelyCards(
+    entries.filter(
+      (entry) => (!query.kind || entry.kind === query.kind) && (!only || entry.person === only.key)
+    ),
+    byKey,
+    { made: !!query.kind || !!only }
   );
   const start = Number(query.cursor ?? 0);
   const end = start + query.limit;
   const image = imageFor(c);
   return c.json({
     entries: await Promise.all(
-      chosen
-        .slice(start, end)
-        .map((entry) => latelyJson(c, entry, byKey.get(entry.person)!, owned, image))
+      chosen.slice(start, end).map((card) =>
+        latelyJson(
+          c,
+          card.lead,
+          byKey.get(card.lead.person)!,
+          owned,
+          image,
+          card.others.map((entry) => ({ entry, person: byKey.get(entry.person)! }))
+        )
+      )
     ),
     nextCursor: end < chosen.length ? String(end) : null,
   });

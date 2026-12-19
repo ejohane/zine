@@ -431,6 +431,48 @@ export function latelyEntries(
   return shown.sort(newest);
 }
 
+/** One thing and everyone on it: a Lately card (`latelyCards`). */
+export interface LatelyCard {
+  /** Who leads the card: a guest before a mention before its maker, followed people first. */
+  lead: LatelyEntry;
+  /** Everyone else on the same thing, in the same order. */
+  others: LatelyEntry[];
+}
+
+const KIND_ORDER: Record<LatelyKind, number> = { appeared: 0, mentioned: 1, made: 2 };
+
+/**
+ * Entries folded into one card per thing, newest first (Erik, 19 Dec 2026: the same video once,
+ * with everyone on it). Without `made`, people's own things stay out (they are what the Inbox
+ * already shows), unless someone else turned up on them.
+ */
+export function latelyCards(
+  entries: LatelyEntry[],
+  people: Map<string, Person>,
+  options: { made?: boolean } = {}
+): LatelyCard[] {
+  const byItem = new Map<string, LatelyEntry[]>();
+  for (const entry of entries) {
+    if (options.made === false && entry.kind === 'made') continue;
+    byItem.set(entry.contentId, [...(byItem.get(entry.contentId) ?? []), entry]);
+  }
+  const cards: LatelyCard[] = [];
+  for (const group of byItem.values()) {
+    group.sort(
+      (a, b) =>
+        KIND_ORDER[a.kind] - KIND_ORDER[b.kind] ||
+        Number(!!people.get(b.person)?.following) - Number(!!people.get(a.person)?.following) ||
+        b.more - a.more ||
+        (people.get(a.person)?.name ?? '').localeCompare(people.get(b.person)?.name ?? '')
+    );
+    const at = group.reduce((max, entry) => (entry.at > max ? entry.at : max), group[0].at);
+    cards.push({ lead: { ...group[0], at }, others: group.slice(1) });
+  }
+  return cards.sort(
+    (a, b) => b.lead.at.localeCompare(a.lead.at) || a.lead.contentId.localeCompare(b.lead.contentId)
+  );
+}
+
 /** A Home pick: one entry, or someone several shows talked about. */
 export interface LatelyPick {
   entry: LatelyEntry;
