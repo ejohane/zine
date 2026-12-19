@@ -31,11 +31,14 @@ final class ZineAppDelegate: NSObject, UIApplicationDelegate, UNUserNotification
         [.banner, .list, .sound]
     }
 
-    /// A tapped notification opens its `link` (`zine://status`).
+    /// A tapped notification opens its `link` (`zine://status`, or `zine://home` for an edition).
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let link = response.notification.request.content.userInfo["link"] as? String
         let url = link.flatMap(URL.init(string:)) ?? NextPush.statusURL
-        await MainActor.run { ZineDeepLinks.shared.pending = url }
+        await MainActor.run {
+            ZineDeepLinks.shared.pending = url
+            ZineDeepLinks.shared.pushOpened = url.host() ?? "unknown"
+        }
     }
 
     /// Screenshot and fixture launches record nothing and ask for nothing.
@@ -49,12 +52,39 @@ final class ZineAppDelegate: NSObject, UIApplicationDelegate, UNUserNotification
     }
 }
 
+/// After a reader's first follow, Home offers to send tomorrow's edition as a notification
+/// (docs/starter-edition.md), the one moment there is something concrete to promise. Asked once;
+/// Settings keeps the switch afterwards.
+@MainActor
+@Observable
+final class ZineEditionReminder {
+    static let shared = ZineEditionReminder()
+    private static let askedKey = "zine.editionReminder.asked"
+
+    /// Sources followed since launch that the offer would name; 0 means nothing to offer.
+    private(set) var followedSources = 0
+
+    var wasAsked: Bool { UserDefaults.standard.bool(forKey: Self.askedKey) }
+
+    func followed(_ count: Int) {
+        guard count > 0, !wasAsked, !ZineAppDelegate.isFixture else { return }
+        followedSources += count
+    }
+
+    func markAsked() {
+        UserDefaults.standard.set(true, forKey: Self.askedKey)
+        followedSources = 0
+    }
+}
+
 /// A link from outside the views (a tapped notification), picked up by `AppRootView`.
 @MainActor
 @Observable
 final class ZineDeepLinks {
     static let shared = ZineDeepLinks()
     var pending: URL?
+    /// What a tapped notification opened (its link's host), until recorded as `push_opened`.
+    var pushOpened: String?
 }
 
 // MARK: - Admin
@@ -86,8 +116,8 @@ final class ZineAdmin {
 
 // MARK: - Push
 
-/// Push notifications for service alerts, for admins only (`ZineAdmin`). Permission is asked from
-/// Settings, never at launch.
+/// Push notifications: service alerts for admins (`ZineAdmin`), and a new reader's morning
+/// edition. Permission is asked from Settings or Home's offer after a first follow, never at launch.
 /// Once allowed, each signed-in launch registers the APNs token with `POST /v1/devices`; signing
 /// out deletes it there (`DELETE /v1/devices/{id}`).
 @MainActor
@@ -140,7 +170,8 @@ final class ZinePush {
         Task {
             do {
                 let device = try await client.registerDevice(
-                    token: hex, environment: NextPush.environment, appVersion: "\(version) (\(build))")
+                    token: hex, environment: NextPush.environment, appVersion: "\(version) (\(build))",
+                    timeZone: TimeZone.current.identifier)
                 UserDefaults.standard.set(device.id, forKey: deviceKey(userID))
                 isRegistered = true
                 lastError = nil

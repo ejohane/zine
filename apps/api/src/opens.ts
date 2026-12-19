@@ -5,7 +5,7 @@
  * which is what the iOS home screen widget shows.
  */
 import { all, canonicalItemOperation, now, ownedItem, stmt } from './lib';
-import { getItems } from './items';
+import { getItems, patchItem } from './items';
 import { withReadingFacts } from './home';
 import { openActivityStatement, type ActivitySource, type OpenContext } from './activity';
 import type { Env } from './types';
@@ -41,6 +41,25 @@ export async function recordOpen(
     if (!row) await ownedItem(env, owner, canonical);
     return row!;
   });
+}
+
+/**
+ * Saves a starter item the reader just opened (docs/starter-edition.md): it was waiting outside
+ * Inbox, and opening it is the reader choosing it. Anything else is left as it is.
+ */
+export async function saveOpenedStarter(
+  env: Env,
+  owner: string,
+  itemId: string,
+  source: ActivitySource
+) {
+  const row = await stmt(
+    env.DB,
+    "SELECT 1 AS starter FROM personal_items WHERE id=? AND owner_id=? AND status='received' AND starter=1",
+    itemId,
+    owner
+  ).first();
+  if (row) await patchItem(env, owner, itemId, { status: 'saved' }, source);
 }
 
 export type RecentlyOpenedOptions = {

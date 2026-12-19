@@ -59,6 +59,8 @@ struct NextActivityEvent: Codable, Hashable, Identifiable, Sendable {
         case appError = "app_error"
         /// A MetricKit crash, hang or exception report: `kind`, `build`, `detail`.
         case appDiagnostic = "app_diagnostic"
+        /// The app opened from a tapped notification: `kind` (`home` for an edition, `status`).
+        case pushOpened = "push_opened"
     }
 
     /// Made on the device, so a batch sent twice after a lost answer counts once.

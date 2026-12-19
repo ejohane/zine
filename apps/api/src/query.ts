@@ -48,6 +48,8 @@ export const SHOWN_CREATOR_NAME = `(SELECT CASE json_type(d.value_json) WHEN 'ob
 export function filterSql(owner: string, filters: Filters) {
   const where = ['p.owner_id=?', 'p.status=?'];
   const params: SqlValue[] = [owner, filters.status];
+  // Inbox: starter items wait outside it until saved or opened (docs/starter-edition.md).
+  if (filters.status === 'received') where.push('p.starter=0');
   if (filters.archived !== undefined) {
     where.push('p.archived=?');
     params.push(filters.archived ? 1 : 0);

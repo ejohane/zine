@@ -276,11 +276,12 @@ export async function resolveSource(env: Env, owner: string, url: string) {
 export async function ingestEntry(
   env: Env,
   subscription: SubscriptionRow,
-  entry: FeedEntry
+  entry: FeedEntry,
+  options: { starter?: boolean } = {}
 ): Promise<{ itemId: string; created: boolean }> {
   for (let attempt = 0; attempt < 8; attempt++) {
     try {
-      return await ingestOnce(env, subscription, entry);
+      return await ingestOnce(env, subscription, entry, options);
     } catch (e) {
       if (e instanceof ApiError && e.code === 'identity_changed') continue;
       throw e;
@@ -288,7 +289,12 @@ export async function ingestEntry(
   }
   throw new ApiError(409, 'identity_changed', 'Identity changed concurrently; retry intake');
 }
-async function ingestOnce(env: Env, subscription: SubscriptionRow, entry: FeedEntry) {
+async function ingestOnce(
+  env: Env,
+  subscription: SubscriptionRow,
+  entry: FeedEntry,
+  { starter = false }: { starter?: boolean } = {}
+) {
   const owner = subscription.owner_id;
   const { content, itemId } = await personalContentIdentity(env, owner, entry.url);
   const occurrenceId = await stableId('sav', subscription.id, entry.id);
@@ -419,17 +425,19 @@ async function ingestOnce(env: Env, subscription: SubscriptionRow, entry: FeedEn
         ),
         stmt(
           env.DB,
-          "INSERT OR IGNORE INTO personal_items(id,owner_id,content_id,status,created_at,saved_at,updated_at,content_type,generation,decision_at,decision_origin) VALUES(?,?,?,?,?,?,?,?,?,?,'automatic')",
+          "INSERT OR IGNORE INTO personal_items(id,owner_id,content_id,status,created_at,saved_at,updated_at,content_type,generation,decision_at,decision_origin,starter) VALUES(?,?,?,?,?,?,?,?,?,?,'automatic',?)",
           itemId,
           owner,
           content.id,
-          subscription.auto_save ? 'saved' : 'received',
+          // A starter item (src/starter.ts) waits outside Inbox until the reader saves or opens it.
+          subscription.auto_save && !starter ? 'saved' : 'received',
           timestamp,
-          subscription.auto_save ? timestamp : null,
+          subscription.auto_save && !starter ? timestamp : null,
           timestamp,
           entry.kind,
           initialGeneration,
-          timestamp
+          timestamp,
+          starter ? 1 : 0
         ),
         stmt(
           env.DB,
@@ -532,6 +540,8 @@ interface SyncCursor {
   stopAfterPage?: boolean;
   etag?: string | null;
   lastModified?: string | null;
+  /** First sync only: the newest recent back-catalog entries, for a new reader's starter items. */
+  starters?: FeedEntry[];
 }
 export interface SourcePage extends Feed {
   nextOffset?: number | null;
@@ -576,6 +586,163 @@ async function subscriptionPage(
   if (route.kind === 'youtube_feed')
     for (const entry of feed.entries) entry.kind = youtubeFeedEntryKind(entry.url);
   return feed;
+}
+
+/** Starter items a new reader gets from each source they follow (docs/starter-edition.md). */
+export const STARTER_PER_SOURCE = 5;
+const STARTER_WINDOW_MS = 60 * 86_400_000;
+/** Shorter than this is a trailer, a teaser or a clip, not a starter. */
+const STARTER_MIN_SECONDS = 180;
+
+/**
+ * The newest entries worth starting a new reader on: published in the last 60 days, not a
+ * short or a clip, newest first, one more than needed so the Inbox candidate can be left out.
+ */
+export function starterEntries(entries: readonly FeedEntry[], at: string) {
+  const since = new Date(Date.parse(at) - STARTER_WINDOW_MS).toISOString();
+  const unique = new Map<string, FeedEntry>();
+  for (const entry of entries) {
+    const published = entry.eventAt ?? entry.publishedAt;
+    if (!published || published < since || published > at) continue;
+    if (entry.kind === 'short_video') continue;
+    if (entry.durationSeconds !== undefined && entry.durationSeconds < STARTER_MIN_SECONDS)
+      continue;
+    unique.set(entry.id, entry);
+  }
+  return newestFirst([...unique.values()]).slice(0, STARTER_PER_SOURCE + 1);
+}
+
+/** A reader still building a library: fewer open saves than the daily edition needs. */
+export async function wantsStarterItems(env: Env, owner: string) {
+  const row = await stmt(
+    env.DB,
+    "SELECT COUNT(*) AS n FROM personal_items WHERE owner_id=? AND status='saved' AND archived=0",
+    owner
+  ).first<{ n: number }>();
+  return (row?.n ?? 0) < STARTER_MAX_SAVES;
+}
+export const STARTER_MAX_SAVES = 8;
+
+/**
+ * A new reader's starter items from one source: up to `STARTER_PER_SOURCE` recent entries from
+ * before they followed it, left out of Inbox (status received, starter=1) until saved or opened.
+ * Only for a reader under `STARTER_MAX_SAVES` open saves; the subscription is marked checked
+ * either way. `skip` is the entry that went to Inbox as the subscription's first arrival.
+ * Returns how many items it created; one entry failing never stops the rest.
+ */
+async function takeStarterItems(
+  env: Env,
+  subscription: SubscriptionRow,
+  entries: readonly FeedEntry[],
+  skip?: string
+) {
+  let created = 0;
+  let interrupted = false;
+  const picks = entries.filter((entry) => entry.id !== skip).slice(0, STARTER_PER_SOURCE);
+  if (picks.length && (await wantsStarterItems(env, subscription.owner_id)))
+    for (const entry of picks) {
+      try {
+        // Baselined as seen by the first sync; the personal item is durable once written.
+        await stmt(
+          env.DB,
+          'DELETE FROM subscription_seen WHERE subscription_id=? AND entry_key=?',
+          subscription.id,
+          entry.id
+        ).run();
+        const result = await ingestEntry(env, subscription, entry, { starter: true });
+        if (result.created) created++;
+      } catch (error) {
+        await stmt(
+          env.DB,
+          'INSERT OR IGNORE INTO subscription_seen(subscription_id,entry_key) VALUES(?,?)',
+          subscription.id,
+          entry.id
+        )
+          .run()
+          .catch(() => undefined);
+        if (error instanceof ApiError && error.code === 'subscription_changed') interrupted = true;
+        console.warn(
+          JSON.stringify({
+            event: 'starter_item_failed',
+            code: error instanceof ApiError ? error.code : 'unknown',
+          })
+        );
+      }
+    }
+  if (!interrupted)
+    await stmt(
+      env.DB,
+      'UPDATE subscriptions SET starter_checked_at=? WHERE id=? AND owner_id=?',
+      now(),
+      subscription.id,
+      subscription.owner_id
+    ).run();
+  return created;
+}
+
+/**
+ * Starter items for subscriptions whose first sync ran before starter items existed, or whose
+ * reader was interrupted: recent (30 days) follows not yet checked, a few a cron run.
+ */
+export async function backfillStarterItems(env: Env, limit = 4) {
+  const rows = await all<SubscriptionRow & { revision: number }>(
+    env.DB,
+    `SELECT * FROM subscriptions WHERE status='active' AND initialized=1 AND starter_checked_at IS NULL
+      AND created_at>=? AND (sync_lease_until IS NULL OR sync_lease_until<?) ORDER BY created_at DESC LIMIT ?`,
+    new Date(Date.now() - 30 * 86_400_000).toISOString(),
+    now(),
+    limit
+  );
+  let created = 0;
+  for (const subscription of rows) {
+    try {
+      if (!(await wantsStarterItems(env, subscription.owner_id))) {
+        await takeStarterItems(env, subscription, []);
+        continue;
+      }
+      const route = await stmt(
+        env.DB,
+        'SELECT url,kind,external_id FROM source_routes WHERE id=? AND source_id=?',
+        subscription.route_id,
+        subscription.source_id
+      ).first<{ url: string; kind: string; external_id: string | null }>();
+      if (!route) {
+        await takeStarterItems(env, subscription, []);
+        continue;
+      }
+      const page = await subscriptionPage(env, route, null, subscription.owner_id);
+      const boundary = subscription.intake_since_at ?? subscription.created_at;
+      const selection = JSON.parse(subscription.filters_json) as { types?: string[] };
+      const before = newestFirst(page.entries).filter((entry) => {
+        const arrival = entry.eventAt ?? entry.publishedAt;
+        const wanted = selection.types?.length
+          ? selection.types.includes(entry.kind)
+          : entry.kind !== 'short_video';
+        return wanted && !!arrival && arrival < boundary;
+      });
+      // The newest entry from before the follow already went to Inbox as its first arrival.
+      created += await takeStarterItems(
+        env,
+        subscription,
+        starterEntries(before, boundary),
+        before[0]?.id
+      );
+    } catch (error) {
+      console.warn(
+        JSON.stringify({
+          event: 'starter_backfill_failed',
+          code:
+            error instanceof ApiError
+              ? error.code
+              : error instanceof Error
+                ? error.name
+                : 'unknown',
+        })
+      );
+      await takeStarterItems(env, subscription, []).catch(() => undefined);
+    }
+  }
+  return { checked: rows.length, created };
 }
 
 /** One durable page per invocation keeps large sources within Worker limits.
@@ -706,6 +873,7 @@ export async function syncSubscription(
         ...(cursor.candidate ? [cursor.candidate] : []),
         ...baseline,
       ])[0];
+      cursor.starters = starterEntries([...(cursor.starters ?? []), ...baseline], timestamp);
     }
     for (const entry of matches) {
       const arrival = entry.eventAt ?? entry.publishedAt;
@@ -755,6 +923,11 @@ export async function syncSubscription(
       ).run();
       const result = await ingestEntry(env, subscription, cursor.candidate);
       if (result.created) received++;
+    }
+    if (!more && !subscription.initialized) {
+      if (!(await stillActive())) return { received, status: 'settings_changed' };
+      // Not counted as arrivals: starter items wait outside Inbox.
+      await takeStarterItems(env, subscription, cursor.starters ?? [], cursor.candidate?.id);
     }
     if (!(await stillActive())) return { received, status: 'settings_changed' };
     const finished = now();

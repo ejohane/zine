@@ -177,7 +177,7 @@ export async function adminUsage(env: Env, days: number) {
     all<{ owner: string; saved: number; inbox: number; subscriptions: number }>(
       env.DB,
       `SELECT owner_id AS owner,SUM(saved) AS saved,SUM(inbox) AS inbox,SUM(subs) AS subscriptions FROM (
-        SELECT owner_id,SUM(status='saved') AS saved,SUM(status='received') AS inbox,0 AS subs
+        SELECT owner_id,SUM(status='saved') AS saved,SUM(status='received' AND starter=0) AS inbox,0 AS subs
           FROM personal_items GROUP BY owner_id
         UNION ALL SELECT owner_id,0,0,COUNT(*) FROM subscriptions WHERE status='active' GROUP BY owner_id)
       GROUP BY owner_id`

@@ -1,6 +1,7 @@
 import { recordCron, recordJob } from './metrics';
 import { collectXAvatars, refreshXAvatars } from './people-avatars';
 import { runDailyEditions } from './home-daily';
+import { runStarterEditions } from './starter';
 import { collectPeopleProfiles, lookUpPendingProfiles } from './people-profiles';
 import { collectPeopleSources, resolvePendingSources } from './people-sources';
 import { reserveSourceJob, UsageLimitError } from './usage';
@@ -25,7 +26,7 @@ import { contentIdentity, personalContentIdentity } from './identity';
 import { addRelationship, relationshipSchema } from './relationships';
 import { reconcileVerifiedIdentity } from './reconciliation';
 import { acquireBudget, budgetScope, releaseBudget } from './budgets';
-import { syncSubscription } from './subscriptions';
+import { backfillStarterItems, syncSubscription } from './subscriptions';
 import {
   backfillVideoChannels,
   observeContributions,
@@ -868,6 +869,11 @@ async function maintenance(env: Env) {
   // Daily Home editions for every reader, with the app's own Claude key: a few per run.
   await runDailyEditions(env).catch((error) =>
     console.warn(JSON.stringify({ event: 'home_daily_failed', ...diagnostic(error) }))
+  );
+  // A new reader's first Home: starter items for recent follows, starter editions and the
+  // morning pushes (docs/starter-edition.md).
+  await runStarterEditions(env, undefined, new Date(), backfillStarterItems).catch((error) =>
+    console.warn(JSON.stringify({ event: 'starter_editions_failed', ...diagnostic(error) }))
   );
   // People's X avatars, free from unavatar.io: at most one lookup an hour.
   await refreshXAvatars(env).catch((error) =>

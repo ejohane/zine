@@ -84,9 +84,26 @@ struct NextCardView: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint("Opens the original")
+        .overlay(alignment: waitingAlignment) {
+            if item.isWaiting { waitingSave }
+        }
         .modifier(NextCardZoomSource(id: sourceID, namespace: transition))
         // Pictures further down the page start decoding as this card comes into view.
         .onAppear { [sourceID] in AppImagePrefetchQueue.shared.shown(page: "\(sourceID.page)", key: sourceID) }
+    }
+
+    /// A waiting card's save button: over a grid cell's thumbnail, else at the footer's end.
+    private var waitingAlignment: Alignment { size == .compact ? .leading : .bottomTrailing }
+
+    @ViewBuilder private var waitingSave: some View {
+        if size == .compact {
+            let thumb = NextCardPictures.compactThumb(scale: scale)
+            NextWaitingSaveButton(itemID: item.id, diameter: 22)
+                .offset(x: thumb.width - 37, y: -thumb.height / 2 + 15)
+        } else {
+            NextWaitingSaveButton(itemID: item.id, diameter: 26)
+                .offset(x: 9, y: 9)
+        }
     }
 
     var height: CGFloat {

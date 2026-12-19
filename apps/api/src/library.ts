@@ -62,8 +62,11 @@ type ItemRow = {
   completed_at: string | null;
 };
 
-/** Library items: saves (open, finished or archived) and the inbox. Dismissed items are not. */
-const LIBRARY = `p.owner_id=? AND p.status IN ('saved','received')`;
+/**
+ * Library items: saves (open, finished or archived) and the inbox. Dismissed items are not, nor
+ * starter items, which wait outside Inbox (docs/starter-edition.md).
+ */
+const LIBRARY = `p.owner_id=? AND (p.status='saved' OR (p.status='received' AND p.starter=0))`;
 const TYPE = 'COALESCE(p.content_type,c.kind)';
 const typeWhere = (types?: string[]) =>
   types?.length

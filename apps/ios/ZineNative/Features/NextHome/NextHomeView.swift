@@ -862,7 +862,11 @@ private struct NextHomePage: View, Equatable {
                 VStack(alignment: .leading, spacing: layout.blockGap) {
                     NextReceivedZinesRail(layout: layout)
                     if !elements.isEmpty { feed(elements, layout: layout) }
-                    if thin { NextHomeStarter(saves: store.saves.count) }
+                    if thin {
+                        NextHomeStarter(
+                            saves: store.saves.count, hasEdition: store.home?.editionId != nil,
+                            reload: { await store.load() })
+                    }
                 }
             } else if elements.isEmpty {
                 notice(store.options.emptyMessage)
