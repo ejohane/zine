@@ -75,6 +75,25 @@ describe('item shares', () => {
     );
   });
 
+  it('keeps a link working after its item is merged into another', async () => {
+    const alias = (await call('/saves', 'POST', { url: 'https://example.com/merged-away' })).body
+      .item.id;
+    const canonical = (await call('/saves', 'POST', { url: 'https://example.com/merged-into' }))
+      .body.item.id;
+    const link = (await call(`/items/${alias}/share`, 'POST')).body.code;
+    await runtime.db.batch([
+      runtime.db.prepare("UPDATE personal_items SET status='deleted' WHERE id=?").bind(alias),
+      runtime.db
+        .prepare(
+          'INSERT INTO item_aliases(alias_item_id,owner_id,canonical_item_id,created_at) SELECT ?,owner_id,?,? FROM personal_items WHERE id=?'
+        )
+        .bind(alias, canonical, new Date().toISOString(), alias),
+    ]);
+    const shared = await call(`/shared/items/${link}`, 'GET', undefined, null);
+    expect(shared.status).toBe(200);
+    expect(shared.body.card.content.url).toBe('https://example.com/merged-into');
+  });
+
   it("refuses someone else's item and malformed links", async () => {
     expect((await call(`/items/${otherItem}/share`, 'POST')).status).toBe(404);
     expect((await call('/shared/items/NOT-A-CODE', 'GET', undefined, null)).status).toBe(404);

@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod4';
 import { itemCards, type HomeCard } from './home';
-import { ApiError, now, stmt } from './lib';
+import { ApiError, canonicalItemId, now, stmt } from './lib';
 import type { AppEnv, Env } from './types';
 
 /**
@@ -133,7 +133,10 @@ export async function sharedItem(env: Env, link: string) {
     link
   ).first<ShareRow>();
   if (!row) throw new ApiError(404, 'not_found', 'Link not found');
-  const card = (await itemCards(env, row.owner_id, [row.item_id])).get(row.item_id);
+  // An item merged into another since it was shared lives on as that one, so its link keeps
+  // working; only a real deletion ends it.
+  const itemId = await canonicalItemId(env, row.owner_id, row.item_id);
+  const card = (await itemCards(env, row.owner_id, [itemId])).get(itemId);
   if (!card) throw new ApiError(404, 'not_found', 'Link not found');
   return {
     kind: 'item' as const,

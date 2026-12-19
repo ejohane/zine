@@ -16,6 +16,9 @@ struct NextSharedItemView: View {
 
     @State private var phase: Phase = .loading
     @State private var saveState: SaveState = .idle
+    /// One key per save the reader asks for, kept only for retrying that save: a fixed key would
+    /// replay an earlier save they have since deleted.
+    @State private var saveKey: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -242,10 +245,13 @@ struct NextSharedItemView: View {
         let shares = BookmarkShareClient.live(
             baseURL: client.baseURL, session: client.session,
             tokenProvider: { try await client.tokenProvider() })
+        let key = saveKey ?? "shared-\(code)-\(UUID().uuidString.lowercased())"
+        saveKey = key
         saveState = .saving
         Task {
             do {
-                let result = try await shares.save(url, [], "shared-\(code)")
+                let result = try await shares.save(url, [], key)
+                saveKey = nil
                 saveState = .saved(itemID: result.itemID)
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 saved()
