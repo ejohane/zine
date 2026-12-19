@@ -6,17 +6,20 @@ import {
   Check,
   LogOut,
   Palette,
+  Plus,
   RefreshCw,
+  Settings,
   Sparkles,
   WifiOff,
 } from 'lucide-react';
 import { DestinationNav, readDestination } from './DestinationNav';
 import type { Destination } from './DestinationNav';
-import { BentoFeed } from './HomeFeed';
 import { SpotlightHome } from './SpotlightHome';
 import { BookmarkPage } from './BookmarkPage';
 import { bookmarkChange, readPageColour, writePageColour } from './bookmark';
 import { LibraryTabs } from './LibraryTabs';
+import { ArtworkTile, LibraryPage } from './LibraryPage';
+import { PeoplePage } from './PeoplePage';
 import { progress, resumeLabel, safeURL, timestamp } from './model';
 import type { Item, Section } from './model';
 import { API, ServiceError, appURL, isSupportedOrigin, message } from './live-api';
@@ -80,7 +83,11 @@ export function viewItem(item: RemoteItem): Item {
 const api = new API(token);
 function readPanel() {
   const params = new URLSearchParams(location.hash.slice(1));
-  return params.has('capture') ? 'capture' : params.get('item');
+  return params.has('capture')
+    ? 'capture'
+    : params.has('settings')
+      ? 'settings'
+      : params.get('item');
 }
 
 /** The bookmark page a card opens, kept in the address so it can be reloaded and shared. */
@@ -371,6 +378,11 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
       setItems([]);
       setCursor(null);
       setCachedAt(undefined);
+      // People loads its own overview.
+      if (destination === 'People') {
+        setLoading(false);
+        return;
+      }
       if (isSearch) {
         try {
           if (!query) return;
@@ -427,7 +439,9 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
     };
   }, [section, owner, revision, destination, isSearch, isInbox, snapshotKey, query]);
   const onHome = destination === 'Home';
-  const showFilters = onHome || destination === 'Library';
+  // Library and People draw their own titles and lists.
+  const ownPage = destination === 'Library' || destination === 'People';
+  const showFilters = onHome;
   // Home's edition (what you have started, and the counts beside the filters) loads beside the
   // library page; the library fills the rest of Home.
   useEffect(() => {
@@ -497,7 +511,7 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
         .catch(() => {});
   }, [offline]);
   useEffect(() => {
-    if (!panel || panel === 'capture') {
+    if (!panel || panel === 'capture' || panel === 'settings') {
       setCurrent(undefined);
       return;
     }
@@ -623,7 +637,11 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
       '',
       location.pathname +
         location.search +
-        (next === null ? '' : next === 'capture' ? '#capture' : '#item=' + encodeURIComponent(next))
+        (next === null
+          ? ''
+          : next === 'capture' || next === 'settings'
+            ? '#' + next
+            : '#item=' + encodeURIComponent(next))
     );
     setPanel(next);
   }
@@ -790,14 +808,58 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
     }
   }
   const cards = items.map(viewItem);
+  const settings = (
+    <div className="settings-panel">
+      <p>Your saves · Connected to Zine{ready ? ' · Ready offline' : ''}</p>
+      <div className="footer-actions">
+        <button
+          className="quiet-button"
+          disabled={offline || loading}
+          onClick={() => setRevision((r) => r + 1)}
+        >
+          <RefreshCw size={16} />
+          Refresh
+        </button>
+        <button
+          className="quiet-button"
+          aria-pressed={pageColour}
+          onClick={() => {
+            writePageColour(!pageColour);
+            setPageColour(!pageColour);
+          }}
+        >
+          <Palette size={16} />
+          Page colour: {pageColour ? 'on' : 'off'}
+        </button>
+        <button
+          className="quiet-button"
+          disabled={offline}
+          onClick={() => void signOut().catch((error) => setError(message(error)))}
+        >
+          <LogOut size={16} />
+          Sign out
+        </button>
+      </div>
+      <p className="small secondary">To install: Safari → Share → Add to Home Screen.</p>
+      {update && (
+        <button
+          className="text-action"
+          onClick={() => {
+            navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), {
+              once: true,
+            });
+            update.waiting?.postMessage('ACTIVATE_UPDATE');
+          }}
+        >
+          Update and reload
+        </button>
+      )}
+    </div>
+  );
   return (
     <>
       <div className="destination-shell" inert={!!panel}>
-        <DestinationNav
-          current={destination}
-          choose={chooseDestination}
-          capture={() => navigate('capture')}
-        />
+        {!page && <DestinationNav current={destination} choose={chooseDestination} />}
         {page && (
           <BookmarkPage
             item={pageItem?.id === page ? pageItem : undefined}
@@ -822,7 +884,26 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
           {showFilters && (
             <LibraryTabs
               section={section}
-              openInbox={() => chooseDestination('Inbox')}
+              end={
+                <>
+                  <button
+                    type="button"
+                    className="round-button round-button--accent"
+                    aria-label="Save a link"
+                    onClick={() => navigate('capture')}
+                  >
+                    <Plus aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="round-button"
+                    aria-label="Settings"
+                    onClick={() => navigate('settings')}
+                  >
+                    <Settings aria-hidden="true" />
+                  </button>
+                </>
+              }
               choose={(next) => {
                 if (next !== section) {
                   setItems([]);
@@ -833,9 +914,34 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
               }}
             />
           )}
-          <div className="heading-row">
-            <h1 className={onHome ? 'sr-only' : undefined}>{destination}</h1>
-          </div>
+          {!ownPage && (
+            <div className="heading-row">
+              <h1 className={onHome ? 'sr-only' : undefined}>{destination}</h1>
+            </div>
+          )}
+          {destination === 'Library' && (
+            <LibraryPage
+              api={api}
+              items={items}
+              section={section}
+              choose={(next) => {
+                if (next !== section) {
+                  setItems([]);
+                  setLoading(true);
+                  setSection(next);
+                }
+              }}
+              collections={collections}
+              open={openBookmark}
+              hrefFor={bookmarkHref}
+              capture={() => navigate('capture')}
+              search={() => chooseDestination('Search')}
+              offline={offline}
+            />
+          )}
+          {destination === 'People' && (
+            <PeoplePage api={api} open={openBookmark} hrefFor={bookmarkHref} offline={offline} />
+          )}
           {isSearch && (
             <form
               className="destination-search"
@@ -869,7 +975,7 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
               Offline copy · {new Date(cachedAt).toLocaleString()}
             </p>
           )}
-          {loading && !items.length && (
+          {!ownPage && loading && !items.length && (
             <p role="status" className="sync-note">
               {isSearch ? 'Searching your library…' : 'Opening your saves…'}
             </p>
@@ -888,7 +994,8 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
               )}
             </div>
           )}
-          {cards.length > 0 || (onHome && section === 'Home' && home?.sections.length) ? (
+          {ownPage ? null : cards.length > 0 ||
+            (onHome && section === 'Home' && home?.sections.length) ? (
             onHome ? (
               <SpotlightHome
                 home={home}
@@ -902,11 +1009,16 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
                 openInbox={() => chooseDestination('Inbox')}
               />
             ) : (
-              <BentoFeed
-                cards={cards}
-                label={`${section === 'Home' ? destination : section} feed`}
-                open={openBookmark}
-              />
+              <div className="lib-grid" aria-label={`${destination} results`}>
+                {items.map((item) => (
+                  <ArtworkTile
+                    key={item.id}
+                    item={item}
+                    href={bookmarkHref(item.id)}
+                    open={openBookmark}
+                  />
+                ))}
+              </div>
             )
           ) : (
             !loading &&
@@ -931,7 +1043,7 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
               </div>
             )
           )}
-          {cursor && (
+          {cursor && !ownPage && (
             <button
               type="button"
               className="load-more secondary-button"
@@ -941,54 +1053,6 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
               {busy ? 'Loading…' : 'More saves'}
             </button>
           )}
-          <footer>
-            <p>Your saves · Connected to Zine{ready ? ' · Ready offline' : ''}</p>
-            <div className="footer-actions">
-              <button
-                className="quiet-button"
-                disabled={offline || loading}
-                onClick={() => setRevision((r) => r + 1)}
-              >
-                <RefreshCw size={16} />
-                Refresh
-              </button>
-              <button
-                className="quiet-button"
-                aria-pressed={pageColour}
-                onClick={() => {
-                  writePageColour(!pageColour);
-                  setPageColour(!pageColour);
-                }}
-              >
-                <Palette size={16} />
-                Page colour: {pageColour ? 'on' : 'off'}
-              </button>
-              <button
-                className="quiet-button"
-                disabled={offline}
-                onClick={() => void signOut().catch((error) => setError(message(error)))}
-              >
-                <LogOut size={16} />
-                Sign out
-              </button>
-            </div>
-            <p className="small secondary">To install: Safari → Share → Add to Home Screen.</p>
-            {update && (
-              <button
-                className="text-action"
-                onClick={() => {
-                  navigator.serviceWorker.addEventListener(
-                    'controllerchange',
-                    () => location.reload(),
-                    { once: true }
-                  );
-                  update.waiting?.postMessage('ACTIVATE_UPDATE');
-                }}
-              >
-                Update and reload
-              </button>
-            )}
-          </footer>
         </main>
       </div>
       {offline && (
@@ -1035,7 +1099,11 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
             <div className="sheet-toolbar">
               <span className="toolbar-spacer" />
               <h2 id="sheet-title">
-                {panel === 'capture' ? 'Keep something good' : 'Saved for you'}
+                {panel === 'capture'
+                  ? 'Keep something good'
+                  : panel === 'settings'
+                    ? 'Settings'
+                    : 'Saved for you'}
               </h2>
               <button className="done" disabled={busy} onClick={() => navigate(null)}>
                 Done
@@ -1047,7 +1115,9 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
                   {error}
                 </p>
               )}
-              {panel === 'capture' ? (
+              {panel === 'settings' ? (
+                settings
+              ) : panel === 'capture' ? (
                 <LiveCapture
                   owner={owner}
                   collections={collections}

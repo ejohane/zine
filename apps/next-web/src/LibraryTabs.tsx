@@ -1,5 +1,6 @@
-import { FileText, Headphones, Inbox, LayoutGrid, MessageSquare, Play } from 'lucide-react';
+import { FileText, Headphones, LayoutGrid, MessageSquare, Play } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { sections } from './model';
 import type { Section } from './model';
 
@@ -10,17 +11,21 @@ const tabs: Record<Section, [string, LucideIcon]> = {
   Videos: ['Videos', Play],
   Posts: ['Posts', MessageSquare],
 };
-const order: Section[] = ['Home', 'Articles', 'Videos', 'Podcasts', 'Posts'];
+/** The iPhone's order. */
+const order: Section[] = ['Home', 'Videos', 'Podcasts', 'Articles', 'Posts'];
 
-/** The format filters as tabs, plus a way into the inbox. Names only: Erik asked for no counts. */
+/**
+ * The format filters as pills, names only (Erik asked for no counts). Anything in `end` (the
+ * round Save and Settings buttons on Home) sits at the far right of the row.
+ */
 export function LibraryTabs({
   section,
   choose,
-  openInbox,
+  end,
 }: {
   section: Section;
   choose: (next: Section) => void;
-  openInbox: () => void;
+  end?: ReactNode;
 }) {
   return (
     <nav className="sp-tabs" aria-label="Content filters">
@@ -37,12 +42,7 @@ export function LibraryTabs({
             </button>
           );
         })}
-      <button type="button" onClick={openInbox}>
-        <Inbox aria-hidden="true" />
-        <span>
-          <small>Inbox</small>
-        </span>
-      </button>
+      {end && <div className="sp-tabs__end">{end}</div>}
     </nav>
   );
 }
