@@ -505,6 +505,18 @@ describe('people', () => {
     );
     expect(again!.quote).toBeNull();
     await sql("DELETE FROM contributions WHERE id='enr_quote_new'");
+    // The same transcript, replaced in place: read again.
+    await sql('DELETE FROM people_quotes');
+    await makeQuote({ ...env, AI: ai(said) }, OWNER.userId, guest!.itemId as string, 'Carla Ruiz');
+    await sql(
+      "UPDATE contributions SET updated_at=? WHERE content_id=? AND field='transcript'",
+      new Date(Date.now() + 1000).toISOString(),
+      carlaContent
+    );
+    again = ((await call('/people/lately')).body.entries as Json[]).find(
+      (entry) => entry.id === guest!.id
+    );
+    expect(again!.quote).toBeNull();
     // Deleted while the quote was being worked out: nothing is kept.
     await sql('DELETE FROM people_quotes');
     const vanishing = {

@@ -16,17 +16,20 @@ const model = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const WINDOW_BYTES = 14_000;
 /** Quotes worked out per request, in the background. */
 export const QUOTES_PER_REQUEST = 2;
-/** The transcript a quote is read from: the one the owner sees, by contribution id ('' for none). */
+/**
+ * The transcript a quote is read from: the one the owner sees, by contribution id and when it
+ * last changed ('' for none), so a replaced transcript is read again.
+ */
 const TRANSCRIPT = (item: string) =>
-  `COALESCE((SELECT d.id FROM contributions d WHERE d.content_id=${item}.content_id AND d.field='transcript' AND (d.owner_id IS NULL OR d.owner_id=${item}.owner_id) ORDER BY CASE WHEN d.category='correction' THEN 1 ELSE 0 END DESC,d.priority DESC,d.created_at,d.id LIMIT 1),'')`;
+  `COALESCE((SELECT d.id||'@'||d.updated_at FROM contributions d WHERE d.content_id=${item}.content_id AND d.field='transcript' AND (d.owner_id IS NULL OR d.owner_id=${item}.owner_id) ORDER BY CASE WHEN d.category='correction' THEN 1 ELSE 0 END DESC,d.priority DESC,d.created_at,d.id LIMIT 1),'')`;
 const outputSchema = z.object({ quote: z.string().max(400).nullable() });
 
 const words = (value: string) =>
   value
     .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\p{M}/gu, '')
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 
 /** The quote, tidied, when it is word for word in the transcript and the right length. */
@@ -37,7 +40,8 @@ export function verifiedQuote(quote: string | null | undefined, material: string
     .replace(/^["“”']+|["“”']+$/g, '');
   const count = line.split(' ').length;
   if (count < 8 || count > 45 || line.length > 280) return null;
-  return ` ${words(material)} `.includes(` ${words(line)} `) ? line : null;
+  const said = words(line);
+  return said && ` ${words(material)} `.includes(` ${said} `) ? line : null;
 }
 
 /**

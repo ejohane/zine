@@ -266,6 +266,19 @@ describe('people lately', () => {
       )
     ).toBeNull();
     expect(verifiedQuote('Then we moved on.', material)).toBeNull();
+    // Any script: an invented line never matches, a real one does.
+    const russian =
+      'Мы выпускаем маленькие вещи каждый день, и большие вещи заботятся о себе сами. Потом мы пошли дальше.';
+    expect(
+      verifiedQuote('Это совершенно другая фраза, которой нет в тексте этой беседы вообще', russian)
+    ).toBeNull();
+    expect(
+      verifiedQuote(
+        'Мы выпускаем маленькие вещи каждый день, и большие вещи заботятся о себе сами.',
+        russian
+      )
+    ).toBe('Мы выпускаем маленькие вещи каждый день, и большие вещи заботятся о себе сами.');
+    expect(verifiedQuote('— — — — — — — — — —', 'anything at all')).toBeNull();
     const labelled = quoteMaterial(
       {
         segments: [
