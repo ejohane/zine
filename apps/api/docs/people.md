@@ -18,13 +18,16 @@ in the last two weeks, newest first, from what Zine already ingests for you: no 
 
 - **Pool:** your own items from the last 15 days (your Inbox and saves, with the fields you may
   see, your corrections first), plus public items from anyone's subscriptions (Erik, 19 Dec
-  2026). A public item came in through a subscription to a YouTube channel or a feed anyone can
-  read (`publicFeedUrl`: https, no sign-in, no query, no key-like path part, so paid and personal
-  feeds stay out). Only fields Zine took from the source or derived from it are read
-  (`zine:provider`, `zine:identity`, `zine:understanding`, never corrections or anything a person
-  or agent contributed), never who has it, and hand saves never count. That pool is worked out
-  at most once an hour for everyone and kept in R2 (`people-lately/public-v1.json`). Your own copy
-  of an item wins over the public one.
+  2026). A public item came in through a subscription to a source known to be public from what
+  it is, not how its address looks (`publicRoute`): a YouTube channel's feed or uploads, or a
+  Spotify show. Podcast and newsletter feeds and other playlists stay out, since any of them can
+  be paid or private. Only what the source published is read: Zine's provider fields
+  (`zine:provider`, category `source`) recorded for an account whose public subscription brought
+  it in, or for none. Summaries and their people stay out (they can be drawn from someone's
+  private copy), so a public item matches by a whole full name in its title, or its creator. Never
+  who has it, and hand saves never count. That pool is worked out at most once an hour for
+  everyone and kept in R2 (`people-lately/public-v2.json`). Your own copy of an item wins over
+  the public one.
 - **Matching:** a person's full name as People joins names (and the names they were joined from),
   or a social handle written as a name ("Chris Willx"). Bare first names never match.
 - **Kinds:** `made` (from something they make), `appeared` (the title names them: a guest spot),

@@ -74,7 +74,7 @@ const COLUMNS = (field: (name: string) => string) =>
   ${field('publishedAt')} AS published,${field('durationSeconds')} AS duration,
   ${field('thumbnail')} AS thumbnail`;
 
-function poolItem(row: Row): PoolItem | null {
+function poolItem(row: Row, shared = false): PoolItem | null {
   const entities = parse(row.entities);
   const people = Array.isArray(entities)
     ? entities
@@ -93,7 +93,7 @@ function poolItem(row: Row): PoolItem | null {
       ? text((creatorValue as { name?: unknown }).name)
       : text(creatorValue);
   // Nothing to match without people, unless it is someone's own thing (matched by creator).
-  if (!people.length && !creator) return null;
+  if (!people.length && !creator && !shared) return null;
   const duration = parse(row.duration);
   const thumbnail = text(parse(row.thumbnail));
   return {
@@ -130,79 +130,107 @@ export async function ownPool(env: Env, owner: string, at = Date.now()): Promise
     owner,
     since
   );
-  return rows.map(poolItem).filter((item): item is PoolItem => !!item);
+  return rows.map((row) => poolItem(row)).filter((item): item is PoolItem => !!item);
 }
 
 /**
- * Whether a feed address is one anyone can read: https, no sign-in, no query and no path part
- * that looks like a key (a paid or personal feed: `?token=`, `/feed/podcast/<secret>`).
- * YouTube channel feeds are public.
+ * Whether a subscription route is a public source, known from what it is rather than how its
+ * address looks (an address can hide a key in any shape): a YouTube channel's feed or uploads,
+ * or a Spotify show. Podcast and newsletter feeds stay out, since a paid or personal feed can look
+ * like any other. A playlist that is not a channel's uploads (`UU…`) may be private, so it stays
+ * out too.
  */
-export function publicFeedUrl(raw: string) {
+export function publicRoute(raw: string, kind: string) {
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
     return false;
   }
-  if (url.protocol !== 'https:' || url.username || url.password) return false;
+  if (url.protocol !== 'https:' || url.username || url.password || url.hash) return false;
   const host = url.hostname.replace(/^www\./, '');
-  if (host === 'youtube.com' && url.pathname === '/feeds/videos.xml')
-    return [...url.searchParams.keys()].every((key) => key === 'channel_id');
-  if (url.search) return false;
-  return !url.pathname
-    .split('/')
-    .some(
-      (part) =>
-        /^[0-9a-f]{16,}$/i.test(part) ||
-        (part.length >= 20 && /[0-9]/.test(part) && /[a-z]/i.test(part) && /^[\w-]+$/.test(part))
+  const params = [...url.searchParams.keys()];
+  if (kind === 'youtube_feed')
+    return (
+      host === 'youtube.com' &&
+      url.pathname === '/feeds/videos.xml' &&
+      params.length === 1 &&
+      /^UC[\w-]{10,}$/.test(url.searchParams.get('channel_id') ?? '')
     );
+  if (kind === 'youtube_playlist')
+    return (
+      host === 'youtube.com' &&
+      url.pathname === '/playlist' &&
+      params.length === 1 &&
+      /^UU[\w-]{10,}$/.test(url.searchParams.get('list') ?? '')
+    );
+  if (kind === 'spotify_show')
+    return (
+      host === 'open.spotify.com' && !url.search && /^\/show\/[A-Za-z0-9]+$/.test(url.pathname)
+    );
+  return false;
 }
 
 /** How long the shared public pool is reused before it is worked out again. */
 export const PUBLIC_POOL_FRESH_MS = 60 * 60_000;
-const PUBLIC_POOL_KEY = 'people-lately/public-v1.json';
-/** The contributors whose fields come from the public source itself, never from a person. */
-const PUBLIC_CONTRIBUTORS = ['zine:provider', 'zine:identity', 'zine:understanding'];
+const PUBLIC_POOL_KEY = 'people-lately/public-v2.json';
+const PUBLIC_PLATFORMS = ['youtube', 'spotify'];
 
 /**
- * What any account's subscriptions brought in from public sources in the window: YouTube
- * channels and feeds anyone can read (`publicFeedUrl`). Only fields Zine itself took from the
- * source or derived from it are read (`PUBLIC_CONTRIBUTORS`, never corrections), and never who
- * has it. Items people saved by hand, and anything from a private or paid feed, stay out.
+ * What any account's subscriptions brought in from public sources in the window
+ * (`publicRoute`), and never who has it. Only what the source itself published is read: Zine's
+ * provider fields (`zine:provider`, category `source`) recorded for an account whose public
+ * subscription brought the item in, or for no account. Summaries and their people
+ * (`zine:understanding`) stay out, since they can be drawn from a person's private copy, so a
+ * public item is matched by its title and creator only. Items people saved by hand, and anything
+ * from a feed that is not known to be public, stay out.
  */
 export async function buildPublicPool(env: Env, at = Date.now()): Promise<PoolItem[]> {
   const since = new Date(at - (LATELY_DAYS + 1) * DAY).toISOString();
-  const routes = await all<{ content_id: string; seen: string; url: string; kind: string }>(
+  const routes = await all<{
+    content_id: string;
+    owner_id: string;
+    seen: string;
+    url: string;
+    kind: string;
+    platform: string | null;
+  }>(
     env.DB,
-    `SELECT p.content_id,COALESCE(p.ingested_at,p.created_at) AS seen,r.url,r.kind
+    `SELECT p.content_id,p.owner_id,COALESCE(p.ingested_at,p.created_at) AS seen,r.url,r.kind,c.platform
     FROM personal_items p
+    JOIN content_items c ON c.id=p.content_id
     JOIN save_occurrences o ON o.item_id=p.id AND o.route='subscription'
-    JOIN subscriptions s ON s.id=o.subscription_id
+    JOIN subscriptions s ON s.id=o.subscription_id AND s.owner_id=p.owner_id
     JOIN source_routes r ON r.id=s.route_id
     WHERE p.status!='deleted' AND COALESCE(p.ingested_at,p.created_at)>=?`,
     since
   );
-  const seen = new Map<string, string>();
+  const found = new Map<string, { seen: string; owners: Set<string> }>();
   for (const route of routes) {
-    if (!publicFeedUrl(route.url)) continue;
-    const before = seen.get(route.content_id);
-    if (!before || route.seen < before) seen.set(route.content_id, route.seen);
+    if (!route.platform || !PUBLIC_PLATFORMS.includes(route.platform)) continue;
+    if (!publicRoute(route.url, route.kind)) continue;
+    const entry = found.get(route.content_id) ?? { seen: route.seen, owners: new Set<string>() };
+    if (route.seen < entry.seen) entry.seen = route.seen;
+    entry.owners.add(route.owner_id);
+    found.set(route.content_id, entry);
   }
-  const contributors = PUBLIC_CONTRIBUTORS.map((name) => `'${name}'`).join(',');
+  // Never a summary's people: see above.
   const field = (name: string) =>
-    `(SELECT d.value_json FROM contributions d WHERE d.content_id=c.id AND d.field='${name}' AND d.category!='correction' AND d.contributor IN (${contributors}) ORDER BY CASE WHEN d.owner_id IS NULL THEN 0 ELSE 1 END,d.priority DESC,d.created_at,d.id LIMIT 1)`;
-  const ids = [...seen.keys()];
+    name === 'entities'
+      ? 'NULL'
+      : `(SELECT d.value_json FROM contributions d WHERE d.content_id=q.cid AND d.field='${name}' AND d.contributor='zine:provider' AND d.category='source' AND (d.owner_id IS NULL OR d.owner_id IN (SELECT value FROM json_each(q.owners))) ORDER BY CASE WHEN d.owner_id IS NULL THEN 0 ELSE 1 END,d.priority DESC,d.created_at,d.id LIMIT 1)`;
+  const wanted = [...found].map(([cid, entry]) => ({ c: cid, o: [...entry.owners] }));
   const items: PoolItem[] = [];
-  for (let start = 0; start < ids.length; start += 400) {
+  for (let start = 0; start < wanted.length; start += 200) {
     const rows = await all<Omit<Row, 'seen'>>(
       env.DB,
-      `SELECT c.id AS content_id,c.canonical_url,c.platform,c.kind,${COLUMNS(field)}
-      FROM json_each(?) j JOIN content_items c ON c.id=j.value`,
-      JSON.stringify(ids.slice(start, start + 400))
+      `WITH q AS (SELECT json_extract(value,'$.c') AS cid,json_extract(value,'$.o') AS owners FROM json_each(?))
+      SELECT c.id AS content_id,c.canonical_url,c.platform,c.kind,${COLUMNS(field)}
+      FROM q JOIN content_items c ON c.id=q.cid`,
+      JSON.stringify(wanted.slice(start, start + 200))
     );
     for (const row of rows) {
-      const item = poolItem({ ...row, seen: seen.get(row.content_id)! });
+      const item = poolItem({ ...row, seen: found.get(row.content_id)!.seen }, true);
       // A public item needs its own title to be shown.
       if (item?.title) items.push(item);
     }
@@ -256,6 +284,14 @@ function when(item: PoolItem, at: number) {
   return item.seenAt;
 }
 
+/** Lowercase words without accents, one space apart. */
+const spaced = (value: string) =>
+  value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
 const squash = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /**
@@ -271,6 +307,7 @@ export function latelyEntries(
   // Names → people: their shown name and the names they were joined from, full names only.
   const byName = new Map<string, Person>();
   const byHandle = new Map<string, Person>();
+  const fullNames = new Map<string, Person>();
   const makers = new Map<string, Person[]>();
   for (const person of people) {
     const names = [
@@ -281,6 +318,8 @@ export function latelyEntries(
       if (!fullName(name) || notAPerson(name)) continue;
       const key = joinKey(name);
       if (key && !byName.has(key)) byName.set(key, person);
+      const words = spaced(name);
+      if (words.length >= 6 && !fullNames.has(words)) fullNames.set(words, person);
     }
     for (const link of person.links) {
       const handle = squash(link.handle);
@@ -302,6 +341,14 @@ export function latelyEntries(
       const person =
         (fullName(name) ? byName.get(joinKey(name)) : undefined) ?? byHandle.get(squash(name));
       if (person && !named.has(person.key)) named.set(person.key, { person, name });
+    }
+    // A public item has no summary's people (`buildPublicPool`): look for whole full names in
+    // its title instead.
+    if (!item.people.length && item.title) {
+      const words = ` ${spaced(item.title)} `;
+      for (const [name, person] of fullNames)
+        if (!named.has(person.key) && words.includes(` ${name} `))
+          named.set(person.key, { person, name: person.name });
     }
     const title = normName(item.title ?? '');
     const seen = new Set<string>();

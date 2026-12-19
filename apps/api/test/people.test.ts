@@ -264,15 +264,16 @@ describe('people', () => {
       thumbnail: 'https://img.example/carla.jpg',
       entities: [{ name: 'Carla Ruiz', kind: 'person' }],
     });
-    // Another account's items: what their subscriptions brought in from a public feed shows,
-    // with only the fields Zine took from the source; a hand save, a paid feed's item and
-    // their own edits never do.
+    // Another account's items: what their subscriptions brought in from a public source (a
+    // YouTube channel) shows, with only the fields Zine took from the source and matched by its
+    // title; a hand save, a podcast feed's item (it may be paid), a playlist that may be private,
+    // their own edits and a summary's people never do.
     const FRIEND = 'people-lately-friend';
     async function friendItem(
       url: string,
       fields: Record<string, unknown>,
       contributor: string,
-      feed?: string
+      route?: { url: string; kind: string; platform: string }
     ) {
       const theirs = await save(
         env,
@@ -296,7 +297,7 @@ describe('people', () => {
           at
         );
       }
-      if (feed) {
+      if (route) {
         sequence += 1;
         const n = sequence;
         const at = new Date().toISOString();
@@ -304,17 +305,18 @@ describe('people', () => {
           'INSERT INTO sources(id,owner_id,identity_key,platform,url,name,created_at) VALUES(?,?,?,?,?,?,?)',
           `src_lat${n}`,
           FRIEND,
-          `url:${feed}`,
-          'web',
-          feed,
+          `url:${route.url}#${n}`,
+          route.platform,
+          route.url,
           'Feed',
           at
         );
         await sql(
-          "INSERT INTO source_routes(id,source_id,url,kind) VALUES(?,?,?,'feed')",
+          'INSERT INTO source_routes(id,source_id,url,kind) VALUES(?,?,?,?)',
           `route_lat${n}`,
           `src_lat${n}`,
-          feed
+          route.url,
+          route.kind
         );
         await sql(
           "INSERT INTO subscriptions(id,owner_id,source_id,route_id,auto_save,filters_json,status,next_poll_at,created_at,updated_at) VALUES(?,?,?,?,0,'{}','active',?,?,?)",
@@ -342,28 +344,49 @@ describe('people', () => {
       thumbnail: 'https://img.example/far.jpg',
       entities: [{ name: 'Carla Ruiz', kind: 'person' }],
     });
+    const channel = {
+      url: 'https://www.youtube.com/feeds/videos.xml?channel_id=UCfarawayshow0000000000',
+      kind: 'youtube_feed',
+      platform: 'youtube',
+    };
     await friendItem(
-      'https://example.com/carla-far',
+      'https://www.youtube.com/watch?v=carlafar001',
       carla('Carla Ruiz on Faraway Show', 'Faraway Show'),
       'zine:provider',
-      'https://faraway.example/feed.xml'
+      channel
+    );
+    await friendItem(
+      'https://www.youtube.com/watch?v=carlasum001',
+      carla('Episode two', 'Summary Show'),
+      'zine:provider',
+      channel
     );
     await friendItem(
       'https://example.com/carla-paid',
       carla('Carla Ruiz, members only', 'Paid Show'),
       'zine:provider',
-      'https://paid.example/feed/podcast/a1b2c3d4e5f6a7b8c9d0e1f2'
+      { url: 'https://paid.example/private/premiumsubscriberkey', kind: 'feed', platform: 'web' }
     );
     await friendItem(
-      'https://example.com/carla-hand',
+      'https://www.youtube.com/watch?v=carlaply001',
+      carla('Carla Ruiz on a playlist', 'Playlist Show'),
+      'zine:provider',
+      {
+        url: 'https://www.youtube.com/playlist?list=PLsomeoneselsePrivate01',
+        kind: 'youtube_playlist',
+        platform: 'youtube',
+      }
+    );
+    await friendItem(
+      'https://www.youtube.com/watch?v=carlahnd001',
       carla('Carla Ruiz, saved by hand', 'Hand Show'),
       'zine:provider'
     );
     await friendItem(
-      'https://example.com/carla-edited',
+      'https://www.youtube.com/watch?v=carlaedt001',
       carla('Carla Ruiz with my own title', 'Edited Show'),
       'fixture',
-      'https://edited.example/feed.xml'
+      channel
     );
     expect(requiredScope('GET', '/v1/people/lately')).toBe('library:read');
     const all = await call('/people/lately');
@@ -373,12 +396,12 @@ describe('people', () => {
     expect(entries.find((entry) => entry.creator === 'Faraway Show')).toMatchObject({
       kind: 'appeared',
       title: 'Carla Ruiz on Faraway Show',
-      url: 'https://example.com/carla-far',
       imageUrl: 'https://img.example/far.jpg',
       itemId: null,
       status: null,
     });
-    for (const hidden of ['Paid Show', 'Hand Show', 'Edited Show'])
+    expect(entries.find((entry) => entry.creator === 'Faraway Show')?.url).toContain('carlafar001');
+    for (const hidden of ['Summary Show', 'Paid Show', 'Playlist Show', 'Hand Show', 'Edited Show'])
       expect(entries.find((entry) => entry.creator === hidden)).toBeUndefined();
     expect(JSON.stringify(all.body)).not.toContain(FRIEND);
     const guest = entries.find(

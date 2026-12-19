@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { latelyEntries, latelyPicks, publicFeedUrl, type PoolItem } from '../src/people-lately';
+import { latelyEntries, latelyPicks, publicRoute, type PoolItem } from '../src/people-lately';
 import type { CreatorFacts, Person } from '../src/people-derive';
 
 const AT = Date.parse('2026-11-14T12:00:00.000Z');
@@ -150,15 +150,28 @@ describe('people lately', () => {
     ]);
     expect(picks[1].shows).toHaveLength(3);
   });
-  it('tells public feeds from paid or personal ones', () => {
-    expect(publicFeedUrl('https://feeds.example.com/show.xml')).toBe(true);
-    expect(publicFeedUrl('https://www.youtube.com/feeds/videos.xml?channel_id=UCabc')).toBe(true);
-    expect(publicFeedUrl('https://example.substack.com/feed?token=abc')).toBe(false);
+  it('lets in only sources known to be public', () => {
+    const channel = 'https://www.youtube.com/feeds/videos.xml?channel_id=UCabcdefghijklmnop';
+    expect(publicRoute(channel, 'youtube_feed')).toBe(true);
+    expect(publicRoute(`${channel}&token=1`, 'youtube_feed')).toBe(false);
+    expect(publicRoute(channel.replace('https:', 'http:'), 'youtube_feed')).toBe(false);
     expect(
-      publicFeedUrl('https://stratechery.passport.online/feed/podcast/Ab3dEf6hIj9kLm2nOp5q')
+      publicRoute('https://www.youtube.com/playlist?list=UUabcdefghijklmnop', 'youtube_playlist')
+    ).toBe(true);
+    expect(
+      publicRoute('https://www.youtube.com/playlist?list=PLabcdefghijklmnop', 'youtube_playlist')
     ).toBe(false);
-    expect(publicFeedUrl('https://pod.example/rss/0123456789abcdef0123')).toBe(false);
-    expect(publicFeedUrl('http://feeds.example.com/show.xml')).toBe(false);
-    expect(publicFeedUrl('https://user:pass@feeds.example.com/show.xml')).toBe(false);
+    expect(
+      publicRoute('https://open.spotify.com/show/4rOoJ6Egrf8K2IrywzwOMk', 'spotify_show')
+    ).toBe(true);
+    // A podcast or newsletter feed can be paid whatever its address looks like.
+    expect(publicRoute('https://feeds.example.com/show.xml', 'feed')).toBe(false);
+    expect(publicRoute('https://pod.example/private/premiumsubscriberkey', 'feed')).toBe(false);
+    expect(
+      publicRoute(
+        'https://user:pass@www.youtube.com/feeds/videos.xml?channel_id=UCabcdefghijklmnop',
+        'youtube_feed'
+      )
+    ).toBe(false);
   });
 });
