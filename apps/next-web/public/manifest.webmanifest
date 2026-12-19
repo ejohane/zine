@@ -1,8 +1,8 @@
 {
   "id": "/next/",
-  "name": "Zine Next",
-  "short_name": "Zine Next",
-  "description": "A fresh place for your curiosity. The Zine experiment channel.",
+  "name": "Zine",
+  "short_name": "Zine",
+  "description": "Your reading, listening and watching, in one place.",
   "start_url": "/next/",
   "scope": "/next/",
   "display": "standalone",

@@ -5,6 +5,11 @@ export interface PublicWorkerEnv {
   PREVIEW_READ_ONLY?: string;
   /** Origin of the Zine API that serves `/v1/shared/items/{code}` (apps/api). */
   SHARED_API_ORIGIN?: string;
+  /**
+   * The Zine web app (apps/next-web, the `zine-next-web` Worker). When bound, it is the app
+   * signed-in people get at myzine.app; this Worker keeps only the public pages and links.
+   */
+  NEXT_WEB?: { fetch(request: Request): Promise<Response> };
 }
 const DEFAULT_SHARED_API_ORIGIN = 'https://api-next.myzine.app';
 // The public TestFlight link: anyone can join (docs/testflight-release.md).
@@ -19,6 +24,16 @@ const proxyHeaders = [
   'x-zine-trace-id',
 ];
 const publicPages = ['/', '/about/', '/privacy/', '/terms/'];
+// What this Worker still serves itself once the web app (NEXT_WEB) owns everything else: the
+// public pages and the files they load. Everything outside this list goes to the web app.
+const PUBLIC_FILES =
+  /^\/(about|privacy|terms)(\/(index\.html)?)?$|^\/assets\/|^\/pwa\/|^\/(favicon\.png|zine-logo\.png)$/;
+// The previous web app installed a service worker at /sw.js that serves its cached shell. Once
+// the new app owns the site, the browser's update check fetches this instead: it removes itself
+// and reloads open pages, so they load the new app from the network.
+const RETIRED_SERVICE_WORKER = `self.addEventListener('install',()=>self.skipWaiting());
+self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.map(key=>caches.delete(key)))).then(()=>self.registration.unregister()).then(()=>self.clients.matchAll({type:'window'})).then(clients=>clients.forEach(client=>client.navigate(client.url)))));
+`;
 
 // Clerk keeps `__client_uat` (optionally suffixed per instance) on the app domain. It is a
 // non-zero timestamp while a session exists and `0` or absent when signed out.
@@ -164,6 +179,16 @@ export async function publicWorkerFetch(request: Request, env: PublicWorkerEnv):
     );
   }
   const cacheable = { 'Cache-Control': 'public, max-age=3600' };
+  // One address for the app: Clerk sessions and the API's allowed origins name myzine.app.
+  if (env.NEXT_WEB && url.hostname === 'www.myzine.app') {
+    url.hostname = 'myzine.app';
+    return Response.redirect(url.toString(), 308);
+  }
+  if (env.NEXT_WEB && url.pathname === '/sw.js') {
+    return new Response(RETIRED_SERVICE_WORKER, {
+      headers: { 'Content-Type': 'text/javascript; charset=utf-8', ...noStore },
+    });
+  }
   if (url.pathname === '/robots.txt') {
     return new Response(robotsTxt(url.origin), {
       headers: { 'Content-Type': 'text/plain; charset=utf-8', ...cacheable },
@@ -236,6 +261,8 @@ export async function publicWorkerFetch(request: Request, env: PublicWorkerEnv):
     output.set('Cache-Control', 'no-store');
     return new Response(response.body, { status: response.status, headers: output });
   }
+  // The web app owns every other path; the old app's API proxy above stays for older clients.
+  if (env.NEXT_WEB && !PUBLIC_FILES.test(url.pathname)) return env.NEXT_WEB.fetch(request);
   return env.ASSETS.fetch(request);
 }
 export default { fetch: publicWorkerFetch };

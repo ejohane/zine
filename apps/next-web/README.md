@@ -1,6 +1,6 @@
 # Zine Next — connected web experiment channel
 
-Open **https://api-next.myzine.app/next/** and sign in with your existing Zine
+Open **https://myzine.app/** and sign in with your existing Zine
 account. Safari → Share → Add to Home Screen installs this as a PWA. The Mac and
 Tailscale are no longer required for the connected experience.
 
@@ -29,11 +29,17 @@ fallback when the API fails.
 
 ## Hosting boundary
 
-`wrangler.jsonc` deploys the **separate `zine-next-web` asset Worker**, routed only
-at `api-next.myzine.app/next*`. The API Worker, database, queues and existing auth
-policy are untouched. The service worker and manifest have `/next/` scope, so
-neither can control the API Inspector or `/v1` requests. All private data remains
-behind the existing Clerk/API authentication boundary.
+Since 19 Dec 2026 this is the app signed-in people get at **myzine.app**. The `myzine.app`
+Worker (`apps/web`, `public-worker.ts`) keeps the public pages (About, Privacy, Terms), shared
+zine and bookmark links and the iOS app association, and hands every other path to the
+**separate `zine-next-web` asset Worker** through its `NEXT_WEB` service binding. There the app
+is served at the root; its build files stay under `/next/`. The app calls the production API at
+`api-next.myzine.app` across origins, so `https://myzine.app` is one of the API's authorized
+parties and allowed origins. Pages at the old address, `api-next.myzine.app/next/`, redirect to
+myzine.app (files there are still served, so installed copies can update). Branch previews still
+serve the app at `<preview host>/next/` next to their own API. On myzine.app the service worker's
+scope is `/`, but it leaves the public pages and links to the network; `/sw.js` there retires the
+old app's service worker.
 
 Using the API's existing production origin keeps Clerk session authorization and
 CORS unchanged. The public shell contains no library snapshot. The old Tailscale

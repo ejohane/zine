@@ -30,3 +30,8 @@ UPSTREAM_API_URL = "https://api.myzine.app"
 [[env.production.services]]
 binding = "API"
 service = "zine-worker-production"
+
+# The web app (apps/next-web) owns every path but the public pages and links above.
+[[env.production.services]]
+binding = "NEXT_WEB"
+service = "zine-next-web"
