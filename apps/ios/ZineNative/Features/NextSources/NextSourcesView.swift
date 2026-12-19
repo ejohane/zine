@@ -23,8 +23,8 @@ struct NextSourcesView: View {
                     NextOPMLImportView(client: client, done: { Task { await load() } })
                 } label: {
                     NextSourcesActionRow(
-                        symbol: "headphones", title: "Podcasts from Overcast",
-                        detail: "Follow every show in your Overcast export")
+                        symbol: "headphones", title: "Podcasts from Overcast or Castro",
+                        detail: "Follow every show in your podcast app's export")
                 }
                 .accessibilityIdentifier("sources-overcast")
                 NavigationLink {
@@ -229,12 +229,37 @@ private struct NextFollowedSourceRow: View {
     }
 }
 
-/// Overcast's export (Settings, Export OPML) followed in one go: every show in it becomes a
-/// subscription, so new episodes arrive in Inbox.
+/// A podcast app's subscriptions file (OPML) followed in one go: every show in it becomes a
+/// subscription, so new episodes arrive in Inbox. Steps for Overcast and Castro; the importer
+/// reads any app's file.
+enum NextPodcastExportApp: String, CaseIterable, Identifiable {
+    case overcast, castro
+
+    var id: String { rawValue }
+    var title: String { self == .overcast ? "Overcast" : "Castro" }
+    var steps: [String] {
+        switch self {
+        case .overcast: [
+            "Open Overcast, tap the logo at the top left, then Settings.",
+            "Scroll to the bottom and tap Export OPML, then Save to Files.",
+            "Come back and choose that file. Zine follows every show in it.",
+        ]
+        case .castro: [
+            "Open Castro and tap Settings.",
+            "Tap User Data, then Export Subscriptions, then Save to Files.",
+            "Come back and choose that file. Zine follows every show in it.",
+        ]
+        }
+    }
+    /// Only Overcast's scheme is known to open the app; Castro has no documented one.
+    var openURL: URL? { self == .overcast ? URL(string: "overcast://") : nil }
+}
+
 struct NextOPMLImportView: View {
     let client: NextAPIClient
     var done: () -> Void = {}
 
+    @State private var app: NextPodcastExportApp = .overcast
     @State private var picking = false
     @State private var state: NextSourcesActionState = .idle
     @Environment(\.openURL) private var openURL
@@ -245,13 +270,12 @@ struct NextOPMLImportView: View {
                 HStack(spacing: 14) {
                     Image(systemName: "dot.radiowaves.left.and.right")
                         .font(.system(size: 24, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Ember.onAccent)
                         .frame(width: 52, height: 52)
-                        // Overcast's own orange: the provider's colour, not the app's accent.
-                        .background(Color(red: 0.99, green: 0.49, blue: 0.06), in: .rect(cornerRadius: 12))
+                        .background(Ember.accent, in: .rect(cornerRadius: 12))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Podcasts from Overcast")
+                        Text("Bring your podcasts")
                             .font(.system(size: 24, weight: .bold))
                             .tracking(-0.7)
                             .foregroundStyle(Ember.ink)
@@ -261,32 +285,37 @@ struct NextOPMLImportView: View {
                             .foregroundStyle(Ember.muted)
                     }
                 }
-                NextSourcesSteps(steps: [
-                    "Open Overcast, tap the logo at the top left, then Settings.",
-                    "Scroll to the bottom and tap Export OPML, then Save to Files.",
-                    "Come back and choose that file. Zine follows every show in it.",
-                ])
-                Text("Other podcast apps (Pocket Casts, Castro, Apple Podcasts via an exporter) make the same kind of file.")
+                Picker("Podcast app", selection: $app) {
+                    ForEach(NextPodcastExportApp.allCases) { app in
+                        Text(app.title).tag(app)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("sources-opml-app")
+                NextSourcesSteps(steps: app.steps)
+                Text("Other podcast apps (Pocket Casts, Apple Podcasts via an exporter) make the same kind of file.")
                     .font(.system(size: 14))
                     .foregroundStyle(Ember.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 10) {
-                    Button {
-                        if let url = URL(string: "overcast://") { openURL(url) }
-                    } label: {
-                        Text("Open Overcast")
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(Ember.ink)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .padding(.horizontal, 18)
-                            .frame(maxWidth: .infinity, minHeight: 50)
-                            .background(Ember.raised, in: .capsule)
-                            .overlay { Capsule().strokeBorder(Ember.outline, lineWidth: 1) }
-                            .contentShape(.capsule)
+                    if let appURL = app.openURL {
+                        Button {
+                            openURL(appURL)
+                        } label: {
+                            Text("Open \(app.title)")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(Ember.ink)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .padding(.horizontal, 18)
+                                .frame(maxWidth: .infinity, minHeight: 50)
+                                .background(Ember.raised, in: .capsule)
+                                .overlay { Capsule().strokeBorder(Ember.outline, lineWidth: 1) }
+                                .contentShape(.capsule)
+                        }
+                        .buttonStyle(.nextBookmark)
+                        .accessibilityIdentifier("sources-opml-open-\(app.rawValue)")
                     }
-                    .buttonStyle(.nextBookmark)
-                    .accessibilityIdentifier("sources-opml-open-overcast")
                     NextSourcesPrimaryButton(
                         title: "Choose file", working: state == .working
                     ) { picking = true }
@@ -327,7 +356,7 @@ struct NextOPMLImportView: View {
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 done()
             } catch let NextAPIError.service(status, _, _, _) where status == 422 {
-                state = .done("That file has no podcast feeds in it. Export OPML from Overcast and try again.")
+                state = .done("That file has no podcast feeds in it. Export your subscriptions from your podcast app and try again.")
             } catch {
                 state = .done(NextAPIClient.describe(error))
             }

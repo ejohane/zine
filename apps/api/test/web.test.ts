@@ -46,4 +46,32 @@ describe('web material access and extraction', () => {
       binary.components.every((value) => value.reasonCode === 'unsupported_content_type')
     ).toBe(true);
   });
+  it("reads a Castro episode's own title, show, date and length instead of its social title", () => {
+    const result = extractWebDocument({
+      url: 'https://castro.fm/episode/of4VGY',
+      headers: new Headers({ 'content-type': 'text/html; charset=utf-8' }),
+      text: `<html><head><meta property="og:type" content="website"><meta property="og:title" content="Business Success Japan: Catching Up as a Late Bloomer (46m)"></head><body id="episode">
+<div class="podcast-data episode-data">
+  <div class="episode-overtitle">
+    <a class="episode-podcast-link" href="https://castro.fm/share/podcast/d8897d8f">
+      Business Success Japan
+    </a>
+    <span class="dot">•</span><span>Season 5</span>
+  </div>
+  <div class="title episode-title">Catching Up as a Late Bloomer</div>
+  <div class="episode-submeta">
+    <span>December 12, 2021</span>
+    <span class="dot">•</span>
+    <span>1 hour 6 minutes</span>
+  </div>
+</div>
+<audio><source src="https://traffic.megaphone.fm/APO5693880350.mp3" type="audio/mp3"></audio>
+</body></html>`,
+    });
+    const first = (field: string) => result.contributions.find((c) => c.field === field)?.value;
+    expect(first('title')).toBe('Catching Up as a Late Bloomer');
+    expect(first('creator')).toBe('Business Success Japan');
+    expect(first('publishedAt')).toBe('2021-12-12T00:00:00.000Z');
+    expect(first('durationSeconds')).toBe(3960);
+  });
 });

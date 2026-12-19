@@ -165,6 +165,21 @@ export function identify(input: string): Identity {
       kind: 'podcast_episode',
       externalId: parts[0]!.slice(1),
     };
+  // A Castro share link (`castro.fm/episode/AbC123`) is one podcast episode. Castro's page calls
+  // itself a website, so without this it would be saved as an article; its show, date and length
+  // are read from the page (`castroEpisode` in providers/web.ts).
+  if (
+    host === 'castro.fm' &&
+    parts[0] === 'episode' &&
+    /^[A-Za-z0-9_-]{3,40}$/.test(parts[1] ?? '')
+  )
+    return {
+      key: `castro:episode:${parts[1]}`,
+      url: `https://castro.fm/episode/${parts[1]}`,
+      platform: 'castro',
+      kind: 'podcast_episode',
+      externalId: parts[1],
+    };
   if (['x.com', 'twitter.com', 'mobile.twitter.com'].includes(host)) {
     if (
       parts.length === 3 &&

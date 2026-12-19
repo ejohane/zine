@@ -67,4 +67,15 @@ describe('following many sources', () => {
     });
     expect(identify('https://overcast.fm/itunes1234').platform).toBe('web');
   });
+
+  it('saves a Castro share link as one podcast episode', () => {
+    expect(identify('https://castro.fm/episode/of4VGY?ref=share')).toEqual({
+      key: 'castro:episode:of4VGY',
+      url: 'https://castro.fm/episode/of4VGY',
+      platform: 'castro',
+      kind: 'podcast_episode',
+      externalId: 'of4VGY',
+    });
+    expect(identify('https://castro.fm/podcast/a3ed0063-5231').platform).toBe('web');
+  });
 });

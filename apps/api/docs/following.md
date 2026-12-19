@@ -14,8 +14,8 @@ new episode, video or post from it arrives in Inbox. Code: `src/follow.ts`.
   duplicates dropped) and follows them as above, 150 at a time from `offset` (default 0). Adds
   `total` (feeds in the file), `offset` and `next`: the offset of the next batch, or null when
   this one reached the end, so the app sends the same file again until `next` is null. Overcast:
-  Settings, Export OPML. NetNewsWire: Settings, Export Subscriptions. 422 `no_feeds` when the
-  file has none.
+  Settings, Export OPML. Castro: Settings, User Data, Export Subscriptions. NetNewsWire: Settings,
+  Export Subscriptions. 422 `no_feeds` when the file has none.
 - `GET /v1/youtube/subscriptions` lists the channels the reader subscribes to on YouTube
   (`subscriptions.list mine=true`, up to 500), each with `following` when Zine already follows it.
   Uses the reader's Google connection (the one YouTube imports use); the app connects it first.
@@ -30,6 +30,15 @@ new episode, video or post from it arrives in Inbox. Code: `src/follow.ts`.
 `https://overcast.fm/+{id}` links (the Overcast share sheet) are their own identity
 (`overcast:episode:{id}`, platform `overcast`, a podcast episode), so a save from Overcast keeps
 its link instead of failing to resolve.
+
+## Castro episodes
+
+`https://castro.fm/episode/{id}` links (Castro's share sheet) are `castro:episode:{id}`, platform
+`castro`, a podcast episode. Castro's page says `og:type website` and titles itself
+"Show: Episode (46m)", so the web extractor reads its own markup first (`castroEpisode` in
+`src/providers/web.ts`): the episode title, the show as creator, the date and the length.
+Castro exports subscriptions as OPML (Settings, User Data, Export Subscriptions), which
+`POST /v1/sources/opml` reads like Overcast's.
 
 ## Not yet
 

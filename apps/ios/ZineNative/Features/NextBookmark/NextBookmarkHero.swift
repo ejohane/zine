@@ -28,6 +28,8 @@ struct NextBookmarkHero: View {
     @State private var readingItem: NextItem?
     /// Where the article opens instead once the reader closes, when it had no reader version.
     @State private var webFallback: URL?
+    /// Finding the episode in the podcast app picked in Settings, a second at most.
+    @State private var openingInPodcastApp = false
 
     var body: some View {
         let artwork = NextBookmarkView.artworkURL(of: item)
@@ -178,6 +180,20 @@ struct NextBookmarkHero: View {
                 } else if page.kind == .article {
                     recordOpen(item, origin.to(.safari))
                     InAppBrowser.open(url, reader: true)
+                } else if let player = NextPodcastApp.chosen(),
+                          NextPodcastApp.shouldRedirect(
+                            url: url, type: item.content.type, platform: item.content.platform),
+                          let title = item.content.title {
+                    // A followed show's episode, for someone who picked a podcast app in Settings.
+                    recordOpen(item, origin.toLink(platform: item.content.platform))
+                    openingInPodcastApp = true
+                    Task {
+                        let target = await NextPodcastApp.destination(
+                            for: player, title: title, show: item.content.creator?.name,
+                            durationSeconds: item.content.durationSeconds)
+                        openingInPodcastApp = false
+                        openURL(target ?? url)
+                    }
                 } else {
                     recordOpen(item, origin.toLink(platform: item.content.platform))
                     openURL(url)
@@ -196,6 +212,8 @@ struct NextBookmarkHero: View {
                 .contentShape(.capsule)
             }
             .buttonStyle(.nextBookmark)
+            .disabled(openingInPodcastApp)
+            .opacity(openingInPodcastApp ? 0.6 : 1)
             .layoutPriority(1)
             .accessibilityLabel(page.actionLabel)
             .accessibilityIdentifier("next-bookmark-open")
