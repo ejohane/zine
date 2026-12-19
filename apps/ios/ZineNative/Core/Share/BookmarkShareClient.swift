@@ -41,6 +41,16 @@ struct BookmarkShareClient: Sendable {
                     body: SaveBody(url: url.absoluteString, tags: tags),
                     headers: ["Idempotency-Key": idempotencyKey]
                 )
+                // Reddit refuses Zine's server but not the phone, so a new Reddit save gets its
+                // picture and text from here. Best effort: the save already succeeded.
+                if response.save.outcome == .created, RedditLinkDetails.isRedditLink(url) {
+                    await RedditLinkDetails.contribute(
+                        itemID: response.item.id,
+                        url: url,
+                        session: session,
+                        transport: transport
+                    )
+                }
                 return BookmarkShareSaveResult(
                     status: response.save.outcome,
                     itemID: response.item.id,
@@ -160,3 +170,112 @@ private struct ErrorEnvelope: Decodable {
 
     let error: Body
 }
+
+/// What a Reddit post page tells the phone that Reddit won't tell Zine's server.
+struct RedditLinkDetails: Equatable, Sendable {
+    var imageURL: URL?
+    var text: String?
+
+    static func isRedditLink(_ url: URL) -> Bool {
+        guard let host = url.host()?.lowercased() else { return false }
+        let isReddit = host == "reddit.com" || host.hasSuffix(".reddit.com") || host == "redd.it"
+        // Posts (/r/x/comments/id), share links (/r/x/s/code) and redd.it short links.
+        return isReddit && (host == "redd.it" || url.path().contains("/comments/") || url.path().contains("/s/"))
+    }
+
+    /// Reads `og:image` and `og:description` from a Reddit post page.
+    static func parse(html: String) -> RedditLinkDetails {
+        var details = RedditLinkDetails()
+        if let image = meta("og:image", in: html), let url = URL(string: image), url.scheme == "https",
+           !image.contains("redditstatic.com") {
+            details.imageURL = url
+        }
+        if let text = meta("og:description", in: html)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !text.isEmpty, !text.hasPrefix("Posted by "), !text.hasPrefix("Explore this post") {
+            details.text = String(text.prefix(4000))
+        }
+        return details
+    }
+
+    static func meta(_ property: String, in html: String) -> String? {
+        let name = NSRegularExpression.escapedPattern(for: property)
+        let content = #"content=(?:"([^"]*)"|'([^']*)')"#
+        let key = #"(?:property|name)=["']\#(name)["']"#
+        for pattern in [#"<meta\s[^>]*\#(key)[^>]*\#(content)"#, #"<meta\s[^>]*\#(content)[^>]*\#(key)"#] {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+                  let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html))
+            else { continue }
+            for group in 1...2 {
+                if let range = Range(match.range(at: group), in: html) {
+                    let value = decodeEntities(String(html[range]))
+                    if !value.isEmpty { return value }
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func decodeEntities(_ value: String) -> String {
+        var result = value
+        for (entity, character) in [
+            ("&quot;", "\""), ("&#39;", "'"), ("&#x27;", "'"), ("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&"),
+        ] {
+            result = result.replacingOccurrences(of: entity, with: character)
+        }
+        return result
+    }
+
+    fileprivate static func contribute(
+        itemID: String,
+        url: URL,
+        session: URLSession,
+        transport: BookmarkShareTransport
+    ) async {
+        var request = URLRequest(url: url, timeoutInterval: 5)
+        request.setValue("text/html", forHTTPHeaderField: "Accept")
+        guard let fetched = try? await session.data(for: request),
+              let http = fetched.1 as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let html = String(data: fetched.0.prefix(3_000_000), encoding: .utf8)
+        else { return }
+        let details = parse(html: html)
+        let source = (http.url ?? url).absoluteString
+        if let image = details.imageURL {
+            await post(itemID: itemID, field: "thumbnail", value: image.absoluteString, source: source, transport: transport)
+        }
+        if let text = details.text {
+            await post(itemID: itemID, field: "description", value: text, source: source, transport: transport)
+        }
+    }
+
+    private static func post(
+        itemID: String,
+        field: String,
+        value: String,
+        source: String,
+        transport: BookmarkShareTransport
+    ) async {
+        let body = ContributionBody(
+            field: field,
+            value: value,
+            provenance: .init(sourceUrl: source, method: "device-link-preview")
+        )
+        let _: IgnoredResponse? = try? await transport.post(
+            path: "/v1/items/\(itemID)/enrichment",
+            body: body
+        )
+    }
+}
+
+private struct ContributionBody: Encodable, Sendable {
+    struct Provenance: Encodable, Sendable {
+        let sourceUrl: String
+        let method: String
+    }
+
+    let field: String
+    let value: String
+    let category = "source"
+    let provenance: Provenance
+}
+
+private struct IgnoredResponse: Decodable, Sendable {}

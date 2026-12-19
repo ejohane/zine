@@ -12,6 +12,43 @@ import UniformTypeIdentifiers
 @Suite(.serialized)
 struct BookmarkShareTests {
     @Test
+    func readsRedditPostPictureAndTextFromThePage() throws {
+        let html = """
+        <html><head><title>Reddit</title>
+        <meta property="og:title" content="Tennis player gets her serve interrupted">
+        <meta property="og:image" content="https://preview.redd.it/abc.jpeg?width=1080&amp;s=123">
+        <meta content="It&#39;s the best thing I&#x27;ve seen today" property="og:description">
+        </head></html>
+        """
+        let details = RedditLinkDetails.parse(html: html)
+        #expect(details.imageURL?.absoluteString == "https://preview.redd.it/abc.jpeg?width=1080&s=123")
+        #expect(details.text == "It's the best thing I've seen today")
+
+        let shell = RedditLinkDetails.parse(html: "<html><head><title>Reddit</title></head></html>")
+        #expect(shell == RedditLinkDetails())
+        let generic = RedditLinkDetails.parse(html: """
+        <meta property="og:image" content="https://www.redditstatic.com/icon.png">
+        <meta name="og:description" content="Posted by u/someone - 42 votes and 3 comments">
+        """)
+        #expect(generic == RedditLinkDetails())
+    }
+
+    @Test
+    func recognisesRedditPostLinks() throws {
+        for link in [
+            "https://www.reddit.com/r/MadeMeSmile/comments/1yndz62/tennis/",
+            "https://www.reddit.com/r/MadeMeSmile/s/kkSxeGRyTn",
+            "https://old.reddit.com/r/swift/comments/abc123/",
+            "https://redd.it/abc123",
+        ] {
+            #expect(RedditLinkDetails.isRedditLink(try #require(URL(string: link))))
+        }
+        for link in ["https://www.reddit.com/r/swift/", "https://example.com/comments/1", "https://notreddit.com/r/x/comments/1"] {
+            #expect(!RedditLinkDetails.isRedditLink(try #require(URL(string: link))))
+        }
+    }
+
+    @Test
     func extractsURLFromJoinedKindleShareText() throws {
         let text = "I think you might like this book: The Devil's Chessboard: Allen Dulles, the CIA, and the Rise of America's Secret Government by David Talbothttps://www.amazon.com/dp/B00SFZB93Y?ref_=quick_view_ref_tag"
         #expect(SharedLinkText.url(in: text)?.absoluteString == "https://www.amazon.com/dp/B00SFZB93Y?ref_=quick_view_ref_tag")
