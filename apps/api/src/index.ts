@@ -5,7 +5,7 @@ import { recordRequest } from './metrics';
 import { z } from 'zod4';
 import { authenticate } from './auth';
 import { authorizeScopes } from './permissions';
-import { recentlyOpened, recordOpen } from './opens';
+import { recentlyOpened, recordOpen, saveOpenedStarter } from './opens';
 import { activityRoutes, activitySource, openContextSchema } from './activity';
 import { accountRequestUsage, UsageLimitError } from './usage';
 import { ApiError, canonicalItemId, id, parseBody } from './lib';
@@ -400,12 +400,14 @@ app.post('/v1/items/:itemId/opened', async (c) => {
   const context = c.req.header('content-type')?.includes('application/json')
     ? await parseBody(c.req.raw, openContextSchema)
     : {};
-  return c.json(
-    await recordOpen(c.env, principal.userId, c.req.param('itemId'), undefined, {
-      source: activitySource(principal.contributor),
-      context,
-    })
-  );
+  const source = activitySource(principal.contributor);
+  const opened = await recordOpen(c.env, principal.userId, c.req.param('itemId'), undefined, {
+    source,
+    context,
+  });
+  // A starter item (docs/starter-edition.md) the reader opens becomes a save.
+  await saveOpenedStarter(c.env, principal.userId, opened.itemId, source);
+  return c.json(opened);
 });
 app.get('/v1/items/:itemId', async (c) => {
   const include = c.req.query('include')?.split(',') ?? [];

@@ -114,7 +114,7 @@ export async function usageStats(env: Env, owner: string, days: number) {
         env.DB,
         `SELECT
           (SELECT COUNT(*) FROM save_occurrences o WHERE o.owner_id=? AND o.route='subscription' AND o.created_at>=?) AS arrived,
-          (SELECT COUNT(*) FROM personal_items p WHERE p.owner_id=? AND p.status='received') AS waiting`,
+          (SELECT COUNT(*) FROM personal_items p WHERE p.owner_id=? AND p.status='received' AND p.starter=0) AS waiting`,
         owner,
         from,
         owner

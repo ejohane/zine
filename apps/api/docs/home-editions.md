@@ -17,7 +17,8 @@ The `daily_home_edition` MCP prompt carries the same guidance for clients that u
 
 ## Who decides what
 
-The server enforces: the reader owns every id, every id is an open Home save, no id repeats, at
+The server enforces: the reader owns every id, every id is an open Home save or an item waiting
+from a followed source (see [starter-edition.md](starter-edition.md)), no id repeats, at
 most 12 collections of 2 to 20 ids and 120 ids in all, plain titles (90 characters, no emoji, no
 em or en dashes), and the compare-and-swap on the current edition.
 
@@ -46,6 +47,9 @@ there. In short:
   cards when the pool allows, retire a theme after 30 days with nothing new or fewer than 4 open
   saves, add at most 3 new themes a day, and skip publishing when nothing changed.
 - Titles: plain, one line of about 5 to 12 words, no clickbait, emoji or dashes.
+
+A reader under 8 open saves gets a starter edition instead; see
+[starter-edition.md](starter-edition.md).
 
 ## The server's daily run
 

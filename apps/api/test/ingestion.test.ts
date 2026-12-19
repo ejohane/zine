@@ -276,7 +276,8 @@ describe('automatic arrival and durable jobs', () => {
     });
     expect(pages).toBe(2);
     const rows = await env.DB.prepare(
-      'SELECT c.canonical_url FROM personal_items p JOIN content_items c ON c.id=p.content_id WHERE p.owner_id=?'
+      // Starter items (a new reader's back catalog) are covered in test/starter.test.ts.
+      'SELECT c.canonical_url FROM personal_items p JOIN content_items c ON c.id=p.content_id WHERE p.owner_id=? AND p.starter=0'
     )
       .bind(owner)
       .all<{ canonical_url: string }>();
@@ -378,7 +379,9 @@ describe('automatic arrival and durable jobs', () => {
       received: 1,
     });
     expect(fetches).toBe(1);
-    const initial = await env.DB.prepare('SELECT id FROM personal_items WHERE owner_id=?')
+    const initial = await env.DB.prepare(
+      'SELECT id FROM personal_items WHERE owner_id=? AND starter=0'
+    )
       .bind(owner)
       .all<{ id: string }>();
     expect(initial.results).toHaveLength(1);
@@ -406,7 +409,9 @@ describe('automatic arrival and durable jobs', () => {
     expect(fetches).toBe(2);
     expect(
       (
-        await env.DB.prepare('SELECT COUNT(*) AS n FROM personal_items WHERE owner_id=?')
+        await env.DB.prepare(
+          'SELECT COUNT(*) AS n FROM personal_items WHERE owner_id=? AND starter=0'
+        )
           .bind(owner)
           .first<{ n: number }>()
       )?.n

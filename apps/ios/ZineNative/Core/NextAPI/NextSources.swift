@@ -100,19 +100,25 @@ extension NextAPIClient {
     /// the zine's cards. Only after the link was opened.
     func followZineSources(code: String) async throws -> NextFollowResult {
         struct Empty: Encodable, Sendable {}
-        return try await send("POST", "/v1/zine-links/" + Self.pathSegment(code) + "/follow", body: Empty())
+        let result: NextFollowResult = try await send("POST", "/v1/zine-links/" + Self.pathSegment(code) + "/follow", body: Empty())
+        await ZineEditionReminder.shared.followed(result.followed)
+        return result
     }
 
     /// `POST /v1/sources/follow`: follows each address (a channel, a creator page, a feed).
     func followSources(urls: [String]) async throws -> NextFollowResult {
         struct Body: Encodable, Sendable { var urls: [String] }
-        return try await send("POST", "/v1/sources/follow", body: Body(urls: urls))
+        let result: NextFollowResult = try await send("POST", "/v1/sources/follow", body: Body(urls: urls))
+        await ZineEditionReminder.shared.followed(result.followed)
+        return result
     }
 
     /// `POST /v1/sources/opml`: follows every feed in an OPML export (Overcast's Export OPML).
     func importOPML(_ opml: String) async throws -> NextFollowResult {
         struct Body: Encodable, Sendable { var opml: String }
-        return try await send("POST", "/v1/sources/opml", body: Body(opml: opml))
+        let result: NextFollowResult = try await send("POST", "/v1/sources/opml", body: Body(opml: opml))
+        await ZineEditionReminder.shared.followed(result.followed)
+        return result
     }
 
     /// `GET /v1/youtube/subscriptions`: the channels you subscribe to on YouTube.
