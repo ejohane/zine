@@ -34,7 +34,7 @@ describe('web host', () => {
           details: [
             {
               appIDs: ['TRA7965NM5.app.zine.native'],
-              components: [{ '/': '/item/*' }, { '/': '/z/*' }],
+              components: [{ '/': '/item/*' }, { '/': '/z/*' }, { '/': '/s/*' }],
             },
           ],
         },
@@ -52,6 +52,62 @@ describe('web host', () => {
     expect(await response.text()).toContain('Zine app');
     expect(env.API!.fetch).not.toHaveBeenCalled();
     expect(env.ASSETS.fetch).not.toHaveBeenCalled();
+  });
+
+  test('shows a shared item outside the app with a Messages preview', async () => {
+    const env = environment();
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        kind: 'item',
+        author: { name: 'Erik' },
+        card: {
+          content: {
+            url: 'https://www.youtube.com/watch?v=abc',
+            title: 'Memory & <the> machine',
+            thumbnail: 'https://api-next.myzine.app/v1/img/items/itm_1/thumbnail',
+            creator: { name: 'Latent Space' },
+            summary: 'A long talk.',
+          },
+        },
+      })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const response = await worker.fetch(new Request('https://myzine.app/s/abc234xyz9'), env);
+      expect(response.status).toBe(200);
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://api-next.myzine.app/v1/shared/items/abc234xyz9',
+        expect.anything()
+      );
+      const html = await response.text();
+      expect(html).toContain(
+        '<meta property="og:title" content="Memory &amp; &lt;the&gt; machine">'
+      );
+      expect(html).toContain(
+        '<meta property="og:image" content="https://api-next.myzine.app/v1/img/items/itm_1/thumbnail">'
+      );
+      expect(html).toContain('Erik shared this on Zine');
+      expect(html).toContain('href="https://www.youtube.com/watch?v=abc"');
+      expect(html).not.toContain('<the>');
+      expect(env.ASSETS.fetch).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test('says a shared item link no longer works when the API has none', async () => {
+    const env = environment();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{}', { status: 404 }))
+    );
+    try {
+      const response = await worker.fetch(new Request('https://myzine.app/s/abc234xyz9'), env);
+      expect(response.status).toBe(404);
+      expect(await response.text()).toContain('Link not found');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   test('serves the authenticated web app shell for bookmark fallback links', async () => {

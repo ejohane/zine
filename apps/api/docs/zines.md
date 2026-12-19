@@ -72,6 +72,8 @@ the existing public image proxy; ids are unguessable and reveal nothing else. Zi
 the owner export (`/v1/export/zines`, `zineInvites`, `circle`) and are erased with the account;
 erasing a reader removes them from circles and leaves links they spent spent.
 
+Sharing one bookmark rather than a zine: [item-shares.md](item-shares.md).
+
 ## Not yet
 
 Agent drafting from inside the app ("Draft one for me"); agents work through MCP today.
