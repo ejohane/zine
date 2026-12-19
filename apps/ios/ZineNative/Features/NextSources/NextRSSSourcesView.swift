@@ -13,6 +13,8 @@ struct NextRSSSourcesView: View {
 
     @State private var picking = false
     @State private var importState: NextSourcesActionState = .idle
+    /// How far a big import has got, shown while it is still working.
+    @State private var importProgress: String?
     @State private var link = ""
     @State private var linkState: NextSourcesActionState = .idle
 
@@ -40,7 +42,7 @@ struct NextRSSSourcesView: View {
                     working: importState == .working
                 ) { picking = true }
                 .accessibilityIdentifier("sources-rss-choose")
-                if let caption = importState.caption {
+                if let caption = importState == .working ? importProgress : importState.caption {
                     Text(caption)
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(Ember.ink)
@@ -132,11 +134,12 @@ struct NextRSSSourcesView: View {
 
     private func importFile(_ url: URL) {
         importState = .working
+        importProgress = nil
         Task {
             do {
                 let opml = try Self.read(url)
                 let result = try await client.importOPML(opml) { finished, total in
-                    importState = .done("Followed \(finished) of \(total) feeds so far…")
+                    importProgress = "Followed \(finished) of \(total) feeds so far…"
                 }
                 importState = .done(Self.summary(result))
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
