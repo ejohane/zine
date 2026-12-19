@@ -104,6 +104,11 @@ struct AppRootView: View {
         if NextPush.isStatusLink(url) {
             showsWidgetAppearance = false
             pendingStatusLink = true
+        } else if url.absoluteString == "zine://home" {
+            // A morning edition notification: Home, as the widget's Home link opens it.
+            showsWidgetAppearance = false
+            pendingBookmarkLink = nil
+            pendingWidgetURL = URL(string: "zine://widget/home")
         } else if let code = NextZineLink.code(from: url) {
             showsWidgetAppearance = false
             pendingZineLink = NextZineLinkRequest(code: code)
@@ -165,6 +170,7 @@ struct AuthenticatedAppView: View {
     @State private var activeSince = Date()
     @State private var sessionStarted = false
     @State private var admin = ZineAdmin.shared
+    @State private var deepLinks = ZineDeepLinks.shared
 
     private let configuration: AppConfiguration
     private let userID: String
@@ -348,16 +354,20 @@ struct AuthenticatedAppView: View {
             .environment(\.nextActivity, NextActivityLog(recorder: activityRecorder))
         }
         .task {
-            // Usage events record for everyone; alerts and their push registration are for admins.
+            // Usage events record for everyone. Push registers for everyone who allowed it (a new
+            // reader's morning edition); alerts and the Status screen are for admins.
             await ZineAdmin.shared.load(client: nextClient, userID: userID)
-            if ZineAdmin.shared.isAdmin {
-                await ZinePush.shared.activate(client: nextClient, userID: userID)
-            } else {
-                pendingStatusLink = false
-            }
+            await ZinePush.shared.activate(client: nextClient, userID: userID)
+            if !ZineAdmin.shared.isAdmin { pendingStatusLink = false }
             await runActivity()
         }
         .onChange(of: scenePhase) { _, phase in activityPhaseChanged(phase) }
+        .onChange(of: deepLinks.pushOpened, initial: true) { _, kind in
+            guard let kind else { return }
+            deepLinks.pushOpened = nil
+            NextActivityLog(recorder: activityRecorder).record(
+                NextActivityEvent(.pushOpened, props: ["kind": .string(kind)]))
+        }
         .environment(\.articleReaderImmersion, ArticleReaderImmersionAction { id, immersive in
             if immersive { immersiveReaders.insert(id) } else { immersiveReaders.remove(id) }
         })

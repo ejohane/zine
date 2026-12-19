@@ -277,10 +277,15 @@ extension NextAPIClient {
     }
 
     /// `POST /v1/devices`: registers (or moves) this device's APNs token.
-    func registerDevice(token: String, environment: String, appVersion: String?) async throws -> NextDevice {
-        struct Body: Encodable, Sendable { var token: String; var environment: String; var appVersion: String? }
+    func registerDevice(
+        token: String, environment: String, appVersion: String?, timeZone: String? = nil
+    ) async throws -> NextDevice {
+        struct Body: Encodable, Sendable {
+            var token: String; var environment: String; var appVersion: String?; var timeZone: String?
+        }
         return try await send("POST", "/v1/devices", body: Body(
-            token: token, environment: environment, appVersion: appVersion.map { String($0.prefix(40)) }))
+            token: token, environment: environment, appVersion: appVersion.map { String($0.prefix(40)) },
+            timeZone: timeZone))
     }
 
     /// `DELETE /v1/devices/{id}`: no more notifications to this device.

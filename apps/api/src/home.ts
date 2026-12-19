@@ -397,6 +397,19 @@ export function eligibleForHome(item: Item) {
   );
 }
 
+/**
+ * What an edition may hold: the Home rules (`homeFilters`) on open saves, and also items waiting
+ * from a followed source (received: starter items and Inbox arrivals), which is what a new
+ * reader's starter edition is built from (docs/starter-edition.md). Live sections and the archive
+ * rail stay saves only. A received card shows the reader a save button; opening it saves it.
+ */
+export function editionFilterSql(owner: string) {
+  const sql = filterSql(owner, homeFilters);
+  const at = sql.where.indexOf('p.status=?');
+  sql.where[at] = "(p.status=? OR p.status='received')";
+  return sql;
+}
+
 type HomeRow = {
   id: string;
   status: Item['status'];
@@ -421,7 +434,7 @@ type HomeRow = {
  */
 async function homeRows(env: Env, owner: string, ids: readonly string[]) {
   if (!ids.length) return new Map<string, HomeRow>();
-  const { where, params } = filterSql(owner, homeFilters);
+  const { where, params } = editionFilterSql(owner);
   const rows = await all<HomeRow>(
     env.DB,
     `
@@ -582,7 +595,8 @@ async function libraryCounts(env: Env, owner: string) {
   const { results } = await stmt(
     env.DB,
     `SELECT status,COALESCE(content_type,'unknown') AS type,COUNT(*) AS count FROM personal_items
-     WHERE owner_id=? AND status IN ('saved','received') AND archived=0 GROUP BY status,type`,
+     WHERE owner_id=? AND (status='saved' OR (status='received' AND starter=0)) AND archived=0
+     GROUP BY status,type`,
     owner
   ).all<{ status: string; type: string; count: number }>();
   const counts = { saved: 0, inbox: 0, savedByType: {} as Record<string, number> };
@@ -665,7 +679,7 @@ export async function publishHome(
   const epoch = await operationGeneration(env, owner);
   const editionId = id('hed');
   const timestamp = now();
-  const { where, params } = filterSql(owner, homeFilters);
+  const { where, params } = editionFilterSql(owner);
   const ids = draft.collections.flatMap((collection) => collection.itemIds);
   // Check current ownership, lifecycle, and compare-and-swap in the same write. Each draft id is
   // a point lookup (see homeRows); the schema guarantees the ids are unique.
@@ -734,10 +748,13 @@ export async function homeCandidates(
   env: Env,
   owner: string,
   { days, limit, include }: z.infer<typeof homeCandidatesQuerySchema>,
-  at: Date = new Date()
+  at: Date = new Date(),
+  /** `starter`: the pool also holds items waiting from followed sources (src/starter.ts). */
+  pool: 'saves' | 'starter' = 'saves'
 ) {
   const since = new Date(at.getTime() - days * 86_400_000).toISOString();
   const { where, params } = filterSql(owner, homeFilters);
+  const windowSql = pool === 'starter' ? editionFilterSql(owner) : { where, params };
   const [edition, resumeIds, recentIds, windowIds, eligibleCount] = await Promise.all([
     currentEdition(env, owner),
     liveIds(env, owner, true),
@@ -745,9 +762,9 @@ export async function homeCandidates(
     all<{ id: string }>(
       env.DB,
       `SELECT p.id FROM personal_items p JOIN content_items c ON c.id=p.content_id
-      WHERE ${where.join(' AND ')} AND COALESCE(p.saved_at,p.created_at)>=?
+      WHERE ${windowSql.where.join(' AND ')} AND COALESCE(p.saved_at,p.created_at)>=?
       ORDER BY COALESCE(p.saved_at,p.created_at) DESC,p.id DESC LIMIT ?`,
-      ...params,
+      ...windowSql.params,
       since,
       limit + 1
     ).then((rows) => rows.map((row) => row.id)),
@@ -792,8 +809,10 @@ export async function homeCandidates(
     for (const itemId of itemIds)
       if (eligible.has(itemId)) placement.set(itemId, { collection, shown: shown.has(itemId) });
   });
+  // A waiting (unsaved) item sorts by when it was published.
+  const when = (card: HomeCard) => String(card.savedAt ?? card.content.publishedAt ?? '');
   const items = [...cards.values()]
-    .sort((a, b) => (b.savedAt ?? '').localeCompare(a.savedAt ?? '') || (a.id < b.id ? 1 : -1))
+    .sort((a, b) => when(b).localeCompare(when(a)) || (a.id < b.id ? 1 : -1))
     .map((card) => {
       const { content } = card;
       const about =
@@ -811,6 +830,7 @@ export async function homeCandidates(
         creator: content.creator ?? null,
         savedAt: card.savedAt,
         publishedAt: content.publishedAt ?? null,
+        ...(card.status === 'received' ? { waiting: true } : {}),
         hasImage: !!content.thumbnail,
         started: started(card),
         ...(content.durationSeconds ? { durationSeconds: content.durationSeconds } : {}),
