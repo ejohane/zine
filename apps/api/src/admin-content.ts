@@ -10,6 +10,7 @@
  * Worker's `ADMIN_ITEM_TITLES` var is "on" (`titles` in the answer says which): reading what a
  * friend has in their Inbox by name is a privacy line Erik chose to keep off by default.
  */
+import { getHome } from './home';
 import { all } from './lib';
 import { SHOWN_CREATOR_NAME } from './query';
 import type { Env } from './types';
@@ -276,39 +277,59 @@ export async function adminContent(env: Env, owner: string, days: number) {
   const daily = dailyRows[0] ?? null;
   const starter = starterRows[0] ?? null;
 
-  let home = null;
+  // Home as the reader sees it now: the live selection (src/home.ts) over the stored edition,
+  // so finished, archived, dismissed and backlogged items are left out as they are in the app.
+  const live = await getHome(env, owner);
+  const shownIds = live.sections.flatMap((section) => section.cards.map((card) => card.id));
+  const shown = shownIds.length
+    ? await items(
+        env,
+        owner,
+        titles,
+        'p.id IN (SELECT value FROM json_each(?))',
+        'p.id',
+        [JSON.stringify(shownIds)],
+        shownIds.length
+      )
+    : [];
+  const byId = new Map(shown.map((item) => [item.id, item]));
+  // Who built the stored edition, from its durable record: the starter run keeps its edition id,
+  // and every publish logs `edition_published` with its source (the server for daily and starter
+  // builds). The latest daily run's edition id is only a fallback for editions from before that.
+  let builtBy: 'starter' | 'daily' | 'agent' | 'unknown' | null = null;
   if (edition) {
-    const collections = parseCollections(edition.sections);
-    const ids = collections.flatMap((collection) => collection.itemIds);
-    const found = ids.length
-      ? await items(
-          env,
-          owner,
-          titles,
-          'p.id IN (SELECT value FROM json_each(?))',
-          'p.id',
-          [JSON.stringify(ids)],
-          ids.length
-        )
-      : [];
-    const byId = new Map(found.map((item) => [item.id, item]));
-    home = {
-      id: edition.id,
-      generatedAt: edition.generatedAt,
-      builtBy:
-        starter?.editionId === edition.id
-          ? 'starter'
+    const published = await all<{ source: string }>(
+      env.DB,
+      `SELECT source FROM activity WHERE owner_id=? AND type='edition_published'
+        AND json_extract(props_json,'$.editionId')=? LIMIT 1`,
+      owner,
+      edition.id
+    );
+    builtBy =
+      starter?.editionId === edition.id
+        ? 'starter'
+        : published[0]
+          ? published[0].source === 'server'
+            ? 'daily'
+            : 'agent'
           : daily?.editionId === edition.id
             ? 'daily'
-            : 'agent',
-      sections: collections.map((collection) => ({
-        title: collection.title,
-        layout: collection.layout ?? null,
-        // An item the reader deleted since is listed as missing, so the count still adds up.
-        items: collection.itemIds.map((itemId) => byId.get(itemId) ?? null),
-      })),
-    };
+            : 'unknown';
   }
+  const home = {
+    editionId: edition?.id ?? null,
+    generatedAt: edition?.generatedAt ?? null,
+    builtBy,
+    storedItems: edition
+      ? parseCollections(edition.sections).reduce((sum, { itemIds }) => sum + itemIds.length, 0)
+      : 0,
+    sections: live.sections.map((section) => ({
+      kind: section.kind,
+      title: section.title,
+      backlog: section.backlog ?? 0,
+      items: section.cards.flatMap((card) => byId.get(card.id) ?? []),
+    })),
+  };
 
   return {
     owner,

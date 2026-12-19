@@ -63,8 +63,11 @@ MCP tool returns the same object.
 - **Coming in, Inbox, Saves.** The newest 100 of each: content type, creator, how it arrived (which
   followed source, or saved by the reader and from where), its state now, and whether it was opened
   or how far it got.
-- **Home now.** The current Home edition, whether the starter edition, the server's daily edition or
-  an agent built it, its section titles and items, and the starter and daily runs' last outcome.
+- **Home now.** Home as the reader sees it now (the same selection as `/v1/home`: live sections,
+  the edition's collections without finished, archived or dismissed items, and the older-saves
+  rail), with each section's items and how many more wait in its backlog. Also the stored edition's
+  id, time and size, who built it (the starter edition, the server's daily edition or an agent, from
+  its `edition_published` record), and the starter and daily runs' last outcome.
 
 Item titles follow the Worker var `ADMIN_ITEM_TITLES` in `wrangler.jsonc`. Erik first chose to
 hide them (Dec 18, 2026), then turned them on (Dec 19, 2026), so it is `on`: each item, here and in

@@ -1346,20 +1346,20 @@ const schemaSources: Record<string, z.ZodType> = {
     incoming: z.array(adminItemSchema),
     inbox: z.array(adminItemSchema),
     saves: z.array(adminItemSchema),
-    home: z
-      .object({
-        id: z.string(),
-        generatedAt: z.string(),
-        builtBy: z.enum(['starter', 'daily', 'agent']),
-        sections: z.array(
-          z.object({
-            title: z.string(),
-            layout: z.string().nullable(),
-            items: z.array(adminItemSchema.nullable()),
-          })
-        ),
-      })
-      .nullable(),
+    home: z.object({
+      editionId: z.string().nullable(),
+      generatedAt: z.string().nullable(),
+      builtBy: z.enum(['starter', 'daily', 'agent', 'unknown']).nullable(),
+      storedItems: z.number().int(),
+      sections: z.array(
+        z.object({
+          kind: z.string(),
+          title: z.string(),
+          backlog: z.number().int(),
+          items: z.array(adminItemSchema),
+        })
+      ),
+    }),
     homeRuns: z.object({
       daily: z
         .object({

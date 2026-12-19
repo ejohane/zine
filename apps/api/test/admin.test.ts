@@ -366,7 +366,9 @@ describe("admin view of one account's subscriptions, Inbox and Home", () => {
       now,
       JSON.stringify({
         leadBeforeRecent: false,
-        collections: [{ title: 'Start here', itemIds: ['itm_a3', 'itm_a4', 'itm_gone'] }],
+        collections: [
+          { title: 'Start here', itemIds: ['itm_a3', 'itm_a4', 'itm_a2', 'itm_dead0'] },
+        ],
       })
     );
     await sql(
@@ -431,11 +433,14 @@ describe("admin view of one account's subscriptions, Inbox and Home", () => {
       expect(body.saves).toEqual([
         expect.objectContaining({ id: 'itm_a4', state: 'saved', openedAt: expect.any(String) }),
       ]);
-      expect(body.home).toMatchObject({ id: 'hed_adm', builtBy: 'starter' });
-      expect(body.home.sections[0].title).toBe('Start here');
-      expect(
-        body.home.sections[0].items.map((item: { state: string } | null) => item?.state)
-      ).toEqual(['starter', 'saved', undefined]);
+      // Home as the reader sees it: the dismissed item and the collection left with too few
+      // cards are not shown, though the stored edition still holds four ids.
+      expect(body.home).toMatchObject({ editionId: 'hed_adm', builtBy: 'starter', storedItems: 4 });
+      const shownIds = body.home.sections.flatMap((section: { items: { id: string }[] }) =>
+        section.items.map((item) => item.id)
+      );
+      expect(shownIds).toContain('itm_a4');
+      expect(shownIds).not.toContain('itm_a2');
       expect(body.homeRuns.starter).toMatchObject({ pushes: 1 });
 
       const refused = await get(`/v1/admin/users/${FRIEND}/content`, friendToken);
@@ -462,6 +467,16 @@ describe("admin view of one account's subscriptions, Inbox and Home", () => {
         (event: { type: string }) => event.type === 'item_opened'
       );
       expect(opened.item.title).toBe('Secret title itm_a4');
+
+      // Without a starter record, the edition's publish record says who built it.
+      await runtime.db.prepare('DELETE FROM starter_editions WHERE owner_id=?').bind(FRIEND).run();
+      await runtime.db
+        .prepare(
+          `INSERT INTO activity(id,owner_id,type,source,props_json,occurred_at,recorded_at) VALUES('act_pub',?,'edition_published','mcp','{"editionId":"hed_adm"}',?,?)`
+        )
+        .bind(FRIEND, new Date().toISOString(), new Date().toISOString())
+        .run();
+      expect((await get(`/v1/admin/users/${FRIEND}/content`)).body.home.builtBy).toBe('agent');
     } finally {
       await runtime.close();
     }
