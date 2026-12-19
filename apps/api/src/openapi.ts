@@ -220,6 +220,30 @@ const timelineEventSchema = z.object({
   item: z.object({ type: z.string().nullable(), creator: z.string().nullable() }).nullable(),
   props: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
 });
+const adminItemSchema = z.object({
+  id: z.string(),
+  state: z.enum(['inbox', 'starter', 'saved', 'archived', 'dismissed', 'deleted']),
+  type: z.string().nullable(),
+  platform: z.string().nullable(),
+  creator: z.string().nullable(),
+  via: z.object({
+    route: z.string().nullable(),
+    contributor: z.string().nullable(),
+    source: z.string().nullable(),
+  }),
+  arrivedAt: z.string(),
+  savedAt: z.string().nullable(),
+  decidedAt: z.string().nullable(),
+  openedAt: z.string().nullable(),
+  progress: z
+    .object({
+      position: z.number().nullable(),
+      unit: z.string().nullable(),
+      completedAt: z.string().nullable(),
+    })
+    .nullable(),
+  title: z.string().nullable(),
+});
 const schemaSources: Record<string, z.ZodType> = {
   SaveInput: saveSchema,
   SaveReceipt: receipt,
@@ -1270,6 +1294,87 @@ const schemaSources: Record<string, z.ZodType> = {
       })
     ),
   }),
+  AdminContent: z.object({
+    owner: z.string(),
+    period: z.object({ days: z.number().int(), from: z.string(), to: z.string() }),
+    titles: z.enum(['shown', 'hidden']),
+    totals: z.object({
+      inbox: z.number().int(),
+      starterWaiting: z.number().int(),
+      saved: z.number().int(),
+      archived: z.number().int(),
+      dismissed: z.number().int(),
+      following: z.number().int(),
+      period: z.object({
+        arrived: z.number().int(),
+        fromSubscriptions: z.number().int(),
+        saved: z.number().int(),
+        dismissed: z.number().int(),
+        opened: z.number().int(),
+      }),
+    }),
+    subscriptions: z.array(
+      z.object({
+        name: z.string().nullable(),
+        platform: z.string(),
+        url: z.string(),
+        active: z.boolean(),
+        autoSave: z.boolean(),
+        followedAt: z.string(),
+        lastCheckedAt: z.string().nullable(),
+        lastError: z.string().nullable(),
+        delivered: z.object({
+          total: z.number().int(),
+          inPeriod: z.number().int(),
+          lastArrivalAt: z.string().nullable(),
+        }),
+        now: z.object({
+          inbox: z.number().int(),
+          starter: z.number().int(),
+          saved: z.number().int(),
+          dismissed: z.number().int(),
+        }),
+        opened: z.number().int(),
+      })
+    ),
+    incoming: z.array(adminItemSchema),
+    inbox: z.array(adminItemSchema),
+    saves: z.array(adminItemSchema),
+    home: z
+      .object({
+        id: z.string(),
+        generatedAt: z.string(),
+        builtBy: z.enum(['starter', 'daily', 'agent']),
+        sections: z.array(
+          z.object({
+            title: z.string(),
+            layout: z.string().nullable(),
+            items: z.array(adminItemSchema.nullable()),
+          })
+        ),
+      })
+      .nullable(),
+    homeRuns: z.object({
+      daily: z
+        .object({
+          day: z.string(),
+          status: z.string(),
+          ranAt: z.string(),
+          model: z.string().nullable(),
+          error: z.string().nullable(),
+        })
+        .nullable(),
+      starter: z
+        .object({
+          firstBuiltAt: z.string(),
+          lastBuiltAt: z.string(),
+          pushes: z.number().int(),
+          lastPushAt: z.string().nullable(),
+          lastError: z.string().nullable(),
+        })
+        .nullable(),
+    }),
+  }),
   Error: z.object({
     error: z.object({
       code: z.string(),
@@ -1889,6 +1994,13 @@ op(
   "Admin only. One account's sessions over the last `days` (1 to 365, default 7), newest first, each with its length, app version, screens in order and events (items by content type and creator, never titles), plus first-run steps, followed sources, app version and device, and crash, hang and failed-request reports",
   undefined,
   'AdminTimeline'
+);
+op(
+  'get',
+  `${p}/admin/users/{owner}/content`,
+  "Admin only. What one account holds and what is reaching it: Inbox, starter, saved and dismissed totals, each followed source with what it delivered in the last `days` and overall and what became of it, the newest arrivals, the Inbox as it stands, the newest saves (100 each), and the current Home edition with its sections and items. Items show content type, creator, source and state; `title` is null unless the Worker's ADMIN_ITEM_TITLES is on",
+  undefined,
+  'AdminContent'
 );
 op(
   'get',

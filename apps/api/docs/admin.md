@@ -25,6 +25,7 @@ All `GET`, admin only, `library:read` for tokens and OAuth (the admin check is t
 - `/v1/admin/users/{owner}/stats?days=30`: one account's `/v1/stats`.
 - `/v1/admin/users/{owner}/status`: one account's `/v1/status`.
 - `/v1/admin/users/{owner}/timeline?days=7`: one account's sessions, newest first (src/timeline.ts).
+- `/v1/admin/users/{owner}/content?days=7`: what one account follows, holds and is shown (src/admin-content.ts).
 
 ## Timeline
 
@@ -46,7 +47,28 @@ What one account actually did. Choosing an account on `/admin` shows it under it
 
 `/v1/stats` and `/v1/status` (the app's Your stats and Status screens, and the `zine_stats` and
 `zine_ops` MCP tools) are admin-only too. `GET /v1/me` returns `admin: true|false` so the app can
-show Settings > Insights to admins only. The `zine_admin_usage` MCP tool reads `/v1/admin/usage`; `zine_admin_user` reads one account's timeline.
+show Settings > Insights to admins only. The `zine_admin_usage` MCP tool reads `/v1/admin/usage`; `zine_admin_user` reads one account's timeline and `zine_admin_user_content` its content view.
+
+## Content
+
+What one account has and what is reaching it, where the timeline says what it did. Choosing an
+account on `/admin` shows it as "What they have", above the sessions; the `zine_admin_user_content`
+MCP tool returns the same object.
+
+- **Totals.** Inbox, starter items waiting outside it, saved, archived, dismissed and sources followed,
+  plus the period's arrivals (and how many came from follows), saves, dismissals and opens.
+- **Subscriptions.** Every followed source with what it delivered in the period and overall, when the
+  last item arrived, where those items sit now (Inbox, starter, saved, dismissed), how many were
+  opened, and its last successful check or error code.
+- **Coming in, Inbox, Saves.** The newest 100 of each: content type, creator, how it arrived (which
+  followed source, or saved by the reader and from where), its state now, and whether it was opened
+  or how far it got.
+- **Home now.** The current Home edition, whether the starter edition, the server's daily edition or
+  an agent built it, its section titles and items, and the starter and daily runs' last outcome.
+
+Item titles are left out by default (Erik's privacy line, Dec 18, 2026). Setting the Worker var
+`ADMIN_ITEM_TITLES` to `on` in `wrangler.jsonc` adds each item's `title` and the page shows them;
+`titles` in the answer says `shown` or `hidden`. Section titles of a Home edition are always shown.
 
 ## Names and emails
 

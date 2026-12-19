@@ -33,6 +33,8 @@
     "EMBEDDING_MODEL": "@cf/qwen/qwen3-embedding-0.6b",
     // Who sees usage across accounts at /admin and the per-account stats (src/admin.ts).
     "ADMIN_OWNERS": "user_31ejjz59G6mTX1SIyErOi0fwu4A",
+    // "on" shows item titles in the admin content view (Inbox, arrivals, saves, Home); off by default.
+    "ADMIN_ITEM_TITLES": "off",
     "USAGE_LIMITS_JSON": "{\"requestsPerMinute\":300,\"callerRequestsPerMinute\":20}",
   },
   "d1_databases": [

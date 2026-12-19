@@ -274,3 +274,197 @@ describe('admin usage without Clerk profiles', () => {
     expect(body.totals.users).toBe(0);
   });
 });
+
+describe("admin view of one account's subscriptions, Inbox and Home", () => {
+  const now = new Date().toISOString();
+  const earlier = new Date(Date.now() - 40 * 86_400_000).toISOString();
+
+  async function setup(bindings: Record<string, string>) {
+    const runtime = await runtimeHarness({ bindings: { ADMIN_OWNERS: ADMIN, ...bindings } });
+    const sql = (query: string, ...args: (string | number | null)[]) =>
+      runtime.db
+        .prepare(query)
+        .bind(...args)
+        .run();
+    await sql(
+      "INSERT INTO sources(id,owner_id,identity_key,platform,url,name,created_at) VALUES('src_adm',?,'youtube:channel:adm','youtube','https://www.youtube.com/channel/adm','Mastra',?)",
+      FRIEND,
+      earlier
+    );
+    await sql(
+      "INSERT INTO source_routes(id,source_id,url,kind) VALUES('route_adm','src_adm','https://www.youtube.com/feeds/videos.xml?channel_id=adm','youtube_feed')"
+    );
+    await sql(
+      "INSERT INTO subscriptions(id,owner_id,source_id,route_id,auto_save,filters_json,status,next_poll_at,created_at,updated_at,last_success_at) VALUES('sub_adm',?,'src_adm','route_adm',0,'{}','active',?,?,?,?)",
+      FRIEND,
+      now,
+      earlier,
+      now,
+      now
+    );
+    // Five items: three from the subscription (Inbox now, an old one dismissed, a starter item),
+    // one the friend saved themselves and has opened, and one someone else holds.
+    const items: [string, string, string, number, string, string | null, string][] = [
+      ['itm_a1', FRIEND, 'received', 0, now, null, 'subscription'],
+      ['itm_a2', FRIEND, 'dismissed', 0, earlier, null, 'subscription'],
+      ['itm_a3', FRIEND, 'received', 1, now, null, 'subscription'],
+      ['itm_a4', FRIEND, 'saved', 0, now, now, 'explicit'],
+      ['itm_a5', ADMIN, 'received', 0, now, null, 'explicit'],
+    ];
+    for (const [id, owner, status, starter, at, savedAt, route] of items) {
+      await sql(
+        "INSERT INTO content_items(id,identity_key,canonical_url,platform,kind,created_at) VALUES(?,?,?,'youtube','video',?)",
+        `cnt_${id}`,
+        `key:${id}`,
+        `https://example.com/${id}`,
+        at
+      );
+      await sql(
+        "INSERT INTO personal_items(id,owner_id,content_id,status,archived,created_at,saved_at,updated_at,content_type,starter,decision_at) VALUES(?,?,?,?,0,?,?,?,'video',?,?)",
+        id,
+        owner,
+        `cnt_${id}`,
+        status,
+        at,
+        savedAt,
+        at,
+        starter,
+        status === 'dismissed' ? at : null
+      );
+      await sql(
+        'INSERT INTO save_occurrences(id,owner_id,item_id,contributor,route,subscription_id,created_at) VALUES(?,?,?,?,?,?,?)',
+        `occ_${id}`,
+        owner,
+        id,
+        route === 'subscription' ? 'zine:subscription' : 'app',
+        route,
+        route === 'subscription' ? 'sub_adm' : null,
+        at
+      );
+      for (const [field, value] of [
+        ['title', `Secret title ${id}`],
+        ['creator', { name: 'Mastra' }],
+      ] as const)
+        await sql(
+          "INSERT INTO contributions(id,content_id,owner_id,field,value_json,provenance_json,contributor,category,priority,created_at,updated_at) VALUES(?,?,NULL,?,?,'{}','zine:provider','source',0,?,?)",
+          `ctb_${id}_${field}`,
+          `cnt_${id}`,
+          field,
+          JSON.stringify(value),
+          at,
+          at
+        );
+    }
+    await sql(
+      "INSERT INTO item_opens(item_id,owner_id,opened_at) VALUES('itm_a4',?,?)",
+      FRIEND,
+      now
+    );
+    await sql(
+      "INSERT INTO home_editions(owner_id,id,generated_at,sections_json) VALUES(?,'hed_adm',?,?)",
+      FRIEND,
+      now,
+      JSON.stringify({
+        leadBeforeRecent: false,
+        collections: [{ title: 'Start here', itemIds: ['itm_a3', 'itm_a4', 'itm_gone'] }],
+      })
+    );
+    await sql(
+      "INSERT INTO starter_editions(owner_id,first_built_at,last_built_at,build_day,builds_today,edition_id,pushes) VALUES(?,?,?,?,1,'hed_adm',1)",
+      FRIEND,
+      now,
+      now,
+      now.slice(0, 10)
+    );
+    const token = await runtime.token(ADMIN);
+    const friendToken = await runtime.token(FRIEND);
+    const get = async (path: string, as = token) => {
+      const response = await runtime.mf.dispatchFetch(`http://localhost${path}`, {
+        headers: { authorization: `Bearer ${as}` },
+      });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return { status: response.status, body: (await response.json()) as any };
+    };
+    return { runtime, get, friendToken };
+  }
+
+  it('shows subscriptions, arrivals, Inbox, saves and Home by type and creator, not title', async () => {
+    const { runtime, get, friendToken } = await setup({});
+    try {
+      const { status, body } = await get(`/v1/admin/users/${FRIEND}/content?days=7`);
+      expect(status).toBe(200);
+      expect(
+        responseContract('GET', '/v1/admin/users/{owner}/content', 200)!.safeParse(body).success
+      ).toBe(true);
+      expect(body.titles).toBe('hidden');
+      expect(JSON.stringify(body)).not.toContain('Secret title');
+      expect(body.totals).toMatchObject({
+        inbox: 1,
+        starterWaiting: 1,
+        saved: 1,
+        dismissed: 1,
+        following: 1,
+        period: { arrived: 3, fromSubscriptions: 2, saved: 1, opened: 1 },
+      });
+      expect(body.subscriptions).toEqual([
+        expect.objectContaining({
+          name: 'Mastra',
+          active: true,
+          delivered: expect.objectContaining({ total: 3, inPeriod: 2 }),
+          now: { inbox: 1, starter: 1, saved: 0, dismissed: 1 },
+          opened: 0,
+        }),
+      ]);
+      expect(body.inbox.map((item: { id: string }) => item.id)).toEqual(['itm_a1']);
+      expect(body.inbox[0]).toMatchObject({
+        state: 'inbox',
+        type: 'video',
+        creator: 'Mastra',
+        via: { route: 'subscription', source: 'Mastra' },
+        title: null,
+      });
+      expect(body.incoming.map((item: { id: string }) => item.id).sort()).toEqual([
+        'itm_a1',
+        'itm_a3',
+        'itm_a4',
+      ]);
+      expect(body.saves).toEqual([
+        expect.objectContaining({ id: 'itm_a4', state: 'saved', openedAt: expect.any(String) }),
+      ]);
+      expect(body.home).toMatchObject({ id: 'hed_adm', builtBy: 'starter' });
+      expect(body.home.sections[0].title).toBe('Start here');
+      expect(
+        body.home.sections[0].items.map((item: { state: string } | null) => item?.state)
+      ).toEqual(['starter', 'saved', undefined]);
+      expect(body.homeRuns.starter).toMatchObject({ pushes: 1 });
+
+      const refused = await get(`/v1/admin/users/${FRIEND}/content`, friendToken);
+      expect(refused.status).toBe(404);
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  it('adds titles only when ADMIN_ITEM_TITLES is on', async () => {
+    const { runtime, get } = await setup({ ADMIN_ITEM_TITLES: 'on' });
+    try {
+      const { body } = await get(`/v1/admin/users/${FRIEND}/content`);
+      expect(body.titles).toBe('shown');
+      expect(body.inbox[0].title).toBe('Secret title itm_a1');
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  it('serves the content view on the admin page and as an MCP tool', async () => {
+    const { runtime, get } = await setup({});
+    try {
+      const page = await runtime.mf.dispatchFetch('http://localhost/admin');
+      expect(await page.text()).toContain('/content?days=');
+      expect(requiredScope('GET', `/v1/admin/users/${FRIEND}/content`)).toBe('library:read');
+      expect((await get('/v1/admin/users/nobody/content')).body.totals.inbox).toBe(0);
+    } finally {
+      await runtime.close();
+    }
+  });
+});
