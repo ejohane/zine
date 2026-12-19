@@ -233,10 +233,11 @@ enum NextZineFeed {
                 // tight grid alone; past four, the rest follow the block as that grid (Erik,
                 // 19 Dec 2026: "awkward white space throughout").
                 let (lead, more) = leadSplit(section.cards)
-                let blocks = lead.map { spread in
-                    defer { blockIndex += 1 }
-                    return NextHomeBlock(group: id, spread: spread, index: blockIndex, slot: 0)
-                }.map { [$0] } ?? []
+                var blocks: [NextHomeBlock] = []
+                if let lead {
+                    blocks.append(NextHomeBlock(group: id, spread: lead, index: blockIndex, slot: 0))
+                    blockIndex += 1
+                }
                 return .section(id: id, title: section.title, blocks: blocks, more: more)
             }
         }
