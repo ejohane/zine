@@ -11,13 +11,17 @@ new episode, video or post from it arrives in Inbox. Code: `src/follow.ts`.
   `{followed, already, failed, results[]}`; one address failing never fails the rest. Runs six at
   a time.
 - `POST /v1/sources/opml {opml}` reads every `outline xmlUrl` (http or https, entities decoded,
-  duplicates dropped) and follows them as above. Overcast: Settings, Export OPML. 422
-  `no_feeds` when the file has none. Adds `total`, the number of feeds in the file.
+  duplicates dropped) and follows them as above, 150 at a time from `offset` (default 0). Adds
+  `total` (feeds in the file), `offset` and `next`: the offset of the next batch, or null when
+  this one reached the end, so the app sends the same file again until `next` is null. Overcast:
+  Settings, Export OPML. NetNewsWire: Settings, Export Subscriptions. 422 `no_feeds` when the
+  file has none.
 - `GET /v1/youtube/subscriptions` lists the channels the reader subscribes to on YouTube
   (`subscriptions.list mine=true`, up to 500), each with `following` when Zine already follows it.
   Uses the reader's Google connection (the one YouTube imports use); the app connects it first.
 - `GET /v1/following` lists active subscriptions with their source's name, address, platform,
-  last success or error, and how many arrivals still wait in Inbox. The app's "Your sources";
+  last success or error, how many arrivals still wait in Inbox, and `podcast` (something that
+  arrived from it was an audio episode; tells a podcast feed from a blog, both platform `rss`). The app's "Your sources";
   unfollowing is `DELETE /v1/subscriptions/{id}`.
 - `POST /v1/zine-links/{code}/follow`: see [zines.md](zines.md).
 
