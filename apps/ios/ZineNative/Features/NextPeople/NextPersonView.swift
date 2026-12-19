@@ -332,6 +332,9 @@ struct NextPersonView: View {
 
     private func work(_ person: NextPersonDetail.Person, metrics: NextLibraryMetrics, socialsFirst: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 0) {
+            // Where they turned up lately, above what they make (Erik, 19 Dec 2026).
+            NextPersonLatelySection(personID: person.id, name: person.name, client: client, cache: cache)
+                .padding(.bottom, 12)
             if !person.makes.isEmpty {
                 heading("Makes").padding(.bottom, 12)
                 VStack(spacing: 10) {

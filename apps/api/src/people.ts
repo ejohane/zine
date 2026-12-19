@@ -23,6 +23,13 @@ import {
 import { DEFAULT_LOOKUPS_PER_DAY, noteProfiles, profileKey, profileStamp } from './people-profiles';
 import { xAvatarNow, xAvatars } from './people-avatars';
 import { noteSources, resolutionStamp, sourceFacts, sourceKey } from './people-sources';
+import {
+  lately,
+  latelyEntries,
+  latelyPicks,
+  type LatelyEntry,
+  type LatelyPick,
+} from './people-lately';
 import type { AppEnv, Env } from './types';
 
 /**
@@ -508,6 +515,125 @@ peopleRoutes.get('/people', async (c) => {
     following: { total: following.length, people: await pick(following.slice(0, 8)) },
     network: { total: network.length, people: await pick(network.slice(0, 12)) },
     status: await progress(c.env, creators, list),
+  });
+});
+
+const latelyQuery = z.object({
+  kind: z.enum(['appeared', 'made', 'mentioned']).optional(),
+  person: z.string().min(1).max(700).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  cursor: z
+    .string()
+    .regex(/^\d{1,5}$/)
+    .optional(),
+});
+
+/** The owner's Lately: their People matched against their own recent items, minus dismissals. */
+async function latelyFor(env: Env, owner: string) {
+  const [{ creators, people: list }, pool] = await Promise.all([
+    people(env, owner),
+    lately(env, owner),
+  ]);
+  const ids = JSON.stringify(pool.map((item) => item.contentId));
+  const mine = await all<{ id: string; content_id: string; status: string }>(
+    env.DB,
+    `SELECT id,content_id,status FROM personal_items WHERE owner_id=? AND status IN ('saved','received','dismissed')
+      AND content_id IN (SELECT value FROM json_each(?))`,
+    owner,
+    ids
+  );
+  const owned = new Map(mine.map((row) => [row.content_id, row]));
+  const skip = new Set(
+    mine.filter((row) => row.status === 'dismissed').map((row) => row.content_id)
+  );
+  return { creators, list, owned, entries: latelyEntries(pool, list, { skip }) };
+}
+
+/** One Lately entry as the API shows it: the person, the thing, and where it lives for you. */
+async function latelyJson(
+  c: Context<AppEnv>,
+  entry: LatelyEntry,
+  person: Person,
+  owned: Map<string, { id: string; status: string }>,
+  image: Image
+) {
+  const mine = owned.get(entry.contentId);
+  const item = entry.item;
+  // Through the item image proxy, as every item picture is.
+  const picture =
+    mine && item.thumbnail
+      ? ((await clientImages(c, { id: mine.id, content: { thumbnail: item.thumbnail } })).content
+          .thumbnail ?? null)
+      : item.thumbnail;
+  return {
+    id: `${personId(person.key)}.${entry.contentId}`,
+    kind: entry.kind,
+    at: entry.at,
+    person: {
+      id: personId(person.key),
+      name: person.name,
+      imageUrl: await image(person.image),
+      following: person.following,
+    },
+    title: item.title,
+    creator: item.creator,
+    platform: item.platform,
+    contentType: item.type,
+    url: item.url,
+    imageUrl: picture,
+    durationSeconds: item.durationSeconds,
+    itemId: mine?.id ?? null,
+    status: mine ? (mine.status === 'saved' ? 'saved' : 'inbox') : null,
+    more: entry.more,
+  };
+}
+
+// Registered ahead of `/people/:personId`, which would otherwise take "lately" as an id.
+peopleRoutes.get('/people/lately', async (c) => {
+  const owner = c.get('principal').userId;
+  const query = latelyQuery.parse(c.req.query());
+  const { list, owned, entries } = await latelyFor(c.env, owner);
+  const byKey = new Map(list.map((person) => [person.key, person]));
+  const only = query.person ? find(list, query.person) : null;
+  const chosen = entries.filter(
+    (entry) => (!query.kind || entry.kind === query.kind) && (!only || entry.person === only.key)
+  );
+  const start = Number(query.cursor ?? 0);
+  const end = start + query.limit;
+  const image = imageFor(c);
+  return c.json({
+    entries: await Promise.all(
+      chosen
+        .slice(start, end)
+        .map((entry) => latelyJson(c, entry, byKey.get(entry.person)!, owned, image))
+    ),
+    nextCursor: end < chosen.length ? String(end) : null,
+  });
+});
+
+/** At most three for Home: guest spots, someone several shows talked about, their new things. */
+peopleRoutes.get('/people/lately/picks', async (c) => {
+  const owner = c.get('principal').userId;
+  const { creators, list, owned, entries } = await latelyFor(c.env, owner);
+  const byKey = new Map(list.map((person) => [person.key, person]));
+  const saved = new Set(
+    [...owned.entries()].filter(([, row]) => row.status === 'saved').map(([content]) => content)
+  );
+  const picks: LatelyPick[] = latelyPicks(
+    entries,
+    byKey,
+    new Map(creators.map((creator) => [creator.name, creator])),
+    saved
+  );
+  const image = imageFor(c);
+  return c.json({
+    picks: await Promise.all(
+      picks.map(async (pick) => ({
+        kind: pick.kind,
+        shows: pick.shows,
+        entry: await latelyJson(c, pick.entry, byKey.get(pick.entry.person)!, owned, image),
+      }))
+    ),
   });
 });
 

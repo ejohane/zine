@@ -10,6 +10,31 @@ The People tab is grounded in people, not feeds. Three groups:
 
 Public sharing of a zine is a way to share, not a group of people.
 
+## Lately
+
+`GET /v1/people/lately` is where the people in your People tab (Following and Network) turned up
+in the last two weeks, newest first, from what Zine already ingests for you: no X, no new fetching.
+`src/people-lately.ts`:
+
+- **Pool:** your own items from the last 15 days: your Inbox (the shows, channels and newsletters
+  you follow) and your saves, with the fields you may see (public ones and your own, your
+  corrections first). Contributions are private to the account they were made for, so another
+  account's items never enter your Lately.
+- **Matching:** a person's full name as People joins names (and the names they were joined from),
+  or a social handle written as a name ("Chris Willx"). Bare first names never match.
+- **Kinds:** `made` (from something they make), `appeared` (the title names them: a guest spot),
+  `mentioned` (only the summary names them).
+- **Folding:** per person and show, a guest spot takes that show's other entries for them (its
+  clips) under the longest one; other mentions fold under the newest; their own things show the
+  newest two. The rest is counted in `more`. Things you dismissed are left out.
+- **Where it lives:** `itemId` and `status` (`saved` or `inbox`).
+- **Filters:** `kind`, `person` (a person id), `limit` and `cursor`.
+
+`GET /v1/people/lately/picks` gives Home at most three from the last week, one per person: guest
+spots first (more so on shows you don't follow, never one you saved), then someone three or more
+shows talked about (`talked`, with `shows`), then their own new things; people you follow go ahead
+on a tie.
+
 ## Resolving sources
 
 A source is a creator as the library groups it (platform + shown name): a show, channel,
