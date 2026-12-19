@@ -388,6 +388,24 @@ describe('people', () => {
       'fixture',
       channel
     );
+    // Their own channel's uploads, read with their Google sign-in, may hold private videos.
+    const stamp = new Date().toISOString();
+    await sql(
+      "INSERT INTO connections(owner_id,provider,credentials,status,created_at,updated_at) VALUES(?,'google','sealed','active',?,?)",
+      FRIEND,
+      stamp,
+      stamp
+    );
+    await friendItem(
+      'https://www.youtube.com/watch?v=carlaown001',
+      carla('Carla Ruiz, unlisted cut', 'Own Channel Show'),
+      'zine:provider',
+      {
+        url: 'https://www.youtube.com/playlist?list=UUfriendschannel000000',
+        kind: 'youtube_playlist',
+        platform: 'youtube',
+      }
+    );
     // One the owner deleted stays gone, even though it is public.
     await friendItem(
       'https://www.youtube.com/watch?v=carlagon001',

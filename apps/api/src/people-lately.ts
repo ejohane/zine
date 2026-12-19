@@ -194,9 +194,11 @@ export async function buildPublicPool(env: Env, at = Date.now()): Promise<PoolIt
     url: string;
     kind: string;
     platform: string | null;
+    google: number;
   }>(
     env.DB,
-    `SELECT p.content_id,p.owner_id,COALESCE(p.ingested_at,p.created_at) AS seen,r.url,r.kind,c.platform
+    `SELECT p.content_id,p.owner_id,COALESCE(p.ingested_at,p.created_at) AS seen,r.url,r.kind,c.platform,
+      EXISTS(SELECT 1 FROM connections g WHERE g.owner_id=p.owner_id AND g.provider='google') AS google
     FROM personal_items p
     JOIN content_items c ON c.id=p.content_id
     JOIN save_occurrences o ON o.item_id=p.id AND o.route='subscription'
@@ -209,6 +211,9 @@ export async function buildPublicPool(env: Env, at = Date.now()): Promise<PoolIt
   for (const route of routes) {
     if (!route.platform || !PUBLIC_PLATFORMS.includes(route.platform)) continue;
     if (!publicRoute(route.url, route.kind)) continue;
+    // With a Google connection, an uploads playlist is read as that account, so it can list
+    // their own private videos. The channel feed is always read signed out.
+    if (route.kind === 'youtube_playlist' && route.google) continue;
     const entry = found.get(route.content_id) ?? { seen: route.seen, owners: new Set<string>() };
     if (route.seen < entry.seen) entry.seen = route.seen;
     entry.owners.add(route.owner_id);
