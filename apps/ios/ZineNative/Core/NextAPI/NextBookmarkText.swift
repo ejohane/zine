@@ -156,6 +156,7 @@ enum NextBookmarkText {
         if on("substack.com") { return .asset("SubstackLogo") }
         if host == "podcasts.apple.com" { return .symbol("dot.radiowaves.left.and.right") }
         if host == "overcast.fm" { return .symbol("cloud.fill") }
+        if host == "castro.fm" { return .symbol("tray.full.fill") }
         if host == "pca.st" || host == "pocketcasts.com" { return .symbol("waveform.circle.fill") }
         return .symbol("safari.fill")
     }

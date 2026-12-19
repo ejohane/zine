@@ -309,7 +309,7 @@ struct NextWelcomeView: View {
           if part != .lead {
             VStack(spacing: 0) {
                 sourceRow(
-                    title: "Podcasts", detail: "From Overcast, about a minute",
+                    title: "Podcasts", detail: "From Overcast or Castro, about a minute",
                     done: podcasts.isEmpty ? nil : NextFirstRunFollowing.count(podcasts.count, one: "show", many: "shows"),
                     action: "Import", artwork: AnyView(podcastArt)
                 ) {

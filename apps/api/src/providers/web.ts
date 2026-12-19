@@ -107,6 +107,14 @@ export function extractWebDocument(response: {
       return undefined;
     }
   };
+  // Castro's share page titles itself "Show: Episode (46m)"; its own markup states each part.
+  const castro = castroEpisode(document, response.url);
+  if (castro) {
+    add('title', castro.title);
+    add('creator', castro.show);
+    add('publishedAt', castro.publishedAt);
+    add('durationSeconds', castro.durationSeconds);
+  }
   add(
     'title',
     meta('og:title', 'twitter:title') || document.querySelector('title')?.textContent?.trim()
@@ -363,4 +371,37 @@ function siteIcon(
     if (!best || score > best.score) best = { href, score };
   }
   return best?.href;
+}
+
+interface CastroDocument {
+  querySelector(selector: string): { textContent: string | null } | null;
+}
+/** Castro's episode share page (`castro.fm/episode/{id}`): its title, show, date and length. */
+export function castroEpisode(document: CastroDocument, url: string) {
+  const page = new URL(url);
+  if (page.hostname.replace(/^www\./, '') !== 'castro.fm' || !page.pathname.startsWith('/episode/'))
+    return undefined;
+  const text = (selector: string) =>
+    document.querySelector(selector)?.textContent?.replace(/\s+/g, ' ').trim() || undefined;
+  const title = text('.episode-data .episode-title');
+  const show = text('.episode-overtitle .episode-podcast-link');
+  if (!title && !show) return undefined;
+  let publishedAt: string | undefined;
+  let durationSeconds: number | undefined;
+  for (const part of (text('.episode-submeta') ?? '').split('•').map((value) => value.trim())) {
+    const length = castroDuration(part);
+    if (length !== undefined) durationSeconds = length;
+    else if (/\d{4}/.test(part) && Number.isFinite(Date.parse(`${part} UTC`)))
+      publishedAt = new Date(`${part} UTC`).toISOString();
+  }
+  return { title, show, publishedAt, durationSeconds };
+}
+/** "46 minutes", "1 hour 5 minutes", "2 hours", "45 seconds" as seconds. */
+function castroDuration(value: string): number | undefined {
+  const units = [...value.matchAll(/(\d+)\s*(hours?|hrs?|minutes?|mins?|seconds?|secs?)\b/gi)];
+  if (!units.length || value.replace(/(\d+)\s*[a-z]+/gi, '').trim()) return undefined;
+  return units.reduce((total, [, amount, unit]) => {
+    const scale = /^h/i.test(unit) ? 3600 : /^m/i.test(unit) ? 60 : 1;
+    return total + Number(amount) * scale;
+  }, 0);
 }

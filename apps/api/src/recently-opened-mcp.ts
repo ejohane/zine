@@ -14,6 +14,7 @@ const PLATFORM_NAMES: Record<string, string> = {
   youtube: 'YouTube',
   spotify: 'Spotify',
   overcast: 'Overcast',
+  castro: 'Castro',
   x: 'X',
   substack: 'Substack',
 };
