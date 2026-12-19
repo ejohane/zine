@@ -224,4 +224,79 @@ describe('web host', () => {
       (await worker.fetch(new Request('https://myzine.app/api/v1/bookmarks'), env)).status
     ).toBe(503);
   });
+
+  describe('with the web app bound', () => {
+    function withApp() {
+      const env = environment();
+      env.NEXT_WEB = { fetch: vi.fn(async () => new Response('next app')) };
+      return env;
+    }
+    const signedIn = { cookie: '__client_uat=1734567890' };
+
+    test.each([
+      '/',
+      '/home',
+      '/library/bookmarks',
+      '/sign-in',
+      '/next/assets/index.js',
+      '/?bookmark=itm_1',
+    ])('hands %s to the web app when signed in', async (path) => {
+      const env = withApp();
+      const response = await worker.fetch(
+        new Request(`https://myzine.app${path}`, { headers: signedIn }),
+        env
+      );
+      expect(await response.text()).toBe('next app');
+      expect(env.ASSETS.fetch).not.toHaveBeenCalled();
+    });
+
+    test('still shows About at the root to signed-out visitors', async () => {
+      const env = withApp();
+      await worker.fetch(new Request('https://myzine.app/'), env);
+      expect(env.NEXT_WEB!.fetch).not.toHaveBeenCalled();
+      expect(env.ASSETS.fetch).toHaveBeenCalled();
+    });
+
+    test.each([
+      '/about/',
+      '/privacy/',
+      '/terms',
+      '/assets/public-pages.css',
+      '/favicon.png',
+      '/pwa/pwa-192x192.png',
+    ])('keeps serving the public file %s itself', async (path) => {
+      const env = withApp();
+      await worker.fetch(new Request(`https://myzine.app${path}`, { headers: signedIn }), env);
+      expect(env.NEXT_WEB!.fetch).not.toHaveBeenCalled();
+      expect(env.ASSETS.fetch).toHaveBeenCalled();
+    });
+
+    test('keeps zine links, the old API proxy and app association out of the web app', async () => {
+      const env = withApp();
+      await worker.fetch(new Request('https://myzine.app/z/abc234xyz9'), env);
+      await worker.fetch(new Request('https://myzine.app/api/v1/bookmarks'), env);
+      await worker.fetch(
+        new Request('https://myzine.app/.well-known/apple-app-site-association'),
+        env
+      );
+      expect(env.NEXT_WEB!.fetch).not.toHaveBeenCalled();
+    });
+
+    test('retires the old app service worker', async () => {
+      const env = withApp();
+      const response = await worker.fetch(new Request('https://myzine.app/sw.js'), env);
+      expect(response.headers.get('content-type')).toContain('javascript');
+      expect(await response.text()).toContain('unregister()');
+      expect(env.NEXT_WEB!.fetch).not.toHaveBeenCalled();
+    });
+
+    test('sends www to the one app address', async () => {
+      const response = await worker.fetch(
+        new Request('https://www.myzine.app/library?x=1'),
+        withApp()
+      );
+      expect(response.status).toBe(308);
+      expect(response.headers.get('location')).toBe('https://myzine.app/library?x=1');
+    });
+  });
 });
