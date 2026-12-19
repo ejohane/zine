@@ -1,3 +1,4 @@
+import ClerkKit
 import SwiftUI
 
 /// The bookmark page on the new API, laid out like an Apple Music album or Apple Podcasts show
@@ -31,6 +32,9 @@ struct NextBookmarkView: View {
     /// so it lays out only the hero and the placeholder rows; set a frame later, so the rest of a
     /// page already known (a reopen, kept siblings) is not built in the same frame as the hero.
     @State private var drawsRest = false
+    /// The Zine link for this item (`myzine.app/s/…`), once made, in the share sheet.
+    @State private var shareItem: NextZineShareItem?
+    @State private var isMakingShareLink = false
     /// Whether the artwork has scrolled out from under the bars: only then does the system's
     /// soft scroll edge come back, so words never run bare under the clock and the buttons.
     @State private var pastArtwork = false
@@ -132,6 +136,10 @@ struct NextBookmarkView: View {
         // from where `.toolbar` is applied, and a tint set inside it would leave Share and More
         // in the tab's orange `.tint(ZineTheme.brandAccent)`.
         .tint(palette.ink)
+        .sheet(item: $shareItem) { item in
+            NextZineActivityView(item: item)
+                .presentationDetents([.medium, .large])
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("next-bookmark-page")
         .nextScreen("bookmark")
@@ -269,11 +277,18 @@ struct NextBookmarkView: View {
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         if let item = store.item, let url = URL(string: item.content.url) {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                ShareLink(item: url) {
+                Button {
+                    share(item, original: url)
+                } label: {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
+                .disabled(isMakingShareLink)
                 .accessibilityIdentifier("next-bookmark-share")
                 Menu {
+                    ShareLink(item: url) {
+                        Label("Share original link", systemImage: "link")
+                    }
+                    .accessibilityIdentifier("next-bookmark-share-original")
                     Button {
                         ActionRowHaptics.play()
                         recordOpen(item, (origin ?? inheritedOrigin).toLink(platform: item.content.platform))
@@ -294,6 +309,24 @@ struct NextBookmarkView: View {
                     Label("More", systemImage: "ellipsis")
                 }
                 .accessibilityIdentifier("next-bookmark-more")
+            }
+        }
+    }
+
+    /// Shares a Zine link to the item (`myzine.app/s/…`), which opens it in Zine for anyone with the
+    /// app and as a small page for anyone without. If the link can't be made, the original's.
+    private func share(_ item: NextItem, original: URL) {
+        ActionRowHaptics.play()
+        isMakingShareLink = true
+        Task {
+            defer { isMakingShareLink = false }
+            let name = NextZineText.authorName(
+                first: Clerk.shared.user?.firstName, last: Clerk.shared.user?.lastName)
+            if let link = try? await client.shareItem(id: item.id, authorName: name),
+               let url = URL(string: link.url) {
+                shareItem = NextZineShareItem(url: url, message: "")
+            } else {
+                shareItem = NextZineShareItem(url: original, message: "")
             }
         }
     }
