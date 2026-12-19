@@ -9,6 +9,7 @@ import { Hono, type MiddlewareHandler } from 'hono';
 import { z } from 'zod4';
 import { all, ApiError } from './lib';
 import { ownerStatus, statsQuerySchema, usageStats } from './stats';
+import { adminContent } from './admin-content';
 import { adminTimeline } from './timeline';
 import type { AppEnv, Env } from './types';
 
@@ -290,6 +291,10 @@ adminRoutes.get('/admin/users/:owner/stats', async (c) => {
 adminRoutes.get('/admin/users/:owner/timeline', async (c) => {
   const { days } = statsQuerySchema.parse(c.req.query());
   return c.json(await adminTimeline(c.env, ownerParam.parse(c.req.param('owner')), days));
+});
+adminRoutes.get('/admin/users/:owner/content', async (c) => {
+  const { days } = statsQuerySchema.parse(c.req.query());
+  return c.json(await adminContent(c.env, ownerParam.parse(c.req.param('owner')), days));
 });
 adminRoutes.get('/admin/users/:owner/status', async (c) =>
   c.json(await ownerStatus(c.env, ownerParam.parse(c.req.param('owner'))))

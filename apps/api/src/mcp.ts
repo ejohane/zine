@@ -222,7 +222,7 @@ export function mcpHandler(callApi: CallApi) {
       'zine_admin_usage',
       {
         description:
-          'Admin only (other accounts get not found). Usage across every Zine account over the last `days` (default 7): how many accounts there are and how many were active, a per-day series of active accounts, opens, finishes and saves, and one row per account (name and email when known, last active, days active, sessions, opens, finishes, saves, Inbox triage, searches, app/web/MCP split, library and Inbox size, sources followed, last Home edition, app version and device, crashes, hangs and failed requests). Use it to answer how friends are using Zine, then zine_admin_user for the sessions of one account.',
+          'Admin only (other accounts get not found). Usage across every Zine account over the last `days` (default 7): how many accounts there are and how many were active, a per-day series of active accounts, opens, finishes and saves, and one row per account (name and email when known, last active, days active, sessions, opens, finishes, saves, Inbox triage, searches, app/web/MCP split, library and Inbox size, sources followed, last Home edition, app version and device, crashes, hangs and failed requests). Use it to answer how friends are using Zine, then zine_admin_user for the sessions of one account and zine_admin_user_content for what it follows, has in its Inbox and is shown.',
         inputSchema: z.object({ days: z.number().int().min(1).max(365).optional() }),
         annotations: read,
       },
@@ -243,6 +243,20 @@ export function mcpHandler(callApi: CallApi) {
         result(
           `/v1/admin/users/${encodeURIComponent(owner)}/timeline${days ? `?days=${days}` : ''}`
         )
+    );
+    server.registerTool(
+      'zine_admin_user_content',
+      {
+        description:
+          'Admin only (other accounts get not found). What one account holds and what is reaching it, from its id in zine_admin_usage: how many items are in its Inbox, waiting as starter items, saved, archived and dismissed; each source it follows with how many items it delivered in the last `days` (default 7) and overall, when the last one arrived, how many of those sit in the Inbox, were saved, dismissed or opened, and whether the source last failed; the newest arrivals, the Inbox as it stands and the newest saves (up to 100 each, with content type, creator, source, state, open and progress); and the current Home edition (starter, daily or agent-built) with its section titles and items. Item titles are null unless the server has them switched on (`titles` says shown or hidden). Use it to answer what is coming in for a friend, what they follow, what is in their Inbox or what Home showed them; zine_admin_user says what they did.',
+        inputSchema: z.object({
+          owner: z.string().min(1).max(128),
+          days: z.number().int().min(1).max(365).optional(),
+        }),
+        annotations: read,
+      },
+      async ({ owner, days }) =>
+        result(`/v1/admin/users/${encodeURIComponent(owner)}/content${days ? `?days=${days}` : ''}`)
     );
     server.registerTool(
       'zine_recently_opened',
