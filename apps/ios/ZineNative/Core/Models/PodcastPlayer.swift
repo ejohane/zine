@@ -4,6 +4,7 @@ enum PodcastPlayer: String, Codable, CaseIterable, Identifiable {
     case overcast = "OVERCAST"
     case pocketCasts = "POCKET_CASTS"
     case applePodcasts = "APPLE_PODCASTS"
+    case castro = "CASTRO"
 
     static let preferenceKey = "defaultPodcastPlayer"
     var id: String { rawValue }
@@ -12,6 +13,7 @@ enum PodcastPlayer: String, Codable, CaseIterable, Identifiable {
         case .overcast: "Overcast"
         case .pocketCasts: "Pocket Casts"
         case .applePodcasts: "Apple Podcasts"
+        case .castro: "Castro"
         }
     }
 
@@ -20,6 +22,7 @@ enum PodcastPlayer: String, Codable, CaseIterable, Identifiable {
         case .overcast: URL(string: "https://overcast.fm")!
         case .pocketCasts: URL(string: "https://pocketcasts.com")!
         case .applePodcasts: URL(string: "https://podcasts.apple.com")!
+        case .castro: URL(string: "https://castro.fm")!
         }
     }
 
@@ -28,6 +31,7 @@ enum PodcastPlayer: String, Codable, CaseIterable, Identifiable {
         case "overcast.fm", "www.overcast.fm": .overcast
         case "podcasts.apple.com": .applePodcasts
         case "pocketcasts.com", "www.pocketcasts.com", "pca.st": .pocketCasts
+        case "castro.fm", "www.castro.fm": .castro
         default: nil
         }
     }

@@ -71,7 +71,8 @@ struct AppSettingsView: View {
     @State private var push = ZinePush.shared
     @State private var admin = ZineAdmin.shared
     @State private var isShowingSourcesReplay = false
-    @AppStorage(PodcastPlayer.preferenceKey) private var podcastPlayer = PodcastPlayer.overcast.rawValue
+    /// Empty: episodes open at their own link (the show's web page for a followed feed).
+    @AppStorage(PodcastPlayer.preferenceKey) private var podcastPlayer = ""
     @AppStorage(NextBookmarkPreference.pageColourKey) private var usesNextBookmarkColour = NextBookmarkPreference.pageColourDefault
 
     init(
@@ -164,13 +165,14 @@ struct AppSettingsView: View {
                     appearanceCard
                     VStack(alignment: .leading, spacing: 10) {
                         Picker("Default podcast app", selection: $podcastPlayer) {
+                            Text("None").tag("")
                             ForEach(PodcastPlayer.allCases) { player in
                                 Text(player.title).tag(player.rawValue)
                             }
                         }
                         .strongHaptic(on: podcastPlayer)
                         .accessibilityIdentifier("settings-podcast-player")
-                        Text("Used for episodes from followed feeds. Original podcast share links keep opening in their original app.")
+                        Text("Used for episodes from shows you follow: Apple Podcasts opens the episode, Castro the episode when it can find it, the others the show. Links saved from a podcast app keep opening in that app.")
                             .font(.caption)
                             .foregroundStyle(ZineTheme.secondaryText)
                     }

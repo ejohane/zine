@@ -8,7 +8,8 @@ final class PodcastPlayerTests: XCTestCase {
         let links: [String: PodcastDestination] = [
             "OVERCAST": .init(url: URL(string: "https://overcast.fm/+itunes123")!, kind: .show),
             "APPLE_PODCASTS": .init(url: URL(string: "https://podcasts.apple.com/podcast/id123?i=456")!, kind: .episode),
-            "POCKET_CASTS": .init(url: URL(string: "https://pca.st/episode/456")!, kind: .episode)
+            "POCKET_CASTS": .init(url: URL(string: "https://pca.st/episode/456")!, kind: .episode),
+            "CASTRO": .init(url: URL(string: "https://castro.fm/episode/AbC123")!, kind: .episode)
         ]
         for player in PodcastPlayer.allCases {
             let target = PodcastOpenTarget(player: player, destinations: links, originalURL: original)
