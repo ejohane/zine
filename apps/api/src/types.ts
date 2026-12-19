@@ -37,6 +37,8 @@ export interface Env {
   OPS_ALERT_OWNER?: string;
   /** Comma-separated owner ids who see usage across accounts (src/admin.ts). */
   ADMIN_OWNERS?: string;
+  /** "on" adds item titles to the admin content view (src/admin-content.ts); anything else hides them. */
+  ADMIN_ITEM_TITLES?: string;
   EMBEDDING_MODEL: string;
   CREDENTIAL_KEY?: string;
   YOUTUBE_API_KEY?: string;

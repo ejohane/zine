@@ -37,7 +37,7 @@ tbody tr{cursor:pointer}tbody tr:hover{background:#f1f3ef}tbody tr[aria-selected
 #message{margin:40px 0;color:var(--muted)}
 .sessions{margin-top:8px}.session{border-top:1px solid var(--line);padding:10px 0}.session summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.session summary strong{font-variant-numeric:tabular-nums}
 .path{color:var(--muted);font-size:14px}.events{margin:8px 0 0;padding:0;list-style:none;font-size:13px}.events li{display:grid;grid-template-columns:90px 150px 1fr;gap:10px;padding:3px 0;border-bottom:1px dashed var(--line)}.events li span:first-child{color:var(--muted);font-variant-numeric:tabular-nums}.events .problem{color:#9b2c1f}
-.wide{grid-column:1/-1}
+.wide{grid-column:1/-1}h4{font-size:14px;margin:12px 0 4px}table.plain tbody tr{cursor:default}table.plain tbody tr:hover{background:none}td.problem{color:#9b2c1f}.events.items li{grid-template-columns:130px 130px 1fr}
 @media(max-width:760px){main{padding:20px 16px}header{flex-direction:column;align-items:flex-start}}
 </style>
 ${key ? `<script nonce="${nonce}" defer crossorigin="anonymous" src="${escape(issuer)}/npm/@clerk/ui@1/dist/ui.browser.js"></script><script nonce="${nonce}" defer crossorigin="anonymous" data-clerk-publishable-key="${escape(key)}" src="${escape(issuer)}/npm/@clerk/clerk-js@6/dist/clerk.browser.js"></script>` : ''}
@@ -67,7 +67,7 @@ const time=(iso)=>new Date(iso).toLocaleTimeString(undefined,{hour:'numeric',min
 const length=(s)=>s<60?s+' s':s<3600?Math.round(s/60)+' min':(s/3600).toFixed(1)+' h';
 const eventLabels={session_started:'Session started',screen_viewed:'Screen',item_shown:'Card shown',item_opened:'Opened',item_progressed:'Progress',item_finished:'Finished',item_saved:'Saved',inbox_triaged:'Inbox',item_archived:'Archived',item_unarchived:'Unarchived',search_run:'Search',app_backgrounded:'Left the app',onboarding_step:'First run',app_error:'Error',app_diagnostic:'Crash report',edition_published:'Home edition',item_feedback:'Feedback'};
 function describe(e){
- const p=e.props||{};const item=e.item?[e.item.type,e.item.creator].filter(Boolean).join(' by '):'';
+ const p=e.props||{};const item=e.item?[e.item.title?'“'+e.item.title+'”':'',[e.item.type,e.item.creator].filter(Boolean).join(' by ')].filter(Boolean).join(' · '):'';
  switch(e.type){
   case 'session_started':return [e.surface?'on '+e.surface:'',p.appVersion?'app '+p.appVersion:'',p.os||'',p.device||''].filter(Boolean).join(' · ');
   case 'screen_viewed':return String(p.screen??'');
@@ -95,6 +95,33 @@ function timeline(t){
   el('h3',{text:'Following ('+t.following.length+')'}),t.following.length?el('ul',{class:'list'},...t.following.map((f)=>el('li',{},el('span',{text:(f.name||f.url)+(f.active?'':' (unfollowed)')}),el('span',{text:f.platform+' · '+ago(f.followedAt)})))):el('p',{class:'muted',text:'Nothing yet.'}),
   el('h3',{text:'Problems: '+[t.problems.crashes+' crashes',t.problems.hangs+' hangs',t.problems.errors+' failed requests'].join(', ')}),t.problems.recent.length?el('ul',{class:'events'},...t.problems.recent.map((e)=>eventRow(e,true))):el('p',{class:'muted',text:'None reported.'}),
   el('h3',{text:'Sessions ('+t.sessions.length+(t.truncated?', oldest left out':'')+')'}),t.sessions.length?el('div',{class:'sessions'},...sessions):el('p',{class:'muted',text:'No activity in this period.'}));
+ return box;
+}
+const stateLabels={inbox:'Inbox',starter:'Starter (waiting)',saved:'Saved',archived:'Archived',dismissed:'Dismissed',deleted:'Deleted'};
+function itemText(i){
+ if(!i)return 'An item since deleted';
+ const what=[i.type,i.creator].filter(Boolean).join(' by ')||'Item';
+ const via=i.via.route==='subscription'?(i.via.source?'from '+i.via.source:'from a followed source'):i.via.route==='explicit'?'saved'+(i.via.contributor?' via '+i.via.contributor:''):(i.via.route||'');
+ const done=i.progress&&i.progress.completedAt?'finished':i.progress&&i.progress.position!=null?(i.progress.unit==='fraction'?Math.round(i.progress.position*100)+'%':length(Math.round(i.progress.position))+' in'):i.openedAt?'opened '+ago(i.openedAt):'';
+ return [i.title?'“'+i.title+'”':'',what,via,done].filter(Boolean).join(' · ');
+}
+const itemRow=(i,when)=>el('li',{},el('span',{text:i?(when?clock(when(i)):''):''}),el('span',{text:i?stateLabels[i.state]||i.state:''}),el('span',{text:itemText(i)}));
+const itemList=(rows,when)=>rows.length?el('ul',{class:'events items'},...rows.map((i)=>itemRow(i,when))):el('p',{class:'muted',text:'Nothing.'});
+function holdings(c){
+ const box=el('div',{class:'wide'});const t=c.totals;const tp=t.period;
+ const note=c.titles==='shown'?'Titles are shown.':'Items show by type, creator and source; titles are switched off (ADMIN_ITEM_TITLES).';
+ const subs=c.subscriptions.map((s)=>el('tr',{},el('td',{text:(s.name||s.url)+(s.active?'':' (unfollowed)')}),el('td',{text:s.platform}),el('td',{text:ago(s.followedAt)}),el('td',{text:n(s.delivered.inPeriod)+' / '+n(s.delivered.total)}),el('td',{text:ago(s.delivered.lastArrivalAt)}),el('td',{text:n(s.now.inbox)}),el('td',{text:n(s.now.starter)}),el('td',{text:n(s.now.saved)}),el('td',{text:n(s.now.dismissed)}),el('td',{text:n(s.opened)}),el('td',{class:s.lastError?'problem':'',text:s.lastError?s.lastError:ago(s.lastCheckedAt)})));
+ const h=c.home;const runs=c.homeRuns;
+ const runText=[runs.starter?'Starter built '+ago(runs.starter.lastBuiltAt)+(runs.starter.pushes?', '+runs.starter.pushes+' morning push'+(runs.starter.pushes===1?'':'es'):'')+(runs.starter.lastError?', last error '+runs.starter.lastError:''):'',runs.daily?'Daily '+runs.daily.status+' '+ago(runs.daily.ranAt)+(runs.daily.error?' ('+runs.daily.error+')':''):''].filter(Boolean).join(' · ');
+ box.append(
+  el('h3',{text:'What they have'}),el('p',{class:'muted',text:note}),
+  el('ul',{class:'list'},...[['Inbox',t.inbox],['Starter items waiting outside Inbox',t.starterWaiting],['Saved',t.saved],['Archived',t.archived],['Dismissed',t.dismissed],['Following',t.following],['Arrived in period',n(tp.arrived)+' ('+n(tp.fromSubscriptions)+' from follows)'],['Saved / dismissed / opened in period',n(tp.saved)+' / '+n(tp.dismissed)+' / '+n(tp.opened)]].map(([a,b])=>el('li',{},el('span',{text:a}),el('span',{text:typeof b==='number'?n(b):b})))),
+  el('h3',{text:'Subscriptions ('+c.subscriptions.length+')'}),c.subscriptions.length?el('div',{class:'table-wrap'},el('table',{class:'plain'},el('thead',{},el('tr',{},...['Source','Platform','Followed','Delivered (period / all)','Last arrival','In Inbox','Starter','Saved','Dismissed','Opened','Last check'].map((x)=>el('th',{text:x})))),el('tbody',{},...subs))):el('p',{class:'muted',text:'Follows nothing.'}),
+  el('h3',{text:'Home now'+(h.editionId?' (edition by '+h.builtBy+', '+ago(h.generatedAt)+', '+h.storedItems+' items stored)':' (no edition yet)')}),runText?el('p',{class:'muted',text:runText}):'',
+  h.sections.length?el('div',{},...h.sections.map((sec)=>el('div',{},el('h4',{text:sec.title+' ('+sec.items.length+(sec.backlog?', '+sec.backlog+' more waiting':'')+')'}),itemList(sec.items,null)))):el('p',{class:'muted',text:'Home shows nothing yet.'}),
+  el('h3',{text:'Inbox ('+n(t.inbox)+(c.inbox.length<t.inbox?', newest '+c.inbox.length:'')+')'}),itemList(c.inbox,(i)=>i.arrivedAt),
+  el('h3',{text:'Coming in this period ('+n(tp.arrived)+(c.incoming.length<tp.arrived?', newest '+c.incoming.length:'')+')'}),itemList(c.incoming,(i)=>i.arrivedAt),
+  el('h3',{text:'Saves ('+n(t.saved+t.archived)+(c.saves.length<t.saved+t.archived?', newest '+c.saves.length:'')+')'}),itemList(c.saves,(i)=>i.savedAt||i.arrivedAt));
  return box;
 }
 async function api(path){
@@ -131,7 +158,7 @@ async function detail(u){
  $('detail').hidden=false;$('detail-title').textContent=u.name||u.email||u.id;$('detail-sub').textContent='Loading…';$('detail-body').replaceChildren();
  try{
   const days=$('days').value;const id=encodeURIComponent(u.id);
-  const [s,status,t]=await Promise.all([api('/v1/admin/users/'+id+'/stats?days='+days),api('/v1/admin/users/'+id+'/status'),api('/v1/admin/users/'+id+'/timeline?days='+days)]);
+  const [s,status,t,c]=await Promise.all([api('/v1/admin/users/'+id+'/stats?days='+days),api('/v1/admin/users/'+id+'/status'),api('/v1/admin/users/'+id+'/timeline?days='+days),api('/v1/admin/users/'+id+'/content?days='+days)]);
   if(selected!==u.id)return;
   $('detail-sub').textContent=u.id+(u.email&&u.name?' · '+u.email:'')+' · '+(status.healthy?'no open alerts':status.alerts.filter((a)=>a.status==='open').length+' open alerts');
   $('detail-body').replaceChildren(
@@ -141,6 +168,7 @@ async function detail(u){
    list('Top creators (opens / finishes)',s.creators,(r)=>[r.name,n(r.opened)+' / '+n(r.finished)]),
    list('Home opens by section',s.home.opensBySection,(r)=>[(r.section||r.surface||'—'),n(r.opened)]),
    list('Service',[['Failed jobs',status.jobs.failed],['Waiting jobs',status.jobs.ready],['Home edition',ago(status.homeEdition.generatedAt)],['Push devices',status.push.devices]],([a,b])=>[a,typeof b==='number'?n(b):b]),
+   holdings(c),
    timeline(t));
  }catch(error){$('detail-sub').textContent=error.message||'Could not load this account.';}
 }

@@ -186,7 +186,14 @@ export function opmlFeeds(opml: string) {
 const followSchema = z
   .object({ urls: z.array(z.string().url()).min(1).max(FOLLOW_LIMIT) })
   .strict();
-const opmlSchema = z.object({ opml: z.string().min(1).max(2_000_000) }).strict();
+const opmlSchema = z
+  .object({
+    opml: z.string().min(1).max(2_000_000),
+    // Where this batch starts in the file's feed list: a reader export can list more feeds than
+    // one request follows, so the app sends the same file again from `next` until it is null.
+    offset: z.number().int().min(0).max(100_000).optional(),
+  })
+  .strict();
 
 export const followRoutes = new Hono<AppEnv>();
 const sender = (c: { executionCtx: { waitUntil(work: Promise<unknown>): void } }) => {
@@ -199,15 +206,28 @@ followRoutes.post('/sources/follow', async (c) => {
   return c.json(await followUrls(c.env, c.get('principal').userId, urls, sender(c)));
 });
 
-/** Follows every feed in an OPML export, such as Overcast's "Export OPML". */
+/** The slice of an OPML file's feeds one request follows, and where the next one starts. */
+export function opmlBatch(feeds: readonly string[], offset = 0) {
+  const batch = feeds.slice(offset, offset + FOLLOW_LIMIT);
+  const end = offset + batch.length;
+  return { batch, next: end < feeds.length ? end : null };
+}
+
+/**
+ * Follows the feeds in an OPML export (Overcast's "Export OPML", NetNewsWire's "Export
+ * Subscriptions"), up to 150 from `offset`. `next` is where the following batch starts, or null.
+ */
 followRoutes.post('/sources/opml', async (c) => {
-  const { opml } = await parseBody(c.req.raw, opmlSchema);
+  const { opml, offset = 0 } = await parseBody(c.req.raw, opmlSchema);
   const feeds = opmlFeeds(opml);
   if (!feeds.length)
     throw new ApiError(422, 'no_feeds', 'This file lists no podcast or feed addresses');
+  const { batch, next } = opmlBatch(feeds, offset);
   return c.json({
     total: feeds.length,
-    ...(await followUrls(c.env, c.get('principal').userId, feeds, sender(c))),
+    offset,
+    next,
+    ...(await followUrls(c.env, c.get('principal').userId, batch, sender(c))),
   });
 });
 
@@ -290,18 +310,23 @@ export async function following(env: Env, owner: string) {
     lastSuccessAt: string | null;
     lastErrorCode: string | null;
     waiting: number;
+    podcast: number;
   }>(
     env.DB,
     `SELECT u.id AS subscriptionId,s.id AS sourceId,s.name,s.url,s.platform,u.created_at AS createdAt,
       u.last_success_at AS lastSuccessAt,u.last_error_code AS lastErrorCode,
       (SELECT COUNT(*) FROM save_occurrences o JOIN personal_items p ON p.id=o.item_id
-        WHERE o.subscription_id=u.id AND o.owner_id=u.owner_id AND p.status='received' AND p.starter=0 AND p.archived=0) AS waiting
+        WHERE o.subscription_id=u.id AND o.owner_id=u.owner_id AND p.status='received' AND p.starter=0 AND p.archived=0) AS waiting,
+      EXISTS(SELECT 1 FROM save_occurrences o JOIN personal_items p ON p.id=o.item_id
+        WHERE o.subscription_id=u.id AND o.owner_id=u.owner_id AND p.content_type='podcast_episode') AS podcast
     FROM subscriptions u JOIN sources s ON s.id=u.source_id
     WHERE u.owner_id=? AND u.status='active'
     ORDER BY u.created_at DESC LIMIT 500`,
     owner
   );
-  return { sources: rows };
+  // `podcast`: something that arrived from it was an audio episode, which tells a podcast feed
+  // from a blog's feed (both are platform `rss`). False until its first arrival.
+  return { sources: rows.map((row) => ({ ...row, podcast: Boolean(row.podcast) })) };
 }
 
 followRoutes.get('/following', async (c) =>

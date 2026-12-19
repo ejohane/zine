@@ -3,6 +3,7 @@ import { parseHTML } from 'linkedom';
 import { creatorImageReference, publicUrl, strongRedirect, unrelatedRedirect } from '../identity';
 import { fetchPublic, ProviderError } from '../remote';
 import { parseFeed } from './feed';
+import { improveRedditExtraction, redditPost } from './reddit';
 import type { ContributionInput } from '../enrichment';
 import { safeReaderBlocks, readerText } from '../reader';
 
@@ -14,6 +15,19 @@ export interface Extraction {
   feedUrls: string[];
 }
 export async function extractWeb(url: string): Promise<Extraction> {
+  const reddit = redditPost(url);
+  if (reddit) {
+    let page: Extraction | undefined;
+    try {
+      page = await extractPage(url);
+    } catch {
+      // Reddit refuses cloud networks; the link and oEmbed still say what the post is.
+    }
+    return improveRedditExtraction(url, reddit, page);
+  }
+  return extractPage(url);
+}
+async function extractPage(url: string): Promise<Extraction> {
   const response = await fetchPublic(url);
   if (response.redirectChain.length && unrelatedRedirect(url, response.url))
     throw new ProviderError('source_redirect_unrelated', false);

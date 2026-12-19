@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 private typealias Ember = ZineNextTokens.Colors
 
 /// "Your sources" (friends alpha, stage 2): every show, channel and publication you follow, with
-/// the ways to add more. Overcast's OPML export, your YouTube subscriptions, or any link. New
+/// the ways to add more. Overcast's OPML export, a feed reader's, your YouTube subscriptions, or any link. New
 /// arrivals from these land in Inbox. apps/api/docs/following.md.
 struct NextSourcesView: View {
     let client: NextAPIClient
@@ -27,6 +27,14 @@ struct NextSourcesView: View {
                         detail: "Follow every show in your podcast app's export")
                 }
                 .accessibilityIdentifier("sources-overcast")
+                NavigationLink {
+                    NextRSSSourcesView(client: client, done: { Task { await load() } })
+                } label: {
+                    NextSourcesActionRow(
+                        symbol: "dot.radiowaves.up.forward", title: "RSS & blogs",
+                        detail: "Bring your feeds from NetNewsWire or any reader")
+                }
+                .accessibilityIdentifier("sources-rss")
                 NavigationLink {
                     NextYouTubeChannelsView(client: client, done: { Task { await load() } })
                 } label: {

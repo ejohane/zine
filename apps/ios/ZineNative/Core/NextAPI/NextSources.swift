@@ -11,6 +11,8 @@ struct NextFollowResult: Decodable, Hashable, Sendable {
     var failed: Int
     /// The OPML file's feed count (`/v1/sources/opml` only).
     var total: Int?
+    /// Where the OPML file's next batch starts, or nil at its end (`/v1/sources/opml` only).
+    var next: Int?
     /// The zine's creators (`/v1/zine-links/{code}/follow` only).
     var creators: Int?
 
@@ -63,6 +65,11 @@ struct NextFollowedSource: Decodable, Hashable, Sendable, Identifiable {
     var lastSuccessAt: String?
     var lastErrorCode: String?
     var waiting: Int
+    /// Something that arrived from it was an audio episode: a podcast feed, not a blog's.
+    var podcast: Bool?
+
+    /// A plain feed: a blog, a newsletter's RSS, anything a feed reader follows.
+    var isBlogFeed: Bool { platform == "rss" && podcast != true }
 
     var id: String { subscriptionId }
 
@@ -73,7 +80,7 @@ struct NextFollowedSource: Decodable, Hashable, Sendable, Identifiable {
         case "youtube": "YouTube"
         case "spotify": "Spotify"
         case "substack": "Substack"
-        case "rss": "Podcast or feed"
+        case "rss": podcast == true ? "Podcast" : "RSS"
         default: platform.capitalized
         }
     }
@@ -83,6 +90,7 @@ struct NextFollowedSource: Decodable, Hashable, Sendable, Identifiable {
         case "youtube": "play.rectangle.fill"
         case "spotify": "waveform.circle.fill"
         case "substack": "envelope.fill"
+        case "rss" where podcast != true: "dot.radiowaves.up.forward"
         default: "dot.radiowaves.left.and.right"
         }
     }
@@ -128,12 +136,29 @@ extension NextAPIClient {
         return result
     }
 
-    /// `POST /v1/sources/opml`: follows every feed in an OPML export (Overcast's Export OPML).
-    func importOPML(_ opml: String) async throws -> NextFollowResult {
-        struct Body: Encodable, Sendable { var opml: String }
-        let result: NextFollowResult = try await send("POST", "/v1/sources/opml", body: Body(opml: opml))
-        NextSourcesFollowed.post(result.followed)
-        return result
+    /// `POST /v1/sources/opml`: follows every feed in an OPML export (Overcast's Export OPML,
+    /// NetNewsWire's Export Subscriptions). The API follows 150 a request, so a bigger file is sent
+    /// again from each answer's `next` until the end; `progress` gets (feeds done, total) after each.
+    func importOPML(
+        _ opml: String, progress: (@MainActor @Sendable (Int, Int) -> Void)? = nil
+    ) async throws -> NextFollowResult {
+        struct Body: Encodable, Sendable { var opml: String; var offset: Int }
+        var combined = NextFollowResult(followed: 0, already: 0, failed: 0)
+        var offset = 0
+        // A bound on round trips: 100 batches is 15,000 feeds, far past any real export.
+        for _ in 0..<100 {
+            let batch: NextFollowResult = try await send(
+                "POST", "/v1/sources/opml", body: Body(opml: opml, offset: offset))
+            combined.followed += batch.followed
+            combined.already += batch.already
+            combined.failed += batch.failed
+            combined.total = batch.total
+            guard let next = batch.next, next > offset else { break }
+            offset = next
+            await progress?(next, batch.total ?? next)
+        }
+        NextSourcesFollowed.post(combined.followed)
+        return combined
     }
 
     /// `GET /v1/youtube/subscriptions`: the channels you subscribe to on YouTube.
