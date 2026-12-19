@@ -53,10 +53,17 @@ export function quoteMaterial(
   name: string
 ) {
   const segments = transcript?.segments ?? [];
-  const last = words(name).split(' ').pop() ?? '';
-  const theirs = segments.filter(
-    (segment) => last && segment.speaker && words(segment.speaker).split(' ').includes(last)
-  );
+  const full = words(name);
+  const last = full.split(' ').pop() ?? '';
+  // Their own lines: a speaker named exactly like them, else the one speaker who shares their
+  // surname. Two speakers sharing it are ambiguous, so neither counts.
+  const speakers = [
+    ...new Set(segments.map((segment) => words(segment.speaker ?? '')).filter(Boolean)),
+  ];
+  const exact = speakers.filter((speaker) => speaker === full);
+  const surname = speakers.filter((speaker) => last && speaker.split(' ').includes(last));
+  const chosen = exact.length ? exact : surname.length === 1 ? surname : [];
+  const theirs = segments.filter((segment) => chosen.includes(words(segment.speaker ?? '')));
   if (theirs.length)
     return { text: cut(theirs.map((s) => s.text ?? '').join('\n')), speaker: true };
   const text = segments.length

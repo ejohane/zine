@@ -289,7 +289,33 @@ describe('people lately', () => {
       },
       'Carla Ruiz'
     );
-    expect(labelled).toEqual({ text: 'Thanks for having me.\nIt was a long road.', speaker: true });
+    expect(labelled).toEqual({ text: 'Thanks for having me.', speaker: true });
+    expect(
+      quoteMaterial(
+        {
+          segments: [
+            { speaker: 'Host', text: 'Hi.' },
+            { speaker: 'RUIZ', text: 'It was a long road.' },
+          ],
+        },
+        'Carla Ruiz'
+      )
+    ).toEqual({ text: 'It was a long road.', speaker: true });
     expect(quoteMaterial({ text: 'x'.repeat(100) }, 'Carla Ruiz').speaker).toBe(false);
+    // A host sharing the surname: only the exact name counts, and two surname-only matches don't.
+    const family = [
+      { speaker: 'Alice Smith', text: 'Host line.' },
+      { speaker: 'Bob Smith', text: 'Guest line.' },
+    ];
+    expect(quoteMaterial({ segments: family }, 'Bob Smith')).toEqual({
+      text: 'Guest line.',
+      speaker: true,
+    });
+    expect(
+      quoteMaterial(
+        { segments: family.map((s) => ({ ...s, speaker: s.speaker.split(' ')[0] + ' S. Smith' })) },
+        'Bob Smith'
+      ).speaker
+    ).toBe(false);
   });
 });
