@@ -1,0 +1,153 @@
+import { describe, expect, it } from 'vitest';
+import { latelyEntries, latelyPicks, type PoolItem } from '../src/people-lately';
+import type { CreatorFacts, Person } from '../src/people-derive';
+
+const AT = Date.parse('2026-11-14T12:00:00.000Z');
+const day = (n: number) => new Date(AT - n * 86_400_000).toISOString();
+
+function person(key: string, name: string, extra: Partial<Person> = {}): Person {
+  return {
+    key,
+    parts: [key],
+    name,
+    image: null,
+    makes: [],
+    links: [],
+    following: false,
+    total: 1,
+    latestAt: null,
+    mentionedIn: [],
+    mentioned: 0,
+    ...extra,
+  };
+}
+let sequence = 0;
+function item(fields: Partial<PoolItem>): PoolItem {
+  sequence += 1;
+  return {
+    contentId: `cnt_${sequence}`,
+    url: `https://example.com/${sequence}`,
+    platform: 'youtube',
+    type: 'video',
+    title: null,
+    creator: null,
+    publishedAt: day(1),
+    seenAt: day(1),
+    durationSeconds: null,
+    thumbnail: null,
+    people: [],
+    ...fields,
+  };
+}
+
+const venki = person('m:Venki Ramakrishnan', 'Venki Ramakrishnan');
+const jensen = person('m:Jensen Huang', 'Jensen Huang', { following: false });
+const thorsten = person('c:Thorsten Ball', 'Thorsten Ball', {
+  following: true,
+  makes: [{ creator: 'Amp', role: 'host' }],
+});
+const chris = person('c:Chris Williamson', 'Chris Williamson', {
+  links: [
+    { platform: 'x', handle: 'chriswillx', url: 'https://x.com/chriswillx', source: 'notes' },
+  ],
+});
+const people = [venki, jensen, thorsten, chris];
+
+describe('people lately', () => {
+  it('tells guest spots, mentions and their own things apart', () => {
+    const guest = item({
+      title: 'Nobel Prize Winner: AI’s Impact On Drug Discovery | Venki Ramakrishnan',
+      creator: 'Ryan Peterman',
+      people: ['Venki Ramakrishnan', 'Ryan Peterman'],
+    });
+    const talk = item({
+      title: 'It only takes a prick to pop a bubble',
+      creator: 'The Verge',
+      people: ['Jensen Huang', 'Nilay Patel'],
+    });
+    const own = item({ title: 'You’re only 21 people', creator: 'Amp', people: ['Thorsten Ball'] });
+    const entries = latelyEntries([guest, talk, own], people, { at: AT });
+    const byPerson = new Map(entries.map((entry) => [entry.person, entry.kind]));
+    expect(byPerson.get(venki.key)).toBe('appeared');
+    expect(byPerson.get(jensen.key)).toBe('mentioned');
+    expect(byPerson.get(thorsten.key)).toBe('made');
+    // Nobody People knows: Nilay Patel and Ryan Peterman are not in this owner's People.
+    expect(entries).toHaveLength(3);
+  });
+
+  it('folds a guest spot’s clips into the full episode', () => {
+    const full = item({
+      title: 'Nobel Prize Winner | Venki Ramakrishnan',
+      creator: 'Ryan Peterman',
+      durationSeconds: 4400,
+      publishedAt: day(5),
+      people: ['Venki Ramakrishnan'],
+    });
+    const clips = [2, 3, 4].map((n) =>
+      item({
+        title: `Clip ${n}`,
+        creator: 'Ryan Peterman',
+        durationSeconds: 60,
+        publishedAt: day(n),
+        people: ['Venki Ramakrishnan'],
+      })
+    );
+    const entries = latelyEntries([full, ...clips], people, { at: AT });
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      contentId: full.contentId,
+      kind: 'appeared',
+      more: 3,
+      at: day(2),
+    });
+  });
+
+  it('matches a handle written as a name, and skips bare first names', () => {
+    const handle = item({ title: 'Good taste', creator: 'Someone else', people: ['Chris Willx'] });
+    const first = item({ title: 'Ep 1', creator: 'Someone', people: ['Venki'] });
+    const entries = latelyEntries([handle, first], people, { at: AT });
+    expect(entries.map((entry) => entry.person)).toEqual([chris.key]);
+  });
+
+  it('keeps to the window and leaves out what the owner dismissed', () => {
+    const old = item({ creator: 'Amp', publishedAt: day(20), seenAt: day(20) });
+    const dismissed = item({ creator: 'Amp' });
+    const entries = latelyEntries([old, dismissed], people, {
+      at: AT,
+      skip: new Set([dismissed.contentId]),
+    });
+    expect(entries).toEqual([]);
+  });
+
+  it('shows two of someone’s own things per show and folds the rest', () => {
+    const own = [1, 2, 3, 4].map((n) => item({ creator: 'Amp', publishedAt: day(n) }));
+    const entries = latelyEntries(own, people, { at: AT });
+    expect(entries.map((entry) => entry.more)).toEqual([0, 2]);
+  });
+
+  it('picks guest spots and people several shows talked about for Home', () => {
+    const shows = ['Stratechery', 'Dithering', 'The Verge'].map((creator) =>
+      item({ title: 'The affair', creator, people: ['Jensen Huang'] })
+    );
+    const guest = item({
+      title: 'A talk | Venki Ramakrishnan',
+      creator: 'Ryan Peterman',
+      people: ['Venki Ramakrishnan'],
+    });
+    const own = item({ creator: 'Amp' });
+    const entries = latelyEntries([...shows, guest, own], people, { at: AT });
+    const picks = latelyPicks(
+      entries,
+      new Map(people.map((p) => [p.key, p])),
+      new Map<string, CreatorFacts>(),
+      new Set(),
+      { at: AT }
+    );
+    expect(picks.map((pick) => [pick.kind, pick.entry.person])).toEqual([
+      ['appeared', venki.key],
+      ['talked', jensen.key],
+      ['made', thorsten.key],
+    ]);
+    expect(picks[1].shows).toHaveLength(3);
+  });
+});

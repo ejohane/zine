@@ -329,3 +329,170 @@ enum NextPeopleText {
         name.first(where: { $0.isLetter || $0.isNumber }).map { String($0).uppercased() } ?? "•"
     }
 }
+
+// MARK: Lately
+
+/// Where someone in your People tab turned up lately (`GET /v1/people/lately`): a guest spot
+/// (`appeared`), their own new thing (`made`) or a summary that names them (`mentioned`), from
+/// anything Zine received for anyone. `itemId` is set when it is in your library or Inbox.
+struct NextLatelyEntry: Decodable, Hashable, Identifiable, Sendable {
+    struct Person: Decodable, Hashable, Sendable {
+        var id: String
+        var name: String
+        var imageUrl: String?
+        var following: Bool
+    }
+
+    var id: String
+    var kind: String
+    var at: String
+    var person: Person
+    var title: String?
+    var creator: String?
+    var platform: String?
+    var contentType: String?
+    var url: String
+    var imageUrl: String?
+    var durationSeconds: Double?
+    var itemId: String?
+    /// `saved`, `inbox`, or nil when it is not yours.
+    var status: String?
+    /// Clips of the same guest spot, other mentions on the same show or more of their own.
+    var more: Int
+}
+
+struct NextLatelyPage: Decodable, Sendable {
+    var entries: [NextLatelyEntry]
+    var nextCursor: String?
+}
+
+/// A Home pick: a guest spot, someone several shows talked about (`talked`, with `shows`), or one
+/// of their own new things.
+struct NextLatelyPick: Decodable, Hashable, Identifiable, Sendable {
+    var kind: String
+    var shows: [String]
+    var entry: NextLatelyEntry
+
+    var id: String { entry.id }
+}
+
+struct NextLatelyPicks: Decodable, Sendable {
+    var picks: [NextLatelyPick]
+}
+
+/// The Lately filter chips.
+enum NextLatelyFilter: String, CaseIterable, Hashable, Sendable {
+    case all, appeared, made, mentioned
+
+    var title: String {
+        switch self {
+        case .all: "All"
+        case .appeared: "Appeared"
+        case .made: "Made"
+        case .mentioned: "In the news"
+        }
+    }
+}
+
+extension NextAPIClient {
+    /// `GET /v1/people/lately`: newest first, optionally one kind or one person.
+    func peopleLately(
+        filter: NextLatelyFilter = .all, person: String? = nil, cursor: String? = nil, limit: Int = 50
+    ) async throws -> NextLatelyPage {
+        var query = [URLQueryItem(name: "limit", value: String(limit))]
+        if filter != .all { query.append(URLQueryItem(name: "kind", value: filter.rawValue)) }
+        if let person { query.append(URLQueryItem(name: "person", value: person)) }
+        if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
+        return try await get("/v1/people/lately", query: query)
+    }
+
+    /// `GET /v1/people/lately/picks`: at most three for Home.
+    func peopleLatelyPicks() async throws -> [NextLatelyPick] {
+        let answer: NextLatelyPicks = try await get("/v1/people/lately/picks")
+        return answer.picks
+    }
+}
+
+extension NextPeopleText {
+    /// What happened, after their name: "was on", "posted on", "came up on".
+    static func latelyVerb(_ entry: NextLatelyEntry) -> String {
+        switch entry.kind {
+        case "appeared": "was on"
+        case "made": "posted on"
+        default: "came up on"
+        }
+    }
+
+    /// "YouTube · 1 h 14 m · in your Inbox · + 3 clips".
+    static func latelyMeta(_ entry: NextLatelyEntry) -> String {
+        var parts: [String] = []
+        if let platform = platformName(entry.platform, type: entry.contentType) { parts.append(platform) }
+        if let seconds = entry.durationSeconds, seconds >= 60 { parts.append(duration(seconds)) }
+        switch entry.status {
+        case "saved": parts.append("in your library")
+        case "inbox": parts.append("in your Inbox")
+        default: break
+        }
+        if entry.more > 0 {
+            let noun = entry.kind == "appeared" ? (entry.more == 1 ? "clip" : "clips") : "more"
+            parts.append("+ \(entry.more) \(noun)")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    static func platformName(_ platform: String?, type: String?) -> String? {
+        switch (platform, type) {
+        case ("youtube", _): "YouTube"
+        case ("spotify", _), (_, "podcast_episode"): "Podcast"
+        case ("x", _): "X"
+        case ("substack", _), (_, "article"): "Article"
+        case (_, "video"): "Video"
+        default: nil
+        }
+    }
+
+    /// "1 h 14 m", "58 m".
+    static func duration(_ seconds: Double) -> String {
+        let minutes = Int(seconds / 60)
+        return minutes >= 60 ? "\(minutes / 60) h \(minutes % 60) m" : "\(minutes) m"
+    }
+
+    /// The day heading over a Lately row: "Today", "Yesterday", "Tuesday", "Dec 3".
+    static func latelyDay(_ iso: String, now: Date = Date(), calendar: Calendar = .current) -> String {
+        guard let date = date(iso) else { return "Earlier" }
+        if calendar.isDate(date, inSameDayAs: now) { return "Today" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
+            return "Yesterday"
+        }
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 99
+        formatter.setLocalizedDateFormatFromTemplate(days < 7 ? "EEEE" : "MMM d")
+        return formatter.string(from: date)
+    }
+
+    /// Entries in order, under their day headings.
+    static func latelyDays(_ entries: [NextLatelyEntry], now: Date = Date(), calendar: Calendar = .current)
+        -> [(day: String, entries: [NextLatelyEntry])]
+    {
+        var days: [(day: String, entries: [NextLatelyEntry])] = []
+        for entry in entries {
+            let day = latelyDay(entry.at, now: now, calendar: calendar)
+            if days.last?.day == day { days[days.count - 1].entries.append(entry) } else { days.append((day, [entry])) }
+        }
+        return days
+    }
+
+    /// A Home pick's line under the person's name.
+    static func pickLine(_ pick: NextLatelyPick) -> String {
+        switch pick.kind {
+        case "talked":
+            let shows = pick.shows.prefix(3)
+            let list = shows.count <= 1 ? shows.joined() : shows.dropLast().joined(separator: ", ") + " and " + shows.last!
+            return "Came up on \(list)"
+        case "made": return "New on \(pick.entry.creator ?? "their show")"
+        default: return "On \(pick.entry.creator ?? "a show")"
+        }
+    }
+}

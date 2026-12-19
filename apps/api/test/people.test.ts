@@ -256,6 +256,64 @@ describe('people', () => {
     expect((await call('/people?name=Guest%201')).body.people).toEqual([]);
   });
 
+  it('shows where people turned up lately, from anyone’s items, without saying whose', async () => {
+    // A friend's item where Carla Ruiz is the guest; the owner never got it.
+    const theirs = await save(
+      env,
+      { userId: 'people-lately-friend', contributor: 'fixture' },
+      saveSchema.parse({ url: 'https://example.com/carla-guest' })
+    );
+    for (const [field, value] of Object.entries({
+      title: 'A long talk with Carla Ruiz',
+      creator: 'Faraway Show',
+      thumbnail: 'https://img.example/carla.jpg',
+      entities: [{ name: 'Carla Ruiz', kind: 'person' }],
+    })) {
+      sequence += 1;
+      await sql(
+        'INSERT INTO contributions(id,content_id,owner_id,field,value_json,artifact_key,provenance_json,contributor,category,priority,created_at,updated_at) VALUES(?,?,NULL,?,?,NULL,?,?,?,0,?,?)',
+        `enr_lat${String(sequence).padStart(4, '0')}`,
+        theirs.body.item.contentId,
+        field,
+        JSON.stringify(value),
+        JSON.stringify({ method: 'fixture' }),
+        'fixture',
+        'source',
+        new Date().toISOString(),
+        new Date().toISOString()
+      );
+    }
+    expect(requiredScope('GET', '/v1/people/lately')).toBe('library:read');
+    const all = await call('/people/lately');
+    expect(all.status).toBe(200);
+    contract('GET', '/v1/people/lately', 200, all.body);
+    const guest = (all.body.entries as Json[]).find((entry) => entry.creator === 'Faraway Show');
+    expect(guest).toMatchObject({
+      kind: 'appeared',
+      person: { name: 'Carla Ruiz' },
+      title: 'A long talk with Carla Ruiz',
+      url: 'https://example.com/carla-guest',
+      imageUrl: 'https://img.example/carla.jpg',
+      itemId: null,
+      status: null,
+    });
+    expect(JSON.stringify(all.body)).not.toContain('people-lately-friend');
+    // The owner's own copies say where they live, and hosts' shows count as theirs.
+    const made = (all.body.entries as Json[]).filter((entry) => entry.kind === 'made');
+    const hosted = made.find((entry) => entry.creator === 'Two Hosts Pod');
+    expect(hosted).toMatchObject({ status: 'saved', person: { following: true } });
+    expect(hosted!.itemId).toMatch(/^itm_/);
+
+    const only = await call(`/people/lately?kind=appeared&person=${guest!.person.id}`);
+    expect(only.body.entries.map((entry: Json) => entry.creator)).toEqual(['Faraway Show']);
+    const picks = await call('/people/lately/picks');
+    contract('GET', '/v1/people/lately/picks', 200, picks.body);
+    expect(picks.body.picks[0]).toMatchObject({
+      kind: 'appeared',
+      entry: { creator: 'Faraway Show' },
+    });
+  });
+
   it('shows a person, and lets the owner merge, rename, fix links and unlink shows', async () => {
     const network = (await call('/people?section=network')).body.people as Json[];
     const senra = network.find((p) => p.name === 'David Senra')!;

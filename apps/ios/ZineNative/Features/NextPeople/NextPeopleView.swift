@@ -24,6 +24,7 @@ struct NextPeopleView: View {
     @State private var sendFailure: String?
     @State private var showsNoZines = false
     @State private var showsSources = false
+    @State private var latelyReload = 0
 
     var body: some View {
         GeometryReader { proxy in
@@ -41,6 +42,8 @@ struct NextPeopleView: View {
                             }
                             .frame(width: min(460, (width - 2 * layout.margin) * 0.45), alignment: .topLeading)
                             VStack(alignment: .leading, spacing: 0) {
+                                NextPeopleLatelySection(client: client, cache: cache, reload: latelyReload)
+                                    .padding(.top, 22)
                                 followingSection.padding(.top, 52)
                                 networkSection(columns: 4)
                                 progressFooter
@@ -51,6 +54,7 @@ struct NextPeopleView: View {
                         // Held upright, a wide page keeps its rows to a reading width.
                         VStack(alignment: .leading, spacing: 0) {
                             title
+                            NextPeopleLatelySection(client: client, cache: cache, reload: latelyReload)
                             circleSection(tile: width >= 588 ? 96 : 76)
                             followingSection
                             networkSection(columns: width >= 588 ? 6 : 4)
@@ -65,7 +69,10 @@ struct NextPeopleView: View {
                 .padding(.bottom, 40)
             }
             .scrollIndicators(.hidden)
-            .refreshable { await load() }
+            .refreshable {
+                latelyReload += 1
+                await load()
+            }
             .modifier(NextHomeNoTopEdgeEffect())
             .safeAreaInset(edge: .top, spacing: 0) {
                 Color.clear.frame(height: 0).background { NextHomeTopFade() }

@@ -876,9 +876,22 @@ private struct NextHomePage: View, Equatable {
     /// sections and then the rest of the saves; without one, blocks with the rails between them.
     private func feed(_ elements: [NextHomeElement], layout: NextHomeLayout) -> some View {
         LazyVStack(alignment: .leading, spacing: layout.blockGap) {
-            NextHomeElementsView(
-                elements: elements, layout: layout, transition: transition, page: store.filter,
-                open: open.callAsFunction)
+            if store.filter == .all {
+                // People lately sits a little way down the page, after Home's first two elements
+                // (Erik, 19 Dec 2026: a few standouts sprinkled into Home).
+                let split = min(2, elements.count)
+                NextHomeElementsView(
+                    elements: Array(elements.prefix(split)), layout: layout, transition: transition,
+                    page: store.filter, open: open.callAsFunction)
+                NextPeopleLatelyHome(layout: layout)
+                NextHomeElementsView(
+                    elements: Array(elements.dropFirst(split)), layout: layout, transition: transition,
+                    page: store.filter, open: open.callAsFunction)
+            } else {
+                NextHomeElementsView(
+                    elements: elements, layout: layout, transition: transition, page: store.filter,
+                    open: open.callAsFunction)
+            }
             more
         }
         // A fresh copy that differs from the one shown (the cached page refreshed, a finished card
