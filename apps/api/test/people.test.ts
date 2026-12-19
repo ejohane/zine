@@ -388,6 +388,19 @@ describe('people', () => {
       'fixture',
       channel
     );
+    // One the owner deleted stays gone, even though it is public.
+    await friendItem(
+      'https://www.youtube.com/watch?v=carlagon001',
+      carla('Carla Ruiz, deleted', 'Gone Show'),
+      'zine:provider',
+      channel
+    );
+    const gone = await save(
+      env,
+      OWNER,
+      saveSchema.parse({ url: 'https://www.youtube.com/watch?v=carlagon001' })
+    );
+    await sql("UPDATE personal_items SET status='deleted' WHERE id=?", gone.body.item.id);
     expect(requiredScope('GET', '/v1/people/lately')).toBe('library:read');
     const all = await call('/people/lately');
     expect(all.status).toBe(200);
@@ -401,7 +414,14 @@ describe('people', () => {
       status: null,
     });
     expect(entries.find((entry) => entry.creator === 'Faraway Show')?.url).toContain('carlafar001');
-    for (const hidden of ['Summary Show', 'Paid Show', 'Playlist Show', 'Hand Show', 'Edited Show'])
+    for (const hidden of [
+      'Summary Show',
+      'Gone Show',
+      'Paid Show',
+      'Playlist Show',
+      'Hand Show',
+      'Edited Show',
+    ])
       expect(entries.find((entry) => entry.creator === hidden)).toBeUndefined();
     expect(JSON.stringify(all.body)).not.toContain(FRIEND);
     const guest = entries.find(

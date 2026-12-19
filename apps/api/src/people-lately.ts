@@ -260,8 +260,20 @@ export async function publicPool(env: Env, at = Date.now()): Promise<PoolItem[]>
  */
 export async function lately(env: Env, owner: string, at = Date.now()): Promise<PoolItem[]> {
   const [own, shared] = await Promise.all([ownPool(env, owner, at), publicPool(env, at)]);
-  const mine = new Set(own.map((item) => item.contentId));
-  return [...own, ...shared.filter((item) => !mine.has(item.contentId))];
+  // Anything the owner has a copy of in any state (deleted, or from before the window) is
+  // theirs to show or not: a public copy never brings it back.
+  const theirs = new Set(own.map((item) => item.contentId));
+  const ids = shared.map((item) => item.contentId).filter((id) => !theirs.has(id));
+  for (let start = 0; start < ids.length; start += 400) {
+    const rows = await all<{ content_id: string }>(
+      env.DB,
+      'SELECT p.content_id FROM json_each(?) j JOIN personal_items p ON p.content_id=j.value AND p.owner_id=?',
+      JSON.stringify(ids.slice(start, start + 400)),
+      owner
+    );
+    for (const row of rows) theirs.add(row.content_id);
+  }
+  return [...own, ...shared.filter((item) => !theirs.has(item.contentId))];
 }
 
 export type LatelyKind = 'appeared' | 'made' | 'mentioned';
