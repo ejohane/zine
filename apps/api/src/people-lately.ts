@@ -539,6 +539,21 @@ export interface LatelyPick {
   shows: string[];
 }
 
+/** Saves from or naming someone before they are known enough for Home without a follow. */
+export const HOME_SAVES = 3;
+
+/**
+ * Whether someone may have a Home pick (Erik, 19 Dec 2026: strangers without a face got big
+ * cards): a real picture, and someone you follow or have saved several times. The full Lately
+ * timeline stays broad.
+ */
+export function homeWorthy(person: Person) {
+  return (
+    !!person.image &&
+    (person.following || person.total >= HOME_SAVES || person.mentioned >= HOME_SAVES)
+  );
+}
+
 /**
  * At most `limit` Home picks from the last week, one per person: guest spots first (more so on
  * shows the owner does not follow and things not yet saved), then people three or more shows
@@ -557,7 +572,7 @@ export function latelyPicks(
   const talked = new Map<string, LatelyEntry[]>();
   for (const entry of week) {
     const person = people.get(entry.person);
-    if (!person) continue;
+    if (!person || !homeWorthy(person)) continue;
     const bonus = person.following ? 0.5 : 0;
     if (entry.kind === 'mentioned') {
       talked.set(entry.person, [...(talked.get(entry.person) ?? []), entry]);

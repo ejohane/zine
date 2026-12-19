@@ -100,6 +100,7 @@ final class NextPeopleTests: XCTestCase {
           "person":{"id":"per_g","name":"Carla Ruiz","imageUrl":null,"following":true},
           "title":"Carla Ruiz on Faraway","creator":"Faraway Show","platform":"youtube","contentType":"video",
           "url":"https://youtu.be/w","imageUrl":null,"durationSeconds":null,"itemId":null,"status":null,"more":0,
+          "quote":" We ship small things every day. ",
           "people":[{"id":"per_g","name":"Carla Ruiz","imageUrl":null,"following":true,"kind":"appeared"},
             {"id":"per_h","name":"Ana Diaz","imageUrl":null,"following":false,"kind":"appeared"},
             {"id":"per_b","name":"Bo Martin","imageUrl":null,"following":false,"kind":"mentioned"}]}],"nextCursor":null}
@@ -111,6 +112,8 @@ final class NextPeopleTests: XCTestCase {
         XCTAssertEqual(NextPeopleText.latelyVerb(entries[1]), "were on")
         XCTAssertEqual(NextPeopleText.latelyAlso(entries[1]), "also Bo Martin")
         XCTAssertEqual(NextPeopleText.latelyNames(["A", "B", "C", "D"]), "A, B and 2 more")
+        XCTAssertNil(NextPeopleText.latelyQuote(entries[0]))
+        XCTAssertEqual(NextPeopleText.latelyQuote(entries[1]), "\u{201C}We ship small things every day.\u{201D}")
 
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!

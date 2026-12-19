@@ -13,6 +13,7 @@ import {
 import { ProviderError } from '../src/remote';
 import { lookUpPendingProfiles, type ProfileContext } from '../src/people-profiles';
 import { resolvePendingSources, type SourceFacts } from '../src/people-sources';
+import { makeQuote } from '../src/people-quotes';
 import type { Env } from '../src/types';
 
 const ORIGIN = 'https://api.test';
@@ -263,6 +264,9 @@ describe('people', () => {
       creator: 'Near Show',
       thumbnail: 'https://img.example/carla.jpg',
       entities: [{ name: 'Carla Ruiz', kind: 'person' }],
+      transcript: {
+        text: `${'Welcome back to the show, everyone. '.repeat(20)}I spent ten years building tools that nobody asked for, and every one of them taught me more than the ones people wanted. ${'Thanks for listening. '.repeat(10)}`,
+      },
     });
     // Another account's items: what their subscriptions brought in from a public source (a
     // YouTube channel) shows, with only the fields Zine took from the source and matched by its
@@ -447,6 +451,41 @@ describe('people', () => {
       status: 'saved',
     });
     expect(guest!.itemId).toMatch(/^itm_/);
+    // No quote yet; one is worked out from your transcript and kept only when it is word for word.
+    expect(guest!.quote).toBeNull();
+    const said =
+      'I spent ten years building tools that nobody asked for, and every one of them taught me more than the ones people wanted.';
+    const asked: string[] = [];
+    const ai = (quote: string) =>
+      ({
+        run: async (_model: string, input: { messages: { content: string }[] }) => {
+          asked.push(input.messages[0].content);
+          return { response: { quote } };
+        },
+      }) as unknown as Env['AI'];
+    await makeQuote(
+      { ...env, AI: ai('Carla Ruiz said something she never said at all on this show.') },
+      OWNER.userId,
+      guest!.itemId as string,
+      'Carla Ruiz'
+    );
+    let again = ((await call('/people/lately')).body.entries as Json[]).find(
+      (entry) => entry.id === guest!.id
+    );
+    expect(again!.quote).toBeNull();
+    await sql('DELETE FROM people_quotes');
+    await makeQuote(
+      { ...env, AI: ai(`“${said}”`) },
+      OWNER.userId,
+      guest!.itemId as string,
+      'Carla Ruiz'
+    );
+    expect(asked[1]).toContain('Carla Ruiz is a guest');
+    again = ((await call('/people/lately')).body.entries as Json[]).find(
+      (entry) => entry.id === guest!.id
+    );
+    expect(again!.quote).toBe(said);
+    contract('GET', '/v1/people/lately', 200, { entries: [again], nextCursor: null });
     // People's own things are left to Made; hosts' shows count as theirs.
     expect(entries.some((entry) => entry.kind === 'made')).toBe(false);
     const made = (await call('/people/lately?kind=made')).body.entries as Json[];

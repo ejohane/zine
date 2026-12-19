@@ -31,6 +31,7 @@ import {
   type LatelyEntry,
   type LatelyPick,
 } from './people-lately';
+import { makeQuote, QUOTES_PER_REQUEST, quoteKey, quotesFor } from './people-quotes';
 import type { AppEnv, Env } from './types';
 
 /**
@@ -558,7 +559,8 @@ async function latelyJson(
   owned: Map<string, { id: string; status: string }>,
   image: Image,
   /** Everyone else on the same thing (`latelyCards`). */
-  others: { entry: LatelyEntry; person: Person }[] = []
+  others: { entry: LatelyEntry; person: Person }[] = [],
+  quotes: Map<string, string> = new Map()
 ) {
   const mine = owned.get(entry.contentId);
   const who = async (one: Person, kind: string) => ({
@@ -595,11 +597,44 @@ async function latelyJson(
     itemId: mine?.id ?? null,
     status: mine ? (mine.status === 'saved' ? 'saved' : 'inbox') : null,
     more: entry.more,
+    /** A line they said in it, from your own transcript (`people-quotes.ts`). */
+    quote:
+      mine && entry.kind === 'appeared'
+        ? (quotes.get(quoteKey(mine.id, person.name)) ?? null)
+        : null,
     people: await Promise.all([
       who(person, entry.kind),
       ...others.map((other) => who(other.person, other.entry.kind)),
     ]),
   };
+}
+
+/**
+ * Quotes for the guest spots on show that are yours. Missing ones are worked out in the
+ * background, a couple per request, and show up on a later look.
+ */
+async function latelyQuotes(
+  c: Context<AppEnv>,
+  owner: string,
+  owned: Map<string, { id: string; status: string }>,
+  shown: { entry: LatelyEntry; person: Person }[]
+) {
+  const wanted = shown.flatMap(({ entry, person }) => {
+    const mine = owned.get(entry.contentId);
+    return entry.kind === 'appeared' && mine ? [{ itemId: mine.id, name: person.name }] : [];
+  });
+  const { quotes, missing } = await quotesFor(c.env, owner, wanted);
+  const work = missing
+    .slice(0, QUOTES_PER_REQUEST)
+    .map((one) => makeQuote(c.env, owner, one.itemId, one.name));
+  if (work.length) {
+    try {
+      c.executionCtx.waitUntil(Promise.all(work));
+    } catch {
+      // No execution context (a direct call): let them finish on their own.
+    }
+  }
+  return quotes;
 }
 
 // Registered ahead of `/people/:personId`, which would otherwise take "lately" as an id.
@@ -621,16 +656,24 @@ peopleRoutes.get('/people/lately', async (c) => {
   const start = Number(query.cursor ?? 0);
   const end = start + query.limit;
   const image = imageFor(c);
+  const page = chosen.slice(start, end);
+  const quotes = await latelyQuotes(
+    c,
+    owner,
+    owned,
+    page.map((card) => ({ entry: card.lead, person: byKey.get(card.lead.person)! }))
+  );
   return c.json({
     entries: await Promise.all(
-      chosen.slice(start, end).map((card) =>
+      page.map((card) =>
         latelyJson(
           c,
           card.lead,
           byKey.get(card.lead.person)!,
           owned,
           image,
-          card.others.map((entry) => ({ entry, person: byKey.get(entry.person)! }))
+          card.others.map((entry) => ({ entry, person: byKey.get(entry.person)! })),
+          quotes
         )
       )
     ),
@@ -653,12 +696,26 @@ peopleRoutes.get('/people/lately/picks', async (c) => {
     saved
   );
   const image = imageFor(c);
+  const quotes = await latelyQuotes(
+    c,
+    owner,
+    owned,
+    picks.map((pick) => ({ entry: pick.entry, person: byKey.get(pick.entry.person)! }))
+  );
   return c.json({
     picks: await Promise.all(
       picks.map(async (pick) => ({
         kind: pick.kind,
         shows: pick.shows,
-        entry: await latelyJson(c, pick.entry, byKey.get(pick.entry.person)!, owned, image),
+        entry: await latelyJson(
+          c,
+          pick.entry,
+          byKey.get(pick.entry.person)!,
+          owned,
+          image,
+          [],
+          quotes
+        ),
       }))
     ),
   });

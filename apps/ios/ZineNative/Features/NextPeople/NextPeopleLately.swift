@@ -43,6 +43,9 @@ struct NextLatelyRow: View {
                     headline
                 }
                 thing
+                if let quote = NextPeopleText.latelyQuote(entry) {
+                    NextLatelyQuote(text: quote)
+                }
             }
         }
         .padding(.bottom, 18)
@@ -116,6 +119,29 @@ struct NextLatelyRow: View {
             Spacer(minLength: 0)
         }
         .contentShape(.rect)
+    }
+}
+
+/// What they said in it, set off by a thin accent rule.
+struct NextLatelyQuote: View {
+    let text: String
+    var lines = 4
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            RoundedRectangle(cornerRadius: 1)
+                .fill(Ember.accent.opacity(0.7))
+                .frame(width: 2.5)
+            Text(text)
+                .font(.system(size: 14.5).italic())
+                .foregroundStyle(Ember.ink.opacity(0.82))
+                .lineLimit(lines)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.top, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Quote: \(text)")
     }
 }
 
@@ -484,6 +510,9 @@ struct NextPeopleLatelyHome: View {
                     .foregroundStyle(Ember.ink)
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
+                if let quote = NextPeopleText.latelyQuote(entry) {
+                    NextLatelyQuote(text: quote, lines: 3)
+                }
                 Text(NextPeopleText.pickLine(pick))
                     .font(.system(size: 12.5))
                     .foregroundStyle(Ember.muted)
