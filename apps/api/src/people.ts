@@ -528,9 +528,12 @@ const latelyQuery = z.object({
     .optional(),
 });
 
-/** The owner's Lately: their People matched against the shared pool, minus what they dismissed. */
+/** The owner's Lately: their People matched against their own recent items, minus dismissals. */
 async function latelyFor(env: Env, owner: string) {
-  const [{ creators, people: list }, pool] = await Promise.all([people(env, owner), lately(env)]);
+  const [{ creators, people: list }, pool] = await Promise.all([
+    people(env, owner),
+    lately(env, owner),
+  ]);
   const ids = JSON.stringify(pool.map((item) => item.contentId));
   const mine = await all<{ id: string; content_id: string; status: string }>(
     env.DB,
@@ -556,7 +559,7 @@ async function latelyJson(
 ) {
   const mine = owned.get(entry.contentId);
   const item = entry.item;
-  // Your own copy goes through the item image proxy; anything else keeps its public https URL.
+  // Through the item image proxy, as every item picture is.
   const picture =
     mine && item.thumbnail
       ? ((await clientImages(c, { id: mine.id, content: { thumbnail: item.thumbnail } })).content

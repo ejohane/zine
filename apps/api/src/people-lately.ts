@@ -11,14 +11,13 @@ import type { Env } from './types';
 
 /**
  * People "Lately" (docs/people.md, "Lately"): where the people in your People tab turned up in
- * the last two weeks, from what Zine already ingests. No X, no new fetching.
+ * the last two weeks, from what Zine already ingests for you. No X, no new fetching.
  *
- * - **The pool** is every item any account received or saved in the window: the shows, channels
- *   and newsletters someone subscribes to, plus what people saved. Only public content metadata
- *   goes into it (title, creator, link, picture, length, the people it names), never who has it.
- *   It is worked out at most once an hour and kept in R2 for everyone.
- * - **Matching** is per owner, against their own People: a person's full name (as People joins
- *   names), the names they were joined from, and their social handles run together.
+ * - **The pool** is your own items from the window: your Inbox (the shows, channels and
+ *   newsletters you follow) and your saves, with the fields you may see. Contributions are
+ *   private to the account they were made for, so another account's items never enter it.
+ * - **Matching** is against your People: a person's full name (as People joins names), the
+ *   names they were joined from, and their social handles run together.
  * - **What it was:** `made` when it comes from something they make; `appeared` when the title
  *   names them (a guest); `mentioned` when only the item's summary names them.
  * - **Folding:** a guest's clips from the same show fold into the full episode, and a person's
@@ -27,9 +26,6 @@ import type { Env } from './types';
 
 export const LATELY_DAYS = 14;
 const DAY = 86_400_000;
-/** How long the shared pool is reused before it is worked out again. */
-export const POOL_FRESH_MS = 60 * 60_000;
-const POOL_KEY = 'people-lately/pool-v1.json';
 /** A person's own things shown per show before the rest fold away. */
 const MADE_SHOWN = 2;
 
@@ -41,16 +37,12 @@ export interface PoolItem {
   title: string | null;
   creator: string | null;
   publishedAt: string | null;
-  /** When any account first got it. */
+  /** When it reached you. */
   seenAt: string;
   durationSeconds: number | null;
   thumbnail: string | null;
   /** The people its summary names, as written. */
   people: string[];
-}
-interface Pool {
-  builtAt: string;
-  items: PoolItem[];
 }
 
 const parse = (value: string | null) => {
@@ -64,13 +56,14 @@ const parse = (value: string | null) => {
 const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
 
 /**
- * Every item any account got in the window, with the people its summary names. Public fields
- * only: owner corrections and private context are never read.
+ * The owner's items from the window (saved, in the Inbox or dismissed, so a dismissal can be
+ * honoured), with the people their summaries name. Fields are read as the owner sees them:
+ * public ones and their own, their corrections first.
  */
-export async function buildPool(env: Env, at = Date.now()): Promise<PoolItem[]> {
+export async function lately(env: Env, owner: string, at = Date.now()): Promise<PoolItem[]> {
   const since = new Date(at - (LATELY_DAYS + 1) * DAY).toISOString();
   const field = (name: string) =>
-    `(SELECT d.value_json FROM contributions d WHERE d.content_id=r.content_id AND d.field='${name}' AND d.category!='correction' ORDER BY CASE WHEN d.owner_id IS NULL THEN 0 ELSE 1 END,d.priority DESC,d.created_at,d.id LIMIT 1)`;
+    `(SELECT d.value_json FROM contributions d WHERE d.content_id=p.content_id AND d.field='${name}' AND (d.owner_id IS NULL OR d.owner_id=p.owner_id) ORDER BY CASE WHEN d.category='correction' THEN 1 ELSE 0 END DESC,d.priority DESC,d.created_at,d.id LIMIT 1)`;
   const rows = await all<{
     content_id: string;
     seen: string;
@@ -85,15 +78,14 @@ export async function buildPool(env: Env, at = Date.now()): Promise<PoolItem[]> 
     thumbnail: string | null;
   }>(
     env.DB,
-    `WITH recent AS (
-      SELECT content_id,MIN(COALESCE(ingested_at,created_at)) AS seen FROM personal_items
-      WHERE status!='deleted' AND COALESCE(ingested_at,created_at)>=? GROUP BY content_id
-    )
-    SELECT r.content_id,r.seen,c.canonical_url,c.platform,c.kind,
+    `SELECT p.content_id,COALESCE(p.ingested_at,p.saved_at,p.created_at) AS seen,c.canonical_url,c.platform,c.kind,
       ${field('entities')} AS entities,${field('title')} AS title,${field('creator')} AS creator,
       ${field('publishedAt')} AS published,${field('durationSeconds')} AS duration,
       ${field('thumbnail')} AS thumbnail
-    FROM recent r JOIN content_items c ON c.id=r.content_id`,
+    FROM personal_items p JOIN content_items c ON c.id=p.content_id
+    WHERE p.owner_id=? AND p.status IN ('saved','received','dismissed')
+      AND COALESCE(p.ingested_at,p.saved_at,p.created_at)>=?`,
+    owner,
     since
   );
   const items: PoolItem[] = [];
@@ -133,23 +125,6 @@ export async function buildPool(env: Env, at = Date.now()): Promise<PoolItem[]> 
       people: [...new Set(people)].slice(0, 20),
     });
   }
-  return items;
-}
-
-/** The shared pool, worked out again when it is over an hour old. */
-export async function lately(env: Env, at = Date.now()): Promise<PoolItem[]> {
-  const object = await env.ARTIFACTS.get(POOL_KEY);
-  if (object) {
-    const pool = await object.json<Pool>().catch(() => null);
-    if (pool && at - Date.parse(pool.builtAt) < POOL_FRESH_MS && Array.isArray(pool.items))
-      return pool.items;
-  }
-  const items = await buildPool(env, at);
-  await env.ARTIFACTS.put(
-    POOL_KEY,
-    JSON.stringify({ builtAt: new Date(at).toISOString(), items } satisfies Pool),
-    { httpMetadata: { contentType: 'application/json' } }
-  );
   return items;
 }
 

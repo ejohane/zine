@@ -1536,7 +1536,7 @@ Object.assign(
   op(
     'get',
     `${p}/people/lately`,
-    'Where the people in your People tab turned up in the last two weeks, newest first: guest spots (`appeared`), their own new things (`made`) and summaries that name them (`mentioned`), from everything Zine received for anyone. Clips of one guest spot and further mentions on one show fold into `more`',
+    'Where the people in your People tab turned up in the last two weeks, newest first: guest spots (`appeared`), their own new things (`made`) and summaries that name them (`mentioned`), from your own Inbox and saves. Clips of one guest spot and further mentions on one show fold into `more`',
     undefined,
     'PeopleLately'
   ),

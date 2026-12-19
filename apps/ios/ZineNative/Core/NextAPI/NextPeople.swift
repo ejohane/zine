@@ -334,7 +334,7 @@ enum NextPeopleText {
 
 /// Where someone in your People tab turned up lately (`GET /v1/people/lately`): a guest spot
 /// (`appeared`), their own new thing (`made`) or a summary that names them (`mentioned`), from
-/// anything Zine received for anyone. `itemId` is set when it is in your library or Inbox.
+/// your own Inbox and saves. `itemId` is your copy.
 struct NextLatelyEntry: Decodable, Hashable, Identifiable, Sendable {
     struct Person: Decodable, Hashable, Sendable {
         var id: String

@@ -13,13 +13,13 @@ Public sharing of a zine is a way to share, not a group of people.
 ## Lately
 
 `GET /v1/people/lately` is where the people in your People tab (Following and Network) turned up
-in the last two weeks, newest first, from what Zine already ingests: no X, no new fetching.
+in the last two weeks, newest first, from what Zine already ingests for you: no X, no new fetching.
 `src/people-lately.ts`:
 
-- **Pool:** every item any account received or saved in the last 15 days, with public content
-  fields only (title, creator, link, picture, length, published date and the people its summary
-  names). Never who has it or anyone's corrections. Worked out at most once an hour and kept in R2
-  (`people-lately/pool-v1.json`). So a show a friend subscribes to can surface a guest you follow.
+- **Pool:** your own items from the last 15 days: your Inbox (the shows, channels and newsletters
+  you follow) and your saves, with the fields you may see (public ones and your own, your
+  corrections first). Contributions are private to the account they were made for, so another
+  account's items never enter your Lately.
 - **Matching:** a person's full name as People joins names (and the names they were joined from),
   or a social handle written as a name ("Chris Willx"). Bare first names never match.
 - **Kinds:** `made` (from something they make), `appeared` (the title names them: a guest spot),
@@ -27,8 +27,7 @@ in the last two weeks, newest first, from what Zine already ingests: no X, no ne
 - **Folding:** per person and show, a guest spot takes that show's other entries for them (its
   clips) under the longest one; other mentions fold under the newest; their own things show the
   newest two. The rest is counted in `more`. Things you dismissed are left out.
-- **Where it lives:** `itemId` and `status` (`saved` or `inbox`) when it is yours; otherwise only
-  its public link and picture.
+- **Where it lives:** `itemId` and `status` (`saved` or `inbox`).
 - **Filters:** `kind`, `person` (a person id), `limit` and `cursor`.
 
 `GET /v1/people/lately/picks` gives Home at most three from the last week, one per person: guest
