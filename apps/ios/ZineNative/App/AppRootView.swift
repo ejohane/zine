@@ -1,5 +1,6 @@
 import ClerkKit
 import ClerkKitUI
+import Combine
 import SwiftUI
 import UIKit
 
@@ -91,6 +92,11 @@ struct AppRootView: View {
                 pendingWidgetURL = nil
                 pendingBookmarkLink = BookmarkLinkRequest(bookmarkID: bookmarkID)
             }
+        }
+        // A follow anywhere, first run included: Home offers tomorrow's edition
+        // (docs/starter-edition.md). Here, because the root stays mounted through the welcome flow.
+        .onReceive(NotificationCenter.default.publisher(for: NextSourcesFollowed.name).receive(on: RunLoop.main)) {
+            ZineEditionReminder.shared.followed(NextSourcesFollowed.count($0))
         }
         .onChange(of: deepLinks.pending, initial: true) { _, url in
             guard let url else { return }
