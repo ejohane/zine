@@ -33,10 +33,12 @@ final class NextZineTests: XCTestCase {
 
         let elements = NextZineFeed.elements(sections)
         XCTAssertEqual(elements.count, 4, "an empty section is left out")
-        guard case let .section(id, title, blocks) = elements[0] else { return XCTFail("lead is a section") }
+        guard case let .section(id, title, blocks, more) = elements[0] else { return XCTFail("lead is a section") }
         XCTAssertEqual(id, "zine-s1")
         XCTAssertEqual(title, "Lead")
-        XCTAssertEqual(blocks.count, 2, "five cards make a block of four and a block of one")
+        XCTAssertEqual(blocks.count, 1, "five cards make one block of four")
+        XCTAssertEqual(blocks.first?.spread.rows.count, 3)
+        XCTAssertEqual(more.map(\.id), ["e"], "the fifth follows the block as a grid cell")
         guard case let .rail(railID, _, cards) = elements[1] else { return XCTFail("rail is a rail") }
         XCTAssertEqual(NextZineFeed.sectionID(railID), "s2")
         XCTAssertEqual(cards.map(\.id), ["f", "g"])
@@ -44,5 +46,25 @@ final class NextZineTests: XCTestCase {
         XCTAssertEqual(gridTitle, "Grid")
         XCTAssertEqual(gridCards.map(\.id), ["h", "i"])
         guard case .section = elements[3] else { return XCTFail("an unknown layout reads as lead") }
+    }
+
+    func testLeadSectionNeverLeavesAShortBlock() throws {
+        func cards(_ count: Int) throws -> [NextCardItem] {
+            try (0..<count).compactMap { index in
+                let json = #"{"id":"c\#(index)","savedAt":null,"progress":{"position":null,"unit":null,"completedAt":null},"content":{"url":"https://example.com/\#(index)","type":"article","title":"T","creator":{"name":"Maker"}}}"#
+                return NextCardItem(try JSONDecoder().decode(NextHomeCard.self, from: Data(json.utf8)))
+            }
+        }
+        XCTAssertNotNil(NextZineFeed.leadSplit(try cards(1)).block, "one card is a big card")
+        for count in [2, 3] {
+            let split = NextZineFeed.leadSplit(try cards(count))
+            XCTAssertNil(split.block, "\(count) cards are a grid alone")
+            XCTAssertEqual(split.more.count, count)
+        }
+        for count in [4, 6, 9] {
+            let split = NextZineFeed.leadSplit(try cards(count))
+            XCTAssertEqual(split.block?.rows.count, 3)
+            XCTAssertEqual(split.more.count, count - 4)
+        }
     }
 }

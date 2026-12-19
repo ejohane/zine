@@ -70,8 +70,13 @@ struct NextHomePicturePrefetch: ViewModifier {
                     add(card, .grid, size: .compact, scale: layout.gridScale,
                         width: left ? columns.left : columns.right)
                 }
-            case let .section(_, _, blocks):
+            case let .section(_, _, blocks, more):
                 blocks.forEach(add)
+                let columns = layout.gridColumns
+                for (index, card) in more.enumerated() {
+                    add(card, .grid, size: .compact, scale: layout.gridScale,
+                        width: index % 2 == 0 ? columns.left : columns.right)
+                }
             case let .block(placed, _):
                 add(placed)
             }

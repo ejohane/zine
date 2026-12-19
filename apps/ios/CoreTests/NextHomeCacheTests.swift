@@ -250,7 +250,7 @@ final class NextHomeSectionIdentityTests: XCTestCase {
         let new = NextHomeFeed.page(home: after, saves: [], inbox: [], filter: .all)
         XCTAssertEqual(old.map(\.id), ["recent-recent", "collection-lead"], "Just saved leads")
         XCTAssertEqual(new.map(\.id), old.map(\.id))
-        guard case let .section(_, _, blocks) = new[0], case let .section(_, _, oldBlocks) = old[0] else {
+        guard case let .section(_, _, blocks, _) = new[0], case let .section(_, _, oldBlocks, _) = old[0] else {
             return XCTFail("Sections expected")
         }
         XCTAssertEqual(oldBlocks.map(\.id), ["recent-recent-0"])

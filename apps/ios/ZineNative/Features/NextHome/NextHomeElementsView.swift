@@ -38,12 +38,20 @@ struct NextHomeElementsView<CardAccessory: View, HeadingAccessory: View>: View {
                         cards: cards, layout: layout, transition: transition, page: page, open: open,
                         cardAccessory: cardAccessory, origins: origins)
                 }
-            case let .section(id, title, blocks):
+            case let .section(id, title, blocks, more):
                 VStack(alignment: .leading, spacing: Self.headingGap) {
                     headed(id, title, layout: layout)
-                    VStack(alignment: .leading, spacing: layout.blockGap) {
-                        ForEach(blocks) { placed in
-                            block(placed.spread, layout: layout, index: placed.index, origins: origins)
+                    VStack(alignment: .leading, spacing: 0) {
+                        VStack(alignment: .leading, spacing: layout.blockGap) {
+                            ForEach(blocks) { placed in
+                                block(placed.spread, layout: layout, index: placed.index, origins: origins)
+                            }
+                        }
+                        if !more.isEmpty {
+                            if !blocks.isEmpty {
+                                Rectangle().fill(Ember.line).frame(height: 1).padding(.top, layout.rowTop)
+                            }
+                            moreGrid(more, layout: layout, origins: origins)
                         }
                     }
                 }
@@ -134,6 +142,32 @@ struct NextHomeElementsView<CardAccessory: View, HeadingAccessory: View>: View {
             }
         }
         .frame(width: block.rowsWidth, alignment: .topLeading)
+    }
+
+    /// A section's cards past its block (or all of a short one), in Home's grid cells: two
+    /// columns filled across, row by row, as many rows as it takes, with a rule between rows.
+    /// Nothing pages or hides: a zine shows everything in it.
+    private func moreGrid(
+        _ cards: [NextCardItem], layout: NextHomeLayout, origins: [String: NextOpenContext]
+    ) -> some View {
+        let columns = layout.gridColumns
+        let rows = stride(from: 0, to: cards.count, by: 2).map { Array(cards[$0..<min($0 + 2, cards.count)]) }
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, pair in
+                if index > 0 { Rectangle().fill(Ember.line).frame(height: 1) }
+                HStack(alignment: .top, spacing: columns.gap) {
+                    ForEach(Array(pair.enumerated()), id: \.element.id) { column, item in
+                        let width = column == 0 ? columns.left : columns.right
+                        NextCardView(item: item, size: .compact, scale: layout.gridScale, width: width,
+                                     transition: transition, page: page, open: open)
+                            .overlay(alignment: .topTrailing) { cardAccessory(item) }
+                            .modifier(NextHomeCardActivity(itemID: item.id, origin: origins[item.id]))
+                            .frame(width: width, alignment: .topLeading)
+                    }
+                }
+                .padding(.vertical, columns.rowPadding)
+            }
+        }
     }
 
     /// A sideways rail of tiles running off the right edge of the page: what waits in the inbox, or

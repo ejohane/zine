@@ -22,8 +22,8 @@ extension NextHomeFeed {
             switch element {
             case let .rail(_, title, cards), let .grid(_, title, cards):
                 place(cards, section: title, from: 0)
-            case let .section(_, title, blocks):
-                place(blocks.flatMap { [$0.spread.hero] + $0.spread.rows }, section: title, from: 0)
+            case let .section(_, title, blocks, more):
+                place(blocks.flatMap { [$0.spread.hero] + $0.spread.rows } + more, section: title, from: 0)
             case let .block(block, heading):
                 if let heading, heading != looseSection {
                     looseSection = heading

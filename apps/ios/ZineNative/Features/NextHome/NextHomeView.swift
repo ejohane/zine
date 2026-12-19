@@ -189,7 +189,9 @@ struct NextHomeView: View {
             switch element {
             case let .rail(_, _, cards): placed += cards.map { ($0, NextCardPlacement.inbox) }
             case let .grid(_, _, cards): placed += cards.map { ($0, NextCardPlacement.grid) }
-            case let .section(_, _, blocks): blocks.forEach(add)
+            case let .section(_, _, blocks, more):
+                blocks.forEach(add)
+                placed += more.map { ($0, NextCardPlacement.grid) }
             case let .block(block, _): add(block)
             }
         }

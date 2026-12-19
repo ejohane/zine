@@ -170,8 +170,10 @@ struct NextHomeBlock: Hashable, Identifiable, Sendable {
 enum NextHomeElement: Hashable, Identifiable, Sendable {
     /// A heading over a sideways rail of tiles: the inbox, Recently opened, The ones that got away.
     case rail(id: String, title: String, cards: [NextCardItem])
-    /// A heading over one or more blocks: Just saved, an edition's collection.
-    case section(id: String, title: String, blocks: [NextHomeBlock])
+    /// A heading over one or more blocks: Just saved, an edition's collection. `more` follows
+    /// the blocks as a tight two-column grid of small cards: a zine section's cards past its
+    /// big card and three rows (Erik, 19 Dec 2026: zines as tight as Home).
+    case section(id: String, title: String, blocks: [NextHomeBlock], more: [NextCardItem] = [])
     /// A heading over a tight grid of small cards, two columns and three rows to a page, in pages
     /// swiped sideways with dots under them: a `grid` collection (Erik, 17 Dec 2026).
     case grid(id: String, title: String, cards: [NextCardItem])
@@ -180,7 +182,7 @@ enum NextHomeElement: Hashable, Identifiable, Sendable {
 
     var id: String {
         switch self {
-        case let .rail(id, _, _), let .section(id, _, _), let .grid(id, _, _): id
+        case let .rail(id, _, _), let .section(id, _, _, _), let .grid(id, _, _): id
         case let .block(block, _): block.id
         }
     }
@@ -189,7 +191,7 @@ enum NextHomeElement: Hashable, Identifiable, Sendable {
     var cards: [NextCardItem] {
         switch self {
         case let .rail(_, _, cards), let .grid(_, _, cards): cards
-        case let .section(_, _, blocks): blocks.flatMap { [$0.spread.hero] + $0.spread.rows }
+        case let .section(_, _, blocks, more): blocks.flatMap { [$0.spread.hero] + $0.spread.rows } + more
         case let .block(block, _): [block.spread.hero] + block.spread.rows
         }
     }
