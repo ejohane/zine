@@ -317,5 +317,17 @@ describe('people lately', () => {
         'Bob Smith'
       ).speaker
     ).toBe(false);
+    // Another speaker whose first name is the guest's surname is not the guest.
+    expect(
+      quoteMaterial(
+        {
+          segments: [
+            { speaker: 'Scott Galloway', text: 'Host line.' },
+            { speaker: 'Guest', text: 'Guest line.' },
+          ],
+        },
+        'Adam Scott'
+      ).speaker
+    ).toBe(false);
   });
 });
