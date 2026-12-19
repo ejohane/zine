@@ -74,6 +74,10 @@ trap cleanup_build EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
+# Keeps iOS 27.3 beta simulators from raising macOS crash popups; no-op on others.
+"$repo_root/scripts/simulator-quiet-crashes.sh" "$simulator_udid" ||
+  echo "Could not quiet simulator crash popups; continuing." >&2
+
 if ! xcrun simctl list devices booted | grep -F "$simulator_udid" >/dev/null; then
   xcrun simctl boot "$simulator_udid"
 fi
