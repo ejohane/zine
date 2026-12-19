@@ -693,6 +693,48 @@ const schemaSources: Record<string, z.ZodType> = {
       nextCursor: nullableString,
     }),
   ]),
+  // Where people turned up lately (docs/people.md, "Lately").
+  PeopleLately: z.object({
+    entries: z.array(
+      z.looseObject({
+        id: z.string(),
+        kind: z.enum(['appeared', 'made', 'mentioned']),
+        at: z.string(),
+        person: z.object({
+          id: z.string(),
+          name: z.string(),
+          imageUrl: nullableString,
+          following: z.boolean(),
+        }),
+        title: nullableString,
+        creator: nullableString,
+        url: z.string(),
+        imageUrl: nullableString,
+        itemId: nullableString,
+        status: z.enum(['saved', 'inbox']).nullable(),
+        more: z.number().int(),
+        people: z.array(
+          z.object({
+            id: z.string(),
+            name: z.string(),
+            imageUrl: nullableString,
+            following: z.boolean(),
+            kind: z.enum(['appeared', 'made', 'mentioned']),
+          })
+        ),
+      })
+    ),
+    nextCursor: nullableString,
+  }),
+  PeopleLatelyPicks: z.object({
+    picks: z.array(
+      z.object({
+        kind: z.enum(['appeared', 'made', 'talked']),
+        shows: z.array(z.string()),
+        entry: z.looseObject({ id: z.string(), kind: z.string() }),
+      })
+    ),
+  }),
   PersonDetail: z.object({
     person: z
       .looseObject({
@@ -1530,6 +1572,46 @@ Object.assign(
       },
     ],
   } satisfies Partial<Operation>
+);
+Object.assign(
+  op(
+    'get',
+    `${p}/people/lately`,
+    'Where the people in your People tab turned up in the last two weeks, newest first: guest spots (`appeared`), their own new things (`made`) and summaries that name them (`mentioned`), from your own Inbox and saves and from public sources (YouTube channels, Spotify shows) that any account’s subscriptions brought in, never saying whose. Clips of one guest spot and further mentions on one show fold into `more`. One entry per thing, with everyone on it in `people` (the lead, `person`, first); without `kind` or `person`, people’s own things are left to `kind=made`',
+    undefined,
+    'PeopleLately'
+  ),
+  {
+    query: [
+      {
+        name: 'kind',
+        schema: { type: 'string', enum: ['appeared', 'made', 'mentioned'] },
+        description: 'Only this kind',
+      },
+      {
+        name: 'person',
+        schema: { type: 'string' },
+        description: 'Only this person (a person id)',
+      },
+      {
+        name: 'limit',
+        schema: { type: 'integer', minimum: 1, maximum: 100, default: 50 },
+        description: 'Page size',
+      },
+      {
+        name: 'cursor',
+        schema: { type: 'string' },
+        description: 'nextCursor from the previous page',
+      },
+    ],
+  } satisfies Partial<Operation>
+);
+op(
+  'get',
+  `${p}/people/lately/picks`,
+  'At most three Lately picks from the last week for Home, one per person',
+  undefined,
+  'PeopleLatelyPicks'
 );
 op(
   'get',

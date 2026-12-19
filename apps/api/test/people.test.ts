@@ -256,6 +256,213 @@ describe('people', () => {
     expect((await call('/people?name=Guest%201')).body.people).toEqual([]);
   });
 
+  it('shows where people turned up lately: your items and public ones, never whose', async () => {
+    // A guest spot in the owner's own items.
+    await item('https://example.com/carla-guest', {
+      title: 'A long talk with Carla Ruiz',
+      creator: 'Near Show',
+      thumbnail: 'https://img.example/carla.jpg',
+      entities: [{ name: 'Carla Ruiz', kind: 'person' }],
+    });
+    // Another account's items: what their subscriptions brought in from a public source (a
+    // YouTube channel) shows, with only the fields Zine took from the source and matched by its
+    // title; a hand save, a podcast feed's item (it may be paid), a playlist that may be private,
+    // their own edits and a summary's people never do.
+    const FRIEND = 'people-lately-friend';
+    async function friendItem(
+      url: string,
+      fields: Record<string, unknown>,
+      contributor: string,
+      route?: { url: string; kind: string; platform: string }
+    ) {
+      const theirs = await save(
+        env,
+        { userId: FRIEND, contributor: 'fixture' },
+        saveSchema.parse({ url })
+      );
+      for (const [field, value] of Object.entries(fields)) {
+        sequence += 1;
+        const at = new Date().toISOString();
+        await sql(
+          'INSERT INTO contributions(id,content_id,owner_id,field,value_json,artifact_key,provenance_json,contributor,category,priority,created_at,updated_at) VALUES(?,?,?,?,?,NULL,?,?,?,0,?,?)',
+          `enr_lat${String(sequence).padStart(4, '0')}`,
+          theirs.body.item.contentId,
+          FRIEND,
+          field,
+          JSON.stringify(value),
+          JSON.stringify({ method: 'fixture' }),
+          contributor,
+          'source',
+          at,
+          at
+        );
+      }
+      if (route) {
+        sequence += 1;
+        const n = sequence;
+        const at = new Date().toISOString();
+        await sql(
+          'INSERT INTO sources(id,owner_id,identity_key,platform,url,name,created_at) VALUES(?,?,?,?,?,?,?)',
+          `src_lat${n}`,
+          FRIEND,
+          `url:${route.url}#${n}`,
+          route.platform,
+          route.url,
+          'Feed',
+          at
+        );
+        await sql(
+          'INSERT INTO source_routes(id,source_id,url,kind) VALUES(?,?,?,?)',
+          `route_lat${n}`,
+          `src_lat${n}`,
+          route.url,
+          route.kind
+        );
+        await sql(
+          "INSERT INTO subscriptions(id,owner_id,source_id,route_id,auto_save,filters_json,status,next_poll_at,created_at,updated_at) VALUES(?,?,?,?,0,'{}','active',?,?,?)",
+          `sub_lat${n}`,
+          FRIEND,
+          `src_lat${n}`,
+          `route_lat${n}`,
+          at,
+          at,
+          at
+        );
+        await sql(
+          "INSERT INTO save_occurrences(id,owner_id,item_id,contributor,route,subscription_id,created_at) VALUES(?,?,?,'zine:subscription','subscription',?,?)",
+          `occ_lat${n}`,
+          FRIEND,
+          theirs.body.item.id,
+          `sub_lat${n}`,
+          at
+        );
+      }
+    }
+    const carla = (title: string, creator: string) => ({
+      title,
+      creator,
+      thumbnail: 'https://img.example/far.jpg',
+      entities: [{ name: 'Carla Ruiz', kind: 'person' }],
+    });
+    const channel = {
+      url: 'https://www.youtube.com/feeds/videos.xml?channel_id=UCfarawayshow0000000000',
+      kind: 'youtube_feed',
+      platform: 'youtube',
+    };
+    await friendItem(
+      'https://www.youtube.com/watch?v=carlafar001',
+      carla('Carla Ruiz on Faraway Show', 'Faraway Show'),
+      'zine:provider',
+      channel
+    );
+    await friendItem(
+      'https://www.youtube.com/watch?v=carlasum001',
+      carla('Episode two', 'Summary Show'),
+      'zine:provider',
+      channel
+    );
+    await friendItem(
+      'https://example.com/carla-paid',
+      carla('Carla Ruiz, members only', 'Paid Show'),
+      'zine:provider',
+      { url: 'https://paid.example/private/premiumsubscriberkey', kind: 'feed', platform: 'web' }
+    );
+    await friendItem(
+      'https://www.youtube.com/watch?v=carlaply001',
+      carla('Carla Ruiz on a playlist', 'Playlist Show'),
+      'zine:provider',
+      {
+        url: 'https://www.youtube.com/playlist?list=PLsomeoneselsePrivate01',
+        kind: 'youtube_playlist',
+        platform: 'youtube',
+      }
+    );
+    await friendItem(
+      'https://www.youtube.com/watch?v=carlahnd001',
+      carla('Carla Ruiz, saved by hand', 'Hand Show'),
+      'zine:provider'
+    );
+    await friendItem(
+      'https://www.youtube.com/watch?v=carlaedt001',
+      carla('Carla Ruiz with my own title', 'Edited Show'),
+      'fixture',
+      channel
+    );
+    // A video only an uploads playlist brought in waits until YouTube, asked signed out, calls
+    // it public; with no key to ask, it stays out.
+    await friendItem(
+      'https://www.youtube.com/watch?v=carlaown001',
+      carla('Carla Ruiz, unlisted cut', 'Own Channel Show'),
+      'zine:provider',
+      {
+        url: 'https://www.youtube.com/playlist?list=UUfriendschannel000000',
+        kind: 'youtube_playlist',
+        platform: 'youtube',
+      }
+    );
+    // One the owner deleted stays gone, even though it is public.
+    await friendItem(
+      'https://www.youtube.com/watch?v=carlagon001',
+      carla('Carla Ruiz, deleted', 'Gone Show'),
+      'zine:provider',
+      channel
+    );
+    const gone = await save(
+      env,
+      OWNER,
+      saveSchema.parse({ url: 'https://www.youtube.com/watch?v=carlagon001' })
+    );
+    await sql("UPDATE personal_items SET status='deleted' WHERE id=?", gone.body.item.id);
+    expect(requiredScope('GET', '/v1/people/lately')).toBe('library:read');
+    const all = await call('/people/lately');
+    expect(all.status).toBe(200);
+    contract('GET', '/v1/people/lately', 200, all.body);
+    const entries = all.body.entries as Json[];
+    expect(entries.find((entry) => entry.creator === 'Faraway Show')).toMatchObject({
+      kind: 'appeared',
+      title: 'Carla Ruiz on Faraway Show',
+      imageUrl: 'https://img.example/far.jpg',
+      itemId: null,
+      status: null,
+    });
+    expect(entries.find((entry) => entry.creator === 'Faraway Show')?.url).toContain('carlafar001');
+    for (const hidden of [
+      'Summary Show',
+      'Gone Show',
+      'Paid Show',
+      'Playlist Show',
+      'Hand Show',
+      'Edited Show',
+    ])
+      expect(entries.find((entry) => entry.creator === hidden)).toBeUndefined();
+    expect(JSON.stringify(all.body)).not.toContain(FRIEND);
+    const guest = entries.find(
+      (entry) => entry.creator === 'Near Show' && entry.person.name === 'Carla Ruiz'
+    );
+    expect(guest).toMatchObject({
+      kind: 'appeared',
+      person: { name: 'Carla Ruiz' },
+      title: 'A long talk with Carla Ruiz',
+      url: 'https://example.com/carla-guest',
+      status: 'saved',
+    });
+    expect(guest!.itemId).toMatch(/^itm_/);
+    // People's own things are left to Made; hosts' shows count as theirs.
+    expect(entries.some((entry) => entry.kind === 'made')).toBe(false);
+    const made = (await call('/people/lately?kind=made')).body.entries as Json[];
+    const hosted = made.find((entry) => entry.creator === 'Two Hosts Pod');
+    expect(hosted).toMatchObject({ status: 'saved', person: { following: true } });
+
+    const only = await call(`/people/lately?kind=appeared&person=${guest!.person.id}`);
+    expect(only.body.entries.map((entry: Json) => entry.creator)).toEqual([
+      'Faraway Show',
+      'Near Show',
+    ]);
+    const picks = await call('/people/lately/picks');
+    contract('GET', '/v1/people/lately/picks', 200, picks.body);
+    expect(picks.body.picks.length).toBeLessThanOrEqual(3);
+  });
+
   it('shows a person, and lets the owner merge, rename, fix links and unlink shows', async () => {
     const network = (await call('/people?section=network')).body.people as Json[];
     const senra = network.find((p) => p.name === 'David Senra')!;

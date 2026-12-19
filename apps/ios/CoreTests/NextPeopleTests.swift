@@ -53,4 +53,71 @@ final class NextPeopleTests: XCTestCase {
         XCTAssertEqual(NextPeopleText.initial("imani hart"), "I")
         XCTAssertEqual(NextPeopleText.initial(""), "•")
     }
+
+    func testDecodesLatelyAndWritesItsLines() throws {
+        let json = """
+        {"entries":[{"id":"per_a.cnt_1","kind":"appeared","at":"2026-11-13T10:00:00.000Z",
+          "person":{"id":"per_a","name":"Venki Ramakrishnan","imageUrl":null,"following":false},
+          "title":"Nobel Prize Winner","creator":"Ryan Peterman","platform":"youtube","contentType":"video",
+          "url":"https://youtu.be/x","imageUrl":"https://i.ytimg.com/x.jpg","durationSeconds":4440,
+          "itemId":null,"status":null,"more":3},
+          {"id":"per_b.cnt_2","kind":"made","at":"2026-11-12T10:00:00.000Z",
+          "person":{"id":"per_b","name":"Thorsten Ball","imageUrl":null,"following":true},
+          "title":"21 people","creator":"Amp","platform":"youtube","contentType":"video",
+          "url":"https://youtu.be/y","imageUrl":null,"durationSeconds":null,
+          "itemId":"itm_1","status":"inbox","more":0}],"nextCursor":null}
+        """
+        let page = try JSONDecoder().decode(NextLatelyPage.self, from: Data(json.utf8))
+        XCTAssertEqual(page.entries.count, 2)
+        XCTAssertEqual(NextPeopleText.latelyVerb(page.entries[0]), "was on")
+        XCTAssertEqual(NextPeopleText.latelyMeta(page.entries[0]), "YouTube · 1 h 14 m · + 3 clips")
+        XCTAssertEqual(NextPeopleText.latelyMeta(page.entries[1]), "YouTube · in your Inbox")
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = try XCTUnwrap(NextPeopleText.date("2026-11-13T18:00:00.000Z"))
+        let days = NextPeopleText.latelyDays(page.entries, now: now, calendar: calendar)
+        XCTAssertEqual(days.map(\.day), ["Today", "Yesterday"])
+
+        let picksJSON = """
+        {"picks":[{"kind":"talked","shows":["Stratechery","Dithering","The Verge"],"entry":{"id":"per_c.cnt_3","kind":"mentioned",
+          "at":"2026-11-13T10:00:00.000Z","person":{"id":"per_c","name":"Jensen Huang","imageUrl":null,"following":false},
+          "title":"The affair","creator":"Stratechery","platform":"web","contentType":"podcast_episode","url":"https://s.example/1",
+          "imageUrl":null,"durationSeconds":2040,"itemId":null,"status":null,"more":0}}]}
+        """
+        let picks = try JSONDecoder().decode(NextLatelyPicks.self, from: Data(picksJSON.utf8))
+        XCTAssertEqual(NextPeopleText.pickLine(picks.picks[0]), "Came up on Stratechery, Dithering and The Verge")
+    }
+    func testLatelyCardNamesEveryoneOnIt() throws {
+        let json = """
+        {"entries":[{"id":"per_m.cnt_9","kind":"mentioned","at":"2026-11-13T09:00:00.000Z",
+          "person":{"id":"per_m","name":"Robert Krulwich","imageUrl":null,"following":false},
+          "title":"This Town","creator":"Johnny Harris","platform":"youtube","contentType":"video",
+          "url":"https://youtu.be/z","imageUrl":null,"durationSeconds":2700,"itemId":"itm_9","status":"inbox","more":0,
+          "people":[{"id":"per_m","name":"Robert Krulwich","imageUrl":null,"following":false,"kind":"mentioned"},
+            {"id":"per_r","name":"Mark Rober","imageUrl":null,"following":false,"kind":"mentioned"}]},
+          {"id":"per_g.cnt_8","kind":"appeared","at":"2026-11-13T08:00:00.000Z",
+          "person":{"id":"per_g","name":"Carla Ruiz","imageUrl":null,"following":true},
+          "title":"Carla Ruiz on Faraway","creator":"Faraway Show","platform":"youtube","contentType":"video",
+          "url":"https://youtu.be/w","imageUrl":null,"durationSeconds":null,"itemId":null,"status":null,"more":0,
+          "people":[{"id":"per_g","name":"Carla Ruiz","imageUrl":null,"following":true,"kind":"appeared"},
+            {"id":"per_h","name":"Ana Diaz","imageUrl":null,"following":false,"kind":"appeared"},
+            {"id":"per_b","name":"Bo Martin","imageUrl":null,"following":false,"kind":"mentioned"}]}],"nextCursor":null}
+        """
+        let entries = try JSONDecoder().decode(NextLatelyPage.self, from: Data(json.utf8)).entries
+        XCTAssertEqual(NextPeopleText.latelyNames(entries[0].alike.map(\.name)), "Robert Krulwich and Mark Rober")
+        XCTAssertEqual(NextPeopleText.latelyVerb(entries[0]), "came up on")
+        XCTAssertNil(NextPeopleText.latelyAlso(entries[0]))
+        XCTAssertEqual(NextPeopleText.latelyVerb(entries[1]), "were on")
+        XCTAssertEqual(NextPeopleText.latelyAlso(entries[1]), "also Bo Martin")
+        XCTAssertEqual(NextPeopleText.latelyNames(["A", "B", "C", "D"]), "A, B and 2 more")
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = try XCTUnwrap(NextPeopleText.date("2026-11-13T18:00:00.000Z"))
+        // Guest spots lead their day.
+        XCTAssertEqual(
+            NextPeopleText.latelyDays(entries, now: now, calendar: calendar)[0].entries.map(\.id),
+            ["per_g.cnt_8", "per_m.cnt_9"])
+    }
 }
