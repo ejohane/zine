@@ -203,8 +203,21 @@ describe('verified private identity reconciliation with stable public item IDs',
     const a = (await capture(owner, sourceUrl, 'old-source', 'deleted-source-receipt')).body.item
       .id;
     await deleteItem(env, owner, b);
+    // A quote from the source's transcript must not outlive it (people_quotes).
+    await stmt(
+      env.DB,
+      "INSERT INTO people_quotes(owner_id,item_id,person,generation,source,quote,created_at) VALUES(?,?,'Carla Ruiz',0,'enr_x','A line.',?)",
+      owner,
+      a,
+      new Date().toISOString()
+    ).run();
     const result = await reconcileVerifiedIdentity(env, principal(owner), a, targetUrl);
     expect(result.outcome).toBe('suppressed');
+    expect(
+      (await stmt(env.DB, 'SELECT COUNT(*) AS n FROM people_quotes WHERE owner_id=?', owner).first<{
+        n: number;
+      }>())!.n
+    ).toBe(0);
     await expect(getItem(env, owner, a)).rejects.toMatchObject({ status: 404 });
     expect((await exportSection(env, owner, 'reconciliations', '', 10)).records).toEqual([]);
     expect((await capture(owner, sourceUrl, 'old-source', 'deleted-source-receipt')).status).toBe(
