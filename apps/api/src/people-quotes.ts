@@ -16,6 +16,9 @@ const model = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const WINDOW_BYTES = 14_000;
 /** Quotes worked out per request, in the background. */
 export const QUOTES_PER_REQUEST = 2;
+/** The transcript a quote is read from: the one the owner sees, by contribution id ('' for none). */
+const TRANSCRIPT = (item: string) =>
+  `COALESCE((SELECT d.id FROM contributions d WHERE d.content_id=${item}.content_id AND d.field='transcript' AND (d.owner_id IS NULL OR d.owner_id=${item}.owner_id) ORDER BY CASE WHEN d.category='correction' THEN 1 ELSE 0 END DESC,d.priority DESC,d.created_at,d.id LIMIT 1),'')`;
 const outputSchema = z.object({ quote: z.string().max(400).nullable() });
 
 const words = (value: string) =>
@@ -79,19 +82,35 @@ export async function quotesFor(
 ): Promise<{ quotes: Map<string, string>; missing: { itemId: string; name: string }[] }> {
   const quotes = new Map<string, string>();
   if (!wanted.length) return { quotes, missing: [] };
-  const rows = await all<{ item_id: string; person: string; quote: string | null }>(
+  // Each item's current transcript, and the quotes worked out from that same one.
+  const rows = await all<{
+    item_id: string;
+    source: string;
+    person: string | null;
+    quote: string | null;
+  }>(
     env.DB,
-    `SELECT q.item_id,q.person,q.quote FROM people_quotes q
-    JOIN personal_items p ON p.id=q.item_id AND p.owner_id=q.owner_id AND p.generation=q.generation AND p.status!='deleted'
-    WHERE q.owner_id=? AND q.item_id IN (SELECT value FROM json_each(?))`,
+    `SELECT t.item_id,t.source,q.person,q.quote FROM (
+      SELECT p.id AS item_id,p.owner_id,p.generation,${TRANSCRIPT('p')} AS source FROM personal_items p
+      WHERE p.owner_id=? AND p.status!='deleted' AND p.id IN (SELECT value FROM json_each(?))
+    ) t LEFT JOIN people_quotes q ON q.owner_id=t.owner_id AND q.item_id=t.item_id
+      AND q.generation=t.generation AND q.source=t.source`,
     owner,
     JSON.stringify([...new Set(wanted.map((one) => one.itemId))])
   );
-  const known = new Set(rows.map((row) => `${row.item_id}\u0000${row.person}`));
-  for (const row of rows) if (row.quote) quotes.set(`${row.item_id}\u0000${row.person}`, row.quote);
+  const readable = new Set(rows.filter((row) => row.source).map((row) => row.item_id));
+  const known = new Set<string>();
+  for (const row of rows) {
+    if (!row.person) continue;
+    known.add(quoteKey(row.item_id, row.person));
+    if (row.quote) quotes.set(quoteKey(row.item_id, row.person), row.quote);
+  }
   return {
     quotes,
-    missing: wanted.filter((one) => !known.has(`${one.itemId}\u0000${one.name}`)),
+    // Only guest spots with a transcript to read; the rest wait for one.
+    missing: wanted.filter(
+      (one) => readable.has(one.itemId) && !known.has(quoteKey(one.itemId, one.name))
+    ),
   };
 }
 
@@ -102,6 +121,16 @@ export async function makeQuote(env: Env, owner: string, itemId: string, name: s
   if (!env.AI) return;
   try {
     const { generation } = await ownedItem(env, owner, itemId);
+    const source =
+      (
+        await stmt(
+          env.DB,
+          `SELECT ${TRANSCRIPT('p')} AS source FROM personal_items p WHERE p.id=? AND p.owner_id=?`,
+          itemId,
+          owner
+        ).first<{ source: string }>()
+      )?.source ?? '';
+    if (!source) return;
     const item = await getItem(env, owner, itemId, ['transcript']);
     const content = item.content as Record<string, unknown>;
     const material = quoteMaterial(content.transcript as Parameters<typeof quoteMaterial>[0], name);
@@ -125,16 +154,27 @@ export async function makeQuote(env: Env, owner: string, itemId: string, name: s
       const parsed = outputSchema.safeParse(value);
       quote = parsed.success ? verifiedQuote(parsed.data.quote, material.text) : null;
     }
+    // Kept only while the item is still theirs, at the same generation and transcript: an
+    // erasure or deletion during the AI call leaves nothing behind. No transcript yet: nothing
+    // kept, so it is tried again once one arrives.
+    if (!source) return;
     await stmt(
       env.DB,
-      `INSERT INTO people_quotes(owner_id,item_id,person,generation,quote,created_at) VALUES(?,?,?,?,?,?)
-      ON CONFLICT(owner_id,item_id,person) DO UPDATE SET generation=excluded.generation,quote=excluded.quote,created_at=excluded.created_at`,
+      `INSERT INTO people_quotes(owner_id,item_id,person,generation,source,quote,created_at)
+      SELECT ?,?,?,?,?,?,? FROM personal_items p
+      WHERE p.id=? AND p.owner_id=? AND p.generation=? AND p.status!='deleted' AND ${TRANSCRIPT('p')}=?
+      ON CONFLICT(owner_id,item_id,person) DO UPDATE SET generation=excluded.generation,source=excluded.source,quote=excluded.quote,created_at=excluded.created_at`,
       owner,
       itemId,
       name,
       generation,
+      source,
       quote,
-      now()
+      now(),
+      itemId,
+      owner,
+      generation,
+      source
     ).run();
   } catch (error) {
     console.warn(

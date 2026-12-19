@@ -486,6 +486,39 @@ describe('people', () => {
     );
     expect(again!.quote).toBe(said);
     contract('GET', '/v1/people/lately', 200, { entries: [again], nextCursor: null });
+    // A newer transcript is read again.
+    const [{ content_id: carlaContent }] = (
+      await runtime.db
+        .prepare('SELECT content_id FROM personal_items WHERE id=?')
+        .bind(guest!.itemId)
+        .all<{ content_id: string }>()
+    ).results;
+    await sql(
+      "INSERT INTO contributions(id,content_id,owner_id,field,value_json,artifact_key,provenance_json,contributor,category,priority,created_at,updated_at) VALUES('enr_quote_new',?,NULL,'transcript',?,NULL,'{}','fixture','source',5,?,?)",
+      carlaContent,
+      JSON.stringify({ text: 'A different transcript, read again.' }),
+      new Date().toISOString(),
+      new Date().toISOString()
+    );
+    again = ((await call('/people/lately')).body.entries as Json[]).find(
+      (entry) => entry.id === guest!.id
+    );
+    expect(again!.quote).toBeNull();
+    await sql("DELETE FROM contributions WHERE id='enr_quote_new'");
+    // Deleted while the quote was being worked out: nothing is kept.
+    await sql('DELETE FROM people_quotes');
+    const vanishing = {
+      run: async () => {
+        await sql("UPDATE personal_items SET status='deleted' WHERE id=?", guest!.itemId);
+        return { response: { quote: said } };
+      },
+    } as unknown as Env['AI'];
+    await makeQuote({ ...env, AI: vanishing }, OWNER.userId, guest!.itemId as string, 'Carla Ruiz');
+    expect(
+      (await runtime.db.prepare('SELECT COUNT(*) AS n FROM people_quotes').first<{ n: number }>())!
+        .n
+    ).toBe(0);
+    await sql("UPDATE personal_items SET status='saved' WHERE id=?", guest!.itemId);
     // People's own things are left to Made; hosts' shows count as theirs.
     expect(entries.some((entry) => entry.kind === 'made')).toBe(false);
     const made = (await call('/people/lately?kind=made')).body.entries as Json[];
@@ -500,6 +533,26 @@ describe('people', () => {
     const picks = await call('/people/lately/picks');
     contract('GET', '/v1/people/lately/picks', 200, picks.body);
     expect(picks.body.picks.length).toBeLessThanOrEqual(3);
+    // Deleting the item removes its quote.
+    const doomed = await save(
+      env,
+      OWNER,
+      saveSchema.parse({ url: 'https://example.com/quote-doomed' })
+    );
+    await sql(
+      "INSERT INTO people_quotes(owner_id,item_id,person,generation,source,quote,created_at) VALUES(?,?,'Carla Ruiz',0,'enr_x','A line.',?)",
+      OWNER.userId,
+      doomed.body.item.id,
+      new Date().toISOString()
+    );
+    const count = async () =>
+      (await runtime.db
+        .prepare('SELECT COUNT(*) AS n FROM people_quotes WHERE item_id=?')
+        .bind(doomed.body.item.id)
+        .first<{ n: number }>())!.n;
+    expect(await count()).toBe(1);
+    expect((await call(`/items/${doomed.body.item.id}`, 'DELETE')).status).toBe(204);
+    expect(await count()).toBe(0);
   });
 
   it('shows a person, and lets the owner merge, rename, fix links and unlink shows', async () => {

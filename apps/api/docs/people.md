@@ -56,8 +56,10 @@ guest somewhere stay on the full timeline.
 `quote`, one line the guest said, pulled from your transcript by Workers AI (their own lines when
 the transcript names speakers, else a window past the introduction). It is kept only when it is
 word for word in the transcript and 8 to 45 words long. Quotes are worked out in the background,
-two per request, and kept per owner and item generation in `people_quotes` (a row with no quote
-means none was found), erased with the account. Public items have no quote.
+two per request, only for items that have a transcript, and kept per owner, item generation and
+transcript in `people_quotes` (a row with no quote means none was found in that transcript; a
+newer transcript is read again). A quote is written only if the item is still theirs at the same
+generation and transcript, is removed with the item, and is erased with the account. Public items have no quote.
 
 ## Resolving sources
 
