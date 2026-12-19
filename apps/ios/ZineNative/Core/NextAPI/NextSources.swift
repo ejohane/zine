@@ -88,6 +88,21 @@ struct NextFollowedSource: Decodable, Hashable, Sendable, Identifiable {
     }
 }
 
+/// Posted after a follow that added sources (`count` in userInfo), so the app can offer tomorrow's
+/// edition as a notification (`ZineEditionReminder`, in the app target) without Core knowing it.
+enum NextSourcesFollowed {
+    static let name = Notification.Name("zine.next.sourcesFollowed")
+
+    static func post(_ count: Int) {
+        guard count > 0 else { return }
+        NotificationCenter.default.post(name: name, object: nil, userInfo: ["count": count])
+    }
+
+    static func count(_ notification: Notification) -> Int {
+        notification.userInfo?["count"] as? Int ?? 0
+    }
+}
+
 extension NextAPIClient {
     /// `GET /v1/zines-received`: zines others sent you, last received first.
     func receivedZines() async throws -> [NextReceivedZine] {
@@ -101,7 +116,7 @@ extension NextAPIClient {
     func followZineSources(code: String) async throws -> NextFollowResult {
         struct Empty: Encodable, Sendable {}
         let result: NextFollowResult = try await send("POST", "/v1/zine-links/" + Self.pathSegment(code) + "/follow", body: Empty())
-        await ZineEditionReminder.shared.followed(result.followed)
+        NextSourcesFollowed.post(result.followed)
         return result
     }
 
@@ -109,7 +124,7 @@ extension NextAPIClient {
     func followSources(urls: [String]) async throws -> NextFollowResult {
         struct Body: Encodable, Sendable { var urls: [String] }
         let result: NextFollowResult = try await send("POST", "/v1/sources/follow", body: Body(urls: urls))
-        await ZineEditionReminder.shared.followed(result.followed)
+        NextSourcesFollowed.post(result.followed)
         return result
     }
 
@@ -117,7 +132,7 @@ extension NextAPIClient {
     func importOPML(_ opml: String) async throws -> NextFollowResult {
         struct Body: Encodable, Sendable { var opml: String }
         let result: NextFollowResult = try await send("POST", "/v1/sources/opml", body: Body(opml: opml))
-        await ZineEditionReminder.shared.followed(result.followed)
+        NextSourcesFollowed.post(result.followed)
         return result
     }
 
