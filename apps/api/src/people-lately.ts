@@ -229,8 +229,13 @@ export async function publicVideos(env: Env, ids: string[]): Promise<Set<string>
  * public item is matched by its title and creator only. Items people saved by hand, and anything
  * from a feed that is not known to be public, stay out.
  */
-export async function buildPublicPool(env: Env, at = Date.now()): Promise<PoolItem[]> {
-  const since = new Date(at - (LATELY_DAYS + 1) * DAY).toISOString();
+export async function buildPublicPool(
+  env: Env,
+  at = Date.now(),
+  /** An older stretch instead of the window (`people-edges.ts` backfill): from ≤ seen < to. */
+  window?: { from: string; to: string }
+): Promise<PoolItem[]> {
+  const since = window?.from ?? new Date(at - (LATELY_DAYS + 1) * DAY).toISOString();
   const routes = await all<{
     content_id: string;
     owner_id: string;
@@ -247,8 +252,9 @@ export async function buildPublicPool(env: Env, at = Date.now()): Promise<PoolIt
     JOIN save_occurrences o ON o.item_id=p.id AND o.route='subscription'
     JOIN subscriptions s ON s.id=o.subscription_id AND s.owner_id=p.owner_id
     JOIN source_routes r ON r.id=s.route_id
-    WHERE p.status!='deleted' AND COALESCE(p.ingested_at,p.created_at)>=?`,
-    since
+    WHERE p.status!='deleted' AND COALESCE(p.ingested_at,p.created_at)>=? AND COALESCE(p.ingested_at,p.created_at)<?`,
+    since,
+    window?.to ?? '9999'
   );
   const found = new Map<
     string,

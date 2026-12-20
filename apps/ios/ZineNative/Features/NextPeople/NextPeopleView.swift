@@ -45,6 +45,7 @@ struct NextPeopleView: View {
                                 NextPeopleLatelySection(client: client, cache: cache, reload: latelyReload)
                                     .padding(.top, 22)
                                 followingSection.padding(.top, 52)
+                                NextPeopleSuggestionsSection(client: client, cache: cache, reload: latelyReload)
                                 networkSection(columns: 4)
                                 progressFooter
                             }
@@ -57,6 +58,7 @@ struct NextPeopleView: View {
                             NextPeopleLatelySection(client: client, cache: cache, reload: latelyReload)
                             circleSection(tile: width >= 588 ? 96 : 76)
                             followingSection
+                            NextPeopleSuggestionsSection(client: client, cache: cache, reload: latelyReload)
                             networkSection(columns: width >= 588 ? 6 : 4)
                             progressFooter
                         }
