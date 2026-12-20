@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runtimeHarness } from '../scripts/runtime-harness';
 import { save, saveSchema } from '../src/items';
 import { responseContract } from '../src/openapi';
-import { personId } from '../src/people';
+import { latelySkip, personId } from '../src/people';
 import {
   appearanceKind,
   findAppearances,
@@ -11,7 +11,13 @@ import {
   YOUTUBE_SEARCHES_PER_DAY,
   type FinderNet,
 } from '../src/people-appearances';
-import { aliasesOf, deliverFollows, PersonFollows, type FollowRow } from '../src/people-follow';
+import {
+  aliasesOf,
+  deliverFollows,
+  PersonFollows,
+  withdrawFollowDeliveries,
+  type FollowRow,
+} from '../src/people-follow';
 import { creatorFacts, derivePeople, emptyEdits } from '../src/people-derive';
 import { lately } from '../src/people-lately';
 import { eraseAccountData } from '../src/portability';
@@ -470,6 +476,31 @@ describe('follow a person everywhere', () => {
     const afternoon = new Date(AT.getTime() + 2 * 86_400_000 - 7 * 3600_000);
     await deliverFollows(env, { at: afternoon, push });
     expect(pushes.filter((p) => p.owner === OWNER.userId)).toHaveLength(1);
+
+    // Follows no longer fill the Inbox: what they brought goes back out, even once the finder has
+    // forgotten the appearance (app_five).
+    await sql("DELETE FROM person_appearances WHERE id='app_five'");
+    expect(await withdrawFollowDeliveries(env)).toBeGreaterThan(0);
+    const left = await call('/items?status=received&limit=50');
+    expect(left.body.items.filter((entry: Json) => entry.reason)).toEqual([]);
+  });
+
+  it('Lately keeps what Zine took back, not what the owner dismissed', () => {
+    const pool = [
+      { contentId: 'a', found: true },
+      { contentId: 'b', found: true },
+      { contentId: 'c', found: false },
+    ];
+    const skip = latelySkip(
+      [
+        { content_id: 'a', status: 'dismissed', decision_origin: 'automatic' },
+        { content_id: 'b', status: 'dismissed', decision_origin: 'explicit' },
+        { content_id: 'c', status: 'dismissed', decision_origin: 'automatic' },
+        { content_id: 'd', status: 'received', decision_origin: null },
+      ],
+      pool
+    );
+    expect([...skip].sort()).toEqual(['b', 'c']);
   });
 
   it('is erased with the account', async () => {

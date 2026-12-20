@@ -590,10 +590,11 @@ export function withdrawFollowDeliveries(env: Env, limit = 200) {
 }
 
 async function takeBack(env: Env, which: string, limit: number) {
+  // LEFT JOIN: the finder forgets appearances after 60 days, but what they brought still goes.
   const rows = await all<{ owner_id: string; item_id: string }>(
     env.DB,
     `SELECT DISTINCT s.owner_id,s.item_id FROM person_follow_seen s
-      JOIN person_appearances a ON a.id=s.appearance_id
+      LEFT JOIN person_appearances a ON a.id=s.appearance_id
       JOIN personal_items p ON p.id=s.item_id AND p.owner_id=s.owner_id
       WHERE s.item_id IS NOT NULL AND ${which}
         AND p.status='received'

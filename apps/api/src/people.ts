@@ -23,7 +23,13 @@ import {
 import { DEFAULT_LOOKUPS_PER_DAY, noteProfiles, profileKey, profileStamp } from './people-profiles';
 import { xAvatarNow, xAvatars } from './people-avatars';
 import { noteSources, resolutionStamp, sourceFacts, sourceKey } from './people-sources';
-import { lately, latelyCards, latelyEntries, type LatelyEntry } from './people-lately';
+import {
+  lately,
+  latelyCards,
+  latelyEntries,
+  type LatelyEntry,
+  type PoolItem,
+} from './people-lately';
 import { makeQuote, QUOTES_PER_REQUEST, quoteKey, quotesFor } from './people-quotes';
 import {
   followBodySchema,
@@ -562,23 +568,47 @@ const latelyQuery = z.object({
 });
 
 /** The owner's Lately: their People matched against their own recent items, minus dismissals. */
+/**
+ * Content Lately leaves out: what the owner dismissed, except an appearance a follow brought that
+ * Zine took back out of the Inbox itself (automatic) and the finder still counts as found. One
+ * that failed the check is not in the finder's pool, so it stays hidden.
+ */
+export function latelySkip(
+  mine: { content_id: string; status: string; decision_origin: string | null }[],
+  pool: Pick<PoolItem, 'contentId' | 'found'>[]
+) {
+  const found = new Set(pool.filter((item) => item.found).map((item) => item.contentId));
+  return new Set(
+    mine
+      .filter(
+        (row) =>
+          row.status === 'dismissed' &&
+          !(row.decision_origin === 'automatic' && found.has(row.content_id))
+      )
+      .map((row) => row.content_id)
+  );
+}
+
 async function latelyFor(env: Env, owner: string) {
   const [{ creators, people: list }, pool] = await Promise.all([
     people(env, owner),
     lately(env, owner),
   ]);
   const ids = JSON.stringify(pool.map((item) => item.contentId));
-  const mine = await all<{ id: string; content_id: string; status: string }>(
+  const mine = await all<{
+    id: string;
+    content_id: string;
+    status: string;
+    decision_origin: string | null;
+  }>(
     env.DB,
-    `SELECT id,content_id,status FROM personal_items WHERE owner_id=? AND status IN ('saved','received','dismissed')
+    `SELECT id,content_id,status,decision_origin FROM personal_items WHERE owner_id=? AND status IN ('saved','received','dismissed')
       AND content_id IN (SELECT value FROM json_each(?))`,
     owner,
     ids
   );
   const owned = new Map(mine.map((row) => [row.content_id, row]));
-  const skip = new Set(
-    mine.filter((row) => row.status === 'dismissed').map((row) => row.content_id)
-  );
+  const skip = latelySkip(mine, pool);
   return { creators, list, owned, entries: latelyEntries(pool, list, { skip }) };
 }
 
