@@ -220,42 +220,165 @@ export function pageSections(page: {
   return { side, band };
 }
 
-export type Mention = { name: string; initials: string; role: string; isCreator: boolean };
+/** Someone from the People tab, as `GET /v1/people?creator=&name=` gives them. */
+export type KnownPerson = {
+  id: string;
+  name: string;
+  imageUrl?: string | null;
+  makes: { creator: string; role: string }[];
+  links?: { handle: string }[];
+};
+export type Mention = {
+  name: string;
+  initials: string;
+  role: string;
+  isCreator: boolean;
+  /** Known from the People tab: their photo, and what opens when they are tapped. */
+  personId?: string;
+  imageUrl?: string;
+  /** The show or channel the person makes, which opens their saves. */
+  opens?: string;
+};
 
 const sameName = (a: string, b: string) =>
   a.localeCompare(b, undefined, { sensitivity: 'base' }) === 0;
 
 /**
- * The people and things mentioned, people first, each with the line under its circle: the
- * item's own creator by what they do on it (Host, Creator, Author), anyone else as mentioned, a
- * thing by its kind ("Company"). The creator is marked so their circle can show their picture.
+ * A name as the API joins people by it: letters and digits only, case, accents and titles
+ * ("Dr.") ignored (`normName` in `apps/api/src/people-derive.ts`).
+ */
+export function nameKey(name: string) {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\b(dr|prof|mr|mrs|ms|sir)\b\.?/g, ' ')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+/** `nameKey` with middle initials and quoted nicknames set aside: "Robert C. Martin" is "Robert Martin". */
+export function joinKey(name: string) {
+  const unquoted = name.replace(/["“”][^"“”]+["“”]|(^|\s)['‘’][^'‘’]+['‘’](?=\s|$)/g, ' ');
+  const words = unquoted.split(/\s+/).map(nameKey).filter(Boolean);
+  const kept = words.filter((word, i) => i === 0 || i === words.length - 1 || word.length > 1);
+  return kept.length >= 2 ? kept.join('') : nameKey(name);
+}
+
+const handleSuffixes = ['tweets', 'gram', 'official', 'ig', 'hq', 'tv', 'yt', 'pod', 'x'];
+
+/**
+ * The People tab's person a name stands for, matched as the API joins people: the same name, the
+ * same name but for middle initials and nicknames, or their social handle run together.
+ */
+export function knownPerson(known: KnownPerson[], name: string) {
+  const key = nameKey(name);
+  if (!key) return undefined;
+  const exact = known.find((person) => nameKey(person.name) === key);
+  if (exact) return exact;
+  const joined = joinKey(name);
+  const loose = known.find((person) => joinKey(person.name) === joined);
+  if (loose || key.length < 6) return loose;
+  const forms = new Set([
+    key,
+    'real' + key,
+    'the' + key,
+    'its' + key,
+    ...handleSuffixes.map((suffix) => key + suffix),
+  ]);
+  return known.find((person) =>
+    (person.links ?? []).some((link) =>
+      forms.has(link.handle.toLowerCase().replace(/[^a-z0-9]/g, ''))
+    )
+  );
+}
+
+const creatorRole = (kind: BookmarkKind) =>
+  ({ podcast: 'Host', video: 'Creator', article: 'Author', post: 'Author' })[kind];
+const https = (url: string | null | undefined) =>
+  url && url.startsWith('https://') ? url : undefined;
+
+/**
+ * The people and things mentioned, as on the iPhone (14 Dec 2026). The item's hosts and owners
+ * lead: the people who make the creator when the item does not name them, then anyone the item
+ * names who is its creator or makes it, then everyone else, people before things. Anyone known
+ * from the People tab shows their photo and opens their saves; one person shows once, however
+ * many spellings the item gives them. Each has the line under its circle: Host, Creator or
+ * Author for those who make it, "Mentioned" for other people, a thing by its kind ("Company").
  */
 export function mentions(
   entities: { name: string; kind?: string }[],
   creator: string | undefined,
-  kind: BookmarkKind
+  kind: BookmarkKind,
+  known: KnownPerson[] = []
 ): Mention[] {
   const isPerson = (entity: { kind?: string }) => entity.kind?.trim().toLowerCase() === 'person';
   const ordered = [...entities.filter(isPerson), ...entities.filter((entity) => !isPerson(entity))];
-  return ordered.map((entity) => {
+  const makes = (person: KnownPerson) =>
+    creator ? person.makes.find((make) => make.creator === creator) : undefined;
+  const named = new Set(
+    entities
+      .filter(isPerson)
+      .map((entity) => knownPerson(known, entity.name)?.id)
+      .filter(Boolean)
+  );
+  const leading = known
+    .filter((person) => makes(person) && !named.has(person.id))
+    .map((person) => {
+      const make = makes(person)!;
+      return {
+        key: person.id,
+        mention: {
+          name: person.name,
+          initials: initials(person.name),
+          role: make.role === 'host' ? 'Host' : creatorRole(kind),
+          isCreator: make.role !== 'host',
+          personId: person.id,
+          imageUrl: https(person.imageUrl),
+          opens: make.creator,
+        },
+      };
+    });
+  const first: { key: string; mention: Mention }[] = [];
+  const rest: { key: string; mention: Mention }[] = [];
+  for (const entity of ordered) {
+    const person = isPerson(entity) ? knownPerson(known, entity.name) : undefined;
     const isCreator = isPerson(entity) && !!creator && sameName(creator, entity.name);
     const entityKind = entity.kind?.trim().toLowerCase();
     const words = entityKind?.replaceAll('_', ' ');
-    const role = isPerson(entity)
+    let role = isPerson(entity)
       ? isCreator
-        ? { podcast: 'Host', video: 'Creator', article: 'Author', post: 'Author' }[kind]
+        ? creatorRole(kind)
         : 'Mentioned'
       : words
         ? words[0]!.toUpperCase() + words.slice(1)
         : 'Mentioned';
-    return { name: entity.name, initials: initials(entity.name), role, isCreator };
-  });
+    const make = !isCreator && person ? makes(person) : undefined;
+    if (make) role = make.role === 'host' ? 'Host' : creatorRole(kind);
+    const mention: Mention = {
+      name: entity.name,
+      initials: initials(entity.name),
+      role,
+      isCreator,
+      personId: person?.id,
+      imageUrl: https(person?.imageUrl),
+      opens: make?.creator ?? person?.makes[0]?.creator,
+    };
+    const key =
+      person?.id ??
+      `${isPerson(entity) ? 'person' : role}:${nameKey(entity.name) || entity.name.toLowerCase()}`;
+    (isCreator || make ? first : rest).push({ key, mention });
+  }
+  const seen = new Set<string>();
+  return [...leading, ...first, ...rest]
+    .filter((entry) => !seen.has(entry.key) && !!seen.add(entry.key))
+    .map((entry) => entry.mention);
 }
 
-export function mentionsHeading(people: number, things: number) {
-  if (people && !things) return 'People';
+/** As on the iPhone: a podcast's people are its hosts and guests. */
+export function mentionsHeading(people: number, things: number, kind?: BookmarkKind) {
+  if (people && !things) return kind === 'podcast' ? 'Hosts & Guests' : 'People';
   if (things && !people) return 'Mentioned';
-  return 'People and things mentioned';
+  return 'People & Mentions';
 }
 
 export function initials(name: string) {

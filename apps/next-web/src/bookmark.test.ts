@@ -15,6 +15,9 @@ import {
   linkParts,
   mentions,
   mentionsHeading,
+  nameKey,
+  joinKey,
+  knownPerson,
   orderSiblings,
   pageSections,
   sourceMark,
@@ -412,6 +415,61 @@ describe('the page after the iOS page (2026-12-04)', () => {
     expect(mentions([{ name: 'X Y', kind: 'person' }], 'X Y', 'post')[0]!.role).toBe('Author');
     expect(mentionsHeading(2, 0)).toBe('People');
     expect(mentionsHeading(0, 2)).toBe('Mentioned');
-    expect(mentionsHeading(1, 1)).toBe('People and things mentioned');
+    expect(mentionsHeading(1, 1)).toBe('People & Mentions');
+    expect(mentionsHeading(2, 0, 'podcast')).toBe('Hosts & Guests');
+  });
+  test('people known from the People tab lead with their photo and open what they make', () => {
+    const known = [
+      {
+        id: 'p_ben',
+        name: 'Ben Thompson',
+        imageUrl: 'https://img/ben.jpg',
+        makes: [{ creator: 'Stratechery', role: 'host' }],
+      },
+      {
+        id: 'p_john',
+        name: 'John Gruber',
+        imageUrl: 'http://insecure/john.jpg',
+        makes: [{ creator: 'Stratechery', role: 'owner' }],
+      },
+      {
+        id: 'p_ada',
+        name: 'Ada Lovelace',
+        makes: [{ creator: 'Engines', role: 'host' }],
+        links: [],
+      },
+    ];
+    const entities = [
+      { name: 'Acme', kind: 'company' },
+      { name: 'Ada Lovelace', kind: 'person' },
+      { name: 'Dr. Ada Lovelace', kind: 'person' },
+      { name: 'ben thompson', kind: 'person' },
+      { name: 'Grace Hopper', kind: 'person' },
+    ];
+    const list = mentions(entities, 'Stratechery', 'podcast', known);
+    expect(list.map((m) => [m.name, m.role])).toEqual([
+      ['John Gruber', 'Host'],
+      ['ben thompson', 'Host'],
+      ['Ada Lovelace', 'Mentioned'],
+      ['Grace Hopper', 'Mentioned'],
+      ['Acme', 'Company'],
+    ]);
+    expect(list[0]).toMatchObject({
+      personId: 'p_john',
+      imageUrl: undefined,
+      opens: 'Stratechery',
+    });
+    expect(list[1]).toMatchObject({ imageUrl: 'https://img/ben.jpg', opens: 'Stratechery' });
+    expect(list[2]!.opens).toBe('Engines');
+    expect(list[3]!.opens).toBeUndefined();
+  });
+  test('names match as the API joins people', () => {
+    expect(nameKey('Dr. José Núñez')).toBe('josenunez');
+    expect(joinKey('Robert C. Martin')).toBe(joinKey('Robert Martin'));
+    const known = [
+      { id: 'p', name: 'Chris Williamson', makes: [], links: [{ handle: 'ChrisWillx' }] },
+    ];
+    expect(knownPerson(known, 'Chris Will')?.id).toBe('p');
+    expect(knownPerson(known, 'Someone Else')).toBeUndefined();
   });
 });

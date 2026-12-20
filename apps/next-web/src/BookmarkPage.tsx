@@ -37,6 +37,7 @@ import {
 } from './bookmark';
 import type {
   HeroDescription,
+  KnownPerson,
   PageSection,
   PostView,
   RawThread,
@@ -132,6 +133,37 @@ function Picture({ src, className }: { src?: string; className: string }) {
   useEffect(() => setFailed(false), [src]);
   if (!src || failed) return <span className={className + ' bm-picture--empty'} aria-hidden />;
   return <img className={className} src={src} alt="" onError={() => setFailed(true)} />;
+}
+
+/** A person's circle: their photo, or their initials when there is none or it does not load. */
+function Face({ src, initials }: { src?: string; initials: string }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [src]);
+  if (!src || failed)
+    return (
+      <span className="bm-people__face" aria-hidden>
+        {initials}
+      </span>
+    );
+  return (
+    <img
+      className="bm-people__face bm-people__face--picture"
+      src={src}
+      alt=""
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
+/** Opens the People tab on what a person makes, as tapping them does on the iPhone. */
+function openPerson(creator: string) {
+  const url = new URL(location.href);
+  url.searchParams.delete('bookmark');
+  url.searchParams.set('view', 'people');
+  url.searchParams.set('creator', creator);
+  url.hash = '';
+  history.pushState(null, '', url.pathname + url.search);
+  dispatchEvent(new PopStateEvent('popstate'));
 }
 
 const marks: Record<string, string> = {
@@ -355,6 +387,7 @@ export function BookmarkPage({
   const platform = content?.platform;
   const itemId = item?.id;
   const [lists, setLists] = useState<Lists>();
+  const [known, setKnown] = useState<{ id: string; people: KnownPerson[] }>();
   const [thread, setThread] = useState<{ id: string; value: RawThread }>();
   const [reload, setReload] = useState(0);
   const [allSiblings, setAllSiblings] = useState(false);
@@ -402,6 +435,30 @@ export function BookmarkPage({
       active = false;
     };
   }, [api, itemId, creator, platform, offline, reload]);
+
+  // The People tab's people behind the item and the people it names, as on the iPhone: they
+  // bring photos, put the hosts first and open what they make.
+  const personNames = (content?.entities ?? [])
+    .filter((entity) => entity.kind?.trim().toLowerCase() === 'person')
+    .map((entity) => entity.name)
+    .slice(0, 40)
+    .join('\n');
+  useEffect(() => {
+    if (!itemId || offline || (!creator && !personNames)) return;
+    let active = true;
+    const params = new URLSearchParams();
+    if (creator) params.set('creator', creator);
+    for (const name of personNames ? personNames.split('\n') : []) params.append('name', name);
+    void api
+      .request<{ people: KnownPerson[] }>('GET', '/v1/people?' + params.toString())
+      .then((value) => {
+        if (active) setKnown({ id: itemId, people: value.people ?? [] });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [api, itemId, creator, personNames, offline]);
 
   // Some posts come with their conversation; it holds the full words, every picture and the
   // posts being replied to. The page shows the stored post until (and unless) it arrives.
@@ -556,8 +613,15 @@ export function BookmarkPage({
   const glance = description && !description.isSummary ? summary : undefined;
   const topics = content.topics ?? [];
   const entities = content.entities ?? [];
-  const mentioned = mentions(entities, creator, kind);
-  const people = entities.filter((entity) => entity.kind?.trim().toLowerCase() === 'person').length;
+  const mentioned = mentions(entities, creator, kind, known?.id === item.id ? known.people : []);
+  const personEntities = new Set(
+    entities
+      .filter((entity) => entity.kind?.trim().toLowerCase() === 'person')
+      .map((entity) => entity.name)
+  );
+  const people = mentioned.filter(
+    (mention) => mention.personId || personEntities.has(mention.name)
+  ).length;
   const links = episodeLinks(content.description);
   const shownLinks = allLinks ? links : links.slice(0, 8);
   const groups = allSiblings ? everything : shortList;
@@ -717,21 +781,35 @@ export function BookmarkPage({
       case 'people':
         return (
           <section key={part} className="bm-section bm-section--wide">
-            <h2 className="bm-heading">{mentionsHeading(people, mentioned.length - people)}</h2>
+            <h2 className="bm-heading">
+              {mentionsHeading(people, mentioned.length - people, kind)}
+            </h2>
             <ul className="bm-people">
-              {mentioned.map((mention) => (
-                <li key={mention.name}>
-                  {mention.isCreator && avatar ? (
-                    <Picture src={avatar} className="bm-people__face bm-people__face--picture" />
-                  ) : (
-                    <span className="bm-people__face" aria-hidden>
-                      {mention.initials}
-                    </span>
-                  )}
-                  <span className="bm-people__name">{mention.name}</span>
-                  <span className="bm-people__role">{mention.role}</span>
-                </li>
-              ))}
+              {mentioned.map((mention) => {
+                const picture = mention.imageUrl ?? (mention.isCreator ? avatar : undefined);
+                const body = (
+                  <>
+                    <Face src={picture} initials={mention.initials} />
+                    <span className="bm-people__name">{mention.name}</span>
+                    <span className="bm-people__role">{mention.role}</span>
+                  </>
+                );
+                return (
+                  <li key={mention.personId ?? mention.name}>
+                    {mention.opens ? (
+                      <button
+                        type="button"
+                        className="bm-people__open"
+                        onClick={() => openPerson(mention.opens!)}
+                      >
+                        {body}
+                      </button>
+                    ) : (
+                      body
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </section>
         );
