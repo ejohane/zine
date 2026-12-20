@@ -15,7 +15,15 @@ import {
   suggestionsFrom,
   type Edge,
 } from '../src/people-edges';
-import { joinKey, type Person } from '../src/people-derive';
+import {
+  creatorFacts,
+  derivePeople,
+  derivePeopleAndHidden,
+  emptyEdits,
+  joinKey,
+  type CreatorFacts,
+  type Person,
+} from '../src/people-derive';
 import { sourceKey } from '../src/people-sources';
 import type { Env } from '../src/types';
 
@@ -176,6 +184,70 @@ describe('people edges', () => {
           creators: [],
           links: [],
         })
+      )
+    ).toEqual([]);
+  });
+
+  it('knows people by their original names, follows of the person and hidden real names', () => {
+    const facts = (name: string, resolution: CreatorFacts['resolution']): CreatorFacts => ({
+      ...creatorFacts({
+        name,
+        platform: 'youtube',
+        kind: 'channel',
+        url: null,
+        image: null,
+        total: 3,
+        latestAt: '2026-12-01T00:00:00.000Z',
+        following: false,
+        samples: [],
+      }),
+      resolution,
+    });
+    const jre = facts('PowerfulJRE', {
+      kind: 'person',
+      people: [{ name: 'Joe Rogan', role: 'owner' }],
+    } as CreatorFacts['resolution']);
+    const pod = facts('Two Hosts Pod', {
+      kind: 'show',
+      people: [
+        { name: 'Anna Lee', role: 'host' },
+        { name: 'Zed Quinn', role: 'host' },
+      ],
+    } as CreatorFacts['resolution']);
+    const edge = (a: string, b: string, ref: string): Edge => ({
+      a: joinKey(a),
+      b: joinKey(b),
+      aName: a,
+      bName: b,
+      kind: 'hosted',
+      ref,
+      show: 'Show',
+      at: '2024-01-01T00:00:00.000Z',
+    });
+    // Renamed: still found under the name edges were recorded with.
+    const renames = emptyEdits();
+    renames.people.set('h:annalee', { name: 'Anna Lee-Park', hidden: false });
+    const people = derivePeople([pod], renames);
+    const anna = people.find((one) => one.key === 'h:annalee')!;
+    expect(anna.name).toBe('Anna Lee-Park');
+    expect(lookupOf(people).people.get(joinKey('Anna Lee'))?.key).toBe('h:annalee');
+    // Followed everywhere without following their show: they count as followed.
+    const edges = [edge('Carla Ruiz', 'Anna Lee', 'c1'), edge('Carla Ruiz', 'Zed Quinn', 'c2')];
+    expect(suggestionsFrom(edges, lookupOf(people))).toEqual([]);
+    const followed = lookupOf(people, renames, { followed: () => true });
+    expect(followed.follows(anna)).toBe(true);
+    expect(suggestionsFrom(edges, followed).map((one) => one.name)).toEqual(['Carla Ruiz']);
+    // Hiding a channel hides its real owner, under the name edges know him by.
+    const hides = emptyEdits();
+    hides.people.set('c:powerfuljre', { name: null, hidden: true });
+    const { people: shown, hidden } = derivePeopleAndHidden([jre, pod], hides);
+    expect(hidden).toContain('Joe Rogan');
+    const lookup = lookupOf(shown, hides, { hidden, followed: () => true });
+    expect(lookup.hidden.has(joinKey('Joe Rogan'))).toBe(true);
+    expect(
+      suggestionsFrom(
+        [edge('Joe Rogan', 'Anna Lee', 'c3'), edge('Joe Rogan', 'Zed Quinn', 'c4')],
+        lookup
       )
     ).toEqual([]);
   });
@@ -446,6 +518,32 @@ describe('who they talk to', () => {
     expect(
       (await runtime.db.prepare('SELECT COUNT(*) AS n FROM people_edges').first<{ n: number }>())!.n
     ).toBe(rows.length);
+    // The history is read again once a day at most, and only for sources resolved since.
+    const pass = async () =>
+      (await runtime.db
+        .prepare("SELECT value FROM service_state WHERE name='people_edges_backfill_pass'")
+        .first<{ value: string }>())!.value;
+    const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+    const resolvedAt = (
+      await runtime.db
+        .prepare('SELECT key,resolved_at FROM people_sources')
+        .all<{ key: string; resolved_at: string }>()
+    ).results;
+    await sql('UPDATE people_sources SET resolved_at=?', ago(3));
+    const before = ago(2);
+    await sql("UPDATE service_state SET value=? WHERE name='people_edges_backfill_pass'", before);
+    await recordPeopleEdges(env);
+    expect(await pass()).toBe(before);
+    await sql('UPDATE people_sources SET resolved_at=? WHERE key=?', ago(0), resolvedAt[0].key);
+    await recordPeopleEdges(env);
+    expect(Date.parse(await pass())).toBeGreaterThan(Date.now() - 60_000);
+    expect(
+      (await runtime.db
+        .prepare("SELECT value FROM service_state WHERE name='people_edges_backfill'")
+        .first<{ value: string }>())!.value
+    ).toBe('done');
+    for (const row of resolvedAt)
+      await sql('UPDATE people_sources SET resolved_at=? WHERE key=?', row.resolved_at, row.key);
   });
 
   it('shows who someone talks to, who has them on, and people to follow through them', async () => {

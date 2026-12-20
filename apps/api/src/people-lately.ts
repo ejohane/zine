@@ -6,6 +6,7 @@ import {
   joinKey,
   normName,
   notAPerson,
+  personNames,
   type CreatorFacts,
   type Person,
 } from './people-derive';
@@ -220,6 +221,53 @@ export async function publicVideos(env: Env, ids: string[]): Promise<Set<string>
   return visible;
 }
 
+/** A subscription route whose items may join the public pool: a public feed on a public platform. */
+const publicPoolRoute = (route: { platform: string | null; url: string; kind: string }) =>
+  !!route.platform &&
+  PUBLIC_PLATFORMS.includes(route.platform) &&
+  publicRoute(route.url, route.kind);
+
+/**
+ * SQL for one provider field of a public item, as the public pool reads it: only what the source
+ * published (`zine:provider`, category `source`), recorded for no account or for an account whose
+ * public subscription brought the item in. `content` is the content id's SQL, `owners` a JSON
+ * array of those accounts (`publicPoolOwners`).
+ */
+export const providerField = (name: string, content: string, owners: string) =>
+  `(SELECT d.value_json FROM contributions d WHERE d.content_id=${content} AND d.field='${name}' AND d.contributor='zine:provider' AND d.category='source' AND (d.owner_id IS NULL OR d.owner_id IN (SELECT value FROM json_each(${owners}))) ORDER BY CASE WHEN d.owner_id IS NULL THEN 0 ELSE 1 END,d.priority DESC,d.created_at,d.id LIMIT 1)`;
+
+/**
+ * The accounts whose public subscriptions brought each of these items in (as `buildPublicPool`
+ * counts them, at any time): whose provider fields the public pool may read.
+ */
+export async function publicPoolOwners(env: Env, contentIds: string[]) {
+  const owners = new Map<string, Set<string>>();
+  for (let start = 0; start < contentIds.length; start += 200) {
+    const routes = await all<{
+      content_id: string;
+      owner_id: string;
+      url: string;
+      kind: string;
+      platform: string | null;
+    }>(
+      env.DB,
+      `SELECT p.content_id,p.owner_id,r.url,r.kind,c.platform
+      FROM personal_items p
+      JOIN content_items c ON c.id=p.content_id
+      JOIN save_occurrences o ON o.item_id=p.id AND o.route='subscription'
+      JOIN subscriptions s ON s.id=o.subscription_id AND s.owner_id=p.owner_id
+      JOIN source_routes r ON r.id=s.route_id
+      WHERE p.status!='deleted' AND p.content_id IN (SELECT value FROM json_each(?))`,
+      JSON.stringify(contentIds.slice(start, start + 200))
+    );
+    for (const route of routes) {
+      if (!publicPoolRoute(route)) continue;
+      owners.set(route.content_id, (owners.get(route.content_id) ?? new Set()).add(route.owner_id));
+    }
+  }
+  return owners;
+}
+
 /**
  * What any account's subscriptions brought in from public sources in the window
  * (`publicRoute`), and never who has it. Only what the source itself published is read: Zine's
@@ -261,8 +309,7 @@ export async function buildPublicPool(
     { seen: string; owners: Set<string>; signedOut: boolean; url: string }
   >();
   for (const route of routes) {
-    if (!route.platform || !PUBLIC_PLATFORMS.includes(route.platform)) continue;
-    if (!publicRoute(route.url, route.kind)) continue;
+    if (!publicPoolRoute(route)) continue;
     const entry = found.get(route.content_id) ?? {
       seen: route.seen,
       owners: new Set<string>(),
@@ -288,9 +335,7 @@ export async function buildPublicPool(
   }
   // Never a summary's people: see above.
   const field = (name: string) =>
-    name === 'entities'
-      ? 'NULL'
-      : `(SELECT d.value_json FROM contributions d WHERE d.content_id=q.cid AND d.field='${name}' AND d.contributor='zine:provider' AND d.category='source' AND (d.owner_id IS NULL OR d.owner_id IN (SELECT value FROM json_each(q.owners))) ORDER BY CASE WHEN d.owner_id IS NULL THEN 0 ELSE 1 END,d.priority DESC,d.created_at,d.id LIMIT 1)`;
+    name === 'entities' ? 'NULL' : providerField(name, 'q.cid', 'q.owners');
   const wanted = [...found].map(([cid, entry]) => ({ c: cid, o: [...entry.owners] }));
   const items: PoolItem[] = [];
   for (let start = 0; start < wanted.length; start += 200) {
@@ -406,11 +451,7 @@ export function latelyEntries(
   const fullNames = new Map<string, Person>();
   const makers = new Map<string, Person[]>();
   for (const person of people) {
-    const names = [
-      person.name,
-      ...person.parts.filter((part) => /^[hm]:/.test(part)).map((part) => part.slice(2)),
-    ];
-    for (const name of names) {
+    for (const name of personNames(person)) {
       if (!fullName(name) || notAPerson(name)) continue;
       const key = joinKey(name);
       if (key && !byName.has(key)) byName.set(key, person);

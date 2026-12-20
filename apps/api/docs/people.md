@@ -252,8 +252,9 @@ apart, and the rest folded with the stories they repeat.
   in Lately's two weeks. Only for people you follow or who may have a Home pick (`homeWorthy`).
 - **Explanation:** one Claude call per burst (`claude-sonnet-5-5`, `PEOPLE_MODEL` overrides;
   effort low; structured output; server-side fallback), given the person's name and each
-  episode's title, show, length, date and source description (at most 8 episodes). For an episode
-  in your own library it reads your copy's description and up to 3,000 characters of your
+  episode's title, show, length, date and source description (at most 8 episodes; only a provider
+  description the public pool may read: recorded for no account, or for an account whose public
+  subscription brought the episode in). For an episode in your own library it reads your copy's description and up to 3,000 characters of your
   transcript (their own lines when it names speakers). It returns `reason` (a short phrase such as
   "around his new book", or none), exactly two `picks` with a `why` line each, and `sameGround`
   (what the rest repeat). Picks must be two different episodes it was given; anything else is
@@ -293,11 +294,17 @@ and people to follow explained through people you already follow (Erik, 20 Dec 2
   never whose library anything came from. Names are found against every resolved host. Kept
   indefinitely. The cron records the pool and newly resolved shows at most hourly, and backfills
   older public items two weeks per run (the pool's own rules, `buildPublicPool` with a window)
-  until none are left (`service_state` `people_edges_backfill`). Appearances other features add
-  to the pool come in the same way.
+  until none are left (`service_state` `people_edges_backfill`). Since a guest spot only makes an
+  edge once its show's hosts are resolved, the finished history is read again from the top when
+  sources were resolved after the last pass began, one pass at a time and at most daily
+  (`people_edges_backfill_pass`). Appearances other features add to the pool come in the same way.
 - **Your view:** on top, edges from your own newest 400 saves and Inbox items, the current public
   pool matched against the names in your People, and your shows' co-hosts, worked out per request
   and never stored. A conversation counts once however it was seen; a co-host counts as three.
+- **Following** here means following one of their sources or following the person everywhere
+  (`person_follows`). People are known by every name their parts were written with, so a rename or
+  merge keeps their history; hiding someone hides every name they go by (a channel's real owner
+  too).
 - **Suggestions:** people you don't follow with conversations with two or more people you do,
   heaviest first, only with a real picture (their People picture, or the web lookup's photo).
   The reason is put together from the edges: "On 3 shows with Andrej Karpathy and Dwarkesh Patel,
@@ -329,7 +336,8 @@ Instagram, LinkedIn and TikTok are not readable.
   else); Bluesky profile links count in show notes like other socials. `PROFILE_PROMPT_VERSION` 2
   redoes earlier lookups within the daily cap, people someone follows first.
 - **Who is read:** people a creator someone subscribes to names (`people_profiles.followed_at`,
-  set when a People build sees them, counted for 30 days), with a readable account. At most 8
+  set when a People build sees them, counted for 30 days), and people someone follows everywhere
+  (`person_follows`, by its `joinKey`), with a readable account. At most 8
   people per cron run, each at most hourly, least recently read first. Every read counts against
   its host's provider budget (`host:public.api.bsky.app`, the Mastodon instance, the blog); a busy
   host waits for the next hour.
@@ -346,7 +354,7 @@ Instagram, LinkedIn and TikTok are not readable.
   links, so an owner's removal hides one) and `unsupported` (the platforms they are on that Zine
   cannot read). The app hides the section without sources.
 - **Lately:** `posted` entries are the writing, and the posts that share a link, of people you
-  follow, at most one per person a day (writing first, else the newest). They show on the timeline
+  follow (their sources or them everywhere), at most one per person a day (writing first, else the newest). They show on the timeline
   and with `kind=posted`; a person's own Lately leaves them to their "In their own words" section.
   They are not Home picks.
 

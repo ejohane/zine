@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runtimeHarness } from '../scripts/runtime-harness';
-import { save, saveSchema } from '../src/items';
+import { deleteItem, save, saveSchema } from '../src/items';
 import { responseContract } from '../src/openapi';
 import { eraseAccountData } from '../src/portability';
 import type { CreatorFacts, Person } from '../src/people-derive';
@@ -10,6 +10,7 @@ import {
   makeRounds,
   roundsBursts,
   roundsFor,
+  roundsKey,
   roundsPicks,
   roundsView,
   validExplanation,
@@ -445,7 +446,7 @@ describe('making the rounds: cache and API', () => {
     });
     // Not in the shared public pool (there is none here): the owner's row.
     await makeRounds(env, OTHER, burst, new Map(), explainer);
-    expect((await roundsFor(env, OTHER, [burst])).known.get(burst.signature)?.reason).toBe(
+    expect((await roundsFor(env, OTHER, [burst])).known.get(roundsKey(burst))?.reason).toBe(
       'around his new book'
     );
     expect((await roundsFor(env, 'someone-else', [burst])).known.size).toBe(0);
@@ -486,5 +487,177 @@ describe('making the rounds: cache and API', () => {
       model: 'test',
     }));
     expect((await roundsFor(env, OTHER, [wrong])).known.size).toBe(0);
+  });
+  /** A burst of these saved items, as Lately would see them. */
+  function burstOf(items: { contentId: string }[]) {
+    return burstsOf(
+      items.map((one, index) => ({
+        ...spot(['North Pod', 'East Pod', 'West Pod', 'South Pod'][index], index + 1),
+        contentId: one.contentId,
+      }))
+    )[0];
+  }
+  const answer: Explainer = async ({ episodes }) => ({
+    output: {
+      reason: 'around his new book',
+      picks: [
+        { id: episodes[0].id, why: 'One' },
+        { id: episodes[1].id, why: 'Two' },
+      ],
+      sameGround: '',
+    },
+    model: 'test',
+  });
+  async function description(contentId: string, owner: string | null, value: string, priority = 0) {
+    n += 1;
+    const at = new Date().toISOString();
+    await sql(
+      'INSERT INTO contributions(id,content_id,owner_id,field,value_json,artifact_key,provenance_json,contributor,category,priority,created_at,updated_at) VALUES(?,?,?,?,?,NULL,?,?,?,?,?,?)',
+      `enr_rnd${String(n).padStart(4, '0')}`,
+      contentId,
+      owner,
+      'description',
+      JSON.stringify(value),
+      JSON.stringify({ method: 'fixture' }),
+      'zine:provider',
+      'source',
+      priority,
+      at,
+      at
+    );
+  }
+
+  it('reads only the provider descriptions the public pool may read', async () => {
+    const PRIVATE = 'rounds-private';
+    const PUBLIC = 'rounds-public';
+    const saved: { id: string; contentId: string }[] = [];
+    for (const id of ['rndpriv0001', 'rndpriv0002', 'rndpriv0003'])
+      saved.push(await item(PRIVATE, `https://www.youtube.com/watch?v=${id}`, {}));
+    // The third also came to someone through a public channel feed.
+    const theirs = await item(PUBLIC, 'https://www.youtube.com/watch?v=rndpriv0003', {});
+    const at = new Date().toISOString();
+    const feed = 'https://www.youtube.com/feeds/videos.xml?channel_id=UCrounds0000000000000000';
+    await sql(
+      "INSERT INTO sources(id,owner_id,identity_key,platform,url,name,created_at) VALUES('src_rndpub',?,'url:rndpub','youtube',?,'South Pod',?)",
+      PUBLIC,
+      feed,
+      at
+    );
+    await sql(
+      "INSERT INTO source_routes(id,source_id,url,kind) VALUES('route_rndpub','src_rndpub',?,'youtube_feed')",
+      feed
+    );
+    await sql(
+      "INSERT INTO subscriptions(id,owner_id,source_id,route_id,auto_save,filters_json,status,next_poll_at,created_at,updated_at) VALUES('sub_rndpub',?,'src_rndpub','route_rndpub',0,'{}','active',?,?,?)",
+      PUBLIC,
+      at,
+      at,
+      at
+    );
+    await sql(
+      "INSERT INTO save_occurrences(id,owner_id,item_id,contributor,route,subscription_id,created_at) VALUES('occ_rndpub',?,?,'zine:subscription','subscription','sub_rndpub',?)",
+      PUBLIC,
+      theirs.id,
+      at
+    );
+    // Recorded for an account whose copy nobody else may read: never read, even ahead of others.
+    await description(saved[0].contentId, PRIVATE, 'PRIVATE ONE');
+    await description(saved[1].contentId, PRIVATE, 'PRIVATE TWO', 10);
+    await description(saved[1].contentId, null, 'Public two');
+    await description(saved[2].contentId, PRIVATE, 'PRIVATE THREE', 10);
+    await description(saved[2].contentId, PUBLIC, 'Authorized three');
+    const burst = burstOf(saved);
+    await env.ARTIFACTS.put(
+      'people-lately/public-v2.json',
+      JSON.stringify({
+        builtAt: new Date().toISOString(),
+        items: burst.entries.map((entry: LatelyEntry) => entry.item),
+      })
+    );
+    const asked: string[] = [];
+    await makeRounds(env, 'rounds-reader', burst, new Map(), async (input) => {
+      asked.push(JSON.stringify(input.episodes));
+      return answer(input);
+    });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).not.toContain('PRIVATE');
+    expect(asked[0]).toContain('Public two');
+    expect(asked[0]).toContain('Authorized three');
+    // Only public-pool metadata was read: one row for everyone.
+    expect(
+      (await roundsFor(env, 'someone-else', [burst])).known.get(roundsKey(burst))
+    ).toBeTruthy();
+  });
+
+  it('never keeps an owner explanation after its item or account is deleted mid-call', async () => {
+    const owner = 'rounds-fence';
+    const saved: { id: string; contentId: string }[] = [];
+    for (const name of ['north', 'east', 'west'])
+      saved.push(await item(owner, `https://example.com/fence-${name}`, {}));
+    const owned = new Map(saved.map((one) => [one.contentId, { id: one.id, status: 'saved' }]));
+    const burst = burstOf(saved);
+    const rows = async () =>
+      (await runtime.db
+        .prepare('SELECT COUNT(*) AS n FROM people_rounds WHERE owner_id=?')
+        .bind(owner)
+        .first<{ n: number }>())!.n;
+    // Deleted while Claude is asked: the claim goes with it, and the answer does not bring it back.
+    await makeRounds(env, owner, burst, owned, async (input) => {
+      await deleteItem(env, owner, saved[0].id);
+      return answer(input);
+    });
+    expect(await rows()).toBe(0);
+    // A failure after a deletion is not kept either.
+    const others = [...saved.slice(1), await item(owner, 'https://example.com/fence-south', {})];
+    const again = burstOf(others);
+    const ownedAgain = new Map(
+      others.map((one) => [one.contentId, { id: one.id, status: 'saved' }])
+    );
+    await makeRounds(env, owner, again, ownedAgain, async () => {
+      await deleteItem(env, owner, saved[1].id);
+      throw new Error('down');
+    });
+    expect(await rows()).toBe(0);
+    // Erased while Claude is asked: nothing of theirs is kept.
+    const last: { id: string; contentId: string }[] = [];
+    for (const name of ['a', 'b', 'c'])
+      last.push(await item(owner, `https://example.com/fence-late-${name}`, {}));
+    await makeRounds(
+      env,
+      owner,
+      burstOf(last),
+      new Map(last.map((one) => [one.contentId, { id: one.id, status: 'saved' }])),
+      async (input) => {
+        await eraseAccountData(env, owner);
+        return answer(input);
+      }
+    );
+    expect(await rows()).toBe(0);
+  });
+
+  it('keeps two people on the same shows apart', async () => {
+    const owner = 'rounds-pair';
+    const saved: { id: string; contentId: string }[] = [];
+    for (const name of ['one', 'two', 'three'])
+      saved.push(await item(owner, `https://example.com/pair-${name}`, {}));
+    const burst = burstOf(saved);
+    const other = { ...burst, person: 'm:Ann Other', name: 'Ann Other' };
+    const owned = new Map(saved.map((one) => [one.contentId, { id: one.id, status: 'saved' }]));
+    await makeRounds(env, owner, burst, owned, answer);
+    await makeRounds(env, owner, other, owned, async ({ episodes }) => ({
+      output: {
+        reason: 'around her film',
+        picks: [
+          { id: episodes[2].id, why: 'Three' },
+          { id: episodes[1].id, why: 'Two' },
+        ],
+        sameGround: '',
+      },
+      model: 'test',
+    }));
+    const { known } = await roundsFor(env, owner, [burst, other]);
+    expect(burst.signature).toBe(other.signature);
+    expect(known.get(roundsKey(burst))?.reason).toBe('around his new book');
+    expect(known.get(roundsKey(other))?.reason).toBe('around her film');
   });
 });
