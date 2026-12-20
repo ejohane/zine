@@ -197,6 +197,45 @@ All under `library:read` / `library:write`:
 
 Edits are part of the owner export (`personEdits`) and erased with the account.
 
+## Making the rounds
+
+`src/people-rounds.ts` (migration `0049`, Erik, 20 Dec 2026): when someone turns up as a guest on
+three or more shows within ten days, Lately shows one card for them instead of a row per show:
+why they are touring, the two most different conversations with a line each on what sets them
+apart, and the rest folded with the stories they repeat.
+
+- **Detection** (`roundsBursts`, pure) reads Lately's own guest spots (`appeared`, after clips
+  fold into their episode), so whatever reaches Lately counts: your items, the public pool and
+  appearances of people you follow. Shows are told apart by normalised name. Each person's busiest
+  ten-day window (most shows, then the latest) is a burst when it holds 3 or more shows and ends
+  in Lately's two weeks. Only for people you follow or who may have a Home pick (`homeWorthy`).
+- **Explanation:** one Claude call per burst (`claude-sonnet-5-5`, `PEOPLE_MODEL` overrides;
+  effort low; structured output; server-side fallback), given the person's name and each
+  episode's title, show, length, date and source description (at most 8 episodes). For an episode
+  in your own library it reads your copy's description and up to 3,000 characters of your
+  transcript (their own lines when it names speakers). It returns `reason` (a short phrase such as
+  "around his new book", or none), exactly two `picks` with a `why` line each, and `sameGround`
+  (what the rest repeat). Picks must be two different episodes it was given; anything else is
+  dropped and the fallback shows.
+- **Fallback** (no `ANTHROPIC_API_KEY`, a failure, or not worked out yet): the longest episode and
+  the longest on a show you follow (else the newest other one), with no text.
+- **Kept** in `people_rounds` by prompt version, person (normalised name) and burst signature (its
+  sorted content ids). The row is shared (`owner_id` NULL) only when every episode is in the
+  shared public pool, none is in your library and so only public source metadata was read;
+  otherwise it is yours, lists the items it read (`item_ids`), goes when any of them is deleted and
+  is erased with the account. Worked out in the background, two per request, claimed first so
+  overlapping requests ask once; a failure is retried a day later. Rows are forgotten after 30
+  days. A new burst signature (another show joins) is explained again.
+- **API:** `GET /v1/people/lately` gains `rounds` on its first page: `personId`, `name`,
+  `imageUrl`, `showCount`, `days` (calendar days, first to last), `reason`, `picks` (Lately
+  entries with `why`), `rest` (Lately entries) and `sameGround`, newest burst first. `rounds=1`
+  (sent by clients that show the card) leaves those guest spots out of `entries`; `kind=rounds`
+  gives only `rounds`. `rounds` is empty for `kind=made` and `kind=mentioned`, and with `person`
+  holds only theirs. In `GET /v1/people/lately/picks`, someone on the rounds has at most one pick,
+  their burst's first pick, with `rounds: {showCount}` (otherwise `rounds` is null).
+- **iOS:** `NextPeopleRounds.swift` draws the card at the top of Lately (and the Rounds chip);
+  rows open like Lately rows.
+
 ## Not yet
 
 Planned in [the People pipeline proposal](https://claude.ai/artifact/2fVbEBEv53jnyxbqMSAgP1):

@@ -789,6 +789,12 @@ async function deleteCanonicalItem(env: Env, owner: string, itemId: string) {
       stmt(env.DB, 'DELETE FROM understanding_requests WHERE item_id=?', itemId),
       stmt(env.DB, 'DELETE FROM understanding_runs WHERE item_id=?', itemId),
       stmt(env.DB, 'DELETE FROM people_quotes WHERE owner_id=? AND item_id=?', owner, itemId),
+      stmt(
+        env.DB,
+        'DELETE FROM people_rounds WHERE owner_id=? AND EXISTS(SELECT 1 FROM json_each(people_rounds.item_ids) WHERE value=?)',
+        owner,
+        itemId
+      ),
       ...[
         'context_entries',
         'item_tags',

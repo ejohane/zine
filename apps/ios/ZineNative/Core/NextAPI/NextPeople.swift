@@ -387,6 +387,8 @@ struct NextLatelyEntry: Decodable, Hashable, Identifiable, Sendable {
 struct NextLatelyPage: Decodable, Sendable {
     var entries: [NextLatelyEntry]
     var nextCursor: String?
+    /// People making the rounds (`NextPeopleRounds.swift`), first page only; nil from older servers.
+    var rounds: [NextLatelyRound]?
 }
 
 /// A Home pick: a guest spot, someone several shows talked about (`talked`, with `shows`), or one
@@ -395,6 +397,8 @@ struct NextLatelyPick: Decodable, Hashable, Identifiable, Sendable {
     var kind: String
     var shows: [String]
     var entry: NextLatelyEntry
+    /// Someone making the rounds: one pick for all their shows (nil from older servers).
+    var rounds: NextLatelyPickRounds?
 
     var id: String { entry.id }
 }
@@ -405,7 +409,7 @@ struct NextLatelyPicks: Decodable, Sendable {
 
 /// The Lately filter chips.
 enum NextLatelyFilter: String, CaseIterable, Hashable, Sendable {
-    case all, appeared, made, mentioned
+    case all, appeared, made, mentioned, rounds
 
     var title: String {
         switch self {
@@ -413,6 +417,7 @@ enum NextLatelyFilter: String, CaseIterable, Hashable, Sendable {
         case .appeared: "Appeared"
         case .made: "Made"
         case .mentioned: "In the news"
+        case .rounds: "Rounds"
         }
     }
 }
@@ -420,12 +425,15 @@ enum NextLatelyFilter: String, CaseIterable, Hashable, Sendable {
 extension NextAPIClient {
     /// `GET /v1/people/lately`: newest first, optionally one kind or one person.
     func peopleLately(
-        filter: NextLatelyFilter = .all, person: String? = nil, cursor: String? = nil, limit: Int = 50
+        filter: NextLatelyFilter = .all, person: String? = nil, cursor: String? = nil, limit: Int = 50,
+        foldsRounds: Bool = true
     ) async throws -> NextLatelyPage {
         var query = [URLQueryItem(name: "limit", value: String(limit))]
         if filter != .all { query.append(URLQueryItem(name: "kind", value: filter.rawValue)) }
         if let person { query.append(URLQueryItem(name: "person", value: person)) }
         if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
+        // Where the rounds cards show, their guest spots leave the timeline.
+        if foldsRounds { query.append(URLQueryItem(name: "rounds", value: "1")) }
         return try await get("/v1/people/lately", query: query)
     }
 
@@ -536,6 +544,7 @@ extension NextPeopleText {
 
     /// A Home pick's line under the person's name.
     static func pickLine(_ pick: NextLatelyPick) -> String {
+        if let rounds = pick.rounds { return "Making the rounds: \(rounds.showCount) shows" }
         switch pick.kind {
         case "talked":
             let shows = pick.shows.prefix(3)
