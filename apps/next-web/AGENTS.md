@@ -36,6 +36,13 @@ legacy web app as part of these experiments.
   Settings holds what was the footer. Library is the iPhone's "Shelves and artwork" and People its
   three sections (`LibraryPage.tsx`, `PeoplePage.tsx`, `library-page.css`); Inbox and Search show
   the same artwork tiles.
+- Desktop (2026-12-20, Erik: the web "went too far" looking exactly like the iPhone; the stretched
+  Home was "too much white space" and a desktop should "see much more information and have a
+  richer experience"): from 1180px wide the tab bar is a slim header across the top (name, tabs,
+  a search field) and Home is `DeskHome.tsx` (`desk-home.css`): the first section leads with one
+  save large beside a list of the next four, the rest are dense grids, and a sticky side column
+  holds Recently opened, the Inbox and the ones that got away as compact lists. Same content and
+  order as `homePage`; below 1180 (phones, iPad mini, iPad upright) nothing changed.
 - Every card opens the bookmark page (2026-11-29; `BookmarkPage.tsx`, address `?bookmark=<id>`);
   the page's main button opens the original and the three dots still open the sheet (`#item=`).
   With "Page colour" on (a footer setting, off by default since 2026-12-02 while Erik tries the
