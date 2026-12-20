@@ -197,6 +197,40 @@ All under `library:read` / `library:write`:
 
 Edits are part of the owner export (`personEdits`) and erased with the account.
 
+## Who they talk to
+
+A person page shows who they keep having conversations with, the hosts who keep having them on,
+and people to follow explained through people you already follow (Erik, 20 Dec 2026).
+`src/people-edges.ts`:
+
+- **Edges:** a title that names a guest by full name on a show whose hosts are resolved (`hosted`,
+  guest → host, one per episode); the hosts a resolved show names together (`cohost`); two or more
+  full names in one title (`together`). Summaries and their people never count (too noisy), nor
+  do bare first names. A video under 20 minutes is a clip and adds nothing: the full episode does.
+- **Shared, public only:** `people_edges` (migration `0050`) holds one row per conversation
+  (two person keys as `joinKey` makes them, kind, show, the public item's content id or
+  `src:<source key>`, when), from the Lately public pool and resolved `people_sources` only, so
+  never whose library anything came from. Names are found against every resolved host. Kept
+  indefinitely. The cron records the pool and newly resolved shows at most hourly, and backfills
+  older public items two weeks per run (the pool's own rules, `buildPublicPool` with a window)
+  until none are left (`service_state` `people_edges_backfill`). Appearances other features add
+  to the pool come in the same way.
+- **Your view:** on top, edges from your own newest 400 saves and Inbox items, the current public
+  pool matched against the names in your People, and your shows' co-hosts, worked out per request
+  and never stored. A conversation counts once however it was seen; a co-host counts as three.
+- **Suggestions:** people you don't follow with conversations with two or more people you do,
+  heaviest first, only with a real picture (their People picture, or the web lookup's photo).
+  The reason is put together from the edges: "On 3 shows with Andrej Karpathy and Dwarkesh Patel,
+  both of whom you follow", "Hosted Andrej Karpathy twice on No Priors". People you hid never show.
+- **API:** `GET /v1/people/{personId}/connections` gives `conversations`, `people` (top 7:
+  `personId` when they are in your People, `name`, `imageUrl`, `count`, `kinds`, `shows`,
+  `following`, `since`), `hosts` (who had them on most) and `suggestions` (among their
+  connections: `personId`, `name`, `imageUrl`, `reason`, `ties`). `GET /v1/people/suggestions`
+  gives the top 10 across everyone you follow, for the People tab's "Through people you follow".
+- **Limits:** a guest who hosts nothing anywhere is only found in your own items, the last two
+  weeks of the pool, or beside people the shared edges already know. Nothing is stored per owner,
+  so there is nothing to export or erase.
+
 ## Not yet
 
 Planned in [the People pipeline proposal](https://claude.ai/artifact/2fVbEBEv53jnyxbqMSAgP1):

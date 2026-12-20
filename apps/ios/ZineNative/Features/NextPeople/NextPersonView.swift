@@ -335,6 +335,9 @@ struct NextPersonView: View {
             // Where they turned up lately, above what they make (Erik, 19 Dec 2026).
             NextPersonLatelySection(personID: person.id, name: person.name, client: client, cache: cache)
                 .padding(.bottom, 12)
+            // Who they talk to: the people around them, their hosts, people to follow through them.
+            NextPersonConnectionsSection(
+                personID: person.id, name: person.name, imageURL: person.imageUrl, client: client, cache: cache)
             if !person.makes.isEmpty {
                 heading("Makes").padding(.bottom, 12)
                 VStack(spacing: 10) {

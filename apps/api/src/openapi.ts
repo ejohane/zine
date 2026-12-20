@@ -771,6 +771,54 @@ const schemaSources: Record<string, z.ZodType> = {
       })
     ),
   }),
+  // Who they talk to (docs/people.md, "Who they talk to").
+  PersonConnections: z.object({
+    conversations: z.number().int(),
+    people: z.array(
+      z.object({
+        personId: nullableString,
+        name: z.string(),
+        imageUrl: nullableString,
+        count: z.number().int(),
+        kinds: z.array(z.enum(['cohost', 'hosted', 'together'])),
+        shows: z.array(z.string()),
+        following: z.boolean(),
+        since: z.string(),
+      })
+    ),
+    hosts: z.array(
+      z.object({
+        personId: nullableString,
+        name: z.string(),
+        imageUrl: nullableString,
+        count: z.number().int(),
+        kinds: z.array(z.enum(['cohost', 'hosted', 'together'])),
+        shows: z.array(z.string()),
+        following: z.boolean(),
+        since: z.string(),
+      })
+    ),
+    suggestions: z.array(
+      z.object({
+        personId: nullableString,
+        name: z.string(),
+        imageUrl: nullableString,
+        reason: z.string(),
+        ties: z.array(z.string()),
+      })
+    ),
+  }),
+  PeopleSuggestions: z.object({
+    suggestions: z.array(
+      z.object({
+        personId: nullableString,
+        name: z.string(),
+        imageUrl: nullableString,
+        reason: z.string(),
+        ties: z.array(z.string()),
+      })
+    ),
+  }),
   PersonDetail: z.object({
     person: z
       .looseObject({
@@ -1729,6 +1777,20 @@ op(
   'At most three Lately picks from the last week for Home, one per person',
   undefined,
   'PeopleLatelyPicks'
+);
+op(
+  'get',
+  `${p}/people/suggestions`,
+  'People to follow, through people you follow: people with conversations (guest spots, co-hosting, shared titles) with two or more of them, heaviest first, each with a reason in plain words. At most 10, only people with a picture',
+  undefined,
+  'PeopleSuggestions'
+);
+op(
+  'get',
+  `${p}/people/{personId}/connections`,
+  'Who a person talks to: up to 7 people they have conversations with (from public guest spots, co-hosted shows and titles naming them together, plus your own saves and Inbox), the hosts who keep having them on, and people to follow through them. `personId` is set when the person is in your People',
+  undefined,
+  'PersonConnections'
 );
 op(
   'get',

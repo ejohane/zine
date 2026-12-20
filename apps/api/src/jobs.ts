@@ -4,6 +4,7 @@ import { runDailyEditions } from './home-daily';
 import { runStarterEditions } from './starter';
 import { collectPeopleProfiles, lookUpPendingProfiles } from './people-profiles';
 import { collectPeopleSources, resolvePendingSources } from './people-sources';
+import { recordPeopleEdges } from './people-edges';
 import { reserveSourceJob, UsageLimitError } from './usage';
 import { processUnderstanding, scheduleUnderstanding } from './understanding';
 import type { UnderstandingPayload } from './understanding';
@@ -853,6 +854,10 @@ async function maintenance(env: Env) {
     console.warn(JSON.stringify({ event: 'people_sources_failed', ...diagnostic(error) }))
   );
   await collectPeopleSources(env);
+  // Who talks to whom (People), from public items and resolved shows: hourly, plus a backfill step.
+  await recordPeopleEdges(env).catch((error) =>
+    console.warn(JSON.stringify({ event: 'people_edges_failed', ...diagnostic(error) }))
+  );
   await backfillVideoChannels(env);
   await scheduleYouTubeRetrofit(env);
   await scheduleSubscriptions(env);

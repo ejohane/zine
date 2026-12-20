@@ -32,6 +32,7 @@ import {
   type LatelyPick,
 } from './people-lately';
 import { makeQuote, QUOTES_PER_REQUEST, quoteKey, quotesFor } from './people-quotes';
+import { peopleSuggestions, personConnections } from './people-edges';
 import type { AppEnv, Env } from './types';
 
 /**
@@ -733,6 +734,35 @@ async function respond(c: Context<AppEnv>, owner: string, partKey: string) {
     imageFor(c)
   );
 }
+
+// Who they talk to (`people-edges.ts`), registered ahead of `/people/:personId`.
+peopleRoutes.get('/people/suggestions', async (c) => {
+  const owner = c.get('principal').userId;
+  const { creators, edits: corrections, people: list } = await people(c.env, owner);
+  return c.json(
+    await peopleSuggestions(c.env, owner, {
+      people: list,
+      creators,
+      edits: corrections,
+      image: imageFor(c),
+      personId,
+    })
+  );
+});
+
+peopleRoutes.get('/people/:personId/connections', async (c) => {
+  const owner = c.get('principal').userId;
+  const { creators, edits: corrections, people: list } = await people(c.env, owner);
+  const person = find(list, c.req.param('personId'));
+  return c.json(
+    await personConnections(
+      c.env,
+      owner,
+      { people: list, creators, edits: corrections, image: imageFor(c), personId },
+      person
+    )
+  );
+});
 
 peopleRoutes.get('/people/:personId', async (c) => {
   const owner = c.get('principal').userId;
