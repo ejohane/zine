@@ -747,18 +747,35 @@ export async function finderHealth(env: Env, at = Date.now()) {
 export const DELIVERABLE =
   "(a.verdict='appearance' OR (a.verdict IS NULL AND a.found_via<>'youtube'))";
 
-/** The blocked shows in a follow's stored options, as `words`. */
-function blockedIn(optionsJson: string) {
+/**
+ * Whether this owner's follow wants an appearance, from its stored options: the kinds it asked
+ * for (`guests`, `talks`; on unless turned off), the length (15 minutes; a YouTube video 3 with
+ * `clips`, off unless turned on) and never a blocked show. The same rule as `wanted` in
+ * people-follow.ts, read here without importing it.
+ */
+function followWants(
+  optionsJson: string,
+  row: Pick<AppearanceRow, 'kind' | 'duration_seconds' | 'show_name' | 'found_via'>
+) {
+  let stored: Record<string, unknown> = {};
   try {
-    const blocked = (JSON.parse(optionsJson) as { blockedShows?: unknown })?.blockedShows;
-    return new Set(
-      Array.isArray(blocked)
-        ? blocked.filter((show): show is string => typeof show === 'string').map(words)
-        : []
-    );
+    const parsed = JSON.parse(optionsJson) as unknown;
+    if (parsed && typeof parsed === 'object') stored = parsed as Record<string, unknown>;
   } catch {
-    return new Set<string>();
+    // Defaults.
   }
+  if (row.kind === 'guest' && stored.guests === false) return false;
+  if (row.kind === 'talk' && stored.talks === false) return false;
+  const shortest =
+    row.found_via === 'youtube' && stored.clips === true ? CLIP_SECONDS : MIN_APPEARANCE_SECONDS;
+  if (row.duration_seconds != null && row.duration_seconds < shortest) return false;
+  const blocked = Array.isArray(stored.blockedShows) ? stored.blockedShows : [];
+  if (
+    row.show_name &&
+    blocked.some((show) => typeof show === 'string' && words(show) === words(row.show_name!))
+  )
+    return false;
+  return true;
 }
 
 /** The type of thing an appearance is, as items say it. */
@@ -785,7 +802,7 @@ export async function appearancePool(env: Env, owner: string, at = Date.now()) {
   const items: PoolItem[] = [];
   for (const row of rows) {
     if (seen.has(row.content_id)) continue;
-    if (row.show_name && blockedIn(row.options_json).has(words(row.show_name))) continue;
+    if (!followWants(row.options_json, row)) continue;
     seen.add(row.content_id);
     items.push({
       contentId: row.content_id,

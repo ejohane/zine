@@ -608,6 +608,26 @@ describe('follow a person everywhere, checked', () => {
       )
     ).not.toContain('Jimmy Donaldson on the pod');
 
+    // The follow's own options decide what Lately shows: no clips unless asked, no guest spots
+    // once turned off.
+    await appearance('nt_clip', { title: 'Jimmy Donaldson clip', show: 'Big Show', duration: 600 });
+    await sql("UPDATE person_appearances SET verdict='appearance' WHERE id='nt_clip'");
+    expect(await pooled(FRIEND)).not.toContain('Jimmy Donaldson clip');
+    await sql(
+      "UPDATE person_follows SET options_json=json_set(options_json,'$.clips',json('true')) WHERE owner_id=?",
+      FRIEND
+    );
+    expect(await pooled(FRIEND)).toContain('Jimmy Donaldson clip');
+    await sql(
+      "UPDATE person_follows SET options_json=json_set(options_json,'$.guests',json('false')) WHERE owner_id=?",
+      FRIEND
+    );
+    expect(await pooled(FRIEND)).toEqual([]);
+    await sql(
+      "UPDATE person_follows SET options_json=json_set(options_json,'$.guests',json('true')) WHERE owner_id=?",
+      FRIEND
+    );
+
     // Two rejections at once from different shows both keep their block.
     for (const [id, show] of [
       ['nt_a', 'Show A'],
