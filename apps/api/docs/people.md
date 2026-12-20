@@ -90,7 +90,8 @@ platform, URL, role).
 - **Lookup:** Claude (`claude-sonnet-5-5`, `PEOPLE_MODEL` overrides; effort low; server-side
   fallback) with Anthropic's server-side web search (at most 4 searches) and web fetch (at most 3),
   both called directly so every result comes back to us, and a `record_socials` tool for the answer:
-  X, Instagram, Threads, LinkedIn and TikTok profiles, each with the page that confirms it.
+  X, Instagram, Threads, LinkedIn, TikTok, Bluesky, Mastodon and blog profiles, each with the
+  page that confirms it (see "In their own words" for the extra checks on the last three).
   Paused turns are resumed, up to 4 requests.
 - **Verification:** a profile is kept only when it parses as a profile on the platform claimed and
   the confirming page, or the profile itself, actually came back from that lookup's searches or
@@ -309,6 +310,45 @@ and people to follow explained through people you already follow (Erik, 20 Dec 2
 - **Limits:** a guest who hosts nothing anywhere is only found in your own items, the last two
   weeks of the pool, or beside people the shared edges already know. Nothing is stored per owner,
   so there is nothing to export or erase.
+
+## In their own words
+
+`src/people-posts.ts` (migration `0051`) shows a person's own posts and writing next to their
+appearances, from platforms open to read: **Bluesky**, **Mastodon** and their **blog or
+newsletter** (RSS or Atom). X is left out (Erik, Dec 20 2026: it bills every post); Threads,
+Instagram, LinkedIn and TikTok are not readable.
+
+- **Finding accounts:** the socials lookup ("Finding socials") also asks for Bluesky
+  (`bsky.app/profile/<handle>`, a custom-domain handle included), Mastodon (`https://<instance>/@user`)
+  and blog (the home page of their own site, blog or Substack) profiles, under the same rule: the
+  confirming page must have come back from the lookup. Then a Bluesky handle must resolve through
+  Bluesky's public `com.atproto.identity.resolveHandle` (its DID is kept), and a blog must have a
+  feed that parses with entries (its `<link rel="alternate">` feed, else Substack's `/feed`; the
+  feed URL is kept). Anything else is dropped and counted. Mastodon profiles and blogs are only
+  read from the lookup, never from show notes (too many `/@name` pages and sites are something
+  else); Bluesky profile links count in show notes like other socials. `PROFILE_PROMPT_VERSION` 2
+  redoes earlier lookups within the daily cap, people someone follows first.
+- **Who is read:** people a creator someone subscribes to names (`people_profiles.followed_at`,
+  set when a People build sees them, counted for 30 days), with a readable account. At most 8
+  people per cron run, each at most hourly, least recently read first. Every read counts against
+  its host's provider budget (`host:public.api.bsky.app`, the Mastodon instance, the blog); a busy
+  host waits for the next hour.
+- **What is kept:** in `person_posts`, shared, keyed by the person's profile key: platform, handle,
+  post id, URL, text (at most 1,000 characters), when, and the link or article it shares
+  (`{url,title,image,domain}`). Public content only, never whose People they are in. Bluesky:
+  `app.bsky.feed.getAuthorFeed` with `posts_no_replies`, reposts dropped. Mastodon:
+  `accounts/lookup` then `statuses` without replies or boosts, public only, HTML stripped. A post is
+  kept only when it shares a link or an embed or says at least 80 characters. Blog entries are
+  `writing`. Posts are kept 30 days and writing 180 days; posts of accounts the lookup no longer
+  backs, and of people no longer known, go too.
+- **API:** `GET /v1/people/{personId}/posts?kind=post|writing&limit=&cursor=` gives `posts`
+  (newest first), `sources` (the accounts read: found by the lookup and still among the person's
+  links, so an owner's removal hides one) and `unsupported` (the platforms they are on that Zine
+  cannot read). The app hides the section without sources.
+- **Lately:** `posted` entries are the writing, and the posts that share a link, of people you
+  follow, at most one per person a day (writing first, else the newest). They show on the timeline
+  and with `kind=posted`; a person's own Lately leaves them to their "In their own words" section.
+  They are not Home picks.
 
 ## Not yet
 

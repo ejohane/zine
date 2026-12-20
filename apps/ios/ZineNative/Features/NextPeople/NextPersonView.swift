@@ -341,6 +341,8 @@ struct NextPersonView: View {
             // Who they talk to: the people around them, their hosts, people to follow through them.
             NextPersonConnectionsSection(
                 personID: person.id, name: person.name, imageURL: person.imageUrl, client: client, cache: cache)
+            // Their own posts and writing, where Zine can read them (NextPersonWords.swift).
+            NextPersonWordsSection(personID: person.id, client: client)
             if !person.makes.isEmpty {
                 heading("Makes").padding(.bottom, 12)
                 VStack(spacing: 10) {
