@@ -72,7 +72,7 @@ struct NextLatelyRow: View {
         return (name
             + Text(showsPerson ? verb : verb.prefix(1).uppercased() + verb.dropFirst())
                 .foregroundStyle(entry.kind == "appeared" ? Ember.accentText : Ember.muted)
-            + Text(" " + (entry.creator ?? "a show")).foregroundStyle(Ember.ink)
+            + Text(" " + NextPeopleText.latelyPlace(entry)).foregroundStyle(Ember.ink)
             + Text(also.map { " · " + $0 } ?? "").foregroundStyle(Ember.muted))
             .font(.system(size: 14.5))
             .lineLimit(2)

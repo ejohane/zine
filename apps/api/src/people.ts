@@ -32,6 +32,7 @@ import {
   type LatelyPick,
 } from './people-lately';
 import { makeQuote, QUOTES_PER_REQUEST, quoteKey, quotesFor } from './people-quotes';
+import { personPosts, postedLately } from './people-posts';
 import type { AppEnv, Env } from './types';
 
 /**
@@ -76,6 +77,7 @@ async function build(env: Env, owner: string): Promise<Build> {
         .map((person) => ({
           name: person.name,
           source: { name: input.name, platform: input.platform, url: input.url, role: person.role },
+          following: input.following,
         }))
     )
   );
@@ -521,7 +523,7 @@ peopleRoutes.get('/people', async (c) => {
 });
 
 const latelyQuery = z.object({
-  kind: z.enum(['appeared', 'made', 'mentioned']).optional(),
+  kind: z.enum(['appeared', 'made', 'mentioned', 'posted']).optional(),
   person: z.string().min(1).max(700).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   cursor: z
@@ -641,9 +643,22 @@ async function latelyQuotes(
 peopleRoutes.get('/people/lately', async (c) => {
   const owner = c.get('principal').userId;
   const query = latelyQuery.parse(c.req.query());
-  const { list, owned, entries } = await latelyFor(c.env, owner);
+  const { creators, list, owned, entries: found } = await latelyFor(c.env, owner);
   const byKey = new Map(list.map((person) => [person.key, person]));
   const only = query.person ? find(list, query.person) : null;
+  // Their own posts and writing (`people-posts.ts`), for people you follow; a person's page shows
+  // them in their own section, so only `kind=posted` brings them there.
+  const entries =
+    !only || query.kind === 'posted'
+      ? [
+          ...found,
+          ...(await postedLately(
+            c.env,
+            list,
+            new Map(creators.map((creator) => [creator.name, creator]))
+          )),
+        ]
+      : found;
   // One card per thing, with everyone on it. "All" leaves people's own things to Made, unless
   // someone else turned up on them; one person's page keeps theirs.
   const chosen = latelyCards(
@@ -784,6 +799,30 @@ const personUpdate = z
     hidden: z.boolean().optional(),
   })
   .strict();
+const postsQuery = z.object({
+  kind: z.enum(['post', 'writing']).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+  cursor: z
+    .string()
+    .regex(/^\d{1,4}$/)
+    .optional(),
+});
+/** In their own words: their posts and writing on platforms Zine can read (`people-posts.ts`). */
+peopleRoutes.get('/people/:personId/posts', async (c) => {
+  const owner = c.get('principal').userId;
+  const query = postsQuery.parse(c.req.query());
+  const { creators, people: list } = await people(c.env, owner);
+  const person = find(list, c.req.param('personId'));
+  return c.json(
+    await personPosts(
+      c.env,
+      person,
+      new Map(creators.map((creator) => [creator.name, creator])),
+      query
+    )
+  );
+});
+
 peopleRoutes.patch('/people/:personId', async (c) => {
   const owner = c.get('principal').userId;
   const input = await parseBody(c.req.raw, personUpdate);
@@ -882,7 +921,7 @@ peopleRoutes.post('/people/:personId/links', async (c) => {
     throw new ApiError(
       422,
       'unsupported_link',
-      'Use a profile link on X, Instagram, Threads, LinkedIn or TikTok'
+      'Use a profile link on X, Instagram, Threads, LinkedIn, TikTok or Bluesky'
     );
   const person = find((await people(c.env, owner)).people, c.req.param('personId'));
   await record(c.env, owner, 'link', person.key, {

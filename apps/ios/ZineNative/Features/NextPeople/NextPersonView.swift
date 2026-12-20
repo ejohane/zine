@@ -335,6 +335,8 @@ struct NextPersonView: View {
             // Where they turned up lately, above what they make (Erik, 19 Dec 2026).
             NextPersonLatelySection(personID: person.id, name: person.name, client: client, cache: cache)
                 .padding(.bottom, 12)
+            // Their own posts and writing, where Zine can read them (NextPersonWords.swift).
+            NextPersonWordsSection(personID: person.id, client: client)
             if !person.makes.isEmpty {
                 heading("Makes").padding(.bottom, 12)
                 VStack(spacing: 10) {

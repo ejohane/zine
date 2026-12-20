@@ -339,7 +339,8 @@ export async function lately(env: Env, owner: string, at = Date.now()): Promise<
   return [...own, ...shared.filter((item) => !theirs.has(item.contentId))];
 }
 
-export type LatelyKind = 'appeared' | 'made' | 'mentioned';
+/** `posted`: their own post or writing (`people-posts.ts`), added by the route, not by `latelyEntries`. */
+export type LatelyKind = 'appeared' | 'made' | 'mentioned' | 'posted';
 export interface LatelyEntry {
   contentId: string;
   /** The person's naming part key (`Person.key`). */
@@ -497,7 +498,7 @@ export interface LatelyCard {
   others: LatelyEntry[];
 }
 
-const KIND_ORDER: Record<LatelyKind, number> = { appeared: 0, mentioned: 1, made: 2 };
+const KIND_ORDER: Record<LatelyKind, number> = { appeared: 0, mentioned: 1, made: 2, posted: 3 };
 
 /**
  * Entries folded into one card per thing, newest first (Erik, 19 Dec 2026: the same video once,

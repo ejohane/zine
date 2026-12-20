@@ -20,12 +20,15 @@ struct NextPersonLink: Decodable, Hashable, Sendable {
         case "threads": "Threads"
         case "linkedin": "LinkedIn"
         case "tiktok": "TikTok"
+        case "bluesky": "Bluesky"
+        case "mastodon": "Mastodon"
+        case "blog": "Blog"
         default: platform.capitalized
         }
     }
 
-    /// "@handle" on platforms that write it that way.
-    var shownHandle: String { platform == "linkedin" ? handle : "@" + handle }
+    /// "@handle" on platforms that write it that way; a blog by its address.
+    var shownHandle: String { platform == "linkedin" || platform == "blog" ? handle : "@" + handle }
 }
 
 /// A show, channel, blog or account a person makes, as a list shows it.
@@ -443,7 +446,20 @@ extension NextPeopleText {
         switch entry.kind {
         case "appeared": entry.alike.count > 1 ? "were on" : "was on"
         case "made": "posted on"
+        // Their own post or writing (`people-posts.ts`): "posted on Bluesky", "wrote on their blog".
+        case "posted": entry.platform == "blog" ? "wrote on" : "posted on"
         default: "came up on"
+        }
+    }
+
+    /// Where it happened, after the verb: the show, or for their own posts the platform.
+    static func latelyPlace(_ entry: NextLatelyEntry) -> String {
+        guard entry.kind == "posted" else { return entry.creator ?? "a show" }
+        switch entry.platform {
+        case "blog": return "their blog"
+        case "bluesky": return "Bluesky"
+        case "mastodon": return "Mastodon"
+        default: return entry.creator ?? "their site"
         }
     }
 
@@ -492,6 +508,9 @@ extension NextPeopleText {
         case ("youtube", _): "YouTube"
         case ("spotify", _), (_, "podcast_episode"): "Podcast"
         case ("x", _): "X"
+        case ("bluesky", _): "Bluesky"
+        case ("mastodon", _): "Mastodon"
+        case ("blog", _): "Blog"
         case ("substack", _), (_, "article"): "Article"
         case (_, "video"): "Video"
         default: nil

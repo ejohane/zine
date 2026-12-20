@@ -3,6 +3,7 @@ import { z } from 'zod4';
 import { isPublicImage } from './image-proxy';
 import { all, digest, now, stmt } from './lib';
 import { normName, socialProfile, type Social, type SocialPlatform } from './people-derive';
+import { confirmOwnWords, type PostsFetcher } from './people-posts';
 import type { Env } from './types';
 
 /**
@@ -14,7 +15,16 @@ import type { Env } from './types';
  * saved the sources is sent.
  */
 
-export const PROFILE_PLATFORMS = ['x', 'instagram', 'threads', 'linkedin', 'tiktok'] as const;
+export const PROFILE_PLATFORMS = [
+  'x',
+  'instagram',
+  'threads',
+  'linkedin',
+  'tiktok',
+  'bluesky',
+  'mastodon',
+  'blog',
+] as const;
 
 export interface ProfileSource {
   name: string;
@@ -32,6 +42,10 @@ export interface FoundSocial {
   handle: string;
   url: string;
   evidence: string;
+  /** Bluesky: the account's DID, as `resolveHandle` answered. */
+  did?: string;
+  /** Blog: its RSS or Atom feed, as found on the blog (`people-posts.ts`). */
+  feed?: string;
 }
 /** A photo of them, with the retrieved page it appears on. */
 export interface FoundPhoto {
@@ -50,7 +64,7 @@ const LOOK_UP_EVERY_MS = 90 * 86_400_000;
  * The version of the lookup prompt, tools and checks. Raise it whenever they change: people
  * looked up under an older version are looked up again, after new ones, within the daily cap.
  */
-export const PROFILE_PROMPT_VERSION = 1;
+export const PROFILE_PROMPT_VERSION = 2;
 const MAX_ATTEMPTS = 3;
 const RETRY_AFTER_MS = 7 * 86_400_000;
 /** A lookup that runs longer than this is assumed lost and may be claimed again. */
@@ -66,11 +80,17 @@ export const profileKey = (name: string) => normName(name);
  * Records the people that resolved sources name, with the sources as context, and returns the
  * socials already found for them, by profile key.
  */
-export async function noteProfiles(env: Env, entries: { name: string; source: ProfileSource }[]) {
+export async function noteProfiles(
+  env: Env,
+  entries: { name: string; source: ProfileSource; following?: boolean }[]
+) {
   const byKey = new Map<string, ProfileContext>();
+  // People a creator someone subscribes to names: their posts are read (`people-posts.ts`).
+  const followed = new Set<string>();
   for (const entry of entries) {
     const key = profileKey(entry.name);
     if (!key) continue;
+    if (entry.following) followed.add(key);
     const context = byKey.get(key) ?? { name: entry.name, sources: [] };
     if (!context.sources.some((source) => source.name === entry.source.name))
       context.sources.push(entry.source);
@@ -99,13 +119,15 @@ export async function noteProfiles(env: Env, entries: { name: string; source: Pr
     };
     return stmt(
       env.DB,
-      `INSERT INTO people_profiles(key,name,context_json,seen_at,created_at) VALUES(?,?,?,?,?)
-        ON CONFLICT(key) DO UPDATE SET context_json=excluded.context_json,seen_at=excluded.seen_at`,
+      `INSERT INTO people_profiles(key,name,context_json,seen_at,created_at,followed_at) VALUES(?,?,?,?,?,?)
+        ON CONFLICT(key) DO UPDATE SET context_json=excluded.context_json,seen_at=excluded.seen_at,
+          followed_at=COALESCE(excluded.followed_at,people_profiles.followed_at)`,
       key,
       context.name,
       JSON.stringify(context),
       at,
-      at
+      at,
+      followed.has(key) ? at : null
     );
   });
   for (let start = 0; start < writes.length; start += 50)
@@ -120,6 +142,8 @@ const StoredProfile = z.object({
       handle: z.string(),
       url: z.string(),
       evidence: z.string(),
+      did: z.string().optional(),
+      feed: z.string().optional(),
     })
   ),
   photo: z.object({ url: z.string(), page: z.string() }).nullish(),
@@ -195,7 +219,10 @@ export function verifiedSocials(candidates: Candidate[], retrieved: Set<string>)
   const socials: FoundSocial[] = [];
   let dropped = 0;
   for (const candidate of candidates) {
-    const profile = socialProfile(candidate.url);
+    const claimed = (PROFILE_PLATFORMS as readonly string[]).includes(candidate.platform)
+      ? (candidate.platform as SocialPlatform)
+      : undefined;
+    const profile = socialProfile(candidate.url, claimed);
     const evidence = comparableUrl(candidate.evidence_url);
     const self = comparableUrl(candidate.url);
     const backed =
@@ -286,7 +313,8 @@ export async function lookUpPendingProfiles(env: Env, finder?: ProfileFinder, li
       WHERE (requested_at IS NOT NULL
           OR ((looked_up_at IS NULL OR looked_up_at<? OR prompt_version<?) AND (attempts<? OR failed_at<?)))
         AND (claimed_at IS NULL OR claimed_at<?)
-      ORDER BY requested_at IS NULL, looked_up_at IS NOT NULL, prompt_version>=?, attempts, seen_at DESC
+      ORDER BY requested_at IS NULL, followed_at IS NULL, looked_up_at IS NOT NULL, prompt_version>=?,
+        attempts, seen_at DESC
       LIMIT ?`,
     new Date(Date.now() - LOOK_UP_EVERY_MS).toISOString(),
     PROFILE_PROMPT_VERSION,
@@ -350,7 +378,7 @@ export async function collectPeopleProfiles(env: Env) {
 
 const SYSTEM = `You find the personal social media profiles of one real person, using web search and web fetch.
 
-You get the person's full name and the podcasts, channels or publications they are known for. Find their own personal profiles on these platforms only: X (x.com), Instagram, Threads, LinkedIn (a personal /in/ profile) and TikTok.
+You get the person's full name and the podcasts, channels or publications they are known for. Find their own personal profiles on these platforms only: X (x.com), Instagram, Threads, LinkedIn (a personal /in/ profile), TikTok, Bluesky (https://bsky.app/profile/<handle>, where the handle may be their own domain), Mastodon (https://<instance>/@<user>) and blog (the home page of their own personal website, blog or newsletter, such as a Substack, that they write themselves).
 
 Rules:
 - Only the person's own account. Not their show's, company's or publication's account, not a fan or parody account, and not someone else with the same name.
@@ -389,7 +417,11 @@ const RECORD_TOOL = {
           required: ['platform', 'url', 'evidence_url'],
           properties: {
             platform: { type: 'string', enum: [...PROFILE_PLATFORMS] },
-            url: { type: 'string', description: 'The profile URL.' },
+            url: {
+              type: 'string',
+              description:
+                "The profile URL; for blog, the blog's or newsletter's home page (not a single post).",
+            },
             evidence_url: {
               type: 'string',
               description: 'The retrieved page that confirms this is their own profile.',
@@ -430,7 +462,9 @@ const MAX_TURNS = 4;
 export function claudeProfileFinder(
   env: Env,
   fetchImpl?: typeof fetch,
-  loads: (url: string) => Promise<boolean> = isPublicImage
+  loads: (url: string) => Promise<boolean> = isPublicImage,
+  /** Reads Bluesky's handle check and blogs' pages for their feeds; injectable for tests. */
+  postsFetcher?: PostsFetcher
 ): ProfileFinder {
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, fetch: fetchImpl, maxRetries: 1 });
   const model = env.PEOPLE_MODEL || 'claude-sonnet-5-5';
@@ -482,6 +516,10 @@ export function claudeProfileFinder(
       if (recorded && recorded.type === 'tool_use') {
         const answer = Recorded.parse(recorded.input);
         const profile = verifiedSocials(answer.socials, retrieved);
+        // Bluesky handles must resolve and blogs must have a feed (`people-posts.ts`).
+        const confirmed = await confirmOwnWords(profile.socials, postsFetcher);
+        profile.socials = confirmed.socials;
+        profile.dropped += confirmed.dropped;
         const photo = plausiblePhoto(
           { url: answer.photo_url ?? '', page: answer.photo_page_url ?? '' },
           retrieved
