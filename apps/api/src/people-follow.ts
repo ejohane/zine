@@ -576,7 +576,13 @@ export async function retractAppearance(env: Env, appearanceId: string) {
  * them again, so a failure is never final.
  */
 export function retryRetractions(env: Env, limit = CHECKS_PER_RUN) {
-  return takeBack(env, "a.verdict IS NOT NULL AND a.verdict<>'appearance'", limit);
+  return takeBack(
+    env,
+    `EXISTS(SELECT 1 FROM person_follow_seen s JOIN person_appearances a ON a.id=s.appearance_id
+      WHERE s.owner_id=p.owner_id AND (s.item_id=p.id OR a.content_id=p.content_id)
+        AND a.verdict IS NOT NULL AND a.verdict<>'appearance')`,
+    limit
+  );
 }
 
 /**
@@ -589,15 +595,18 @@ export function withdrawFollowDeliveries(env: Env, limit = 200) {
   return takeBack(env, '1=1', limit);
 }
 
+/**
+ * Items a follow brought (an arrival with route `person`), still waiting untouched in an Inbox,
+ * matching `which`. Found by their arrival rather than `person_follow_seen.item_id`, so an item
+ * that identity reconciliation replaced (its arrivals move to the new one) and an appearance the
+ * finder has since forgotten are both reached.
+ */
 async function takeBack(env: Env, which: string, limit: number) {
-  // LEFT JOIN: the finder forgets appearances after 60 days, but what they brought still goes.
   const rows = await all<{ owner_id: string; item_id: string }>(
     env.DB,
-    `SELECT DISTINCT s.owner_id,s.item_id FROM person_follow_seen s
-      LEFT JOIN person_appearances a ON a.id=s.appearance_id
-      JOIN personal_items p ON p.id=s.item_id AND p.owner_id=s.owner_id
-      WHERE s.item_id IS NOT NULL AND ${which}
-        AND p.status='received'
+    `SELECT DISTINCT p.owner_id,p.id AS item_id FROM save_occurrences r
+      JOIN personal_items p ON p.id=r.item_id AND p.owner_id=r.owner_id
+      WHERE r.route='person' AND p.status='received' AND ${which}
         AND NOT EXISTS(SELECT 1 FROM item_opens o WHERE o.item_id=p.id)
         AND NOT EXISTS(SELECT 1 FROM progress g WHERE g.item_id=p.id)
         AND NOT EXISTS(SELECT 1 FROM save_occurrences o WHERE o.item_id=p.id AND o.route<>'person')

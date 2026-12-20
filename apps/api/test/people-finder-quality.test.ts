@@ -665,6 +665,9 @@ describe('follow a person everywhere, checked', () => {
     await sql("UPDATE person_appearances SET verdict='appearance' WHERE id IN ('nt_w1','nt_w2')");
     const untouched = await deliverUnchecked('nt_w1', FRIEND);
     const opened = await deliverUnchecked('nt_w2', FRIEND);
+    // As after identity reconciliation: the seen row points at a retired item, the arrival at
+    // the live one. It is still found.
+    await sql("UPDATE person_follow_seen SET item_id='itm_retired' WHERE item_id=?", untouched);
     await sql(
       'INSERT INTO item_opens(item_id,owner_id,opened_at) VALUES(?,?,?)',
       opened,
