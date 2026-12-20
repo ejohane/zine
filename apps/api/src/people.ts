@@ -23,14 +23,7 @@ import {
 import { DEFAULT_LOOKUPS_PER_DAY, noteProfiles, profileKey, profileStamp } from './people-profiles';
 import { xAvatarNow, xAvatars } from './people-avatars';
 import { noteSources, resolutionStamp, sourceFacts, sourceKey } from './people-sources';
-import {
-  lately,
-  latelyCards,
-  latelyEntries,
-  latelyPicks,
-  type LatelyEntry,
-  type LatelyPick,
-} from './people-lately';
+import { lately, latelyCards, latelyEntries, type LatelyEntry } from './people-lately';
 import { makeQuote, QUOTES_PER_REQUEST, quoteKey, quotesFor } from './people-quotes';
 import {
   followBodySchema,
@@ -39,6 +32,14 @@ import {
   PersonFollows,
   unfollowPerson,
 } from './people-follow';
+import {
+  makeRounds,
+  roundsBursts,
+  roundsPicks,
+  roundsViews,
+  withoutRounds,
+  type RoundsView,
+} from './people-rounds';
 import type { AppEnv, Env } from './types';
 
 /**
@@ -540,8 +541,10 @@ peopleRoutes.get('/people', async (c) => {
 });
 
 const latelyQuery = z.object({
-  kind: z.enum(['appeared', 'made', 'mentioned']).optional(),
+  kind: z.enum(['appeared', 'made', 'mentioned', 'rounds']).optional(),
   person: z.string().min(1).max(700).optional(),
+  /** `1`: the client shows `rounds` cards, so their guest spots leave `entries`. */
+  rounds: z.enum(['0', '1']).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   cursor: z
     .string()
@@ -568,6 +571,25 @@ async function latelyFor(env: Env, owner: string) {
     mine.filter((row) => row.status === 'dismissed').map((row) => row.content_id)
   );
   return { creators, list, owned, entries: latelyEntries(pool, list, { skip }) };
+}
+
+/** Who is making the rounds (`people-rounds.ts`); missing explanations are worked out after. */
+async function latelyRounds(
+  c: Context<AppEnv>,
+  owner: string,
+  { creators, list, owned, entries }: Awaited<ReturnType<typeof latelyFor>>
+) {
+  const bursts = roundsBursts(entries, new Map(list.map((person) => [person.key, person])));
+  const { views, missing } = await roundsViews(c.env, owner, bursts, creators);
+  if (missing.length && c.env.ANTHROPIC_API_KEY) {
+    const work = Promise.all(missing.map((burst) => makeRounds(c.env, owner, burst, owned)));
+    try {
+      c.executionCtx.waitUntil(work);
+    } catch {
+      // No execution context (a direct call): let it finish on its own.
+    }
+  }
+  return views;
 }
 
 /** One Lately entry as the API shows it: the person, the thing, and where it lives for you. */
@@ -662,9 +684,26 @@ async function latelyQuotes(
 peopleRoutes.get('/people/lately', async (c) => {
   const owner = c.get('principal').userId;
   const query = latelyQuery.parse(c.req.query());
-  const { list, owned, entries } = await latelyFor(c.env, owner);
+  const found = await latelyFor(c.env, owner);
+  const { list, owned } = found;
   const byKey = new Map(list.map((person) => [person.key, person]));
   const only = query.person ? find(list, query.person) : null;
+  // People on the rounds: one card each, alongside guest spots (`people-rounds.ts`).
+  const views =
+    !query.kind || query.kind === 'appeared' || query.kind === 'rounds'
+      ? (await latelyRounds(c, owner, found)).filter(
+          (view) => !only || view.burst.person === only.key
+        )
+      : [];
+  const entries =
+    query.kind === 'rounds'
+      ? []
+      : query.rounds === '1'
+        ? withoutRounds(
+            found.entries,
+            views.map((view) => view.burst)
+          )
+        : found.entries;
   // One card per thing, with everyone on it. "All" leaves people's own things to Made, unless
   // someone else turned up on them; one person's page keeps theirs.
   const chosen = latelyCards(
@@ -684,7 +723,29 @@ peopleRoutes.get('/people/lately', async (c) => {
     owned,
     page.map((card) => ({ entry: card.lead, person: byKey.get(card.lead.person)! }))
   );
+  const episode = (view: RoundsView) => (entry: LatelyEntry) =>
+    latelyJson(c, entry, byKey.get(view.burst.person)!, owned, image, [], quotes);
   return c.json({
+    rounds: query.cursor
+      ? []
+      : await Promise.all(
+          views.map(async (view) => ({
+            personId: personId(view.burst.person),
+            name: view.burst.name,
+            imageUrl: await image(byKey.get(view.burst.person)?.image ?? null),
+            showCount: view.burst.entries.length,
+            days: view.burst.days,
+            reason: view.reason,
+            picks: await Promise.all(
+              view.picked.map(async (entry, index) => ({
+                ...(await episode(view)(entry)),
+                why: view.picks[index]?.why ?? null,
+              }))
+            ),
+            rest: await Promise.all(view.rest.map(episode(view))),
+            sameGround: view.sameGround,
+          }))
+        ),
     entries: await Promise.all(
       page.map((card) =>
         latelyJson(
@@ -705,13 +766,16 @@ peopleRoutes.get('/people/lately', async (c) => {
 /** At most three for Home: guest spots, someone several shows talked about, their new things. */
 peopleRoutes.get('/people/lately/picks', async (c) => {
   const owner = c.get('principal').userId;
-  const { creators, list, owned, entries } = await latelyFor(c.env, owner);
+  const found = await latelyFor(c.env, owner);
+  const { creators, list, owned, entries } = found;
   const byKey = new Map(list.map((person) => [person.key, person]));
   const saved = new Set(
     [...owned.entries()].filter(([, row]) => row.status === 'saved').map(([content]) => content)
   );
-  const picks: LatelyPick[] = latelyPicks(
+  // Someone on the rounds gets one pick, their burst's first, labelled with how many shows.
+  const picks = roundsPicks(
     entries,
+    await latelyRounds(c, owner, found),
     byKey,
     new Map(creators.map((creator) => [creator.name, creator])),
     saved
@@ -728,6 +792,7 @@ peopleRoutes.get('/people/lately/picks', async (c) => {
       picks.map(async (pick) => ({
         kind: pick.kind,
         shows: pick.shows,
+        rounds: pick.rounds,
         entry: await latelyJson(
           c,
           pick.entry,
