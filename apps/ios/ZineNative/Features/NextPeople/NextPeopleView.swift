@@ -550,7 +550,7 @@ struct NextPlatformMark: View {
         case "threads": "at"
         case "linkedin": "briefcase.fill"
         case "tiktok": "music.note"
-        case "bluesky": "butterfly.fill"
+        case "bluesky": "cloud.fill"
         case "mastodon": "bubble.left.and.bubble.right.fill"
         case "blog": "globe"
         default: "doc.text.fill"
