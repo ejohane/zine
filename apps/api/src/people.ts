@@ -26,6 +26,13 @@ import { noteSources, resolutionStamp, sourceFacts, sourceKey } from './people-s
 import { lately, latelyCards, latelyEntries, type LatelyEntry } from './people-lately';
 import { makeQuote, QUOTES_PER_REQUEST, quoteKey, quotesFor } from './people-quotes';
 import {
+  followBodySchema,
+  followPerson,
+  personFollows,
+  PersonFollows,
+  unfollowPerson,
+} from './people-follow';
+import {
   makeRounds,
   roundsBursts,
   roundsPicks,
@@ -230,7 +237,12 @@ function imageFor(c: Context<AppEnv>): Image {
   };
 }
 
-async function summary(person: Person, creators: Map<string, CreatorFacts>, image: Image) {
+async function summary(
+  person: Person,
+  creators: Map<string, CreatorFacts>,
+  image: Image,
+  follows: PersonFollows = new PersonFollows()
+) {
   return {
     id: personId(person.key),
     name: person.name,
@@ -257,6 +269,8 @@ async function summary(person: Person, creators: Map<string, CreatorFacts>, imag
     latestAt: person.latestAt,
     /** How many saves name them; someone with no shows is known only from these. */
     mentioned: person.mentioned,
+    /** Followed everywhere: their guest spots and talks on any show come to the Inbox. */
+    followedEverywhere: follows.has(person),
   };
 }
 async function detail(
@@ -264,12 +278,14 @@ async function detail(
   all: Person[],
   creators: Map<string, CreatorFacts>,
   corrections: PersonEdits,
-  image: Image
+  image: Image,
+  follows: PersonFollows = new PersonFollows()
 ) {
-  const base = await summary(person, creators, image);
+  const base = await summary(person, creators, image, follows);
   return {
     person: {
       ...base,
+      followOptions: follows.options(person),
       // The saves that name them, newest first.
       mentionedIn: person.mentionedIn.slice(0, 12),
       makes: await Promise.all(
@@ -299,7 +315,7 @@ async function detail(
     suggestions: await Promise.all(
       sameNameSuggestions(person, all, corrections.splits)
         .slice(0, 5)
-        .map((other) => summary(other, creators, image))
+        .map((other) => summary(other, creators, image, follows))
     ),
   };
 }
@@ -469,10 +485,13 @@ peopleRoutes.get('/people', async (c) => {
   const owner = c.get('principal').userId;
   const query = listQuery.parse(c.req.query());
   const image = imageFor(c);
-  const { creators, people: list } = await people(c.env, owner);
+  const [{ creators, people: list }, follows] = await Promise.all([
+    people(c.env, owner),
+    personFollows(c.env, owner),
+  ]);
   const byName = new Map(creators.map((creator) => [creator.name, creator]));
   const pick = async (chosen: Person[]) =>
-    Promise.all(chosen.map((person) => summary(person, byName, image)));
+    Promise.all(chosen.map((person) => summary(person, byName, image, follows)));
   // `name` (repeatable): the people an item names, so a bookmark page can open their pages.
   const asked =
     c.req
@@ -619,6 +638,8 @@ async function latelyJson(
     itemId: mine?.id ?? null,
     status: mine ? (mine.status === 'saved' ? 'saved' : 'inbox') : null,
     more: entry.more,
+    /** Found by the appearance finder for someone you follow everywhere, not by any show. */
+    found: item.found === true,
     /** A line they said in it, from your own transcript (`people-quotes.ts`). */
     quote:
       mine && entry.kind === 'appeared'
@@ -795,7 +816,8 @@ async function respond(c: Context<AppEnv>, owner: string, partKey: string) {
     list,
     new Map(creators.map((creator) => [creator.name, creator])),
     corrections,
-    imageFor(c)
+    imageFor(c),
+    await personFollows(c.env, owner)
   );
 }
 
@@ -815,9 +837,27 @@ peopleRoutes.get('/people/:personId', async (c) => {
       list,
       new Map(creators.map((creator) => [creator.name, creator])),
       corrections,
-      imageFor(c)
+      imageFor(c),
+      await personFollows(c.env, owner)
     )
   );
+});
+
+/** Follow a person everywhere, or change what it brings (docs/people.md, "Follow a person"). */
+peopleRoutes.put('/people/:personId/follow', async (c) => {
+  const owner = c.get('principal').userId;
+  const input = c.req.header('content-type')
+    ? await parseBody(c.req.raw, followBodySchema)
+    : { options: undefined };
+  const person = find((await people(c.env, owner)).people, c.req.param('personId'));
+  await followPerson(c.env, owner, person, input.options ?? {});
+  return c.json(await respond(c, owner, person.key));
+});
+peopleRoutes.delete('/people/:personId/follow', async (c) => {
+  const owner = c.get('principal').userId;
+  const person = find((await people(c.env, owner)).people, c.req.param('personId'));
+  await unfollowPerson(c.env, owner, person);
+  return c.json(await respond(c, owner, person.key));
 });
 
 async function record(

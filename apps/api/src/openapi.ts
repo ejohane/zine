@@ -121,6 +121,8 @@ const item = z.object({
       createdAt: z.string(),
     })
   ),
+  /** Why it arrived on its own: someone you follow everywhere (docs/people.md, "Follow a person"). */
+  reason: z.object({ kind: z.literal('person'), personName: z.string() }).optional(),
 });
 const receipt = z.object({
   item: z.object({
@@ -749,6 +751,8 @@ const schemaSources: Record<string, z.ZodType> = {
         status: z.enum(['saved', 'inbox']).nullable(),
         more: z.number().int(),
         quote: nullableString,
+        /** Found by the appearance finder for someone you follow everywhere. */
+        found: z.boolean().optional(),
         people: z.array(
           z.object({
             id: z.string(),
@@ -821,6 +825,22 @@ const schemaSources: Record<string, z.ZodType> = {
     .object({ creator: z.string(), action: z.enum(['add', 'remove']) })
     .strict(),
   PersonLinkChange: z.object({ url: z.string(), action: z.enum(['add', 'remove']) }).strict(),
+  // Follow a person everywhere (docs/people.md, "Follow a person"); options default as shown.
+  PersonFollow: z
+    .object({
+      options: z
+        .object({
+          guests: z.boolean().default(true),
+          talks: z.boolean().default(true),
+          writing: z.boolean().default(true),
+          clips: z.boolean().default(false),
+          push: z.boolean().default(true),
+        })
+        .partial()
+        .strict()
+        .optional(),
+    })
+    .strict(),
   HomePublished: z.object({ editionId: z.string(), generatedAt: z.string() }),
   Home: z.object({
     editionId: nullableString,
@@ -1180,6 +1200,16 @@ const schemaSources: Record<string, z.ZodType> = {
   }),
   OperationalAlerts: z.object({ alerts: z.array(alertSchema) }),
   LegacySyncStatus: z.object({ configured: z.boolean() }).loose(),
+  PeopleFinder: z.object({
+    names: z.object({
+      total: z.number().int(),
+      checked: z.number().int(),
+      failing: z.number().int(),
+    }),
+    appearances: z.number().int(),
+    youtubeSearchesToday: z.number().int(),
+    youtubeSearchCap: z.number().int(),
+  }),
   PeoplePictures: z.object({
     handles: z.number().int(),
     never: z.number().int().nullable(),
@@ -1797,6 +1827,20 @@ op(
   'PersonDetail'
 );
 op(
+  'put',
+  `${p}/people/{personId}/follow`,
+  'Follow a person everywhere: their guest spots and talks on any show, found by name, arrive in your Inbox marked with why (at most one push a day for a guest spot, never at night). Also changes what following brings; the body is optional',
+  'PersonFollow',
+  'PersonDetail'
+);
+op(
+  'delete',
+  `${p}/people/{personId}/follow`,
+  'Stop following a person everywhere; what already arrived stays',
+  undefined,
+  'PersonDetail'
+);
+op(
   'post',
   `${p}/people/{personId}/links`,
   'Add or remove a social profile link (X, Instagram, Threads, LinkedIn, TikTok)',
@@ -1889,6 +1933,13 @@ op(
   'Shared X-picture lookups: counts and error codes, no handles',
   undefined,
   'PeoplePictures'
+);
+op(
+  'get',
+  `${p}/ops/people-finder`,
+  'The appearance finder for people followed everywhere: names searched, appearances kept and YouTube searches today against the cap; counts only, no names',
+  undefined,
+  'PeopleFinder'
 );
 op('get', `${p}/ops/alerts`, 'Durable owner alert lifecycle', undefined, 'OperationalAlerts');
 op('post', `${p}/ops/check`, 'Evaluate and persist owner alerts', undefined, 'OperationalCheck');
