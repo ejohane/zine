@@ -61,7 +61,21 @@ export function PeoplePage({
 }) {
   const [overview, setOverview] = useState<PeopleOverview>();
   const [error, setError] = useState('');
-  const [shelf, setShelf] = useState<Shelf | null>(null);
+  // A person tapped on a bookmark page arrives as `?creator=`, opening what they make.
+  const fromLink = (): Shelf | null => {
+    const creator = new URLSearchParams(location.search).get('creator');
+    return creator ? { kind: 'creator', name: creator } : null;
+  };
+  const [shelf, setShelf] = useState<Shelf | null>(fromLink);
+  useEffect(() => {
+    // Only a link opens a shelf here; going back to a bookmark keeps the shelf it came from.
+    const pop = () => {
+      const next = fromLink();
+      if (next) setShelf(next);
+    };
+    window.addEventListener('popstate', pop);
+    return () => window.removeEventListener('popstate', pop);
+  }, []);
   const [all, setAll] = useState<'following' | 'network' | null>(null);
   useEffect(() => {
     if (offline) {
@@ -88,7 +102,14 @@ export function PeoplePage({
         section="Home"
         open={open}
         hrefFor={hrefFor}
-        back={() => setShelf(null)}
+        back={() => {
+          const url = new URL(location.href);
+          if (url.searchParams.has('creator')) {
+            url.searchParams.delete('creator');
+            history.replaceState(null, '', url.pathname + url.search);
+          }
+          setShelf(null);
+        }}
         openShelf={setShelf}
       />
     );

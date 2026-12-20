@@ -15,6 +15,7 @@ import {
 import { DestinationNav, readDestination } from './DestinationNav';
 import type { Destination } from './DestinationNav';
 import { SpotlightHome } from './SpotlightHome';
+import { DESK_HOME_QUERY, DeskHome } from './DeskHome';
 import { BookmarkPage } from './BookmarkPage';
 import { bookmarkChange, readPageColour, writePageColour } from './bookmark';
 import { LibraryTabs } from './LibraryTabs';
@@ -253,6 +254,14 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
   const [collections, setCollections] = useState<Collection[]>([]);
   const [home, setHome] = useState<Home>();
   const [inbox, setInbox] = useState<RemoteItem[]>([]);
+  // A desktop-sized window gets the desktop Home; following the window as it is resized.
+  const [desk, setDesk] = useState(() => matchMedia(DESK_HOME_QUERY).matches);
+  useEffect(() => {
+    const query = matchMedia(DESK_HOME_QUERY);
+    const change = () => setDesk(query.matches);
+    query.addEventListener('change', change);
+    return () => query.removeEventListener('change', change);
+  }, []);
   const [panel, setPanel] = useState<string | null>(readPanel);
   const [current, setCurrent] = useState<RemoteItem>();
   const [page, setPage] = useState<string | null>(readBookmark);
@@ -653,6 +662,8 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
     if (next === 'Home') url.searchParams.delete('view');
     else url.searchParams.set('view', next.toLowerCase());
     url.searchParams.delete('bookmark');
+    // A person opened from a bookmark (`PeoplePage`) is not where the People tab opens next time.
+    url.searchParams.delete('creator');
     url.hash = '';
     history.pushState(null, '', url);
     destinationRef.current = next;
@@ -996,7 +1007,19 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
           )}
           {ownPage ? null : cards.length > 0 ||
             (onHome && section === 'Home' && home?.sections.length) ? (
-            onHome ? (
+            onHome && desk ? (
+              <DeskHome
+                home={home}
+                items={items}
+                inbox={inbox}
+                section={section}
+                open={navigate}
+                openPage={openBookmark}
+                hrefFor={bookmarkHref}
+                setBookmarked={setBookmarked}
+                openInbox={() => chooseDestination('Inbox')}
+              />
+            ) : onHome ? (
               <SpotlightHome
                 home={home}
                 items={items}

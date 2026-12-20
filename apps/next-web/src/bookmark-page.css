@@ -750,6 +750,21 @@ span.bm-post__picture {
   width: calc(var(--bm-face) + 12px);
   text-align: center;
 }
+.bm-people__open {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  text-align: inherit;
+}
+.bm-people__open:hover .bm-people__name {
+  text-decoration: underline;
+}
 .bm-people__face {
   display: flex;
   align-items: center;
