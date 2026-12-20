@@ -402,10 +402,34 @@ export function sourcesOf(profileJson: string | null): PostSource[] {
 const FOLLOWED = [
   // A creator they subscribe to names them (recorded when a People build sees it).
   'p.followed_at>?1',
-  // Following the person themselves, by any owner (`person_follows`, keyed by `joinKey` of their
-  // name, which is a profile's key, `normName`, but for middle initials and quoted nicknames).
-  'p.key IN (SELECT f.follow_key FROM person_follows f)',
+  // Following the person themselves, by any owner (`person_follows`): the profile keys (`normName`)
+  // of their name and the names they were joined from, bound as a JSON array (`?4`, `followedKeys`).
+  'p.key IN (SELECT value FROM json_each(?4))',
 ];
+
+/**
+ * Profile keys (`normName`, as `people_profiles` keys people) of everyone someone follows
+ * everywhere: their name and the names they were joined from. `person_follows` keys by `joinKey`,
+ * which differs for middle initials and quoted nicknames, so the names are keyed again here.
+ */
+export async function followedKeys(env: Env) {
+  const rows = await all<{ name: string; aliases_json: string | null }>(
+    env.DB,
+    'SELECT DISTINCT name,aliases_json FROM person_follows'
+  );
+  const keys = new Set<string>();
+  for (const row of rows) {
+    let aliases: unknown = [];
+    try {
+      aliases = JSON.parse(row.aliases_json ?? '[]');
+    } catch {
+      aliases = [];
+    }
+    for (const name of [row.name, ...(Array.isArray(aliases) ? aliases : [])])
+      if (typeof name === 'string' && normName(name)) keys.add(normName(name));
+  }
+  return [...keys];
+}
 
 const postId = async (key: string, platform: string, id: string) =>
   `pst_${(await digest(`${key}\n${platform}\n${id}`)).slice(0, 32)}`;
@@ -422,6 +446,7 @@ export async function fetchPeoplePosts(
 ) {
   const fetcher = options.fetcher ?? publicFetcher;
   const at = options.at ?? Date.now();
+  const followed = await followedKeys(env);
   const rows = await all<{ key: string; profile_json: string }>(
     env.DB,
     `SELECT p.key,p.profile_json FROM people_profiles p
@@ -434,7 +459,8 @@ export async function fetchPeoplePosts(
       LIMIT ?3`,
     new Date(at - FOLLOWED_WITHIN_MS).toISOString(),
     new Date(at - FETCH_EVERY_MS).toISOString(),
-    options.limit ?? POSTS_PER_RUN
+    options.limit ?? POSTS_PER_RUN,
+    JSON.stringify(followed)
   );
   let read = 0;
   let failed = 0;

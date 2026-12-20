@@ -551,6 +551,16 @@ describe('own words: stored, served and in Lately', () => {
     expect((await fetchPeoplePosts(env, { fetcher })).people).toBe(1);
     await sql("DELETE FROM person_follows WHERE follow_key='annalee'");
     await sql("UPDATE people_profiles SET posts_checked_at=NULL WHERE key='annalee'");
+    // A follow found by a name they were joined from, keyed as profiles key names (`normName`).
+    await sql(
+      `INSERT INTO person_follows(owner_id,follow_key,name,aliases_json,options_json,created_at,updated_at) VALUES(?,'annaqlee','Anna Q. Lee','["Anna Lee"]','{}',?,?)`,
+      OWNER.userId,
+      at,
+      at
+    );
+    expect((await fetchPeoplePosts(env, { fetcher })).people).toBe(1);
+    await sql("DELETE FROM person_follows WHERE follow_key='annaqlee'");
+    await sql("UPDATE people_profiles SET posts_checked_at=NULL WHERE key='annalee'");
   });
 
   it('looks up people someone follows first, so a new lookup version reaches them first', async () => {
