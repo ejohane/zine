@@ -648,6 +648,15 @@ describe('follow a person everywhere, checked', () => {
     expect(capped[0]).toBe('Old 1');
     expect(capped.slice(-2)).toEqual(['Old 99', 'Show C']);
 
+    // A take-back that failed earlier is tried again on the next run, even without the key.
+    await appearance('nt_r', { title: 'About Jimmy Donaldson', show: 'Fan Facts', duration: 2400 });
+    const left = await deliverUnchecked('nt_r', FRIEND);
+    await sql("UPDATE person_appearances SET verdict='about' WHERE id='nt_r'");
+    expect(await status(left)).toBe('received');
+    const run = await checkFollowAppearances(env, { at: AT.getTime(), judge: null });
+    expect(run.retracted).toBe(1);
+    expect(await status(left)).toBe('dismissed');
+
     await eraseAccountData(env, OWNER);
     expect(
       await rows('SELECT * FROM person_appearance_rejections WHERE owner_id=?', OWNER)

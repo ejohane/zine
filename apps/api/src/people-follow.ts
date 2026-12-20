@@ -571,6 +571,41 @@ export async function retractAppearance(env: Env, appearanceId: string) {
 }
 
 /**
+ * Inbox items an appearance brought that a verdict says should be taken back but are still there
+ * and untouched: a retraction that failed before (a D1 error, a lost write race). Each run tries
+ * them again, so a failure is never final.
+ */
+export async function retryRetractions(env: Env, limit = CHECKS_PER_RUN) {
+  const rows = await all<{ owner_id: string; item_id: string }>(
+    env.DB,
+    `SELECT s.owner_id,s.item_id FROM person_follow_seen s
+      JOIN person_appearances a ON a.id=s.appearance_id
+      JOIN personal_items p ON p.id=s.item_id AND p.owner_id=s.owner_id
+      WHERE s.item_id IS NOT NULL AND a.verdict IS NOT NULL AND a.verdict<>'appearance'
+        AND p.status='received'
+        AND NOT EXISTS(SELECT 1 FROM item_opens o WHERE o.item_id=p.id)
+        AND NOT EXISTS(SELECT 1 FROM progress g WHERE g.item_id=p.id)
+        AND NOT EXISTS(SELECT 1 FROM save_occurrences o WHERE o.item_id=p.id AND o.route<>'person')
+      LIMIT ?`,
+    limit
+  );
+  let retracted = 0;
+  for (const row of rows) {
+    try {
+      if (await retractDelivery(env, row.owner_id, row.item_id)) retracted++;
+    } catch (error) {
+      console.warn(
+        JSON.stringify({
+          event: 'person_follow_retract_failed',
+          code: error instanceof ApiError ? error.code : 'processing_error',
+        })
+      );
+    }
+  }
+  return retracted;
+}
+
+/**
  * One cron run of the check (docs/people.md, "Follow a person"), between the finder and the
  * intake. First, until it is done (`service_state`), the one-time re-check of appearances
  * delivered before the check existed: the candidate rules again, then Claude; those that fail are
@@ -586,6 +621,7 @@ export async function checkFollowAppearances(
   const judge = options.judge === undefined ? defaultJudge(env) : (options.judge ?? undefined);
   const limit = options.limit ?? CHECKS_PER_RUN;
   const result = { rechecked: 0, checked: 0, about: 0, failed: 0, retracted: 0, waiting: 0 };
+  result.retracted += await retryRetractions(env);
   if (!judge) {
     const waiting = await stmt(
       env.DB,
