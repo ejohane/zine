@@ -720,13 +720,24 @@ export async function notThem(env: Env, owner: string, itemId: string) {
         );
       let blockedShow: string | null = null;
       if (follow && show) {
-        const blocked = blockedShowsOf(follow).filter((other) => words(other) !== words(show!));
         blockedShow = show;
+        // Merged against the row as stored when the write runs, not the snapshot read above, so
+        // two rejections at once both keep their show. Newest last, at most BLOCKED_SHOWS.
         statements.push(
           stmt(
             env.DB,
-            "UPDATE person_follows SET options_json=json_set(options_json,'$.blockedShows',json(?)),updated_at=? WHERE owner_id=? AND follow_key=?",
-            JSON.stringify([...blocked, show].slice(-BLOCKED_SHOWS)),
+            `UPDATE person_follows SET options_json=json_set(options_json,'$.blockedShows',(
+                SELECT json_group_array(v) FROM (
+                  SELECT v,k FROM (
+                    SELECT value AS v,CAST(key AS INTEGER) AS k FROM json_each(
+                      CASE WHEN json_type(person_follows.options_json,'$.blockedShows')='array'
+                        THEN json_extract(person_follows.options_json,'$.blockedShows') ELSE '[]' END)
+                    WHERE type='text' AND lower(trim(value))<>lower(trim(?1))
+                    UNION ALL SELECT ?1,1000000000
+                  ) ORDER BY k DESC LIMIT ?2
+                ) ORDER BY k)),updated_at=?3 WHERE owner_id=?4 AND follow_key=?5`,
+            show,
+            BLOCKED_SHOWS,
             timestamp,
             owner,
             follow.follow_key

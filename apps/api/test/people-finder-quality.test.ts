@@ -3,6 +3,7 @@ import { runtimeHarness } from '../scripts/runtime-harness';
 import { contentIdentity } from '../src/identity';
 import { responseContract } from '../src/openapi';
 import {
+  appearancePool,
   CheckAnswer,
   findAppearances,
   longEnough,
@@ -582,6 +583,49 @@ describe('follow a person everywhere, checked', () => {
       OWNER
     );
     expect(seen.item_id).toBeNull();
+
+    // Lately honours the same rejection and block: neither shows for the owner, both for the friend.
+    const pooled = async (owner: string) =>
+      (await appearancePool(env, owner, AT.getTime())).map((item) => item.title);
+    expect(await pooled(OWNER)).not.toContain('Jimmy Donaldson returns');
+    expect(await pooled(OWNER)).not.toContain('Jimmy Donaldson guest spot');
+    expect(await pooled(FRIEND)).toEqual(
+      expect.arrayContaining(['Jimmy Donaldson returns', 'Jimmy Donaldson guest spot'])
+    );
+    // With the Claude key, an unchecked podcast waits for its verdict in Lately too.
+    await appearance('nt_pod', {
+      title: 'Jimmy Donaldson on the pod',
+      show: 'Some Podcast',
+      duration: 3600,
+      via: 'itunes',
+      url: 'https://example.com/nt_pod.mp3',
+    });
+    expect(await pooled(FRIEND)).toContain('Jimmy Donaldson on the pod');
+    expect(
+      (await appearancePool({ ...env, ANTHROPIC_API_KEY: 'k' } as Env, FRIEND, AT.getTime())).map(
+        (item) => item.title
+      )
+    ).not.toContain('Jimmy Donaldson on the pod');
+
+    // Two rejections at once from different shows both keep their block.
+    for (const [id, show] of [
+      ['nt_a', 'Show A'],
+      ['nt_b', 'Show B'],
+    ]) {
+      await appearance(id, { title: `Jimmy Donaldson on ${show}`, show, duration: 2400 });
+      await sql("UPDATE person_appearances SET verdict='appearance' WHERE id=?", id);
+    }
+    const [a, b] = [await deliverUnchecked('nt_a', FRIEND), await deliverUnchecked('nt_b', FRIEND)];
+    const friendToken = await runtime.token(FRIEND);
+    await Promise.all([
+      call('/people/appearances/not-them', 'POST', { itemId: a }, friendToken),
+      call('/people/appearances/not-them', 'POST', { itemId: b }, friendToken),
+    ]);
+    expect(
+      blockedShowsOf(
+        (await rows('SELECT options_json FROM person_follows WHERE owner_id=?', FRIEND))[0] as never
+      ).sort()
+    ).toEqual(['Show A', 'Show B']);
 
     await eraseAccountData(env, OWNER);
     expect(

@@ -747,6 +747,20 @@ export async function finderHealth(env: Env, at = Date.now()) {
 export const DELIVERABLE =
   "(a.verdict='appearance' OR (a.verdict IS NULL AND a.found_via<>'youtube'))";
 
+/** The blocked shows in a follow's stored options, as `words`. */
+function blockedIn(optionsJson: string) {
+  try {
+    const blocked = (JSON.parse(optionsJson) as { blockedShows?: unknown })?.blockedShows;
+    return new Set(
+      Array.isArray(blocked)
+        ? blocked.filter((show): show is string => typeof show === 'string').map(words)
+        : []
+    );
+  } catch {
+    return new Set<string>();
+  }
+}
+
 /** The type of thing an appearance is, as items say it. */
 export const appearanceType = (row: Pick<AppearanceRow, 'found_via'>) =>
   row.found_via === 'youtube' ? 'video' : 'podcast_episode';
@@ -756,10 +770,14 @@ export const appearanceType = (row: Pick<AppearanceRow, 'found_via'>) =>
  * items marked `found`. Only their own follows: what was searched for someone else stays theirs.
  */
 export async function appearancePool(env: Env, owner: string, at = Date.now()) {
-  const rows = await all<AppearanceRow>(
+  // The same gate as Inbox delivery: with the Claude key only checked appearances; never one the
+  // owner rejected, nor one from a show they blocked on that follow.
+  const rows = await all<AppearanceRow & { options_json: string }>(
     env.DB,
-    `SELECT a.* FROM person_appearances a JOIN person_follows f ON f.follow_key=a.name_key AND f.owner_id=?
-      WHERE a.published_at>=? AND ${DELIVERABLE} ORDER BY a.published_at DESC LIMIT 400`,
+    `SELECT a.*,f.options_json FROM person_appearances a JOIN person_follows f ON f.follow_key=a.name_key AND f.owner_id=?
+      WHERE a.published_at>=? AND ${env.ANTHROPIC_API_KEY ? "a.verdict='appearance'" : DELIVERABLE}
+        AND NOT EXISTS(SELECT 1 FROM person_appearance_rejections r WHERE r.owner_id=f.owner_id AND r.content_id=a.content_id)
+      ORDER BY a.published_at DESC LIMIT 400`,
     owner,
     new Date(at - APPEARANCE_DAYS * DAY).toISOString()
   );
@@ -767,6 +785,7 @@ export async function appearancePool(env: Env, owner: string, at = Date.now()) {
   const items: PoolItem[] = [];
   for (const row of rows) {
     if (seen.has(row.content_id)) continue;
+    if (row.show_name && blockedIn(row.options_json).has(words(row.show_name))) continue;
     seen.add(row.content_id);
     items.push({
       contentId: row.content_id,
