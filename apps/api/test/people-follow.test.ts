@@ -192,8 +192,23 @@ describe('follow a person everywhere', () => {
       followOptions: { guests: true, talks: true, writing: true, clips: false, push: true },
     });
 
+    // Blocked shows ("Not an appearance") survive an options change, read from the stored row.
+    await sql(
+      `UPDATE person_follows SET options_json=json_set(options_json,'$.blockedShows',json('["Fan Show"]'))
+        WHERE owner_id=?`,
+      OWNER.userId
+    );
     const changed = await call(`/people/${ADA}/follow`, 'PUT', { options: { clips: true } });
     expect(changed.body.person.followOptions).toMatchObject({ clips: true, guests: true });
+    expect(changed.body.person.followOptions.blockedShows).toBeUndefined();
+    const [stored] = await rows<{ options_json: string }>(
+      'SELECT options_json FROM person_follows WHERE owner_id=?',
+      OWNER.userId
+    );
+    expect(JSON.parse(stored.options_json)).toMatchObject({
+      clips: true,
+      blockedShows: ['Fan Show'],
+    });
     expect(
       (await call(`/people/${ADA}/follow`, 'PUT', { options: { nonsense: true } })).status
     ).toBe(422);

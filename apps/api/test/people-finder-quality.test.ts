@@ -627,6 +627,27 @@ describe('follow a person everywhere, checked', () => {
       ).sort()
     ).toEqual(['Show A', 'Show B']);
 
+    // At the cap the oldest block goes, never the one just made.
+    await sql(
+      "UPDATE person_follows SET options_json=json_set(options_json,'$.blockedShows',json(?)) WHERE owner_id=?",
+      JSON.stringify(Array.from({ length: 100 }, (_, n) => `Old ${n}`)),
+      FRIEND
+    );
+    await appearance('nt_c', {
+      title: 'Jimmy Donaldson on Show C',
+      show: 'Show C',
+      duration: 2400,
+    });
+    await sql("UPDATE person_appearances SET verdict='appearance' WHERE id='nt_c'");
+    const c = await deliverUnchecked('nt_c', FRIEND);
+    await call('/people/appearances/not-them', 'POST', { itemId: c }, friendToken);
+    const capped = blockedShowsOf(
+      (await rows('SELECT options_json FROM person_follows WHERE owner_id=?', FRIEND))[0] as never
+    );
+    expect(capped).toHaveLength(100);
+    expect(capped[0]).toBe('Old 1');
+    expect(capped.slice(-2)).toEqual(['Old 99', 'Show C']);
+
     await eraseAccountData(env, OWNER);
     expect(
       await rows('SELECT * FROM person_appearance_rejections WHERE owner_id=?', OWNER)

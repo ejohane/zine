@@ -201,10 +201,6 @@ export async function followPerson(
   const merged = {
     ...(existing ? optionsOf(existing) : DEFAULT_FOLLOW_OPTIONS),
     ...options,
-    // Kept across option changes: not something the options sheet sets.
-    ...(existing && blockedShowsOf(existing).length
-      ? { blockedShows: blockedShowsOf(existing) }
-      : {}),
   };
   const aliases = JSON.stringify(aliasesOf(person));
   const handles = JSON.stringify(
@@ -215,7 +211,12 @@ export async function followPerson(
     existing
       ? stmt(
           env.DB,
-          'UPDATE person_follows SET name=?,aliases_json=?,handles_json=?,makes_json=?,options_json=?,updated_at=? WHERE owner_id=? AND follow_key=?',
+          // Blocked shows are kept from the row as stored when the write runs (not set by the
+          // options sheet), so a "Not an appearance" at the same moment is never undone.
+          `UPDATE person_follows SET name=?1,aliases_json=?2,handles_json=?3,makes_json=?4,
+            options_json=CASE WHEN json_type(options_json,'$.blockedShows')='array'
+              THEN json_set(?5,'$.blockedShows',json(json_extract(options_json,'$.blockedShows'))) ELSE ?5 END,
+            updated_at=?6 WHERE owner_id=?7 AND follow_key=?8`,
           person.name,
           aliases,
           handles,
@@ -726,16 +727,18 @@ export async function notThem(env: Env, owner: string, itemId: string) {
         statements.push(
           stmt(
             env.DB,
-            `UPDATE person_follows SET options_json=json_set(options_json,'$.blockedShows',(
+            `UPDATE person_follows SET options_json=json_set(options_json,'$.blockedShows',json((
                 SELECT json_group_array(v) FROM (
-                  SELECT v,k FROM (
-                    SELECT value AS v,CAST(key AS INTEGER) AS k FROM json_each(
-                      CASE WHEN json_type(person_follows.options_json,'$.blockedShows')='array'
-                        THEN json_extract(person_follows.options_json,'$.blockedShows') ELSE '[]' END)
-                    WHERE type='text' AND lower(trim(value))<>lower(trim(?1))
-                    UNION ALL SELECT ?1,1000000000
-                  ) ORDER BY k DESC LIMIT ?2
-                ) ORDER BY k)),updated_at=?3 WHERE owner_id=?4 AND follow_key=?5`,
+                  SELECT v FROM (
+                    SELECT v,k FROM (
+                      SELECT value AS v,CAST(key AS INTEGER) AS k FROM json_each(
+                        CASE WHEN json_type(person_follows.options_json,'$.blockedShows')='array'
+                          THEN json_extract(person_follows.options_json,'$.blockedShows') ELSE '[]' END)
+                      WHERE type='text' AND lower(trim(value))<>lower(trim(?1))
+                      UNION ALL SELECT ?1,1000000000
+                    ) ORDER BY k DESC LIMIT ?2
+                  ) ORDER BY k
+                )))),updated_at=?3 WHERE owner_id=?4 AND follow_key=?5`,
             show,
             BLOCKED_SHOWS,
             timestamp,
