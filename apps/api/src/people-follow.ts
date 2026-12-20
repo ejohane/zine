@@ -691,7 +691,18 @@ export async function checkFollowAppearances(
     }
   }
   if (budget > 0) {
-    const rows = await pendingChecks(env, at, budget);
+    const pending = await pendingChecks(env, at, budget);
+    // The candidate rules first: rows the finder kept before they existed (never delivered, so
+    // not in the re-check) must pass them too. New rows pass again cheaply (channels are cached).
+    const failing = pending.length
+      ? await failedRules(env, pending, options.net ?? defaultNet(env), at)
+      : new Map<string, string>();
+    if (failing.size)
+      await env.DB.batch(
+        [...failing].map(([id, reason]) => verdictStatement(env, id, 'about', reason))
+      );
+    await settle([...failing.keys()].map((id) => ({ id, verdict: 'about' })));
+    const rows = pending.filter((row) => !failing.has(row.id));
     const judged = await judgeAppearances(env, rows, judge);
     // A podcast episode delivered before the key existed may now be found not to be them.
     await settle(judged.verdicts);

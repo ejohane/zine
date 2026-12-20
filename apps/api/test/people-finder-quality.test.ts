@@ -680,4 +680,22 @@ describe('follow a person everywhere, checked', () => {
       await rows('SELECT * FROM person_appearance_rejections WHERE owner_id=?', OWNER)
     ).toEqual([]);
   });
+
+  it('applies the candidate rules to rows kept before them that were never delivered', async () => {
+    await appearance('legacy_short', {
+      title: 'Jimmy Donaldson quick chat',
+      show: 'Some Podcast',
+      duration: 300,
+      via: 'itunes',
+      url: 'https://example.com/legacy_short.mp3',
+    });
+    const asked: CheckCandidate[][] = [];
+    await checkFollowAppearances(env, { at: AT.getTime(), judge: fakeJudge(asked) });
+    expect(asked.flat().map((candidate) => candidate.title)).not.toContain(
+      'Jimmy Donaldson quick chat'
+    );
+    expect(
+      (await rows("SELECT verdict FROM person_appearances WHERE id='legacy_short'"))[0]?.verdict
+    ).toBe('about');
+  });
 });
