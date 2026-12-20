@@ -200,6 +200,12 @@ struct NextInboxView<Detail: View>: View {
         .contextMenu {
             Button { act { await store.save(item) } } label: { Label("Save", systemImage: "bookmark") }
             Button { act { await store.dismiss(item) } } label: { Label("Archive", systemImage: "archivebox") }
+            if item.reason?.followedName != nil {
+                // A follow brought something that isn't them: it leaves, and that show stops.
+                Button { act { await store.notAnAppearance(item) } } label: {
+                    Label(NextFollowText.notAnAppearance, systemImage: "person.crop.circle.badge.xmark")
+                }
+            }
             if let url = URL(string: item.content.url) { ShareLink(item: url) }
         }
         .accessibilityAction(named: "Save") { act { await store.save(item) } }
@@ -327,7 +333,7 @@ struct NextInboxRow: View {
                         .padding(.top, 6 * s)
                     }
                     if let name = item.reason?.followedName {
-                        NextFollowReasonLine(name: name, scale: s)
+                        NextFollowReasonLine(name: name, found: item.reason?.foundLine, scale: s)
                             .padding(.top, 6 * s)
                     }
                 }

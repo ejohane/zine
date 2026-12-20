@@ -131,13 +131,20 @@ describe('follow a person everywhere', () => {
   async function appearance(
     id: string,
     url: string,
-    fields: { kind?: string; duration?: number; title?: string; show?: string } = {}
+    fields: {
+      kind?: string;
+      duration?: number;
+      title?: string;
+      show?: string;
+      via?: string;
+      verdict?: string;
+    } = {}
   ) {
     const { contentIdentity } = await import('../src/identity');
     const content = await contentIdentity(url);
     await sql(
       `INSERT INTO person_appearances(id,name_key,content_id,url,platform,title,show_name,published_at,duration_seconds,
-        thumbnail,audio_url,kind,found_via,first_seen) VALUES(?,?,?,?,?,?,?,?,?,NULL,NULL,?,'itunes',?)`,
+        thumbnail,audio_url,kind,found_via,first_seen,verdict) VALUES(?,?,?,?,?,?,?,?,?,NULL,NULL,?,?,?,?)`,
       id,
       'adalovelace',
       content.id,
@@ -148,7 +155,9 @@ describe('follow a person everywhere', () => {
       daysAgo(1),
       fields.duration ?? 3600,
       fields.kind ?? 'guest',
-      daysAgo(1)
+      fields.via ?? 'itunes',
+      daysAgo(1),
+      fields.verdict ?? null
     );
   }
 
@@ -279,6 +288,7 @@ describe('follow a person everywhere', () => {
                   snippet: {
                     title: 'Ada Lovelace keynote at Engines Conference',
                     channelTitle: 'Engines Conf',
+                    channelId: 'UCenginesconf000000000',
                     publishedAt: daysAgo(1),
                   },
                 },
@@ -287,10 +297,15 @@ describe('follow a person everywhere', () => {
                   snippet: {
                     title: 'Ada Lovelace vlog',
                     channelTitle: 'Ada Lovelace',
+                    channelId: 'UCadalovelace000000000',
                     publishedAt: daysAgo(1),
                   },
                 },
               ],
+            };
+          if (path === 'channels')
+            return {
+              items: [{ id: 'UCenginesconf000000000', statistics: { subscriberCount: '250000' } }],
             };
           return {
             items: [
@@ -304,7 +319,8 @@ describe('follow a person everywhere', () => {
     // One name for two followers; no Podcast Index without its keys.
     expect(first).toMatchObject({ searched: 1, stored: 2, youtubeSearches: 1 });
     expect(asked).toEqual(['itunes.apple.com']);
-    expect(youtubeCalls).toEqual(['search', 'videos']);
+    // The conference channel isn't known to Zine: its subscriber count decides.
+    expect(youtubeCalls).toEqual(['search', 'videos', 'channels']);
     const stored = await rows<Json>(
       'SELECT url,kind,found_via,duration_seconds,show_name FROM person_appearances ORDER BY url'
     );
@@ -363,7 +379,12 @@ describe('follow a person everywhere', () => {
     await appearance('app_one', 'https://example.com/ada-guest-1');
     await appearance('app_two', 'https://example.com/ada-guest-2');
     await appearance('app_dismissed', 'https://example.com/ada-dismissed');
-    await appearance('app_clip', 'https://example.com/ada-clip', { duration: 60 });
+    // A 10-minute video Claude called an appearance: a clip, only for those who want clips.
+    await appearance('app_clip', 'https://example.com/ada-clip', {
+      duration: 600,
+      via: 'youtube',
+      verdict: 'appearance',
+    });
     // The owner wants clips, the friend does not; the friend wants no pushes.
     await call(`/people/${ADA}/follow`, 'PUT', { options: { clips: true } });
     await call(`/people/${ADA}/follow`, 'PUT', { options: { push: false } }, friendToken);
@@ -393,7 +414,12 @@ describe('follow a person everywhere', () => {
       'https://example.com/ada-guest-1',
       'https://example.com/ada-guest-2',
     ]);
-    expect(arrived[0].reason).toEqual({ kind: 'person', personName: 'Ada Lovelace' });
+    expect(arrived.find((entry: Json) => entry.content.url.endsWith('guest-1')).reason).toEqual({
+      kind: 'person',
+      personName: 'Ada Lovelace',
+      foundVia: 'itunes',
+      show: 'Analytical Pod',
+    });
     expect(arrived[0].occurrences[0]).toMatchObject({
       route: 'person',
       contributor: 'zine:person',

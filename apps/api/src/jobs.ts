@@ -4,7 +4,7 @@ import { runDailyEditions } from './home-daily';
 import { runStarterEditions } from './starter';
 import { collectPeopleProfiles, lookUpPendingProfiles } from './people-profiles';
 import { findAppearances } from './people-appearances';
-import { deliverFollows } from './people-follow';
+import { checkFollowAppearances, deliverFollows } from './people-follow';
 import { fetchPeoplePosts } from './people-posts';
 import { collectPeopleSources, resolvePendingSources } from './people-sources';
 import { recordPeopleEdges } from './people-edges';
@@ -874,9 +874,13 @@ async function maintenance(env: Env) {
     console.warn(JSON.stringify({ event: 'people_profiles_failed', ...diagnostic(error) }))
   );
   await collectPeopleProfiles(env);
-  // Follow a person everywhere: search for followed names (daily each), then into Inboxes.
+  // Follow a person everywhere: search for followed names (daily each), check, then into Inboxes.
   await findAppearances(env).catch((error) =>
     console.warn(JSON.stringify({ event: 'people_finder_failed', ...diagnostic(error) }))
+  );
+  // Claude checks each candidate once (and, once, what was delivered before the check).
+  await checkFollowAppearances(env).catch((error) =>
+    console.warn(JSON.stringify({ event: 'person_follow_check_failed', ...diagnostic(error) }))
   );
   await deliverFollows(env).catch((error) =>
     console.warn(JSON.stringify({ event: 'person_follows_failed', ...diagnostic(error) }))

@@ -20,6 +20,7 @@ final class NextInboxStore {
     @ObservationIgnored private let count: @Sendable () async -> Int?
     @ObservationIgnored private let save: @MainActor (String) async throws -> Void
     @ObservationIgnored private let dismiss: @MainActor (String) async throws -> Void
+    @ObservationIgnored private let notThem: @MainActor (String) async throws -> Void
     @ObservationIgnored private var nextCursor: String?
     /// Rows taken out here and not yet answered for, so a reload in between does not bring them back.
     @ObservationIgnored private var leaving: Set<String> = []
@@ -30,12 +31,14 @@ final class NextInboxStore {
         count: @escaping @Sendable () async -> Int? = { nil },
         save: @escaping @MainActor (String) async throws -> Void,
         dismiss: @escaping @MainActor (String) async throws -> Void,
+        notThem: @escaping @MainActor (String) async throws -> Void = { _ in },
         observesChanges: Bool = true
     ) {
         self.load = load
         self.count = count
         self.save = save
         self.dismiss = dismiss
+        self.notThem = notThem
         if observesChanges {
             // Saved or dismissed on the bookmark page (or Home): the row leaves the list.
             changeObserver = NextItemChange.observe { [weak self] change in
@@ -50,7 +53,8 @@ final class NextInboxStore {
             load: { cursor in try await client.inboxPage(cursor: cursor) },
             count: { try? await client.home().counts?.inbox },
             save: { id in try await client.saveInboxItem(id: id) },
-            dismiss: { id in try await client.dismissInboxItem(id: id) })
+            dismiss: { id in try await client.dismissInboxItem(id: id) },
+            notThem: { id in try await client.notAnAppearance(itemId: id) })
     }
 
     deinit {
@@ -107,6 +111,11 @@ final class NextInboxStore {
 
     func dismiss(_ item: NextItem) async {
         await act(on: item, failure: "It couldn’t be archived. Please try again.") { try await self.dismiss(item.id) }
+    }
+
+    /// "Not an appearance" on something a follow brought: it leaves like an archive.
+    func notAnAppearance(_ item: NextItem) async {
+        await act(on: item, failure: "That couldn’t be sent. Please try again.") { try await self.notThem(item.id) }
     }
 
     private func act(on item: NextItem, failure: String, _ request: () async throws -> Void) async {

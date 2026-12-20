@@ -148,15 +148,26 @@ struct NextPersonFollowSheet: View {
 /// "Because you follow Andrej Karpathy", in accent with a small avatar, on an Inbox row.
 struct NextFollowReasonLine: View {
     let name: String
+    /// "Found on YouTube · <channel>", under the reason, when the server said where.
+    var found: String? = nil
     var scale: CGFloat = 1
 
     var body: some View {
-        HStack(spacing: 6 * scale) {
-            NextPersonAvatar(name: name, imageURL: nil, side: 18 * scale)
-            Text(NextFollowText.reason(name))
-                .font(.system(size: 13 * scale, weight: .medium))
-                .foregroundStyle(Ember.accentText)
-                .lineLimit(1)
+        VStack(alignment: .leading, spacing: 3 * scale) {
+            HStack(spacing: 6 * scale) {
+                NextPersonAvatar(name: name, imageURL: nil, side: 18 * scale)
+                Text(NextFollowText.reason(name))
+                    .font(.system(size: 13 * scale, weight: .medium))
+                    .foregroundStyle(Ember.accentText)
+                    .lineLimit(1)
+            }
+            if let found {
+                Text(found)
+                    .font(.system(size: 12 * scale, weight: .medium))
+                    .foregroundStyle(Ember.muted)
+                    .lineLimit(1)
+                    .padding(.leading, 24 * scale)
+            }
         }
         .accessibilityElement(children: .combine)
     }

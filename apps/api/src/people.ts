@@ -28,6 +28,8 @@ import { makeQuote, QUOTES_PER_REQUEST, quoteKey, quotesFor } from './people-quo
 import {
   followBodySchema,
   followPerson,
+  notThem,
+  notThemSchema,
   personFollows,
   PersonFollows,
   unfollowPerson,
@@ -895,6 +897,16 @@ peopleRoutes.get('/people/:personId', async (c) => {
       await personFollows(c.env, owner)
     )
   );
+});
+
+/**
+ * "Not an appearance" on an item a follow brought (docs/people.md, "Follow a person"): recorded
+ * for the owner, dismissed, and that follow stops bringing its channel or show.
+ */
+peopleRoutes.post('/people/appearances/not-them', async (c) => {
+  const owner = c.get('principal').userId;
+  const input = await parseBody(c.req.raw, notThemSchema);
+  return c.json(await notThem(c.env, owner, input.itemId));
 });
 
 /** Follow a person everywhere, or change what it brings (docs/people.md, "Follow a person"). */

@@ -218,19 +218,62 @@ push) and `src/people-appearances.ts` (the finder), migration `0048`.
   exist, and YouTube `search.list` (newest first, since the last search or 14 days) with the app's
   own key, then one `videos.list` for lengths. YouTube allows a project 10,000 quota units a day and
   a search costs 100, so at most 90 searches start in a UTC day across everyone
-  (`person_finder_days`); the rest wait for the next day. A result is kept in `person_appearances`
-  only when it was published in the last 15 days and its title names the person by full name (or a
-  name they were joined from) as whole words; on their own show or channel it is theirs, left to the
-  subscription. Titles with talk, keynote, lecture or conference are `talk`, the rest `guest`.
-  Appearances are forgotten after 60 days or once nobody follows the name. `GET /v1/ops/people-finder`
-  reports counts only.
+  (`person_finder_days`); the rest wait for the next day. A result is a candidate in
+  `person_appearances` only when it was published in the last 15 days and its title names the
+  person by full name (or a name they were joined from) as whole words; on their own show or channel
+  it is theirs, left to the subscription. Titles with talk, keynote, lecture or conference are
+  `talk`, the rest `guest`. Appearances are forgotten after 60 days or once nobody follows the name.
+  `GET /v1/ops/people-finder` reports counts only, with how many Claude called each verdict.
+- **Stricter candidates** (Erik, 20 Dec 2026: following MrBeast brought fan and content-farm videos
+  about him, such as "MrBeast Success Story 🔥 From Zero Views to a Global Empire" from FactsHub777).
+  A candidate has to be at least 15 minutes long: a YouTube video 3 minutes when someone following
+  the name wants clips (its length always comes from `videos.list`), a podcast episode only when its
+  length is known. A YouTube video's channel has to be one Zine already knows (a show or creator in
+  `people_sources`, one in the public pool, or a channel some account subscribes to) or have at
+  least 100k subscribers: `channels.list` with `part=statistics` (1 quota unit per 50 channels, on
+  the app's key, in the same shared-budget call as the search), kept a week in the shared
+  `person_finder_channels` (migration `0052`). Candidates also keep the description (600
+  characters) and the channel id.
+- **The check:** each cron run, after the finder, Claude (`ANTHROPIC_API_KEY`, `PEOPLE_MODEL` or
+  `claude-sonnet-5-5`, effort low, structured output, one retry) checks up to 40 candidates of names
+  someone still follows, once per (name, content), up to 8 per call per name. It is told the
+  person's name, the aliases on their follows and their own shows, and for each candidate the
+  title, channel or show, source, length and description, and says whether they take part (a
+  guest, interview, talk, panel, or their own appearance: `appearance`), it is about them
+  (commentary, a biography, a reaction, news, a compilation, clips reuploaded by others: `about`),
+  or neither (`other`), with a reason (`verdict`, `verdict_reason`). A check that fails three
+  times leaves the candidate unchecked. Only `appearance` reaches an Inbox or Lately. Without the
+  key nothing is checked: nothing new from YouTube is delivered (podcast episodes that pass the
+  rules still are), and the waiting YouTube candidates are logged
+  (`person_appearance_check_unavailable`). A podcast episode delivered then and later found not to
+  be them is taken back as below.
+- **Clean-up of what came before the check** (once, `service_state`
+  `person_appearances_recheck_v1`): appearances delivered to anyone and never checked go through
+  the candidate rules again (the channel rule when YouTube can be asked, the channel id from
+  `videos.list` when not stored) and then Claude, within the same 40 a run. Those that fail are
+  marked `about`, so they never come back, and taken back from each owner who got them through
+  route `person`, but only while the item still waits in the Inbox (`received`), was never opened
+  (`item_opens`) or played (`progress`), and no other route (a subscription, a hand save) brought it
+  too: it is dismissed as an automatic decision, in one generation-fenced item write that checks
+  all of that again. Saved, opened and dismissed items are left as the owner left them. Once none
+  are left the step is marked `done`.
+- **Where it came from:** the Inbox item's `reason` also says `foundVia` (`youtube`, `itunes`,
+  `podcastindex` or `pool`) and `show` (the channel or show), when known; the app shows "Found on
+  YouTube · <channel>" under "Because you follow <name>".
+- **Not an appearance:** `POST /v1/people/appearances/not-them` with `{itemId}` (your own item)
+  records it for you (`person_appearance_rejections`, owner-scoped, erased with the account; that
+  content never arrives from a follow again), dismisses the item if it waits in the Inbox, and when
+  a follow brought it, that follow brings nothing more from its channel or show (`blockedShows` in
+  the follow's options, kept across option changes, at most 100). Returns
+  `{itemId, dismissed, blockedShow}`. In the app: a context-menu action on the Inbox row.
 - **Into the Inbox:** each cron run takes up to 40 appearances from the last 14 days that a
   follower has not had yet into that owner's Inbox, as a subscription would (a received item, an
   arrival with route `person` and `reason`, and an enrichment job with what the directory said). An
   item the owner already has in any state (saved, dismissed, deleted) is left alone, and each
   appearance is handled once per owner (`person_follow_seen`), so a dismissal holds. Options apply to
-  what is found from then on; videos under 3 minutes come only with `clips`. Items carry
-  `reason: {kind: "person", personName}`.
+  what is found from then on; YouTube videos under 15 minutes come only with `clips` (and never under
+  3), and nothing comes from a show in the follow's `blockedShows`. Items carry
+  `reason: {kind: "person", personName, foundVia?, show?}`.
 - **Lately** adds the appearances found for the people you follow (yours only), marked
   `found: true` when no public show brought them in.
 - **Push:** a newly arrived guest spot sends "<Name> is on <Show>" with the episode title, at most

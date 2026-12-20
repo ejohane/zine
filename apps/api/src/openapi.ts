@@ -122,7 +122,15 @@ const item = z.object({
     })
   ),
   /** Why it arrived on its own: someone you follow everywhere (docs/people.md, "Follow a person"). */
-  reason: z.object({ kind: z.literal('person'), personName: z.string() }).optional(),
+  reason: z
+    .object({
+      kind: z.literal('person'),
+      personName: z.string(),
+      /** Where the finder found it, and on which channel or show, when known. */
+      foundVia: z.enum(['youtube', 'itunes', 'podcastindex', 'pool']).optional(),
+      show: z.string().optional(),
+    })
+    .optional(),
 });
 const receipt = z.object({
   item: z.object({
@@ -920,6 +928,13 @@ const schemaSources: Record<string, z.ZodType> = {
         .optional(),
     })
     .strict(),
+  // "Not an appearance" on an item a follow brought (docs/people.md, "Follow a person").
+  PersonNotThem: z.object({ itemId: z.string() }).strict(),
+  PersonNotThemResult: z.object({
+    itemId: z.string(),
+    dismissed: z.boolean(),
+    blockedShow: nullableString,
+  }),
   HomePublished: z.object({ editionId: z.string(), generatedAt: z.string() }),
   Home: z.object({
     editionId: nullableString,
@@ -1286,6 +1301,13 @@ const schemaSources: Record<string, z.ZodType> = {
       failing: z.number().int(),
     }),
     appearances: z.number().int(),
+    /** Claude's check of each candidate: only `appearance` is delivered. */
+    verdicts: z.object({
+      appearance: z.number().int(),
+      about: z.number().int(),
+      other: z.number().int(),
+      unchecked: z.number().int(),
+    }),
     youtubeSearchesToday: z.number().int(),
     youtubeSearchCap: z.number().int(),
   }),
@@ -1953,6 +1975,13 @@ op(
   'Follow a person everywhere: their guest spots and talks on any show, found by name, arrive in your Inbox marked with why (at most one push a day for a guest spot, never at night). Also changes what following brings; the body is optional',
   'PersonFollow',
   'PersonDetail'
+);
+op(
+  'post',
+  `${p}/people/appearances/not-them`,
+  'Not an appearance: the item is not the person you follow taking part. Records it for you, dismisses the item if it waits in the Inbox, and when a follow brought it, stops that follow bringing anything more from that channel or show',
+  'PersonNotThem',
+  'PersonNotThemResult'
 );
 op(
   'delete',

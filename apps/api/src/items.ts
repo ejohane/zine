@@ -584,10 +584,23 @@ export async function getItems(
 function arrivalReason(reasonJson: string | null | undefined) {
   if (!reasonJson) return null;
   try {
-    const reason = JSON.parse(reasonJson) as { kind?: unknown; personName?: unknown };
-    return reason.kind === 'person' && typeof reason.personName === 'string'
-      ? { kind: 'person' as const, personName: reason.personName }
-      : null;
+    const reason = JSON.parse(reasonJson) as {
+      kind?: unknown;
+      personName?: unknown;
+      foundVia?: unknown;
+      show?: unknown;
+    };
+    if (reason.kind !== 'person' || typeof reason.personName !== 'string') return null;
+    // Where the finder found it and on which show, when the arrival says (docs/people.md).
+    const foundVia = ['youtube', 'itunes', 'podcastindex', 'pool'].find(
+      (via) => via === reason.foundVia
+    ) as 'youtube' | 'itunes' | 'podcastindex' | 'pool' | undefined;
+    return {
+      kind: 'person' as const,
+      personName: reason.personName,
+      ...(foundVia ? { foundVia } : {}),
+      ...(typeof reason.show === 'string' && reason.show ? { show: reason.show } : {}),
+    };
   } catch {
     return null;
   }
