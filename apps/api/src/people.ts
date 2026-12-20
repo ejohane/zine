@@ -41,6 +41,7 @@ import {
   type RoundsView,
 } from './people-rounds';
 import { peopleSuggestions, personConnections } from './people-edges';
+import { personPosts, postedLately } from './people-posts';
 import type { AppEnv, Env } from './types';
 
 /**
@@ -85,6 +86,7 @@ async function build(env: Env, owner: string): Promise<Build> {
         .map((person) => ({
           name: person.name,
           source: { name: input.name, platform: input.platform, url: input.url, role: person.role },
+          following: input.following,
         }))
     )
   );
@@ -542,7 +544,7 @@ peopleRoutes.get('/people', async (c) => {
 });
 
 const latelyQuery = z.object({
-  kind: z.enum(['appeared', 'made', 'mentioned', 'rounds']).optional(),
+  kind: z.enum(['appeared', 'made', 'mentioned', 'rounds', 'posted']).optional(),
   person: z.string().min(1).max(700).optional(),
   /** `1`: the client shows `rounds` cards, so their guest spots leave `entries`. */
   rounds: z.enum(['0', '1']).optional(),
@@ -686,7 +688,7 @@ peopleRoutes.get('/people/lately', async (c) => {
   const owner = c.get('principal').userId;
   const query = latelyQuery.parse(c.req.query());
   const found = await latelyFor(c.env, owner);
-  const { list, owned } = found;
+  const { creators, list, owned } = found;
   const byKey = new Map(list.map((person) => [person.key, person]));
   const only = query.person ? find(list, query.person) : null;
   // People on the rounds: one card each, alongside guest spots (`people-rounds.ts`).
@@ -696,7 +698,7 @@ peopleRoutes.get('/people/lately', async (c) => {
           (view) => !only || view.burst.person === only.key
         )
       : [];
-  const entries =
+  const timeline =
     query.kind === 'rounds'
       ? []
       : query.rounds === '1'
@@ -705,6 +707,19 @@ peopleRoutes.get('/people/lately', async (c) => {
             views.map((view) => view.burst)
           )
         : found.entries;
+  // Their own posts and writing (`people-posts.ts`), for people you follow; a person's page shows
+  // them in their own section, so only `kind=posted` brings them there.
+  const entries =
+    query.kind !== 'rounds' && (!only || query.kind === 'posted')
+      ? [
+          ...timeline,
+          ...(await postedLately(
+            c.env,
+            list,
+            new Map(creators.map((creator) => [creator.name, creator]))
+          )),
+        ]
+      : timeline;
   // One card per thing, with everyone on it. "All" leaves people's own things to Made, unless
   // someone else turned up on them; one person's page keeps theirs.
   const chosen = latelyCards(
@@ -919,6 +934,30 @@ const personUpdate = z
     hidden: z.boolean().optional(),
   })
   .strict();
+const postsQuery = z.object({
+  kind: z.enum(['post', 'writing']).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+  cursor: z
+    .string()
+    .regex(/^\d{1,4}$/)
+    .optional(),
+});
+/** In their own words: their posts and writing on platforms Zine can read (`people-posts.ts`). */
+peopleRoutes.get('/people/:personId/posts', async (c) => {
+  const owner = c.get('principal').userId;
+  const query = postsQuery.parse(c.req.query());
+  const { creators, people: list } = await people(c.env, owner);
+  const person = find(list, c.req.param('personId'));
+  return c.json(
+    await personPosts(
+      c.env,
+      person,
+      new Map(creators.map((creator) => [creator.name, creator])),
+      query
+    )
+  );
+});
+
 peopleRoutes.patch('/people/:personId', async (c) => {
   const owner = c.get('principal').userId;
   const input = await parseBody(c.req.raw, personUpdate);
@@ -1017,7 +1056,7 @@ peopleRoutes.post('/people/:personId/links', async (c) => {
     throw new ApiError(
       422,
       'unsupported_link',
-      'Use a profile link on X, Instagram, Threads, LinkedIn or TikTok'
+      'Use a profile link on X, Instagram, Threads, LinkedIn, TikTok or Bluesky'
     );
   const person = find((await people(c.env, owner)).people, c.req.param('personId'));
   await record(c.env, owner, 'link', person.key, {

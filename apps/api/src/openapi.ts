@@ -735,7 +735,7 @@ const schemaSources: Record<string, z.ZodType> = {
     entries: z.array(
       z.looseObject({
         id: z.string(),
-        kind: z.enum(['appeared', 'made', 'mentioned']),
+        kind: z.enum(['appeared', 'made', 'mentioned', 'posted']),
         at: z.string(),
         person: z.object({
           id: z.string(),
@@ -759,7 +759,7 @@ const schemaSources: Record<string, z.ZodType> = {
             name: z.string(),
             imageUrl: nullableString,
             following: z.boolean(),
-            kind: z.enum(['appeared', 'made', 'mentioned']),
+            kind: z.enum(['appeared', 'made', 'mentioned', 'posted']),
           })
         ),
       })
@@ -783,6 +783,37 @@ const schemaSources: Record<string, z.ZodType> = {
         })
       )
       .optional(),
+  }),
+  // In their own words (docs/people.md): their posts and writing on Bluesky, Mastodon and blogs.
+  PersonPosts: z.object({
+    posts: z.array(
+      z.object({
+        id: z.string(),
+        platform: z.enum(['bluesky', 'mastodon', 'blog']),
+        handle: z.string(),
+        url: z.string(),
+        text: z.string(),
+        createdAt: z.string(),
+        kind: z.enum(['post', 'writing']),
+        link: z
+          .object({
+            url: z.string(),
+            title: nullableString,
+            image: nullableString,
+            domain: z.string(),
+          })
+          .optional(),
+      })
+    ),
+    sources: z.array(
+      z.object({
+        platform: z.enum(['bluesky', 'mastodon', 'blog']),
+        handle: z.string(),
+        url: z.string(),
+      })
+    ),
+    unsupported: z.array(z.enum(['x', 'threads', 'instagram', 'linkedin', 'tiktok'])),
+    nextCursor: nullableString,
   }),
   PeopleLatelyPicks: z.object({
     picks: z.array(
@@ -1791,7 +1822,7 @@ Object.assign(
   op(
     'get',
     `${p}/people/lately`,
-    'Where the people in your People tab turned up in the last two weeks, newest first: guest spots (`appeared`), their own new things (`made`) and summaries that name them (`mentioned`), from your own Inbox and saves and from public sources (YouTube channels, Spotify shows) that any account’s subscriptions brought in, never saying whose. Clips of one guest spot and further mentions on one show fold into `more`. One entry per thing, with everyone on it in `people` (the lead, `person`, first); without `kind` or `person`, people’s own things are left to `kind=made`. On the first page, `rounds` holds people making the rounds (guest spots on three or more shows within ten days): why, the two most different episodes with a line each, and the rest; `rounds=1` leaves their guest spots out of `entries`, and `kind=rounds` gives only `rounds`',
+    'Where the people in your People tab turned up in the last two weeks, newest first: guest spots (`appeared`), their own new things (`made`) and summaries that name them (`mentioned`), from your own Inbox and saves and from public sources (YouTube channels, Spotify shows) that any account’s subscriptions brought in, never saying whose. Clips of one guest spot and further mentions on one show fold into `more`. One entry per thing, with everyone on it in `people` (the lead, `person`, first); without `kind` or `person`, people’s own things are left to `kind=made`. On the first page, `rounds` holds people making the rounds (guest spots on three or more shows within ten days): why, the two most different episodes with a line each, and the rest; `rounds=1` leaves their guest spots out of `entries`, and `kind=rounds` gives only `rounds`. `posted`: the writing, and posts sharing a link, of people you follow on Bluesky, Mastodon or their blog, at most one per person a day (on one person’s timeline only with `kind=posted`)',
     undefined,
     'PeopleLately'
   ),
@@ -1799,7 +1830,7 @@ Object.assign(
     query: [
       {
         name: 'kind',
-        schema: { type: 'string', enum: ['appeared', 'made', 'mentioned', 'rounds'] },
+        schema: { type: 'string', enum: ['appeared', 'made', 'mentioned', 'rounds', 'posted'] },
         description: 'Only this kind (`rounds`: only `rounds`, no entries)',
       },
       {
@@ -1853,6 +1884,34 @@ op(
   undefined,
   'PersonDetail'
 );
+Object.assign(
+  op(
+    'get',
+    `${p}/people/{personId}/posts`,
+    'In their own words: the person’s own public posts (Bluesky, Mastodon) and writing (their blog’s or newsletter’s feed), newest first, with the accounts read (`sources`) and the platforms they are on that Zine cannot read (`unsupported`: X, Threads, Instagram, LinkedIn, TikTok). Posts are kept 30 days, writing 180',
+    undefined,
+    'PersonPosts'
+  ),
+  {
+    query: [
+      {
+        name: 'kind',
+        schema: { type: 'string', enum: ['post', 'writing'] },
+        description: 'Only posts or only writing',
+      },
+      {
+        name: 'limit',
+        schema: { type: 'integer', minimum: 1, maximum: 50, default: 20 },
+        description: 'Page size',
+      },
+      {
+        name: 'cursor',
+        schema: { type: 'string' },
+        description: 'nextCursor from the previous page',
+      },
+    ],
+  } satisfies Partial<Operation>
+);
 op(
   'patch',
   `${p}/people/{personId}`,
@@ -1905,7 +1964,7 @@ op(
 op(
   'post',
   `${p}/people/{personId}/links`,
-  'Add or remove a social profile link (X, Instagram, Threads, LinkedIn, TikTok)',
+  'Add or remove a social profile link (X, Instagram, Threads, LinkedIn, TikTok, Bluesky)',
   'PersonLinkChange',
   'PersonDetail'
 );

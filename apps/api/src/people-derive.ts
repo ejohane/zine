@@ -15,7 +15,15 @@
  */
 
 export type CreatorKind = 'channel' | 'show' | 'publication' | 'account' | null;
-export type SocialPlatform = 'x' | 'instagram' | 'threads' | 'linkedin' | 'tiktok';
+export type SocialPlatform =
+  | 'x'
+  | 'instagram'
+  | 'threads'
+  | 'linkedin'
+  | 'tiktok'
+  | 'bluesky'
+  | 'mastodon'
+  | 'blog';
 
 export interface CreatorSample {
   title?: string | null;
@@ -293,8 +301,49 @@ const RESERVED = new Set([
   'settings',
   'about',
 ]);
-/** The profile a URL points at, if it is a profile page (not a post, company page or search). */
-export function socialProfile(raw: string): Social | null {
+/**
+ * Sites that are never a Mastodon instance or someone's own blog: big platforms whose `/@name`
+ * pages are channels or profiles of their own.
+ */
+const NOT_OWN_SITES = [
+  'x.com',
+  'twitter.com',
+  'instagram.com',
+  'threads.net',
+  'threads.com',
+  'linkedin.com',
+  'tiktok.com',
+  'youtube.com',
+  'youtu.be',
+  'bsky.app',
+  'facebook.com',
+  'medium.com',
+  'github.com',
+  'spotify.com',
+  'apple.com',
+  'wikipedia.org',
+  'wikidata.org',
+  'reddit.com',
+  'google.com',
+  'amazon.com',
+  'patreon.com',
+  'linktr.ee',
+];
+const ownSite = (host: string) =>
+  !NOT_OWN_SITES.some((site) => host === site || host.endsWith(`.${site}`)) &&
+  /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) &&
+  !/^\d+(\.\d+){3}$/.test(host);
+/** A Bluesky handle: a domain name (`name.bsky.social` or their own domain). */
+const BLUESKY_HANDLE =
+  /^(?=.{3,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+
+/**
+ * The profile a URL points at, if it is a profile page (not a post, company page or search).
+ * Mastodon profiles (`https://<instance>/@user`) and blogs (any site's home) look like too many
+ * other things to be read from show notes: they are parsed only when `claimed` says that is what
+ * the URL is meant to be (the web lookup names the platform of each profile it reports).
+ */
+export function socialProfile(raw: string, claimed?: SocialPlatform): Social | null {
   let url: URL;
   try {
     url = new URL(raw.trim());
@@ -329,6 +378,28 @@ export function socialProfile(raw: string): Social | null {
   if (host === 'tiktok.com') {
     if (path.length !== 1 || !path[0].startsWith('@')) return null;
     return make('tiktok', clean(path[0]), (h) => `https://www.tiktok.com/@${h}`);
+  }
+  if (host === 'bsky.app') {
+    if (path.length !== 2 || path[0] !== 'profile') return null;
+    const handle = path[1].toLowerCase().replace(/^@/, '');
+    if (!BLUESKY_HANDLE.test(handle)) return null;
+    return { platform: 'bluesky', handle, url: socialUrl('bluesky', handle), source: 'notes' };
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  if (claimed === 'mastodon') {
+    if (path.length !== 1 || !ownSite(host)) return null;
+    const user = /^@([A-Za-z0-9_]{1,30})$/.exec(path[0])?.[1];
+    if (!user) return null;
+    const handle = `${user.toLowerCase()}@${host}`;
+    return { platform: 'mastodon', handle, url: socialUrl('mastodon', handle), source: 'notes' };
+  }
+  if (claimed === 'blog') {
+    // A site's home, or a blog's home under one path segment or two ("/blog", "/en/blog").
+    if (path.length > 2 || url.search || !ownSite(host)) return null;
+    if (path.some((segment) => !/^[A-Za-z0-9._~-]{1,60}$/.test(segment) || segment.startsWith('@')))
+      return null;
+    const handle = [host, ...path].join('/').toLowerCase();
+    return { platform: 'blog', handle, url: socialUrl('blog', handle), source: 'notes' };
   }
   return null;
 }
@@ -751,6 +822,15 @@ export function socialUrl(platform: SocialPlatform, handle: string) {
       return `https://www.linkedin.com/in/${handle}`;
     case 'tiktok':
       return `https://www.tiktok.com/@${handle}`;
+    case 'bluesky':
+      return `https://bsky.app/profile/${handle}`;
+    case 'mastodon': {
+      // `user@instance`.
+      const [user, instance] = handle.split('@');
+      return `https://${instance}/@${user}`;
+    }
+    case 'blog':
+      return `https://${handle}`;
   }
 }
 
