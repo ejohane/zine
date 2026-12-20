@@ -11,7 +11,14 @@ import {
   stmt,
 } from './lib';
 import { personalContentIdentity } from './identity';
-import { fullName, joinKey, notAPerson, type Person } from './people-derive';
+import {
+  fullName,
+  identityKeys,
+  joinKey,
+  notAPerson,
+  personNames,
+  type Person,
+} from './people-derive';
 import {
   appearanceType,
   CLIP_SECONDS,
@@ -90,22 +97,28 @@ export function optionsOf(row: Pick<FollowRow, 'options_json'>): FollowOptions {
   }
 }
 
-/** The other full names a person was joined from (hosts named by sources, names on saves). */
+/**
+ * The other full names a person goes by, as written (hosts named by sources, names on saves, and
+ * the names an owner's rename or merge left behind), for the finder to search and to find the
+ * follow again.
+ */
 export function aliasesOf(person: Person) {
   const own = joinKey(person.name);
   return [
-    ...new Set(
-      person.parts
-        .filter((part) => /^[hm]:/.test(part))
-        .map((part) => part.slice(2))
-        .filter((name) => fullName(name) && !notAPerson(name) && joinKey(name) !== own)
-    ),
+    ...new Map(
+      personNames(person)
+        .filter((name) => joinKey(name) !== own)
+        .map((name) => [joinKey(name), name] as const)
+    ).values(),
   ].slice(0, 12);
 }
 
-/** Every key a person goes by: their name and the names they were joined from. */
-const keysOf = (person: Person) =>
-  new Set([joinKey(person.name), ...aliasesOf(person).map(joinKey)]);
+/**
+ * Every key a person goes by: their name, the names they were joined from, and the normalized
+ * names their parts are keyed by (`identityKeys`), so a follow made under an earlier name or
+ * before a merge is still theirs.
+ */
+const keysOf = (person: Person) => identityKeys(person);
 
 /** The owner's follows, to tell which people they follow everywhere. */
 export class PersonFollows {

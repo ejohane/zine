@@ -540,6 +540,17 @@ describe('own words: stored, served and in Lately', () => {
           .first<{ n: number }>()
       )?.n
     ).toBe(2);
+    // Someone followed everywhere (person_follows) is read too, with no followed source naming them.
+    expect((await fetchPeoplePosts(env, { fetcher })).people).toBe(0);
+    await sql(
+      "INSERT INTO person_follows(owner_id,follow_key,name,options_json,created_at,updated_at) VALUES(?,'annalee','Anna Lee','{}',?,?)",
+      OWNER.userId,
+      at,
+      at
+    );
+    expect((await fetchPeoplePosts(env, { fetcher })).people).toBe(1);
+    await sql("DELETE FROM person_follows WHERE follow_key='annalee'");
+    await sql("UPDATE people_profiles SET posts_checked_at=NULL WHERE key='annalee'");
   });
 
   it('looks up people someone follows first, so a new lookup version reaches them first', async () => {

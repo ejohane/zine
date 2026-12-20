@@ -1,8 +1,11 @@
 import { all, now, stmt } from './lib';
 import {
   fullName,
+  identityKeys,
   joinKey,
+  normName,
   notAPerson,
+  personNames,
   type CreatorFacts,
   type Person,
   type PersonEdits,
@@ -54,6 +57,10 @@ const LIVE_EVERY_MS = 60 * 60_000;
 const BACKFILL_STEP_MS = 14 * DAY;
 const LIVE_STATE = 'people_edges_live';
 const BACKFILL_STATE = 'people_edges_backfill';
+/** When the current (or last) backfill pass began: sources resolved before it are covered. */
+const PASS_STATE = 'people_edges_backfill_pass';
+/** A finished history is read again for newly resolved sources at most this often. */
+const REPASS_EVERY_MS = DAY;
 /** At most this many of the owner's newest items add edges on the fly. */
 const OWN_ITEMS = 400;
 const EDGE_ROWS = 20_000;
@@ -295,12 +302,26 @@ async function setState(env: Env, name: string, value: string) {
  * From the cron: at most hourly, the edges the public pool and newly resolved shows make; then one
  * step of the backfill, which reads public items older than the pool's window, two weeks at a
  * time, newest first, until none are left.
+ *
+ * A guest spot only makes an edge once its show's hosts are resolved, so the history is read
+ * again, from the top, when sources were resolved after the last pass began: one pass at a time,
+ * and at most daily (`REPASS_EVERY_MS`). Edges already there stay as they are.
  */
 export async function recordPeopleEdges(env: Env, at = Date.now()) {
   const last = await state(env, LIVE_STATE);
   const live = !last || at - Date.parse(last) >= LIVE_EVERY_MS;
-  const cursor = await state(env, BACKFILL_STATE);
+  let cursor = await state(env, BACKFILL_STATE);
+  const pass = await state(env, PASS_STATE);
+  if (cursor === 'done' && (!pass || at - Date.parse(pass) >= REPASS_EVERY_MS)) {
+    const newest = await stmt(
+      env.DB,
+      'SELECT MAX(resolved_at) AS at FROM people_sources WHERE resolution_json IS NOT NULL'
+    ).first<{ at: string | null }>();
+    if (newest?.at && (!pass || newest.at >= pass)) cursor = undefined;
+  }
   if (!live && cursor === 'done') return { live: 0, backfill: 0 };
+  // A pass begins: what is resolved by now is what it covers.
+  if (!cursor) await setState(env, PASS_STATE, new Date(at).toISOString());
   const sources = await resolvedSources(env);
   let liveCount = 0;
   let backfillCount = 0;
@@ -416,12 +437,8 @@ async function ownItems(env: Env, owner: string) {
   });
 }
 
-/** Names a person goes by: their shown name and the names they were joined from. */
-const namesOf = (person: Person) =>
-  [
-    person.name,
-    ...person.parts.filter((part) => /^[hm]:/.test(part)).map((part) => part.slice(2)),
-  ].filter((name) => fullName(name) && !notAPerson(name));
+/** Names a person goes by, for titles: their shown name and the names they were joined from. */
+const namesOf = (person: Person) => personNames(person);
 
 /** The hosts of an owner's creator: resolved, else the hosts its items keep naming. */
 const creatorHosts = (creator: CreatorFacts) =>
@@ -477,22 +494,42 @@ export function ownEdges(
 
 /** Who a key is to this owner: one of their People, or a name they don't have. */
 export interface Lookup {
-  /** The owner's People by every full name they go by (`joinKey`). */
+  /** The owner's People by every key they go by (`identityKeys`). */
   people: Map<string, Person>;
   hidden: Set<string>;
+  /** Whether the owner follows them: a source of theirs, or the person themselves. */
+  follows: (person: Person | null | undefined) => boolean;
 }
 
-export function lookupOf(people: Person[], edits?: PersonEdits): Lookup {
+export function lookupOf(
+  people: Person[],
+  edits?: PersonEdits,
+  more: {
+    /** The names of the people the owner hid (`derivePeopleAndHidden`). */
+    hidden?: string[];
+    /** People followed everywhere (`personFollows`). */
+    followed?: (person: Person) => boolean;
+  } = {}
+): Lookup {
   const byKey = new Map<string, Person>();
   for (const person of people)
-    for (const name of namesOf(person)) {
-      const key = joinKey(name);
-      if (key && !byKey.has(key)) byKey.set(key, person);
-    }
+    for (const key of identityKeys(person)) if (!byKey.has(key)) byKey.set(key, person);
   const hidden = new Set<string>();
+  for (const name of more.hidden ?? [])
+    if (fullName(name)) hidden.add(joinKey(name)).add(normName(name));
   for (const [part, value] of edits?.people ?? [])
     if (value.hidden && /^[hmc]:/.test(part)) hidden.add(joinKey(part.slice(2)));
-  return { people: byKey, hidden };
+  hidden.delete('');
+  const followed = new Set(
+    people
+      .filter((person) => person.following || more.followed?.(person))
+      .map((person) => person.key)
+  );
+  return {
+    people: byKey,
+    hidden,
+    follows: (person) => !!person && followed.has(person.key),
+  };
 }
 
 /** One person on the other end of edges, as the owner knows them. */
@@ -658,8 +695,8 @@ export function suggestionsFrom(
   for (const edge of dedupe(edges)) {
     const left = lookup.people.get(edge.a);
     const right = lookup.people.get(edge.b);
-    const leftFollowed = !!left?.following;
-    const rightFollowed = !!right?.following;
+    const leftFollowed = lookup.follows(left);
+    const rightFollowed = lookup.follows(right);
     if (leftFollowed === rightFollowed) continue;
     const [followed, other, otherKey, otherName, otherSide] = leftFollowed
       ? [left!, right, edge.b, edge.bName, 'b' as const]
@@ -721,6 +758,10 @@ export interface PeopleContext {
   people: Person[];
   creators: CreatorFacts[];
   edits?: PersonEdits;
+  /** The names of the people the owner hid. */
+  hidden?: string[];
+  /** People the owner follows everywhere (`PUT /v1/people/{personId}/follow`). */
+  followed?: (person: Person) => boolean;
   image: (stored: string | null) => Promise<string | null>;
   personId: (key: string) => string;
 }
@@ -762,7 +803,9 @@ async function pictures(
 }
 
 const followedKeys = (lookup: Lookup) =>
-  new Set([...lookup.people].filter(([, person]) => person.following).map(([key]) => key));
+  new Set([...lookup.people].filter(([, person]) => lookup.follows(person)).map(([key]) => key));
+const lookupFor = (context: PeopleContext) =>
+  lookupOf(context.people, context.edits, { hidden: context.hidden, followed: context.followed });
 
 async function suggestionsJson(
   env: Env,
@@ -790,8 +833,8 @@ export async function personConnections(
   context: PeopleContext,
   person: Person
 ) {
-  const lookup = lookupOf(context.people, context.edits);
-  const self = new Set(namesOf(person).map(joinKey).filter(Boolean));
+  const lookup = lookupFor(context);
+  const self = identityKeys(person);
   const followed = followedKeys(lookup);
   const edges = await edgesFor(env, owner, context, new Set([...self, ...followed]));
   const mine = edges.filter((edge) => self.has(edge.a) || self.has(edge.b));
@@ -814,7 +857,7 @@ export async function personConnections(
     count: tie.refs.size,
     kinds: [...tie.kinds].sort(),
     shows: [...tie.shows].slice(0, 5),
-    following: !!tie.person?.following,
+    following: lookup.follows(tie.person),
     since: tie.since,
   });
   const found = suggestionsFrom(edges, lookup, {
@@ -833,7 +876,7 @@ export async function personConnections(
 
 /** `GET /v1/people/suggestions`: across everyone the owner follows. */
 export async function peopleSuggestions(env: Env, owner: string, context: PeopleContext) {
-  const lookup = lookupOf(context.people, context.edits);
+  const lookup = lookupFor(context);
   const followed = followedKeys(lookup);
   if (!followed.size) return { suggestions: [] };
   const edges = await edgesFor(env, owner, context, followed);

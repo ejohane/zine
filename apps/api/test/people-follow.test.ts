@@ -11,7 +11,8 @@ import {
   YOUTUBE_SEARCHES_PER_DAY,
   type FinderNet,
 } from '../src/people-appearances';
-import { deliverFollows } from '../src/people-follow';
+import { aliasesOf, deliverFollows, PersonFollows, type FollowRow } from '../src/people-follow';
+import { creatorFacts, derivePeople, emptyEdits } from '../src/people-derive';
 import { lately } from '../src/people-lately';
 import { eraseAccountData } from '../src/portability';
 import type { PushMessage } from '../src/push';
@@ -26,6 +27,54 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
 const AT = new Date(new Date().toISOString().slice(0, 10) + 'T12:00:00.000Z');
 const daysAgo = (n: number) => new Date(AT.getTime() - n * 86_400_000).toISOString();
 const ADA = personId('c:adalovelace');
+
+describe('a follow after a rename or merge', () => {
+  const show = creatorFacts({
+    name: 'Analytical Pod',
+    platform: 'youtube',
+    kind: 'channel',
+    url: null,
+    image: null,
+    total: 3,
+    latestAt: '2026-12-01T00:00:00.000Z',
+    following: false,
+    samples: [],
+  });
+  show.resolution = {
+    kind: 'show',
+    people: [{ name: 'Ada Lovelace', role: 'host' }],
+  } as typeof show.resolution;
+  const row = (fields: Partial<FollowRow>): FollowRow => ({
+    owner_id: 'o',
+    follow_key: 'adalovelace',
+    name: 'Ada Lovelace',
+    aliases_json: '[]',
+    handles_json: '[]',
+    makes_json: '[]',
+    options_json: '{}',
+    last_push_at: null,
+    created_at: '2026-12-01T00:00:00.000Z',
+    updated_at: '2026-12-01T00:00:00.000Z',
+    ...fields,
+  });
+
+  it('is still found once the person is renamed, by the names they were joined from', () => {
+    const edits = emptyEdits();
+    edits.people.set('h:adalovelace', { name: 'Ada King', hidden: false });
+    const [renamed] = derivePeople([show], edits);
+    expect(renamed).toMatchObject({ key: 'h:adalovelace', name: 'Ada King' });
+    // The original spelling is kept as an alias, as written, for the finder to search.
+    expect(aliasesOf(renamed)).toEqual(['Ada Lovelace']);
+    const follows = new PersonFollows([row({})]);
+    expect(follows.has(renamed)).toBe(true);
+    // A follow made under the new name, found again with the old one only as an alias.
+    const later = new PersonFollows([
+      row({ follow_key: 'adaking', name: 'Ada King', aliases_json: '["Ada Lovelace"]' }),
+    ]);
+    const [original] = derivePeople([show]);
+    expect(later.has(original)).toBe(true);
+  });
+});
 
 describe('follow a person everywhere', () => {
   let runtime: Awaited<ReturnType<typeof runtimeHarness>>;

@@ -402,8 +402,9 @@ export function sourcesOf(profileJson: string | null): PostSource[] {
 const FOLLOWED = [
   // A creator they subscribe to names them (recorded when a People build sees it).
   'p.followed_at>?1',
-  // Following the person themselves (person_follows), once that table exists:
-  // 'p.key IN (SELECT person_key FROM person_follows)',
+  // Following the person themselves, by any owner (`person_follows`, keyed by `joinKey` of their
+  // name, which is a profile's key, `normName`, but for middle initials and quoted nicknames).
+  'p.key IN (SELECT f.follow_key FROM person_follows f)',
 ];
 
 const postId = async (key: string, platform: string, id: string) =>
@@ -696,10 +697,15 @@ export async function postedLately(
   env: Env,
   people: Person[],
   creators: Map<string, CreatorFacts>,
-  options: { at?: number; days?: number } = {}
+  options: {
+    at?: number;
+    days?: number;
+    /** People followed everywhere (`personFollows`), besides those whose sources they follow. */
+    followed?: (person: Person) => boolean;
+  } = {}
 ): Promise<LatelyEntry[]> {
   const at = options.at ?? Date.now();
-  const followed = people.filter((person) => person.following);
+  const followed = people.filter((person) => person.following || options.followed?.(person));
   const byKey = new Map<string, Person>();
   for (const person of followed)
     for (const key of personKeys(person, creators)) if (!byKey.has(key)) byKey.set(key, person);

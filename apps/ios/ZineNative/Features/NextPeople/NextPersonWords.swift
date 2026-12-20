@@ -207,12 +207,15 @@ private struct NextPersonPostCard: View {
 /// Saves a link to the library, the way the share sheet does (`POST /v1/saves`).
 private struct NextPostSaveButton: View {
     let url: String
-    /// Part of the idempotency key, so a retry of the same save is the same request.
+    /// Part of the idempotency key, so the key says which post the save came from.
     let key: String
     let client: NextAPIClient
 
     private enum SaveState { case idle, saving, saved, failed }
     @State private var state: SaveState = .idle
+    /// One key per save the reader asks for, kept only for retrying that save: a fixed key would
+    /// replay an earlier save they have since deleted.
+    @State private var saveKey: String?
 
     var body: some View {
         Button(action: save) {
@@ -240,10 +243,13 @@ private struct NextPostSaveButton: View {
         let shares = BookmarkShareClient.live(
             baseURL: client.baseURL, session: client.session,
             tokenProvider: { try await client.tokenProvider() })
+        let idempotencyKey = saveKey ?? "own-words-\(key)-\(UUID().uuidString.lowercased())"
+        saveKey = idempotencyKey
         state = .saving
         Task {
             do {
-                _ = try await shares.save(target, [], "own-words-\(key)")
+                _ = try await shares.save(target, [], idempotencyKey)
+                saveKey = nil
                 state = .saved
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             } catch {

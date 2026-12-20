@@ -5,7 +5,7 @@ import { libraryDigest, peopleCreators, peopleEntities } from './library';
 import { ApiError, all, atomicOwnerWrite, id, now, parseBody, stmt } from './lib';
 import {
   creatorFacts,
-  derivePeople,
+  derivePeopleAndHidden,
   emptyEdits,
   fullName,
   joinKey,
@@ -173,7 +173,11 @@ const xHandleOf = (person: Person) => {
 
 async function people(env: Env, owner: string) {
   const [data, corrections] = await Promise.all([build(env, owner), edits(env, owner)]);
-  const list = derivePeople(data.creators, corrections, data.mentions ?? []);
+  const { people: list, hidden } = derivePeopleAndHidden(
+    data.creators,
+    corrections,
+    data.mentions ?? []
+  );
   // Pictures: their X avatar first, then their own channel or account picture, then the web.
   const avatars = await xAvatars(
     env,
@@ -184,7 +188,7 @@ async function people(env: Env, owner: string) {
     const avatar = handle ? avatars.get(handle) : undefined;
     if (avatar) person.image = avatar;
   }
-  return { creators: data.creators, edits: corrections, people: list };
+  return { creators: data.creators, edits: corrections, people: list, hidden };
 }
 
 const toBase64Url = (bytes: Uint8Array) =>
@@ -687,7 +691,10 @@ async function latelyQuotes(
 peopleRoutes.get('/people/lately', async (c) => {
   const owner = c.get('principal').userId;
   const query = latelyQuery.parse(c.req.query());
-  const found = await latelyFor(c.env, owner);
+  const [found, follows] = await Promise.all([
+    latelyFor(c.env, owner),
+    personFollows(c.env, owner),
+  ]);
   const { creators, list, owned } = found;
   const byKey = new Map(list.map((person) => [person.key, person]));
   const only = query.person ? find(list, query.person) : null;
@@ -716,7 +723,8 @@ peopleRoutes.get('/people/lately', async (c) => {
           ...(await postedLately(
             c.env,
             list,
-            new Map(creators.map((creator) => [creator.name, creator]))
+            new Map(creators.map((creator) => [creator.name, creator])),
+            { followed: (person) => follows.has(person) }
           )),
         ]
       : timeline;
@@ -838,32 +846,33 @@ async function respond(c: Context<AppEnv>, owner: string, partKey: string) {
 }
 
 // Who they talk to (`people-edges.ts`), registered ahead of `/people/:personId`.
+/** What `people-edges.ts` needs: the owner's People, whom they hid and whom they follow everywhere. */
+async function edgeContext(c: Context<AppEnv>, owner: string) {
+  const [{ creators, edits: corrections, people: list, hidden }, follows] = await Promise.all([
+    people(c.env, owner),
+    personFollows(c.env, owner),
+  ]);
+  return {
+    people: list,
+    creators,
+    edits: corrections,
+    hidden,
+    followed: (person: Person) => follows.has(person),
+    image: imageFor(c),
+    personId,
+  };
+}
+
 peopleRoutes.get('/people/suggestions', async (c) => {
   const owner = c.get('principal').userId;
-  const { creators, edits: corrections, people: list } = await people(c.env, owner);
-  return c.json(
-    await peopleSuggestions(c.env, owner, {
-      people: list,
-      creators,
-      edits: corrections,
-      image: imageFor(c),
-      personId,
-    })
-  );
+  return c.json(await peopleSuggestions(c.env, owner, await edgeContext(c, owner)));
 });
 
 peopleRoutes.get('/people/:personId/connections', async (c) => {
   const owner = c.get('principal').userId;
-  const { creators, edits: corrections, people: list } = await people(c.env, owner);
-  const person = find(list, c.req.param('personId'));
-  return c.json(
-    await personConnections(
-      c.env,
-      owner,
-      { people: list, creators, edits: corrections, image: imageFor(c), personId },
-      person
-    )
-  );
+  const context = await edgeContext(c, owner);
+  const person = find(context.people, c.req.param('personId'));
+  return c.json(await personConnections(c.env, owner, context, person));
 });
 
 peopleRoutes.get('/people/:personId', async (c) => {

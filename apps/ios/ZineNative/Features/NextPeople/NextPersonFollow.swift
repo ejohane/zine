@@ -90,7 +90,7 @@ struct NextPersonFollowSheet: View {
                     }
                 }
                 if let failure {
-                    Section { Text(failure).foregroundStyle(.secondary) }
+                    Section { Text(failure).foregroundStyle(Ember.muted) }
                 }
             }
             .disabled(working)
@@ -116,7 +116,7 @@ struct NextPersonFollowSheet: View {
         Toggle(isOn: value) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                Text(detail).font(.footnote).foregroundStyle(.secondary)
+                Text(detail).font(.footnote).foregroundStyle(Ember.muted)
             }
         }
     }
