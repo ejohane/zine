@@ -237,6 +237,7 @@ push) and `src/people-appearances.ts` (the finder), migration `0048`.
   one a local day per owner and only between 08:00 and 21:00 their time (their device's time zone,
   else UTC), when the follow's `push` is on.
 - **Not yet:** their own writing (`writing`) is stored as an option but nothing brings it yet.
+
 ## Making the rounds
 
 `src/people-rounds.ts` (migration `0049`, Erik, 20 Dec 2026): when someone turns up as a guest on
@@ -275,6 +276,7 @@ apart, and the rest folded with the stories they repeat.
   their burst's first pick, with `rounds: {showCount}` (otherwise `rounds` is null).
 - **iOS:** `NextPeopleRounds.swift` draws the card at the top of Lately (and the Rounds chip);
   rows open like Lately rows.
+
 ## Who they talk to
 
 A person page shows who they keep having conversations with, the hosts who keep having them on,
