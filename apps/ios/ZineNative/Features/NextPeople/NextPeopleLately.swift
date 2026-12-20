@@ -109,8 +109,8 @@ struct NextLatelyRow: View {
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                 let meta = NextPeopleText.latelyMeta(entry)
-                if !meta.isEmpty {
-                    Text(meta)
+                if !meta.isEmpty || entry.found == true {
+                    NextFollowText.latelyMeta(meta, found: entry.found == true)
                         .font(.system(size: 12.5))
                         .foregroundStyle(Ember.muted)
                         .lineLimit(1)
@@ -248,13 +248,14 @@ struct NextPeopleLatelySection: View {
 
     @State private var filter = NextLatelyFilter.all
     @State private var entries: [NextLatelyEntry]?
+    @State private var rounds: [NextLatelyRound] = []
     @State private var more = false
 
     private static let shown = 6
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let entries, !(entries.isEmpty && filter == .all) {
+            if let entries, !(entries.isEmpty && rounds.isEmpty && filter == .all) {
                 VStack(alignment: .leading, spacing: 0) {
                     NextLibrarySectionHeader(title: "Lately") {
                         Text("Last 2 weeks")
@@ -268,7 +269,8 @@ struct NextPeopleLatelySection: View {
                     NextLatelyChips(filter: $filter)
                         .padding(.top, 14)
                         .padding(.bottom, 12)
-                    if entries.isEmpty {
+                    NextLatelyRoundsCards(rounds: rounds, client: client, cache: cache)
+                    if entries.isEmpty && rounds.isEmpty {
                         Text("Nothing of this kind in the last two weeks.")
                             .font(.system(size: 15))
                             .foregroundStyle(Ember.muted)
@@ -304,6 +306,7 @@ struct NextPeopleLatelySection: View {
     private func load() async {
         guard let page = try? await client.peopleLately(filter: filter, limit: Self.shown) else { return }
         entries = page.entries
+        rounds = page.rounds ?? []
         more = page.nextCursor != nil
     }
 }
@@ -316,6 +319,7 @@ struct NextLatelyListView: View {
 
     @State private var filter: NextLatelyFilter
     @State private var entries: [NextLatelyEntry] = []
+    @State private var rounds: [NextLatelyRound] = []
     @State private var cursor: String?
     @State private var loaded = false
 
@@ -338,7 +342,8 @@ struct NextLatelyListView: View {
                     NextLatelyChips(filter: $filter)
                         .padding(.top, 16)
                         .padding(.bottom, 18)
-                    if loaded && entries.isEmpty {
+                    NextLatelyRoundsCards(rounds: rounds, client: client, cache: cache)
+                    if loaded && entries.isEmpty && rounds.isEmpty {
                         Text("Nothing of this kind in the last two weeks.")
                             .font(.system(size: 15))
                             .foregroundStyle(Ember.muted)
@@ -371,6 +376,7 @@ struct NextLatelyListView: View {
         guard let page = try? await client.peopleLately(
             filter: filter, person: person?.id, cursor: more ? cursor : nil) else { return }
         entries = more ? entries + page.entries.filter { new in !entries.contains { $0.id == new.id } } : page.entries
+        if !more { rounds = page.rounds ?? [] }
         cursor = page.nextCursor
         loaded = true
     }
@@ -414,7 +420,7 @@ struct NextPersonLatelySection: View {
             }
         }
         .task(id: personID) {
-            guard let page = try? await client.peopleLately(person: personID, limit: 4) else { return }
+            guard let page = try? await client.peopleLately(person: personID, limit: 4, foldsRounds: false) else { return }
             entries = page.entries
             more = page.nextCursor != nil
         }

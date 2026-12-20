@@ -257,6 +257,9 @@ struct NextPersonView: View {
                 .foregroundStyle(Ember.ink.opacity(0.66))
                 .multilineTextAlignment(.center)
                 .padding(.top, 16)
+            // Follow them everywhere, not just their shows (`NextPersonFollow.swift`).
+            NextPersonFollowButton(person: person, client: client) { apply($0) }
+                .padding(.top, 20)
         }
         .frame(maxWidth: .infinity)
     }

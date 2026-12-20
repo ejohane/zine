@@ -1,5 +1,6 @@
 import { all } from './lib';
 import { youtubeRequest } from './providers/youtube-api';
+import { appearancePool } from './people-appearances';
 import {
   fullName,
   joinKey,
@@ -45,6 +46,8 @@ export interface PoolItem {
   thumbnail: string | null;
   /** The people its summary names, as written. */
   people: string[];
+  /** Found by the appearance finder for someone the owner follows (`people-appearances.ts`). */
+  found?: boolean;
 }
 
 const parse = (value: string | null) => {
@@ -328,7 +331,18 @@ export async function publicPool(env: Env, at = Date.now()): Promise<PoolItem[]>
  * The owner's pool: their own items, then public items they don't have. Their own copy wins.
  */
 export async function lately(env: Env, owner: string, at = Date.now()): Promise<PoolItem[]> {
-  const [own, shared] = await Promise.all([ownPool(env, owner, at), publicPool(env, at)]);
+  const [own, everyone, found] = await Promise.all([
+    ownPool(env, owner, at),
+    publicPool(env, at),
+    appearancePool(env, owner, at),
+  ]);
+  // What the finder found for people they follow (docs/people.md, "Follow a person"), marked
+  // `found` where no public subscription brought it in.
+  const known = new Set(everyone.map((item) => item.contentId));
+  const finder = new Set(found.map((item) => item.contentId));
+  const shared = [...everyone, ...found.filter((item) => !known.has(item.contentId))];
+  for (const item of own)
+    if (finder.has(item.contentId) && !known.has(item.contentId)) item.found = true;
   // Anything the owner has a copy of in any state (deleted, or from before the window) is
   // theirs to show or not: a public copy never brings it back.
   const theirs = new Set(own.map((item) => item.contentId));
