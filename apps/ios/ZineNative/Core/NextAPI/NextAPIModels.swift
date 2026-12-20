@@ -218,6 +218,8 @@ struct NextItem: Decodable, Hashable, Identifiable, Sendable {
     var enrichment: NextEnrichment = .init()
     /// When the item reached the inbox (the inbox's order); nil on Home cards and older servers.
     var ingestedAt: String? = nil
+    /// Why it arrived on its own (someone you follow everywhere); nil otherwise and on older servers.
+    var reason: NextItemReason? = nil
 
     var asHomeCard: NextHomeCard {
         NextHomeCard(
@@ -240,7 +242,7 @@ struct NextItem: Decodable, Hashable, Identifiable, Sendable {
 
 extension NextItem {
     private enum CodingKeys: String, CodingKey {
-        case id, status, archived, savedAt, progress, content, context, occurrences, enrichment, ingestedAt
+        case id, status, archived, savedAt, progress, content, context, occurrences, enrichment, ingestedAt, reason
     }
 
     init(from decoder: Decoder) throws {
@@ -255,6 +257,7 @@ extension NextItem {
         occurrences = (try? c.decodeIfPresent(NextLossyArray<NextOccurrence>.self, forKey: .occurrences))?.values ?? []
         enrichment = (try? c.decodeIfPresent(NextEnrichment.self, forKey: .enrichment)) ?? .init()
         ingestedAt = try? c.decodeIfPresent(String.self, forKey: .ingestedAt)
+        reason = try? c.decodeIfPresent(NextItemReason.self, forKey: .reason)
     }
 }
 
@@ -286,6 +289,7 @@ extension NextItem: Encodable {
         try c.encode(occurrences, forKey: .occurrences)
         try c.encode(enrichment, forKey: .enrichment)
         try c.encodeIfPresent(ingestedAt, forKey: .ingestedAt)
+        try c.encodeIfPresent(reason, forKey: .reason)
     }
 }
 

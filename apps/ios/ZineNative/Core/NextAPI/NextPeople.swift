@@ -50,6 +50,8 @@ struct NextPersonSummary: Decodable, Hashable, Identifiable, Sendable {
     var latestAt: String?
     /// How many saves name them; missing from older API builds.
     var mentioned: Int? = nil
+    /// Followed everywhere (`NextPeopleFollow.swift`); missing from older API builds.
+    var followedEverywhere: Bool? = nil
 
     /// What they make, by name: "The Long Field · Imani Hart"; someone who makes nothing you
     /// saved, by the saves that name them.
@@ -178,6 +180,10 @@ struct NextPersonDetail: Decodable, Sendable {
         /// builds.
         var mentioned: Int? = nil
         var mentionedIn: [String]? = nil
+        /// Followed everywhere, and what it brings (`NextPeopleFollow.swift`). Missing from older
+        /// API builds.
+        var followedEverywhere: Bool? = nil
+        var followOptions: NextFollowOptions? = nil
     }
 
     /// Nil once the person is hidden.
@@ -363,6 +369,8 @@ struct NextLatelyEntry: Decodable, Hashable, Identifiable, Sendable {
     var quote: String?
     /// Everyone on this thing, `person` first, each with how they turned up (one card per thing).
     var people: [Member]?
+    /// Found for you by searching for someone you follow everywhere; missing from older servers.
+    var found: Bool? = nil
 
     struct Member: Decodable, Hashable, Sendable {
         var id: String

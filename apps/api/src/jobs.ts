@@ -3,6 +3,8 @@ import { collectXAvatars, refreshXAvatars } from './people-avatars';
 import { runDailyEditions } from './home-daily';
 import { runStarterEditions } from './starter';
 import { collectPeopleProfiles, lookUpPendingProfiles } from './people-profiles';
+import { findAppearances } from './people-appearances';
+import { deliverFollows } from './people-follow';
 import { collectPeopleSources, resolvePendingSources } from './people-sources';
 import { reserveSourceJob, UsageLimitError } from './usage';
 import { processUnderstanding, scheduleUnderstanding } from './understanding';
@@ -866,6 +868,13 @@ async function maintenance(env: Env) {
     console.warn(JSON.stringify({ event: 'people_profiles_failed', ...diagnostic(error) }))
   );
   await collectPeopleProfiles(env);
+  // Follow a person everywhere: search for followed names (daily each), then into Inboxes.
+  await findAppearances(env).catch((error) =>
+    console.warn(JSON.stringify({ event: 'people_finder_failed', ...diagnostic(error) }))
+  );
+  await deliverFollows(env).catch((error) =>
+    console.warn(JSON.stringify({ event: 'person_follows_failed', ...diagnostic(error) }))
+  );
   // Daily Home editions for every reader, with the app's own Claude key: a few per run.
   await runDailyEditions(env).catch((error) =>
     console.warn(JSON.stringify({ event: 'home_daily_failed', ...diagnostic(error) }))

@@ -326,6 +326,10 @@ struct NextInboxRow: View {
                         }
                         .padding(.top, 6 * s)
                     }
+                    if let name = item.reason?.followedName {
+                        NextFollowReasonLine(name: name, scale: s)
+                            .padding(.top, 6 * s)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 picture

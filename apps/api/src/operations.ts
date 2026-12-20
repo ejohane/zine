@@ -1,4 +1,5 @@
 import { xAvatarHealth } from './people-avatars';
+import { finderHealth } from './people-appearances';
 import { pushToOwner } from './push';
 import { Hono } from 'hono';
 import { z } from 'zod4';
@@ -278,6 +279,8 @@ operationsRoutes.post('/ops/check', async (c) =>
 );
 // Shared X-picture lookups (docs/people.md, "Pictures"): counts and error codes only, no handles.
 operationsRoutes.get('/ops/people-pictures', async (c) => c.json(await xAvatarHealth(c.env)));
+// The appearance finder (docs/people.md, "Follow a person"): counts only, no names.
+operationsRoutes.get('/ops/people-finder', async (c) => c.json(await finderHealth(c.env)));
 operationsRoutes.get('/ops/legacy-sync', async (c) =>
   c.json(await legacySyncStatus(c.env, c.get('principal').userId))
 );

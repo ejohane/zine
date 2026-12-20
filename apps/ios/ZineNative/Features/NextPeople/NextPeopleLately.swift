@@ -109,8 +109,8 @@ struct NextLatelyRow: View {
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                 let meta = NextPeopleText.latelyMeta(entry)
-                if !meta.isEmpty {
-                    Text(meta)
+                if !meta.isEmpty || entry.found == true {
+                    NextFollowText.latelyMeta(meta, found: entry.found == true)
                         .font(.system(size: 12.5))
                         .foregroundStyle(Ember.muted)
                         .lineLimit(1)
