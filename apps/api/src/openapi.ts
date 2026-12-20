@@ -765,12 +765,31 @@ const schemaSources: Record<string, z.ZodType> = {
       })
     ),
     nextCursor: nullableString,
+    // People making the rounds (docs/people.md, "Making the rounds"); first page only.
+    rounds: z
+      .array(
+        z.object({
+          personId: z.string(),
+          name: z.string(),
+          imageUrl: nullableString,
+          showCount: z.number().int(),
+          days: z.number().int(),
+          reason: nullableString,
+          picks: z.array(
+            z.looseObject({ id: z.string(), title: nullableString, why: nullableString })
+          ),
+          rest: z.array(z.looseObject({ id: z.string(), title: nullableString })),
+          sameGround: nullableString,
+        })
+      )
+      .optional(),
   }),
   PeopleLatelyPicks: z.object({
     picks: z.array(
       z.object({
         kind: z.enum(['appeared', 'made', 'talked']),
         shows: z.array(z.string()),
+        rounds: z.object({ showCount: z.number().int() }).nullable().optional(),
         entry: z.looseObject({ id: z.string(), kind: z.string() }),
       })
     ),
@@ -1724,7 +1743,7 @@ Object.assign(
   op(
     'get',
     `${p}/people/lately`,
-    'Where the people in your People tab turned up in the last two weeks, newest first: guest spots (`appeared`), their own new things (`made`) and summaries that name them (`mentioned`), from your own Inbox and saves and from public sources (YouTube channels, Spotify shows) that any account’s subscriptions brought in, never saying whose. Clips of one guest spot and further mentions on one show fold into `more`. One entry per thing, with everyone on it in `people` (the lead, `person`, first); without `kind` or `person`, people’s own things are left to `kind=made`',
+    'Where the people in your People tab turned up in the last two weeks, newest first: guest spots (`appeared`), their own new things (`made`) and summaries that name them (`mentioned`), from your own Inbox and saves and from public sources (YouTube channels, Spotify shows) that any account’s subscriptions brought in, never saying whose. Clips of one guest spot and further mentions on one show fold into `more`. One entry per thing, with everyone on it in `people` (the lead, `person`, first); without `kind` or `person`, people’s own things are left to `kind=made`. On the first page, `rounds` holds people making the rounds (guest spots on three or more shows within ten days): why, the two most different episodes with a line each, and the rest; `rounds=1` leaves their guest spots out of `entries`, and `kind=rounds` gives only `rounds`',
     undefined,
     'PeopleLately'
   ),
@@ -1732,8 +1751,13 @@ Object.assign(
     query: [
       {
         name: 'kind',
-        schema: { type: 'string', enum: ['appeared', 'made', 'mentioned'] },
-        description: 'Only this kind',
+        schema: { type: 'string', enum: ['appeared', 'made', 'mentioned', 'rounds'] },
+        description: 'Only this kind (`rounds`: only `rounds`, no entries)',
+      },
+      {
+        name: 'rounds',
+        schema: { type: 'string', enum: ['0', '1'] },
+        description: '`1`: the client shows `rounds` cards, so their guest spots leave `entries`',
       },
       {
         name: 'person',
@@ -1756,7 +1780,7 @@ Object.assign(
 op(
   'get',
   `${p}/people/lately/picks`,
-  'At most three Lately picks from the last week for Home, one per person',
+  'At most three Lately picks from the last week for Home, one per person; someone making the rounds gets one, labelled `rounds` with how many shows',
   undefined,
   'PeopleLatelyPicks'
 );
