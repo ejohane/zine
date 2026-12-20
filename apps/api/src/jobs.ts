@@ -4,7 +4,7 @@ import { runDailyEditions } from './home-daily';
 import { runStarterEditions } from './starter';
 import { collectPeopleProfiles, lookUpPendingProfiles } from './people-profiles';
 import { findAppearances } from './people-appearances';
-import { checkFollowAppearances, deliverFollows } from './people-follow';
+import { checkFollowAppearances, withdrawFollowDeliveries } from './people-follow';
 import { fetchPeoplePosts } from './people-posts';
 import { collectPeopleSources, resolvePendingSources } from './people-sources';
 import { recordPeopleEdges } from './people-edges';
@@ -874,7 +874,8 @@ async function maintenance(env: Env) {
     console.warn(JSON.stringify({ event: 'people_profiles_failed', ...diagnostic(error) }))
   );
   await collectPeopleProfiles(env);
-  // Follow a person everywhere: search for followed names (daily each), check, then into Inboxes.
+  // Follow a person everywhere: search for followed names (daily each) and check them, for the
+  // person page and Lately.
   await findAppearances(env).catch((error) =>
     console.warn(JSON.stringify({ event: 'people_finder_failed', ...diagnostic(error) }))
   );
@@ -882,7 +883,8 @@ async function maintenance(env: Env) {
   await checkFollowAppearances(env).catch((error) =>
     console.warn(JSON.stringify({ event: 'person_follow_check_failed', ...diagnostic(error) }))
   );
-  await deliverFollows(env).catch((error) =>
+  // Follows no longer bring anything into Inboxes; what they brought, untouched, is taken back.
+  await withdrawFollowDeliveries(env).catch((error) =>
     console.warn(JSON.stringify({ event: 'person_follows_failed', ...diagnostic(error) }))
   );
   // In their own words: Bluesky, Mastodon and blog posts of people someone follows, hourly at most.

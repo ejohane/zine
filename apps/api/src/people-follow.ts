@@ -575,13 +575,27 @@ export async function retractAppearance(env: Env, appearanceId: string) {
  * and untouched: a retraction that failed before (a D1 error, a lost write race). Each run tries
  * them again, so a failure is never final.
  */
-export async function retryRetractions(env: Env, limit = CHECKS_PER_RUN) {
+export function retryRetractions(env: Env, limit = CHECKS_PER_RUN) {
+  return takeBack(env, "a.verdict IS NOT NULL AND a.verdict<>'appearance'", limit);
+}
+
+/**
+ * Following a person no longer brings anything into the Inbox (Erik, 20 Dec 2026): found
+ * appearances show on the person's page and in Lately only. This takes back, a batch per run,
+ * every item a follow brought that is still in an Inbox untouched (never opened, no progress, no
+ * other route). Opened or saved ones stay where they are.
+ */
+export function withdrawFollowDeliveries(env: Env, limit = 200) {
+  return takeBack(env, '1=1', limit);
+}
+
+async function takeBack(env: Env, which: string, limit: number) {
   const rows = await all<{ owner_id: string; item_id: string }>(
     env.DB,
-    `SELECT s.owner_id,s.item_id FROM person_follow_seen s
+    `SELECT DISTINCT s.owner_id,s.item_id FROM person_follow_seen s
       JOIN person_appearances a ON a.id=s.appearance_id
       JOIN personal_items p ON p.id=s.item_id AND p.owner_id=s.owner_id
-      WHERE s.item_id IS NOT NULL AND a.verdict IS NOT NULL AND a.verdict<>'appearance'
+      WHERE s.item_id IS NOT NULL AND ${which}
         AND p.status='received'
         AND NOT EXISTS(SELECT 1 FROM item_opens o WHERE o.item_id=p.id)
         AND NOT EXISTS(SELECT 1 FROM progress g WHERE g.item_id=p.id)

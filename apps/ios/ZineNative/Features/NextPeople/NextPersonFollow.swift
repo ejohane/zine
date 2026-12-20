@@ -74,14 +74,9 @@ struct NextPersonFollowSheet: View {
                     toggle("Their own posts and writing", "Blog, Bluesky · when we can find them", $options.writing)
                     toggle("Shorts and clips", "Usually cut from a full episode", $options.clips)
                 } header: {
-                    Text("Bring me")
-                }
-                Section {
-                    toggle("A push when they’re a guest", "At most one a day, never at night", $options.push)
-                } header: {
-                    Text("Tell me")
+                    Text("Show me")
                 } footer: {
-                    Text("Following a person doesn’t follow their shows. You can unfollow from their page any time.")
+                    Text("Shown on their page and in Lately, never in your Inbox. Following a person doesn’t follow their shows. You can unfollow from their page any time.")
                 }
                 if following {
                     Section {

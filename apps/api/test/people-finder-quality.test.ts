@@ -19,6 +19,7 @@ import {
   deliverAppearance,
   deliverFollows,
   wanted,
+  withdrawFollowDeliveries,
   DEFAULT_FOLLOW_OPTIONS,
 } from '../src/people-follow';
 import { sourceKey } from '../src/people-sources';
@@ -656,6 +657,23 @@ describe('follow a person everywhere, checked', () => {
     const run = await checkFollowAppearances(env, { at: AT.getTime(), judge: null });
     expect(run.retracted).toBe(1);
     expect(await status(left)).toBe('dismissed');
+
+    // Follows no longer bring anything into the Inbox: what they brought, untouched, goes back,
+    // whatever the verdict; an opened one stays.
+    for (const id of ['nt_w1', 'nt_w2'])
+      await appearance(id, { title: `Jimmy Donaldson ${id}`, show: 'Big Show', duration: 3600 });
+    await sql("UPDATE person_appearances SET verdict='appearance' WHERE id IN ('nt_w1','nt_w2')");
+    const untouched = await deliverUnchecked('nt_w1', FRIEND);
+    const opened = await deliverUnchecked('nt_w2', FRIEND);
+    await sql(
+      'INSERT INTO item_opens(item_id,owner_id,opened_at) VALUES(?,?,?)',
+      opened,
+      FRIEND,
+      daysAgo(0)
+    );
+    expect(await withdrawFollowDeliveries(env)).toBeGreaterThanOrEqual(1);
+    expect(await status(untouched)).toBe('dismissed');
+    expect(await status(opened)).toBe('received');
 
     await eraseAccountData(env, OWNER);
     expect(

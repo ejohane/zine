@@ -1,8 +1,8 @@
 import Foundation
 
 // Follow a person everywhere (`apps/api/docs/people.md`, "Follow a person"): following someone,
-// not their shows, brings their guest spots and talks on any show into the Inbox, marked "Because
-// you follow <name>". Every field here is optional on the wire, so older servers still decode.
+// not their shows, finds their guest spots and talks on any show for their page and Lately (never
+// the Inbox; items it brought before still say "Because you follow <name>"). Every field here is optional on the wire, so older servers still decode.
 
 /// What following a person brings, and whether a guest spot sends a push.
 struct NextFollowOptions: Codable, Hashable, Sendable {
@@ -115,7 +115,7 @@ enum NextFollowText {
     /// The line under the pill.
     static func caption(following: Bool, name: String) -> String {
         following
-            ? "New interviews, talks and posts land in your Inbox, whatever show they’re on."
+            ? "New interviews, talks and posts show here and in Lately, whatever show they’re on. Nothing goes to your Inbox."
             : "Follow \(name) to get their interviews and talks from any show."
     }
 }

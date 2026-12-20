@@ -200,9 +200,11 @@ Edits are part of the owner export (`personEdits`) and erased with the account.
 
 ## Follow a person
 
-Following a person, not their shows (Erik, 20 Dec 2026), brings their guest spots and talks on any
-show into your Inbox, marked "Because you follow <name>". `src/people-follow.ts` (follows, intake,
-push) and `src/people-appearances.ts` (the finder), migration `0048`.
+Following a person, not their shows (Erik, 20 Dec 2026), finds their guest spots and talks on any
+show and shows them on the person's page and in Lately. It does not bring anything into the Inbox
+(Erik, 20 Dec 2026: "I don't like how content is getting pulled in to my inbox ... I don't want
+that"). `src/people-follow.ts` (follows, check, take-back) and `src/people-appearances.ts` (the
+finder), migration `0048`.
 
 - **Follows** (`person_follows`, private): `PUT /v1/people/{personId}/follow` with an optional
   `{options}` (`guests`, `talks`, `writing`, `clips`, `push`; defaults on, on, on, off, on) follows
@@ -266,19 +268,16 @@ push) and `src/people-appearances.ts` (the finder), migration `0048`.
   a follow brought it, that follow brings nothing more from its channel or show (`blockedShows` in
   the follow's options, kept across option changes, at most 100). Returns
   `{itemId, dismissed, blockedShow}`. In the app: a context-menu action on the Inbox row.
-- **Into the Inbox:** each cron run takes up to 40 appearances from the last 14 days that a
-  follower has not had yet into that owner's Inbox, as a subscription would (a received item, an
-  arrival with route `person` and `reason`, and an enrichment job with what the directory said). An
-  item the owner already has in any state (saved, dismissed, deleted) is left alone, and each
-  appearance is handled once per owner (`person_follow_seen`), so a dismissal holds. Options apply to
-  what is found from then on; YouTube videos under 15 minutes come only with `clips` (and never under
-  3), and nothing comes from a show in the follow's `blockedShows`. Items carry
-  `reason: {kind: "person", personName, foundVia?, show?}`.
+- **Not into the Inbox:** the cron no longer runs the intake (`deliverFollows`, kept for tests and
+  a possible opt-in later), so nothing new arrives with route `person` and no push is sent. Each
+  run, `withdrawFollowDeliveries` takes back, 200 at a time, every item a follow already brought
+  that still waits untouched in an Inbox (same conditions as the clean-up above: `received`, never
+  opened or played, no other route), dismissing it as an automatic decision. Opened or saved items
+  stay. (When the intake ran it took up to 40 appearances a run into Inboxes with
+  `reason: {kind: "person", personName, foundVia?, show?}`, once per owner via
+  `person_follow_seen`.)
 - **Lately** adds the appearances found for the people you follow (yours only), marked
   `found: true` when no public show brought them in.
-- **Push:** a newly arrived guest spot sends "<Name> is on <Show>" with the episode title, at most
-  one a local day per owner and only between 08:00 and 21:00 their time (their device's time zone,
-  else UTC), when the follow's `push` is on.
 - **Not yet:** their own writing (`writing`) is stored as an option but nothing brings it yet.
 
 ## Making the rounds
