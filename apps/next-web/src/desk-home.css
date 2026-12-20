@@ -196,9 +196,11 @@
    picture kept its own 4:3 height, so its top bar showed and its bottom was cut off. */
 .dk-thumb > img {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  /* A pixel past each edge, so a rounding error never leaves a hairline of the bar showing. */
+  inset: -1px;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  max-width: none;
   object-fit: cover;
   object-position: center;
   transition: transform 300ms ease;
