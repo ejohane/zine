@@ -352,7 +352,8 @@ export function DeskHome({
   const main: { key: string; title: string; cards: CardItem[]; run: boolean }[] = [];
   for (const element of page) {
     if (element.type === 'rail') continue;
-    const cards = elementCards(element);
+    // A copy: the groups are changed below and must never change the memoized page.
+    const cards = [...elementCards(element)];
     const last = main.at(-1);
     if (element.type === 'block' && !element.heading && last?.run) last.cards.push(...cards);
     else
