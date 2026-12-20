@@ -662,6 +662,8 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
     if (next === 'Home') url.searchParams.delete('view');
     else url.searchParams.set('view', next.toLowerCase());
     url.searchParams.delete('bookmark');
+    // A person opened from a bookmark (`PeoplePage`) is not where the People tab opens next time.
+    url.searchParams.delete('creator');
     url.hash = '';
     history.pushState(null, '', url);
     destinationRef.current = next;
