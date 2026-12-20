@@ -58,6 +58,9 @@ export interface Env {
   HOME_DAILY_PER_DAY?: string;
   /** Web-search socials lookups allowed in any 24 hours (default 60). */
   PEOPLE_LOOKUPS_PER_DAY?: string;
+  /** Podcast Index keys for the appearance finder (optional; src/people-appearances.ts). */
+  PODCAST_INDEX_KEY?: string;
+  PODCAST_INDEX_SECRET?: string;
   /** Zine's Google OAuth client (the native app's iOS client id); a secret only for a web client. */
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;

@@ -402,6 +402,7 @@ type OccurrenceRow = {
   subscription_id: string | null;
   input_url: string | null;
   created_at: string;
+  reason_json?: string | null;
 };
 type Keyed = { item_id: string };
 function grouped<T extends Keyed>(rows: T[]) {
@@ -521,7 +522,7 @@ export async function loadItems(
     ),
     all<OccurrenceRow & Keyed>(
       env.DB,
-      `SELECT o.item_id,o.id,o.route,o.contributor,o.subscription_id,o.created_at,o.input_url
+      `SELECT o.item_id,o.id,o.route,o.contributor,o.subscription_id,o.created_at,o.input_url,o.reason_json
       FROM ${owned} JOIN save_occurrences o ON o.item_id=p.id WHERE ${scope}
       ORDER BY o.item_id,o.created_at,o.id`,
       unique,
@@ -579,6 +580,19 @@ export async function getItems(
   );
 }
 
+/** Why an item arrived on its own, from its arrival's stored reason (src/people-follow.ts). */
+function arrivalReason(reasonJson: string | null | undefined) {
+  if (!reasonJson) return null;
+  try {
+    const reason = JSON.parse(reasonJson) as { kind?: unknown; personName?: unknown };
+    return reason.kind === 'person' && typeof reason.personName === 'string'
+      ? { kind: 'person' as const, personName: reason.personName }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 function itemJson(
   personal: ItemRow,
   { fields, selected }: Awaited<ReturnType<typeof shownFields>>,
@@ -592,6 +606,9 @@ function itemJson(
   }
 ) {
   const { context, tags, collections, progress, components, occurrences } = related;
+  const reason = occurrences
+    .map((occurrence) => arrivalReason(occurrence.reason_json))
+    .find((found) => found !== null);
   return {
     id: personal.id,
     status: personal.status,
@@ -640,6 +657,8 @@ function itemJson(
       subscriptionId: occurrence.subscription_id,
       createdAt: occurrence.created_at,
     })),
+    // Why it arrived on its own, only when it did: someone the owner follows everywhere.
+    ...(reason ? { reason } : {}),
   };
 }
 

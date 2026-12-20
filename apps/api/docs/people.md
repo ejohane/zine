@@ -197,6 +197,46 @@ All under `library:read` / `library:write`:
 
 Edits are part of the owner export (`personEdits`) and erased with the account.
 
+## Follow a person
+
+Following a person, not their shows (Erik, 20 Dec 2026), brings their guest spots and talks on any
+show into your Inbox, marked "Because you follow <name>". `src/people-follow.ts` (follows, intake,
+push) and `src/people-appearances.ts` (the finder), migration `0048`.
+
+- **Follows** (`person_follows`, private): `PUT /v1/people/{personId}/follow` with an optional
+  `{options}` (`guests`, `talks`, `writing`, `clips`, `push`; defaults on, on, on, off, on) follows
+  them or changes what it brings; `DELETE` stops it (what arrived stays). A follow is kept by the
+  person's full name as People joins names (`joinKey`), with the names they were joined from, their
+  handles and their own shows, so a rename or merge keeps it. Only someone with a full name can be
+  followed. Person summaries carry `followedEverywhere`; a person's page also `followOptions`.
+  Follows are in the owner export (`personFollows`) and erased with the account.
+- **The finder** (shared, public metadata only, never who follows whom): every cron run searches up
+  to 6 followed names not searched in the last day (deduplicated across everyone; names longest
+  without a YouTube search first) in the iTunes Search API (`entity=podcastEpisode`, free), Podcast
+  Index `search/byperson` when the `PODCAST_INDEX_KEY` and `PODCAST_INDEX_SECRET` Worker secrets
+  exist, and YouTube `search.list` (newest first, since the last search or 14 days) with the app's
+  own key, then one `videos.list` for lengths. YouTube allows a project 10,000 quota units a day and
+  a search costs 100, so at most 90 searches start in a UTC day across everyone
+  (`person_finder_days`); the rest wait for the next day. A result is kept in `person_appearances`
+  only when it was published in the last 15 days and its title names the person by full name (or a
+  name they were joined from) as whole words; on their own show or channel it is theirs, left to the
+  subscription. Titles with talk, keynote, lecture or conference are `talk`, the rest `guest`.
+  Appearances are forgotten after 60 days or once nobody follows the name. `GET /v1/ops/people-finder`
+  reports counts only.
+- **Into the Inbox:** each cron run takes up to 40 appearances from the last 14 days that a
+  follower has not had yet into that owner's Inbox, as a subscription would (a received item, an
+  arrival with route `person` and `reason`, and an enrichment job with what the directory said). An
+  item the owner already has in any state (saved, dismissed, deleted) is left alone, and each
+  appearance is handled once per owner (`person_follow_seen`), so a dismissal holds. Options apply to
+  what is found from then on; videos under 3 minutes come only with `clips`. Items carry
+  `reason: {kind: "person", personName}`.
+- **Lately** adds the appearances found for the people you follow (yours only), marked
+  `found: true` when no public show brought them in.
+- **Push:** a newly arrived guest spot sends "<Name> is on <Show>" with the episode title, at most
+  one a local day per owner and only between 08:00 and 21:00 their time (their device's time zone,
+  else UTC), when the follow's `push` is on.
+- **Not yet:** their own writing (`writing`) is stored as an option but nothing brings it yet.
+
 ## Not yet
 
 Planned in [the People pipeline proposal](https://claude.ai/artifact/2fVbEBEv53jnyxbqMSAgP1):
