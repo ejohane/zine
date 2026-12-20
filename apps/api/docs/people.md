@@ -315,8 +315,8 @@ and people to follow explained through people you already follow (Erik, 20 Dec 2
 
 `src/people-posts.ts` (migration `0051`) shows a person's own posts and writing next to their
 appearances, from platforms open to read: **Bluesky**, **Mastodon** and their **blog or
-newsletter** (RSS or Atom). X is left out (Erik, Dec 20 2026: it bills every post); Threads,
-Instagram, LinkedIn and TikTok are not readable.
+newsletter** (RSS or Atom). X's API bills every post, so X posts come from Erik's browser
+collector instead ("X posts" below); Threads, Instagram, LinkedIn and TikTok are not readable.
 
 - **Finding accounts:** the socials lookup ("Finding socials") also asks for Bluesky
   (`bsky.app/profile/<handle>`, a custom-domain handle included), Mastodon (`https://<instance>/@user`)
@@ -349,6 +349,28 @@ Instagram, LinkedIn and TikTok are not readable.
   follow, at most one per person a day (writing first, else the newest). They show on the timeline
   and with `kind=posted`; a person's own Lately leaves them to their "In their own words" section.
   They are not Home picks.
+
+### X posts
+
+Erik chose (Dec 20, 2026) to get X posts through his own browser collector rather than the paid
+X API ($0.005 a post). `src/people-x.ts`:
+
+- **The List:** `GET /v1/people/x-list` gives the X accounts (lowercase, no `@`) of the people the
+  caller follows, through a show of theirs or everywhere. The collector keeps an X List, "Zine
+  people", in step with it (`bun run --cwd apps/x-collector people-list`, see
+  `docs/x-timeline-archive.md`) and captures that List's last 24 hours into the X archive
+  (`apps/x-archive`, `x-archive-api.myzine.app`).
+- **Copying:** the cron reads the archive's `GET /api/v1/x-timeline/posts` (secret
+  `X_ARCHIVE_TOKEN`, a previous-app PAT with `x-archive:read`) at most every 30 minutes, newest
+  seen first, up to 10 pages of 100, stopping 6 hours before what it saw last
+  (`service_state` `x_archive_checked` and `x_archive_seen`). Posts and quote posts (never
+  replies) by an X handle the socials lookup found for someone go into `person_posts` with platform
+  `x`, under the same keeping rule (a link, media, a quote, or 80 characters) and the same 30 days.
+  Reading a person's other platforms never removes their X posts.
+- **Who sees them:** only owners in `X_POSTS_OWNERS` (Erik). For them `x` is a source rather than
+  `unsupported`, and linked X posts join Lately's `posted` entries. Everyone else sees nothing
+  new. The collector reads X's web app as Erik, which X's terms do not allow for automation, so
+  this stays personal; opening it to others needs the X API.
 
 ## Not yet
 

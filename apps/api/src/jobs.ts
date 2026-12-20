@@ -6,6 +6,7 @@ import { collectPeopleProfiles, lookUpPendingProfiles } from './people-profiles'
 import { findAppearances } from './people-appearances';
 import { deliverFollows } from './people-follow';
 import { fetchPeoplePosts } from './people-posts';
+import { syncXArchive } from './people-x';
 import { collectPeopleSources, resolvePendingSources } from './people-sources';
 import { recordPeopleEdges } from './people-edges';
 import { reserveSourceJob, UsageLimitError } from './usage';
@@ -884,6 +885,10 @@ async function maintenance(env: Env) {
   // In their own words: Bluesky, Mastodon and blog posts of people someone follows, hourly at most.
   await fetchPeoplePosts(env).catch((error) =>
     console.warn(JSON.stringify({ event: 'people_posts_failed', ...diagnostic(error) }))
+  );
+  // And X posts, from the archive Erik's browser collector fills (src/people-x.ts).
+  await syncXArchive(env).catch((error) =>
+    console.warn(JSON.stringify({ event: 'people_x_failed', ...diagnostic(error) }))
   );
   // Daily Home editions for every reader, with the app's own Claude key: a few per run.
   await runDailyEditions(env).catch((error) =>

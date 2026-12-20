@@ -13,7 +13,8 @@
     "test": "bun test src",
     "upload": "bun run src/cli.ts upload",
     "validate": "bun run src/cli.ts validate",
-    "receive": "bun run src/cli.ts receive"
+    "receive": "bun run src/cli.ts receive",
+    "people-list": "bun run src/cli.ts people-list"
   },
   "dependencies": {
     "@zine/x-archive-schema": "workspace:*"

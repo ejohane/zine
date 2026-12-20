@@ -67,6 +67,29 @@ bun run --cwd apps/x-collector upload --file capture.json
 
 Favorites-first Daily View collection uses two immutable runs: a rolling-24-hour `FAVORITES` run for the configured list and a separate 500-post `FOLLOWING` run for secondary context. The Favorites receiver also accepts list-member batches at `/source-members`, rolling-window evidence with each `/batch`, and per-thread coverage records at `/context-status`; completion stores an immutable roster snapshot linked directly to its run. Roster status is finalized independently, so a complete timeline cannot hide a partial member capture. A Favorites run is complete only after it records enough older non-repost entries to prove the time boundary, with no missing publication timestamps. Reposts are retained according to their verified list activity position because X exposes the original post timestamp rather than a reliable repost-event timestamp; the reposter remains explicit. The numeric guard is recorded separately and produces partial coverage if reached first. Run metadata records the exact source type, stable list ID, name, URL, collection policy, termination reason, window coverage, and context coverage. Never substitute For You for either source.
 
+## Zine people
+
+People's X posts in Zine ("In their own words", `apps/api/docs/people.md`, "X posts") come from a
+private X List named **Zine people** that holds the X accounts of the people Erik follows in Zine.
+Each day:
+
+1. With `ZINE_API_TOKEN` (a Zine API token with `library:read`) set, run
+   `bun run --cwd apps/x-collector people-list` to see whom the List should hold. After capturing
+   the List's members to a JSON array of usernames, `people-list --members members.json` prints
+   `add` and `remove`.
+2. In the signed-in X browser, add each `add` account to the List and remove each `remove` one
+   (profile, ··· menu, **Add/remove from Lists**). Create the List once, private, if it does not
+   exist, and keep its id.
+3. Capture it like Favorites, as a `LIST` source with a rolling 24-hour window:
+
+   ```bash
+   bun run --cwd apps/x-collector receive \
+     --source-type LIST --source-id x-list:<id> --source-name "Zine people" \
+     --source-url https://x.com/i/lists/<id> --window-hours 24 --safety-limit 5000
+   ```
+
+The Zine API copies the archived posts of those accounts within 30 minutes of the upload.
+
 ## API
 
 All `/api/*` routes require a Zine PAT.
