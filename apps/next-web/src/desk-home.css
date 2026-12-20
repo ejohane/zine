@@ -191,10 +191,16 @@
   background: color-mix(in srgb, var(--zn-color-ink) 7%, transparent);
   color: var(--zn-color-muted);
 }
+/* Laid over the whole frame and cropped from the centre: YouTube's thumbnails are 4:3 with the
+   16:9 picture between black bars, which this crops away exactly. Left in the grid flow, the
+   picture kept its own 4:3 height, so its top bar showed and its bottom was cut off. */
 .dk-thumb > img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: center;
   transition: transform 300ms ease;
 }
 .dk-thumb__letter {
