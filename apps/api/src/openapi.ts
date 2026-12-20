@@ -121,6 +121,8 @@ const item = z.object({
       createdAt: z.string(),
     })
   ),
+  /** Why it arrived on its own: someone you follow everywhere (docs/people.md, "Follow a person"). */
+  reason: z.object({ kind: z.literal('person'), personName: z.string() }).optional(),
 });
 const receipt = z.object({
   item: z.object({
@@ -749,6 +751,8 @@ const schemaSources: Record<string, z.ZodType> = {
         status: z.enum(['saved', 'inbox']).nullable(),
         more: z.number().int(),
         quote: nullableString,
+        /** Found by the appearance finder for someone you follow everywhere. */
+        found: z.boolean().optional(),
         people: z.array(
           z.object({
             id: z.string(),
@@ -761,6 +765,24 @@ const schemaSources: Record<string, z.ZodType> = {
       })
     ),
     nextCursor: nullableString,
+    // People making the rounds (docs/people.md, "Making the rounds"); first page only.
+    rounds: z
+      .array(
+        z.object({
+          personId: z.string(),
+          name: z.string(),
+          imageUrl: nullableString,
+          showCount: z.number().int(),
+          days: z.number().int(),
+          reason: nullableString,
+          picks: z.array(
+            z.looseObject({ id: z.string(), title: nullableString, why: nullableString })
+          ),
+          rest: z.array(z.looseObject({ id: z.string(), title: nullableString })),
+          sameGround: nullableString,
+        })
+      )
+      .optional(),
   }),
   // In their own words (docs/people.md): their posts and writing on Bluesky, Mastodon and blogs.
   PersonPosts: z.object({
@@ -798,7 +820,56 @@ const schemaSources: Record<string, z.ZodType> = {
       z.object({
         kind: z.enum(['appeared', 'made', 'talked']),
         shows: z.array(z.string()),
+        rounds: z.object({ showCount: z.number().int() }).nullable().optional(),
         entry: z.looseObject({ id: z.string(), kind: z.string() }),
+      })
+    ),
+  }),
+  // Who they talk to (docs/people.md, "Who they talk to").
+  PersonConnections: z.object({
+    conversations: z.number().int(),
+    people: z.array(
+      z.object({
+        personId: nullableString,
+        name: z.string(),
+        imageUrl: nullableString,
+        count: z.number().int(),
+        kinds: z.array(z.enum(['cohost', 'hosted', 'together'])),
+        shows: z.array(z.string()),
+        following: z.boolean(),
+        since: z.string(),
+      })
+    ),
+    hosts: z.array(
+      z.object({
+        personId: nullableString,
+        name: z.string(),
+        imageUrl: nullableString,
+        count: z.number().int(),
+        kinds: z.array(z.enum(['cohost', 'hosted', 'together'])),
+        shows: z.array(z.string()),
+        following: z.boolean(),
+        since: z.string(),
+      })
+    ),
+    suggestions: z.array(
+      z.object({
+        personId: nullableString,
+        name: z.string(),
+        imageUrl: nullableString,
+        reason: z.string(),
+        ties: z.array(z.string()),
+      })
+    ),
+  }),
+  PeopleSuggestions: z.object({
+    suggestions: z.array(
+      z.object({
+        personId: nullableString,
+        name: z.string(),
+        imageUrl: nullableString,
+        reason: z.string(),
+        ties: z.array(z.string()),
       })
     ),
   }),
@@ -833,6 +904,22 @@ const schemaSources: Record<string, z.ZodType> = {
     .object({ creator: z.string(), action: z.enum(['add', 'remove']) })
     .strict(),
   PersonLinkChange: z.object({ url: z.string(), action: z.enum(['add', 'remove']) }).strict(),
+  // Follow a person everywhere (docs/people.md, "Follow a person"); options default as shown.
+  PersonFollow: z
+    .object({
+      options: z
+        .object({
+          guests: z.boolean().default(true),
+          talks: z.boolean().default(true),
+          writing: z.boolean().default(true),
+          clips: z.boolean().default(false),
+          push: z.boolean().default(true),
+        })
+        .partial()
+        .strict()
+        .optional(),
+    })
+    .strict(),
   HomePublished: z.object({ editionId: z.string(), generatedAt: z.string() }),
   Home: z.object({
     editionId: nullableString,
@@ -1192,6 +1279,16 @@ const schemaSources: Record<string, z.ZodType> = {
   }),
   OperationalAlerts: z.object({ alerts: z.array(alertSchema) }),
   LegacySyncStatus: z.object({ configured: z.boolean() }).loose(),
+  PeopleFinder: z.object({
+    names: z.object({
+      total: z.number().int(),
+      checked: z.number().int(),
+      failing: z.number().int(),
+    }),
+    appearances: z.number().int(),
+    youtubeSearchesToday: z.number().int(),
+    youtubeSearchCap: z.number().int(),
+  }),
   PeoplePictures: z.object({
     handles: z.number().int(),
     never: z.number().int().nullable(),
@@ -1725,7 +1822,7 @@ Object.assign(
   op(
     'get',
     `${p}/people/lately`,
-    'Where the people in your People tab turned up in the last two weeks, newest first: guest spots (`appeared`), their own new things (`made`) and summaries that name them (`mentioned`), from your own Inbox and saves and from public sources (YouTube channels, Spotify shows) that any account’s subscriptions brought in, never saying whose. Clips of one guest spot and further mentions on one show fold into `more`. One entry per thing, with everyone on it in `people` (the lead, `person`, first); without `kind` or `person`, people’s own things are left to `kind=made`. `posted`: the writing, and posts sharing a link, of people you follow on Bluesky, Mastodon or their blog, at most one per person a day (on one person’s timeline only with `kind=posted`)',
+    'Where the people in your People tab turned up in the last two weeks, newest first: guest spots (`appeared`), their own new things (`made`) and summaries that name them (`mentioned`), from your own Inbox and saves and from public sources (YouTube channels, Spotify shows) that any account’s subscriptions brought in, never saying whose. Clips of one guest spot and further mentions on one show fold into `more`. One entry per thing, with everyone on it in `people` (the lead, `person`, first); without `kind` or `person`, people’s own things are left to `kind=made`. On the first page, `rounds` holds people making the rounds (guest spots on three or more shows within ten days): why, the two most different episodes with a line each, and the rest; `rounds=1` leaves their guest spots out of `entries`, and `kind=rounds` gives only `rounds`. `posted`: the writing, and posts sharing a link, of people you follow on Bluesky, Mastodon or their blog, at most one per person a day (on one person’s timeline only with `kind=posted`)',
     undefined,
     'PeopleLately'
   ),
@@ -1733,8 +1830,13 @@ Object.assign(
     query: [
       {
         name: 'kind',
-        schema: { type: 'string', enum: ['appeared', 'made', 'mentioned', 'posted'] },
-        description: 'Only this kind',
+        schema: { type: 'string', enum: ['appeared', 'made', 'mentioned', 'rounds', 'posted'] },
+        description: 'Only this kind (`rounds`: only `rounds`, no entries)',
+      },
+      {
+        name: 'rounds',
+        schema: { type: 'string', enum: ['0', '1'] },
+        description: '`1`: the client shows `rounds` cards, so their guest spots leave `entries`',
       },
       {
         name: 'person',
@@ -1757,9 +1859,23 @@ Object.assign(
 op(
   'get',
   `${p}/people/lately/picks`,
-  'At most three Lately picks from the last week for Home, one per person',
+  'At most three Lately picks from the last week for Home, one per person; someone making the rounds gets one, labelled `rounds` with how many shows',
   undefined,
   'PeopleLatelyPicks'
+);
+op(
+  'get',
+  `${p}/people/suggestions`,
+  'People to follow, through people you follow: people with conversations (guest spots, co-hosting, shared titles) with two or more of them, heaviest first, each with a reason in plain words. At most 10, only people with a picture',
+  undefined,
+  'PeopleSuggestions'
+);
+op(
+  'get',
+  `${p}/people/{personId}/connections`,
+  'Who a person talks to: up to 7 people they have conversations with (from public guest spots, co-hosted shows and titles naming them together, plus your own saves and Inbox), the hosts who keep having them on, and people to follow through them. `personId` is set when the person is in your People',
+  undefined,
+  'PersonConnections'
 );
 op(
   'get',
@@ -1828,6 +1944,20 @@ op(
   'post',
   `${p}/people/{personId}/refresh`,
   'Look again: ask Claude to redo this person and the shows they make on the next background run (socials within the daily cap)',
+  undefined,
+  'PersonDetail'
+);
+op(
+  'put',
+  `${p}/people/{personId}/follow`,
+  'Follow a person everywhere: their guest spots and talks on any show, found by name, arrive in your Inbox marked with why (at most one push a day for a guest spot, never at night). Also changes what following brings; the body is optional',
+  'PersonFollow',
+  'PersonDetail'
+);
+op(
+  'delete',
+  `${p}/people/{personId}/follow`,
+  'Stop following a person everywhere; what already arrived stays',
   undefined,
   'PersonDetail'
 );
@@ -1924,6 +2054,13 @@ op(
   'Shared X-picture lookups: counts and error codes, no handles',
   undefined,
   'PeoplePictures'
+);
+op(
+  'get',
+  `${p}/ops/people-finder`,
+  'The appearance finder for people followed everywhere: names searched, appearances kept and YouTube searches today against the cap; counts only, no names',
+  undefined,
+  'PeopleFinder'
 );
 op('get', `${p}/ops/alerts`, 'Durable owner alert lifecycle', undefined, 'OperationalAlerts');
 op('post', `${p}/ops/check`, 'Evaluate and persist owner alerts', undefined, 'OperationalCheck');

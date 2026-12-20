@@ -198,6 +198,119 @@ All under `library:read` / `library:write`:
 
 Edits are part of the owner export (`personEdits`) and erased with the account.
 
+## Follow a person
+
+Following a person, not their shows (Erik, 20 Dec 2026), brings their guest spots and talks on any
+show into your Inbox, marked "Because you follow <name>". `src/people-follow.ts` (follows, intake,
+push) and `src/people-appearances.ts` (the finder), migration `0048`.
+
+- **Follows** (`person_follows`, private): `PUT /v1/people/{personId}/follow` with an optional
+  `{options}` (`guests`, `talks`, `writing`, `clips`, `push`; defaults on, on, on, off, on) follows
+  them or changes what it brings; `DELETE` stops it (what arrived stays). A follow is kept by the
+  person's full name as People joins names (`joinKey`), with the names they were joined from, their
+  handles and their own shows, so a rename or merge keeps it. Only someone with a full name can be
+  followed. Person summaries carry `followedEverywhere`; a person's page also `followOptions`.
+  Follows are in the owner export (`personFollows`) and erased with the account.
+- **The finder** (shared, public metadata only, never who follows whom): every cron run searches up
+  to 6 followed names not searched in the last day (deduplicated across everyone; names longest
+  without a YouTube search first) in the iTunes Search API (`entity=podcastEpisode`, free), Podcast
+  Index `search/byperson` when the `PODCAST_INDEX_KEY` and `PODCAST_INDEX_SECRET` Worker secrets
+  exist, and YouTube `search.list` (newest first, since the last search or 14 days) with the app's
+  own key, then one `videos.list` for lengths. YouTube allows a project 10,000 quota units a day and
+  a search costs 100, so at most 90 searches start in a UTC day across everyone
+  (`person_finder_days`); the rest wait for the next day. A result is kept in `person_appearances`
+  only when it was published in the last 15 days and its title names the person by full name (or a
+  name they were joined from) as whole words; on their own show or channel it is theirs, left to the
+  subscription. Titles with talk, keynote, lecture or conference are `talk`, the rest `guest`.
+  Appearances are forgotten after 60 days or once nobody follows the name. `GET /v1/ops/people-finder`
+  reports counts only.
+- **Into the Inbox:** each cron run takes up to 40 appearances from the last 14 days that a
+  follower has not had yet into that owner's Inbox, as a subscription would (a received item, an
+  arrival with route `person` and `reason`, and an enrichment job with what the directory said). An
+  item the owner already has in any state (saved, dismissed, deleted) is left alone, and each
+  appearance is handled once per owner (`person_follow_seen`), so a dismissal holds. Options apply to
+  what is found from then on; videos under 3 minutes come only with `clips`. Items carry
+  `reason: {kind: "person", personName}`.
+- **Lately** adds the appearances found for the people you follow (yours only), marked
+  `found: true` when no public show brought them in.
+- **Push:** a newly arrived guest spot sends "<Name> is on <Show>" with the episode title, at most
+  one a local day per owner and only between 08:00 and 21:00 their time (their device's time zone,
+  else UTC), when the follow's `push` is on.
+- **Not yet:** their own writing (`writing`) is stored as an option but nothing brings it yet.
+
+## Making the rounds
+
+`src/people-rounds.ts` (migration `0049`, Erik, 20 Dec 2026): when someone turns up as a guest on
+three or more shows within ten days, Lately shows one card for them instead of a row per show:
+why they are touring, the two most different conversations with a line each on what sets them
+apart, and the rest folded with the stories they repeat.
+
+- **Detection** (`roundsBursts`, pure) reads Lately's own guest spots (`appeared`, after clips
+  fold into their episode), so whatever reaches Lately counts: your items, the public pool and
+  appearances of people you follow. Shows are told apart by normalised name. Each person's busiest
+  ten-day window (most shows, then the latest) is a burst when it holds 3 or more shows and ends
+  in Lately's two weeks. Only for people you follow or who may have a Home pick (`homeWorthy`).
+- **Explanation:** one Claude call per burst (`claude-sonnet-5-5`, `PEOPLE_MODEL` overrides;
+  effort low; structured output; server-side fallback), given the person's name and each
+  episode's title, show, length, date and source description (at most 8 episodes). For an episode
+  in your own library it reads your copy's description and up to 3,000 characters of your
+  transcript (their own lines when it names speakers). It returns `reason` (a short phrase such as
+  "around his new book", or none), exactly two `picks` with a `why` line each, and `sameGround`
+  (what the rest repeat). Picks must be two different episodes it was given; anything else is
+  dropped and the fallback shows.
+- **Fallback** (no `ANTHROPIC_API_KEY`, a failure, or not worked out yet): the longest episode and
+  the longest on a show you follow (else the newest other one), with no text.
+- **Kept** in `people_rounds` by prompt version, person (normalised name) and burst signature (its
+  sorted content ids). The row is shared (`owner_id` NULL) only when every episode is in the
+  shared public pool, none is in your library and so only public source metadata was read;
+  otherwise it is yours, lists the items it read (`item_ids`), goes when any of them is deleted and
+  is erased with the account. Worked out in the background, two per request, claimed first so
+  overlapping requests ask once; a failure is retried a day later. Rows are forgotten after 30
+  days. A new burst signature (another show joins) is explained again.
+- **API:** `GET /v1/people/lately` gains `rounds` on its first page: `personId`, `name`,
+  `imageUrl`, `showCount`, `days` (calendar days, first to last), `reason`, `picks` (Lately
+  entries with `why`), `rest` (Lately entries) and `sameGround`, newest burst first. `rounds=1`
+  (sent by clients that show the card) leaves those guest spots out of `entries`; `kind=rounds`
+  gives only `rounds`. `rounds` is empty for `kind=made` and `kind=mentioned`, and with `person`
+  holds only theirs. In `GET /v1/people/lately/picks`, someone on the rounds has at most one pick,
+  their burst's first pick, with `rounds: {showCount}` (otherwise `rounds` is null).
+- **iOS:** `NextPeopleRounds.swift` draws the card at the top of Lately (and the Rounds chip);
+  rows open like Lately rows.
+
+## Who they talk to
+
+A person page shows who they keep having conversations with, the hosts who keep having them on,
+and people to follow explained through people you already follow (Erik, 20 Dec 2026).
+`src/people-edges.ts`:
+
+- **Edges:** a title that names a guest by full name on a show whose hosts are resolved (`hosted`,
+  guest → host, one per episode); the hosts a resolved show names together (`cohost`); two or more
+  full names in one title (`together`). Summaries and their people never count (too noisy), nor
+  do bare first names. A video under 20 minutes is a clip and adds nothing: the full episode does.
+- **Shared, public only:** `people_edges` (migration `0050`) holds one row per conversation
+  (two person keys as `joinKey` makes them, kind, show, the public item's content id or
+  `src:<source key>`, when), from the Lately public pool and resolved `people_sources` only, so
+  never whose library anything came from. Names are found against every resolved host. Kept
+  indefinitely. The cron records the pool and newly resolved shows at most hourly, and backfills
+  older public items two weeks per run (the pool's own rules, `buildPublicPool` with a window)
+  until none are left (`service_state` `people_edges_backfill`). Appearances other features add
+  to the pool come in the same way.
+- **Your view:** on top, edges from your own newest 400 saves and Inbox items, the current public
+  pool matched against the names in your People, and your shows' co-hosts, worked out per request
+  and never stored. A conversation counts once however it was seen; a co-host counts as three.
+- **Suggestions:** people you don't follow with conversations with two or more people you do,
+  heaviest first, only with a real picture (their People picture, or the web lookup's photo).
+  The reason is put together from the edges: "On 3 shows with Andrej Karpathy and Dwarkesh Patel,
+  both of whom you follow", "Hosted Andrej Karpathy twice on No Priors". People you hid never show.
+- **API:** `GET /v1/people/{personId}/connections` gives `conversations`, `people` (top 7:
+  `personId` when they are in your People, `name`, `imageUrl`, `count`, `kinds`, `shows`,
+  `following`, `since`), `hosts` (who had them on most) and `suggestions` (among their
+  connections: `personId`, `name`, `imageUrl`, `reason`, `ties`). `GET /v1/people/suggestions`
+  gives the top 10 across everyone you follow, for the People tab's "Through people you follow".
+- **Limits:** a guest who hosts nothing anywhere is only found in your own items, the last two
+  weeks of the pool, or beside people the shared edges already know. Nothing is stored per owner,
+  so there is nothing to export or erase.
+
 ## In their own words
 
 `src/people-posts.ts` (migration `0051`) shows a person's own posts and writing next to their

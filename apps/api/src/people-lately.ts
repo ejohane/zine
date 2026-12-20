@@ -1,5 +1,6 @@
 import { all } from './lib';
 import { youtubeRequest } from './providers/youtube-api';
+import { appearancePool } from './people-appearances';
 import {
   fullName,
   joinKey,
@@ -45,6 +46,8 @@ export interface PoolItem {
   thumbnail: string | null;
   /** The people its summary names, as written. */
   people: string[];
+  /** Found by the appearance finder for someone the owner follows (`people-appearances.ts`). */
+  found?: boolean;
 }
 
 const parse = (value: string | null) => {
@@ -226,8 +229,13 @@ export async function publicVideos(env: Env, ids: string[]): Promise<Set<string>
  * public item is matched by its title and creator only. Items people saved by hand, and anything
  * from a feed that is not known to be public, stay out.
  */
-export async function buildPublicPool(env: Env, at = Date.now()): Promise<PoolItem[]> {
-  const since = new Date(at - (LATELY_DAYS + 1) * DAY).toISOString();
+export async function buildPublicPool(
+  env: Env,
+  at = Date.now(),
+  /** An older stretch instead of the window (`people-edges.ts` backfill): from ≤ seen < to. */
+  window?: { from: string; to: string }
+): Promise<PoolItem[]> {
+  const since = window?.from ?? new Date(at - (LATELY_DAYS + 1) * DAY).toISOString();
   const routes = await all<{
     content_id: string;
     owner_id: string;
@@ -244,8 +252,9 @@ export async function buildPublicPool(env: Env, at = Date.now()): Promise<PoolIt
     JOIN save_occurrences o ON o.item_id=p.id AND o.route='subscription'
     JOIN subscriptions s ON s.id=o.subscription_id AND s.owner_id=p.owner_id
     JOIN source_routes r ON r.id=s.route_id
-    WHERE p.status!='deleted' AND COALESCE(p.ingested_at,p.created_at)>=?`,
-    since
+    WHERE p.status!='deleted' AND COALESCE(p.ingested_at,p.created_at)>=? AND COALESCE(p.ingested_at,p.created_at)<?`,
+    since,
+    window?.to ?? '9999'
   );
   const found = new Map<
     string,
@@ -322,7 +331,18 @@ export async function publicPool(env: Env, at = Date.now()): Promise<PoolItem[]>
  * The owner's pool: their own items, then public items they don't have. Their own copy wins.
  */
 export async function lately(env: Env, owner: string, at = Date.now()): Promise<PoolItem[]> {
-  const [own, shared] = await Promise.all([ownPool(env, owner, at), publicPool(env, at)]);
+  const [own, everyone, found] = await Promise.all([
+    ownPool(env, owner, at),
+    publicPool(env, at),
+    appearancePool(env, owner, at),
+  ]);
+  // What the finder found for people they follow (docs/people.md, "Follow a person"), marked
+  // `found` where no public subscription brought it in.
+  const known = new Set(everyone.map((item) => item.contentId));
+  const finder = new Set(found.map((item) => item.contentId));
+  const shared = [...everyone, ...found.filter((item) => !known.has(item.contentId))];
+  for (const item of own)
+    if (finder.has(item.contentId) && !known.has(item.contentId)) item.found = true;
   // Anything the owner has a copy of in any state (deleted, or from before the window) is
   // theirs to show or not: a public copy never brings it back.
   const theirs = new Set(own.map((item) => item.contentId));

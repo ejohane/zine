@@ -13,6 +13,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { footerLabel, progressLabel } from '@zine/next-ui';
 import type { CardItem, ItemKind } from '@zine/next-ui';
+import { toCardItem } from './bentoSections';
 import { elementCards, homePage, inboxCards } from './spotlight';
 import type { HomeElement } from './spotlight';
 import type { Home, RemoteItem } from './live-api';
@@ -351,7 +352,8 @@ export function DeskHome({
   const main: { key: string; title: string; cards: CardItem[]; run: boolean }[] = [];
   for (const element of page) {
     if (element.type === 'rail') continue;
-    const cards = elementCards(element);
+    // A copy: the groups are changed below and must never change the memoized page.
+    const cards = [...elementCards(element)];
     const last = main.at(-1);
     if (element.type === 'block' && !element.heading && last?.run) last.cards.push(...cards);
     else
@@ -365,6 +367,28 @@ export function DeskHome({
         run: element.type === 'block',
       });
   }
+  // The lead shows five (Erik, 20 Dec 2026: "we could add one more card here"). An edited section
+  // is one block of four on the iPhone; on a desktop its lead takes the next card of its backlog,
+  // which nothing else on the page shows.
+  const first = main[0];
+  const source =
+    first && !first.run
+      ? home?.sections.find(
+          (candidate) => `${candidate.kind}-${candidate.id}` === first.key.replace(/\+*$/, '')
+        )
+      : undefined;
+  if (first && source && first.cards.length < 5) {
+    const shown = new Set(page.flatMap(elementCards).map((item) => item.id));
+    const backlog = source.cards
+      .map(toCardItem)
+      .filter((item): item is CardItem => !!item && !shown.has(item.id));
+    first.cards.push(...backlog.slice(0, 5 - first.cards.length));
+  }
+  // Still short: the first of the saves that follow the edition ("Everything else") moves up.
+  const tail = main.find((group, index) => index > 0 && group.run);
+  if (first && !first.run && first.cards.length > 1 && first.cards.length < 5 && tail)
+    first.cards.push(...tail.cards.splice(0, 5 - first.cards.length));
+  const shownMain = main.filter((group) => group.cards.length);
   const inboxRail = rails.find((rail) => rail.rail === 'inbox');
   const resume = rails.find((rail) => rail.rail === 'resume');
   const missed = rails.find((rail) => rail.rail === 'missed');
@@ -372,7 +396,7 @@ export function DeskHome({
   return (
     <div className="dk-home" aria-label="Home">
       <div className="dk-main">
-        {main.flatMap((group, index) => {
+        {shownMain.flatMap((group, index) => {
           if (index > 0 || group.cards.length < 2)
             return [<Grid key={group.key} title={group.title} cards={group.cards} {...links} />];
           // The first group leads: its first five as the lead, any more as a grid under it.

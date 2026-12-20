@@ -257,6 +257,9 @@ struct NextPersonView: View {
                 .foregroundStyle(Ember.ink.opacity(0.66))
                 .multilineTextAlignment(.center)
                 .padding(.top, 16)
+            // Follow them everywhere, not just their shows (`NextPersonFollow.swift`).
+            NextPersonFollowButton(person: person, client: client) { apply($0) }
+                .padding(.top, 20)
         }
         .frame(maxWidth: .infinity)
     }
@@ -335,6 +338,9 @@ struct NextPersonView: View {
             // Where they turned up lately, above what they make (Erik, 19 Dec 2026).
             NextPersonLatelySection(personID: person.id, name: person.name, client: client, cache: cache)
                 .padding(.bottom, 12)
+            // Who they talk to: the people around them, their hosts, people to follow through them.
+            NextPersonConnectionsSection(
+                personID: person.id, name: person.name, imageURL: person.imageUrl, client: client, cache: cache)
             // Their own posts and writing, where Zine can read them (NextPersonWords.swift).
             NextPersonWordsSection(personID: person.id, client: client)
             if !person.makes.isEmpty {

@@ -23,15 +23,24 @@ import {
 import { DEFAULT_LOOKUPS_PER_DAY, noteProfiles, profileKey, profileStamp } from './people-profiles';
 import { xAvatarNow, xAvatars } from './people-avatars';
 import { noteSources, resolutionStamp, sourceFacts, sourceKey } from './people-sources';
-import {
-  lately,
-  latelyCards,
-  latelyEntries,
-  latelyPicks,
-  type LatelyEntry,
-  type LatelyPick,
-} from './people-lately';
+import { lately, latelyCards, latelyEntries, type LatelyEntry } from './people-lately';
 import { makeQuote, QUOTES_PER_REQUEST, quoteKey, quotesFor } from './people-quotes';
+import {
+  followBodySchema,
+  followPerson,
+  personFollows,
+  PersonFollows,
+  unfollowPerson,
+} from './people-follow';
+import {
+  makeRounds,
+  roundsBursts,
+  roundsPicks,
+  roundsViews,
+  withoutRounds,
+  type RoundsView,
+} from './people-rounds';
+import { peopleSuggestions, personConnections } from './people-edges';
 import { personPosts, postedLately } from './people-posts';
 import type { AppEnv, Env } from './types';
 
@@ -231,7 +240,12 @@ function imageFor(c: Context<AppEnv>): Image {
   };
 }
 
-async function summary(person: Person, creators: Map<string, CreatorFacts>, image: Image) {
+async function summary(
+  person: Person,
+  creators: Map<string, CreatorFacts>,
+  image: Image,
+  follows: PersonFollows = new PersonFollows()
+) {
   return {
     id: personId(person.key),
     name: person.name,
@@ -258,6 +272,8 @@ async function summary(person: Person, creators: Map<string, CreatorFacts>, imag
     latestAt: person.latestAt,
     /** How many saves name them; someone with no shows is known only from these. */
     mentioned: person.mentioned,
+    /** Followed everywhere: their guest spots and talks on any show come to the Inbox. */
+    followedEverywhere: follows.has(person),
   };
 }
 async function detail(
@@ -265,12 +281,14 @@ async function detail(
   all: Person[],
   creators: Map<string, CreatorFacts>,
   corrections: PersonEdits,
-  image: Image
+  image: Image,
+  follows: PersonFollows = new PersonFollows()
 ) {
-  const base = await summary(person, creators, image);
+  const base = await summary(person, creators, image, follows);
   return {
     person: {
       ...base,
+      followOptions: follows.options(person),
       // The saves that name them, newest first.
       mentionedIn: person.mentionedIn.slice(0, 12),
       makes: await Promise.all(
@@ -300,7 +318,7 @@ async function detail(
     suggestions: await Promise.all(
       sameNameSuggestions(person, all, corrections.splits)
         .slice(0, 5)
-        .map((other) => summary(other, creators, image))
+        .map((other) => summary(other, creators, image, follows))
     ),
   };
 }
@@ -470,10 +488,13 @@ peopleRoutes.get('/people', async (c) => {
   const owner = c.get('principal').userId;
   const query = listQuery.parse(c.req.query());
   const image = imageFor(c);
-  const { creators, people: list } = await people(c.env, owner);
+  const [{ creators, people: list }, follows] = await Promise.all([
+    people(c.env, owner),
+    personFollows(c.env, owner),
+  ]);
   const byName = new Map(creators.map((creator) => [creator.name, creator]));
   const pick = async (chosen: Person[]) =>
-    Promise.all(chosen.map((person) => summary(person, byName, image)));
+    Promise.all(chosen.map((person) => summary(person, byName, image, follows)));
   // `name` (repeatable): the people an item names, so a bookmark page can open their pages.
   const asked =
     c.req
@@ -523,8 +544,10 @@ peopleRoutes.get('/people', async (c) => {
 });
 
 const latelyQuery = z.object({
-  kind: z.enum(['appeared', 'made', 'mentioned', 'posted']).optional(),
+  kind: z.enum(['appeared', 'made', 'mentioned', 'rounds', 'posted']).optional(),
   person: z.string().min(1).max(700).optional(),
+  /** `1`: the client shows `rounds` cards, so their guest spots leave `entries`. */
+  rounds: z.enum(['0', '1']).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   cursor: z
     .string()
@@ -551,6 +574,25 @@ async function latelyFor(env: Env, owner: string) {
     mine.filter((row) => row.status === 'dismissed').map((row) => row.content_id)
   );
   return { creators, list, owned, entries: latelyEntries(pool, list, { skip }) };
+}
+
+/** Who is making the rounds (`people-rounds.ts`); missing explanations are worked out after. */
+async function latelyRounds(
+  c: Context<AppEnv>,
+  owner: string,
+  { creators, list, owned, entries }: Awaited<ReturnType<typeof latelyFor>>
+) {
+  const bursts = roundsBursts(entries, new Map(list.map((person) => [person.key, person])));
+  const { views, missing } = await roundsViews(c.env, owner, bursts, creators);
+  if (missing.length && c.env.ANTHROPIC_API_KEY) {
+    const work = Promise.all(missing.map((burst) => makeRounds(c.env, owner, burst, owned)));
+    try {
+      c.executionCtx.waitUntil(work);
+    } catch {
+      // No execution context (a direct call): let it finish on its own.
+    }
+  }
+  return views;
 }
 
 /** One Lately entry as the API shows it: the person, the thing, and where it lives for you. */
@@ -599,6 +641,8 @@ async function latelyJson(
     itemId: mine?.id ?? null,
     status: mine ? (mine.status === 'saved' ? 'saved' : 'inbox') : null,
     more: entry.more,
+    /** Found by the appearance finder for someone you follow everywhere, not by any show. */
+    found: item.found === true,
     /** A line they said in it, from your own transcript (`people-quotes.ts`). */
     quote:
       mine && entry.kind === 'appeared'
@@ -643,22 +687,39 @@ async function latelyQuotes(
 peopleRoutes.get('/people/lately', async (c) => {
   const owner = c.get('principal').userId;
   const query = latelyQuery.parse(c.req.query());
-  const { creators, list, owned, entries: found } = await latelyFor(c.env, owner);
+  const found = await latelyFor(c.env, owner);
+  const { creators, list, owned } = found;
   const byKey = new Map(list.map((person) => [person.key, person]));
   const only = query.person ? find(list, query.person) : null;
+  // People on the rounds: one card each, alongside guest spots (`people-rounds.ts`).
+  const views =
+    !query.kind || query.kind === 'appeared' || query.kind === 'rounds'
+      ? (await latelyRounds(c, owner, found)).filter(
+          (view) => !only || view.burst.person === only.key
+        )
+      : [];
+  const timeline =
+    query.kind === 'rounds'
+      ? []
+      : query.rounds === '1'
+        ? withoutRounds(
+            found.entries,
+            views.map((view) => view.burst)
+          )
+        : found.entries;
   // Their own posts and writing (`people-posts.ts`), for people you follow; a person's page shows
   // them in their own section, so only `kind=posted` brings them there.
   const entries =
-    !only || query.kind === 'posted'
+    query.kind !== 'rounds' && (!only || query.kind === 'posted')
       ? [
-          ...found,
+          ...timeline,
           ...(await postedLately(
             c.env,
             list,
             new Map(creators.map((creator) => [creator.name, creator]))
           )),
         ]
-      : found;
+      : timeline;
   // One card per thing, with everyone on it. "All" leaves people's own things to Made, unless
   // someone else turned up on them; one person's page keeps theirs.
   const chosen = latelyCards(
@@ -678,7 +739,29 @@ peopleRoutes.get('/people/lately', async (c) => {
     owned,
     page.map((card) => ({ entry: card.lead, person: byKey.get(card.lead.person)! }))
   );
+  const episode = (view: RoundsView) => (entry: LatelyEntry) =>
+    latelyJson(c, entry, byKey.get(view.burst.person)!, owned, image, [], quotes);
   return c.json({
+    rounds: query.cursor
+      ? []
+      : await Promise.all(
+          views.map(async (view) => ({
+            personId: personId(view.burst.person),
+            name: view.burst.name,
+            imageUrl: await image(byKey.get(view.burst.person)?.image ?? null),
+            showCount: view.burst.entries.length,
+            days: view.burst.days,
+            reason: view.reason,
+            picks: await Promise.all(
+              view.picked.map(async (entry, index) => ({
+                ...(await episode(view)(entry)),
+                why: view.picks[index]?.why ?? null,
+              }))
+            ),
+            rest: await Promise.all(view.rest.map(episode(view))),
+            sameGround: view.sameGround,
+          }))
+        ),
     entries: await Promise.all(
       page.map((card) =>
         latelyJson(
@@ -699,13 +782,16 @@ peopleRoutes.get('/people/lately', async (c) => {
 /** At most three for Home: guest spots, someone several shows talked about, their new things. */
 peopleRoutes.get('/people/lately/picks', async (c) => {
   const owner = c.get('principal').userId;
-  const { creators, list, owned, entries } = await latelyFor(c.env, owner);
+  const found = await latelyFor(c.env, owner);
+  const { creators, list, owned, entries } = found;
   const byKey = new Map(list.map((person) => [person.key, person]));
   const saved = new Set(
     [...owned.entries()].filter(([, row]) => row.status === 'saved').map(([content]) => content)
   );
-  const picks: LatelyPick[] = latelyPicks(
+  // Someone on the rounds gets one pick, their burst's first, labelled with how many shows.
+  const picks = roundsPicks(
     entries,
+    await latelyRounds(c, owner, found),
     byKey,
     new Map(creators.map((creator) => [creator.name, creator])),
     saved
@@ -722,6 +808,7 @@ peopleRoutes.get('/people/lately/picks', async (c) => {
       picks.map(async (pick) => ({
         kind: pick.kind,
         shows: pick.shows,
+        rounds: pick.rounds,
         entry: await latelyJson(
           c,
           pick.entry,
@@ -745,9 +832,39 @@ async function respond(c: Context<AppEnv>, owner: string, partKey: string) {
     list,
     new Map(creators.map((creator) => [creator.name, creator])),
     corrections,
-    imageFor(c)
+    imageFor(c),
+    await personFollows(c.env, owner)
   );
 }
+
+// Who they talk to (`people-edges.ts`), registered ahead of `/people/:personId`.
+peopleRoutes.get('/people/suggestions', async (c) => {
+  const owner = c.get('principal').userId;
+  const { creators, edits: corrections, people: list } = await people(c.env, owner);
+  return c.json(
+    await peopleSuggestions(c.env, owner, {
+      people: list,
+      creators,
+      edits: corrections,
+      image: imageFor(c),
+      personId,
+    })
+  );
+});
+
+peopleRoutes.get('/people/:personId/connections', async (c) => {
+  const owner = c.get('principal').userId;
+  const { creators, edits: corrections, people: list } = await people(c.env, owner);
+  const person = find(list, c.req.param('personId'));
+  return c.json(
+    await personConnections(
+      c.env,
+      owner,
+      { people: list, creators, edits: corrections, image: imageFor(c), personId },
+      person
+    )
+  );
+});
 
 peopleRoutes.get('/people/:personId', async (c) => {
   const owner = c.get('principal').userId;
@@ -765,9 +882,27 @@ peopleRoutes.get('/people/:personId', async (c) => {
       list,
       new Map(creators.map((creator) => [creator.name, creator])),
       corrections,
-      imageFor(c)
+      imageFor(c),
+      await personFollows(c.env, owner)
     )
   );
+});
+
+/** Follow a person everywhere, or change what it brings (docs/people.md, "Follow a person"). */
+peopleRoutes.put('/people/:personId/follow', async (c) => {
+  const owner = c.get('principal').userId;
+  const input = c.req.header('content-type')
+    ? await parseBody(c.req.raw, followBodySchema)
+    : { options: undefined };
+  const person = find((await people(c.env, owner)).people, c.req.param('personId'));
+  await followPerson(c.env, owner, person, input.options ?? {});
+  return c.json(await respond(c, owner, person.key));
+});
+peopleRoutes.delete('/people/:personId/follow', async (c) => {
+  const owner = c.get('principal').userId;
+  const person = find((await people(c.env, owner)).people, c.req.param('personId'));
+  await unfollowPerson(c.env, owner, person);
+  return c.json(await respond(c, owner, person.key));
 });
 
 async function record(
