@@ -296,6 +296,16 @@ struct NextBookmarkView: View {
                     } label: {
                         Label("Open original", systemImage: "safari")
                     }
+                    if let site = store.followableSite {
+                        Button {
+                            ActionRowHaptics.play()
+                            Task { await store.followSite() }
+                        } label: {
+                            Label(NextBookmarkPage.followSiteLabel(site), systemImage: "dot.radiowaves.up.forward")
+                        }
+                        .disabled(store.isWorking)
+                        .accessibilityIdentifier("next-bookmark-follow-site")
+                    }
                     if NextBookmarkPage.canArchive(status: item.status, isBookmarked: store.isBookmarked) {
                         Button {
                             ActionRowHaptics.play(style: .heavy)

@@ -350,6 +350,25 @@ struct NextBookmarkPage: Sendable {
         status == "saved" && isBookmarked
     }
 
+    /// The blog to offer "Follow {site}" for: an article saved from the open web or Substack.
+    /// Zine finds the blog's RSS feed from the post itself and follows it, so new posts arrive in
+    /// Inbox and it shows under RSS & blogs (Erik, 21 Dec 2026). The site without "www.".
+    static func followableSite(platform: String?, type: String, url: String) -> String? {
+        guard platform == "web" || platform == "substack", NextBookmarkText.kindOf(type) == .article
+        else { return nil }
+        let host = NextBookmarkText.hostOf(url)
+        return host.isEmpty ? nil : host
+    }
+
+    static func followSiteLabel(_ site: String) -> String { "Follow \(site)" }
+
+    /// What following the blog came to, in one line under the hero.
+    static func followSiteMessage(_ result: NextFollowResult, site: String) -> String {
+        if result.followed > 0 { return "Following \(site). New posts will arrive in Inbox." }
+        if result.already > 0 { return "You already follow \(site)." }
+        return "Zine couldn’t find a feed for \(site)."
+    }
+
     /// The inline words that open and close the hero's description.
     static let moreLabel = "MORE"
     static let lessLabel = "LESS"

@@ -114,6 +114,9 @@ async function subscriptionOwned(env: Env, owner: string, subscriptionId: string
   if (!subscription) throw new ApiError(404, 'not_found', 'Subscription not found');
   return subscription;
 }
+/** Where blogs usually keep their feed, tried when a page links none. */
+export const COMMON_FEED_PATHS = ['/feed', '/rss.xml', '/feed.xml', '/atom.xml', '/index.xml'];
+
 async function feedAt(url: string, headers: Record<string, string> = {}) {
   const response = await fetchPublic(url, {
     headers,
@@ -230,6 +233,17 @@ export async function resolveSource(env: Env, owner: string, url: string) {
           /* A broken alternate is not a working delivery route. */
         }
       }
+      // A saved post whose page names no feed: try where blogs usually keep one, so following
+      // the blog from any of its posts works (Erik, 21 Dec 2026). First one that parses wins.
+      if (!feeds.length)
+        for (const path of COMMON_FEED_PATHS) {
+          try {
+            feeds.push(await feedAt(new URL(path, identity.url).toString()));
+            break;
+          } catch {
+            /* Not there. */
+          }
+        }
     } else throw error;
   }
   if (!feeds.length)

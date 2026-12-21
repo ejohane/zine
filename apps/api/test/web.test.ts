@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractWebDocument } from '../src/providers/web';
+import { extractWebDocument, feedLinks } from '../src/providers/web';
 const page = (html: string, mime = 'text/html') => ({
   url: 'https://publisher.example/article',
   headers: new Headers({ 'content-type': mime }),
@@ -31,6 +31,33 @@ describe('web material access and extraction', () => {
       status: 'available',
       reasonCode: 'source_preview_only',
     });
+  });
+  it('finds a feed a blog only links as "RSS", after its declared feeds', () => {
+    const text = 'A long enough paragraph about engineering strategy and writing. '.repeat(12);
+    const result = extractWebDocument(
+      page(
+        `<html><head><title>2026 in review</title></head><body><nav><a href="/">Home</a><a href="/feeds.xml">RSS</a><a href="https://elsewhere.example/feed">Their feed</a></nav><article><h1>2026 in review</h1><p>${text}</p></article></body></html>`
+      )
+    );
+    expect(result.feedUrls).toEqual(['https://publisher.example/feeds.xml']);
+  });
+  it('reads feed-shaped links on the same site only', () => {
+    expect(
+      feedLinks(
+        [
+          { url: 'https://www.blog.example/index.xml', text: 'Subscribe' },
+          { url: 'https://blog.example/posts/feed-me-seymour', text: 'Feed me' },
+          { url: 'https://blog.example/syndicate', text: 'RSS' },
+          { url: 'https://other.example/rss.xml', text: 'RSS' },
+          { url: 'https://blog.example/atom.xml', text: 'Atom' },
+        ],
+        'https://blog.example/2026/post'
+      )
+    ).toEqual([
+      'https://www.blog.example/index.xml',
+      'https://blog.example/syndicate',
+      'https://blog.example/atom.xml',
+    ]);
   });
   it('does not interpret a challenge or unsupported binary format as an article', () => {
     expect(() =>
