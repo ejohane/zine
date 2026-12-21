@@ -38,6 +38,8 @@ struct NextReaderView: View {
     /// Where each block laid out so far starts, down the page (`contentSpace`).
     @State private var blockTops = BlockTops()
     @State private var confirmingDelete = false
+    /// What following the post's blog came to, shown once in an alert.
+    @State private var followNote: String?
     @State private var lastOffset: CGFloat = 0
     /// A finger is moving the page, or it is still gliding from one. Only then does scrolling
     /// down hide the controls: the page also "moves" when the status bar comes back with them
@@ -145,6 +147,12 @@ struct NextReaderView: View {
             }
         } message: {
             Text("It leaves your library and your notes on it are deleted. This can't be undone.")
+        }
+        .alert(
+            followNote ?? "",
+            isPresented: Binding(get: { followNote != nil }, set: { if !$0 { followNote = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
         }
     }
 
@@ -443,6 +451,15 @@ struct NextReaderView: View {
                 } label: {
                     Label("Open on the web", systemImage: "safari")
                 }
+            }
+            if let site = page.followableSite {
+                Button {
+                    Task { followNote = await page.followSite() }
+                } label: {
+                    Label(NextBookmarkPage.followSiteLabel(site), systemImage: "dot.radiowaves.up.forward")
+                }
+                .disabled(page.isWorking)
+                .accessibilityIdentifier("next-reader-follow-site")
             }
             if speech.state != .idle {
                 Button {

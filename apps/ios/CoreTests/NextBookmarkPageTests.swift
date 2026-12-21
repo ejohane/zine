@@ -289,6 +289,27 @@ final class NextBookmarkPageTests: XCTestCase {
         XCTAssertFalse(NextBookmarkPage.canArchive(status: nil, isBookmarked: true))
     }
 
+    func testFollowsTheBlogOfAnArticleFromTheWeb() {
+        XCTAssertEqual(
+            NextBookmarkPage.followableSite(platform: "web", type: "article", url: "https://lethain.com/2026-in-review/"),
+            "lethain.com")
+        XCTAssertEqual(
+            NextBookmarkPage.followableSite(platform: "substack", type: "article", url: "https://www.example.substack.com/p/x"),
+            "example.substack.com")
+        XCTAssertNil(NextBookmarkPage.followableSite(platform: "youtube", type: "video", url: "https://youtube.com/watch?v=1"))
+        XCTAssertNil(NextBookmarkPage.followableSite(platform: "x", type: "post", url: "https://x.com/a/status/1"))
+        XCTAssertNil(NextBookmarkPage.followableSite(platform: "web", type: "article", url: "not a url"))
+        XCTAssertEqual(
+            NextBookmarkPage.followSiteMessage(.init(followed: 1, already: 0, failed: 0), site: "lethain.com"),
+            "Following lethain.com. New posts will arrive in Inbox.")
+        XCTAssertEqual(
+            NextBookmarkPage.followSiteMessage(.init(followed: 0, already: 1, failed: 0), site: "lethain.com"),
+            "You already follow lethain.com.")
+        XCTAssertEqual(
+            NextBookmarkPage.followSiteMessage(.init(followed: 0, already: 0, failed: 1), site: "lethain.com"),
+            "Zine couldn’t find a feed for lethain.com.")
+    }
+
     func testChaptersAndLinksShowOnlyWhenThereIsMoreThanOne() {
         let one = video(extra: #","chapters":[{"startSeconds":0,"title":"Intro"}],"description":"Replit https://replit.com""#)
         XCTAssertEqual(page(one).chapters, [])

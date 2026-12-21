@@ -409,6 +409,32 @@ final class NextBookmarkStore {
         return true
     }
 
+    /// The blog this item's post is from, when it can be followed (`NextBookmarkPage.followableSite`).
+    var followableSite: String? {
+        guard let content = item?.content else { return nil }
+        return NextBookmarkPage.followableSite(platform: content.platform, type: content.type, url: content.url)
+    }
+
+    /// Follows the blog the post is from: the server finds its feed from the post's page
+    /// (`POST /v1/sources/follow`). Returns the line shown for it, in `notice` or `failure`.
+    @discardableResult
+    func followSite() async -> String? {
+        guard let url = item?.content.url, let site = followableSite, phase != .gone, !isWorking else { return nil }
+        isWorking = true
+        defer { isWorking = false }
+        failure = nil
+        notice = nil
+        do {
+            let result = try await client.followSources(urls: [url])
+            let message = NextBookmarkPage.followSiteMessage(result, site: site)
+            if result.followed == 0 && result.already == 0 { failure = message } else { notice = message }
+            return message
+        } catch {
+            failure = Self.message(error)
+            return failure
+        }
+    }
+
     private func act(
         _ operation: () async throws -> Void, success: String, isPageItem: Bool = false
     ) async -> Bool {
