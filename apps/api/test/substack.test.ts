@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { identify } from '../src/identity';
 import { extractWeb } from '../src/providers/web';
 import { substackPost } from '../src/providers/substack';
+import { substackPostAlias } from '../src/reconciliation';
 
 const SHARE =
   'https://open.substack.com/pub/generativeprogrammer/p/the-code-mode-pattern-explained?r=1abvk&shareImageVariant=template_none';
@@ -180,5 +181,25 @@ describe('Substack links', () => {
     await expect(extractWeb('https://newsletter.example.com/p/a-post')).rejects.toMatchObject({
       code: 'rate_limited',
     });
+  });
+});
+
+describe('Substack identity moves', () => {
+  it('accepts only the same post slug from a Substack address', () => {
+    expect(
+      substackPostAlias(SHARE, 'https://generativeprogrammer.com/p/the-code-mode-pattern-explained')
+    ).toBe(true);
+    expect(
+      substackPostAlias(POST, 'https://generativeprogrammer.com/p/the-code-mode-pattern-explained')
+    ).toBe(true);
+    expect(substackPostAlias(SHARE, POST)).toBe(true);
+    expect(substackPostAlias(POST, 'https://generativeprogrammer.com/p/another-post')).toBe(false);
+    expect(substackPostAlias(POST, 'https://generativeprogrammer.com/')).toBe(false);
+    expect(
+      substackPostAlias(POST, 'https://evil.example/p/the-code-mode-pattern-explained?x=1')
+    ).toBe(false);
+    expect(
+      substackPostAlias('https://blog.example/p/a-post', 'https://other.example/p/a-post')
+    ).toBe(false);
   });
 });
