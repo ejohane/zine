@@ -244,6 +244,25 @@ export function identify(input: string): Identity {
   // Reddit's share sheet adds per-share tracking, which would split one post into many saves.
   if (/(^|\.)reddit\.com$/.test(host))
     for (const key of ['share_id', 'rdt', 'ref', 'ref_source']) url.searchParams.delete(key);
+  // Substack's share sheet links `open.substack.com/pub/{publication}/p/{slug}`, which only
+  // redirects to the post, with per-share referral and image parameters.
+  if (
+    host === 'open.substack.com' &&
+    parts[0] === 'pub' &&
+    parts[2] === 'p' &&
+    /^[a-z0-9][a-z0-9-]{0,62}$/i.test(parts[1] ?? '') &&
+    /^[a-z0-9][a-z0-9-]*$/i.test(parts[3] ?? '') &&
+    parts.length === 4
+  ) {
+    url.hostname = `${parts[1].toLowerCase()}.substack.com`;
+    url.pathname = `/p/${parts[3]}`;
+    url.search = '';
+  }
+  for (const key of ['shareImageVariant', 'triedRedirect', 'showWelcomeOnShare'])
+    url.searchParams.delete(key);
+  if (url.hostname.toLowerCase().endsWith('.substack.com'))
+    for (const key of ['r', 's', 'publication_id', 'post_id', 'isFreemail'])
+      url.searchParams.delete(key);
   url.searchParams.sort();
   const normalized = url.toString();
   return {

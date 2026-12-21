@@ -4,6 +4,7 @@ import { creatorImageReference, publicUrl, strongRedirect, unrelatedRedirect } f
 import { fetchPublic, ProviderError } from '../remote';
 import { parseFeed } from './feed';
 import { improveRedditExtraction, redditPost } from './reddit';
+import { genericSubstackTitle, improveSubstackExtraction, substackPost } from './substack';
 import type { ContributionInput } from '../enrichment';
 import { safeReaderBlocks, readerText } from '../reader';
 
@@ -55,7 +56,34 @@ export async function extractWeb(url: string): Promise<Extraction> {
     }
     return improveRedditExtraction(url, reddit, page);
   }
+  const substack = substackPost(url);
+  if (substack) {
+    // Share links only redirect to the post; the post's own address is read instead.
+    if (substack.shareLink) return improveSubstackExtraction(url, substack, undefined);
+    let page: Extraction | undefined;
+    try {
+      page = await extractPage(url);
+    } catch (error) {
+      // Substack rate-limits cloud networks on its own hosts; its feed still answers. A custom
+      // domain's error stands unless its feed has the post.
+      const improved = await improveSubstackExtraction(url, substack, undefined);
+      if (substack.substackHost || feedFound(improved)) return improved;
+      throw error;
+    }
+    const title = page.contributions.find((value) => value.field === 'title')?.value;
+    if (substack.substackHost && genericSubstackTitle(title, substack))
+      return improveSubstackExtraction(url, substack, page);
+    return page;
+  }
   return extractPage(url);
+}
+function feedFound(extraction: Extraction) {
+  return (
+    !!extraction.verifiedIdentity ||
+    extraction.contributions.some(
+      (value) => value.provenance.description === "The publication's feed"
+    )
+  );
 }
 async function extractPage(url: string): Promise<Extraction> {
   const response = await fetchPublic(url);
