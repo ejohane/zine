@@ -44,7 +44,9 @@ final class NextHomeLayoutTests: XCTestCase {
         let capsule = CGRect(x: 394, y: 392, width: 48, height: 262)
         let center = NextHomeLayout.stripSettingsCenter(
             home: home, trailingInset: 84, tabBar: capsule)
-        XCTAssertEqual(center, CGPoint(x: 418, y: 174 + 24))
+        // Below where a Live Activity pushes the clock and signal (229 on a closed Duo).
+        XCTAssertEqual(center, CGPoint(x: 418, y: 244 + 24))
+        XCTAssertGreaterThan(center!.y - 24, 229)
         // A phone on its side: the tab bar is along the bottom, inside Home's width.
         XCTAssertNil(NextHomeLayout.stripSettingsCenter(
             home: home, trailingInset: 62, tabBar: CGRect(x: 250, y: 620, width: 400, height: 60)))
@@ -64,10 +66,10 @@ final class NextHomeLayoutTests: XCTestCase {
         let home = CGRect(x: 0, y: 0, width: 382, height: 644)
         let capsule = CGRect(x: 394, y: 392, width: 48, height: 262)
         let centers = NextHomeLayout.stripButtonCenters(home: home, trailingInset: 84, tabBar: capsule, count: 2)
-        XCTAssertEqual(centers, [CGPoint(x: 418, y: 198), CGPoint(x: 418, y: 258)])
+        XCTAssertEqual(centers, [CGPoint(x: 418, y: 268), CGPoint(x: 418, y: 328)])
         // The second button would reach the capsule.
         XCTAssertNil(NextHomeLayout.stripButtonCenters(
-            home: home, trailingInset: 84, tabBar: CGRect(x: 394, y: 280, width: 48, height: 300), count: 2))
+            home: home, trailingInset: 84, tabBar: CGRect(x: 394, y: 350, width: 48, height: 300), count: 2))
         // A phone on its side keeps them in the title row.
         XCTAssertNil(NextHomeLayout.stripButtonCenters(
             home: home, trailingInset: 62, tabBar: CGRect(x: 250, y: 620, width: 400, height: 60), count: 2))

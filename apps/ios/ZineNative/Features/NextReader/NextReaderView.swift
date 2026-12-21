@@ -8,7 +8,9 @@ import SwiftUI
 /// On an iPhone Duo, whose status items sit in a side strip at the right edge (where the tab bar
 /// stands on the app's main screens), the controls move into that strip instead of floating over
 /// the text: back, then read aloud, share and more, under the status items, and delete and
-/// archive at its foot (Erik, 12 Dec 2026: "move the controls to the right side").
+/// archive at its foot (Erik, 12 Dec 2026: "move the controls to the right side"). They start
+/// low enough to clear the status items while a Live Activity lengthens the island (Erik, 21 Dec
+/// 2026: Back was hidden under the clock with music playing); see `NextHomeLayout.stripSettingsTop`.
 ///
 /// The words come from `GET /v1/items/{id}/reader` (`NextReaderStore`). When there is no reader
 /// version the reader closes and `onUnavailable` opens the article on its site instead.

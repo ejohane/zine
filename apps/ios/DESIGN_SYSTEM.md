@@ -214,8 +214,8 @@ page starts below the row at rest and scrolls up under it; the system scroll edg
 hidden (its band read as a bar) and a full-width blur and canvas wash fades the top instead.
 Settings is a round 48-point glass button with a gear at the row's trailing end (a light press
 haptic); on an iPhone Duo with the tab bar in the side strip (whatever its posture) it moves into
-that strip, just under the status items (where iOS puts a bar item of its own; higher up the
-system frosts it) and centred over the tab bar's capsule (`NextHomeLayout.stripSettingsCenter`;
+that strip, under the status items (244 points down, below where a Live Activity pushes the
+clock and signal, so music playing never covers it; higher up the system frosts it) and centred over the tab bar's capsule (`NextHomeLayout.stripSettingsCenter`;
 Home reads the capsule, which the Duo draws over a `UITabBar` spanning the whole strip), and otherwise stays in the row. Pages pushed
 from Home keep their bars and back buttons; the shell's bar is hidden
 through the root chrome's one `barVisibility` (never a second, competing `toolbarVisibility`), so
