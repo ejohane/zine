@@ -69,6 +69,10 @@ export interface Env {
   X_BEARER_TOKEN?: string;
   X_CLIENT_ID?: string;
   X_CLIENT_SECRET?: string;
+  /** Token (`x-archive:read`) for the X archive that Erik's browser collector fills (src/people-x.ts). */
+  X_ARCHIVE_TOKEN?: string;
+  /** Comma-separated owner ids shown people's X posts from the archive (src/people-x.ts). */
+  X_POSTS_OWNERS?: string;
   /** Previous app's database. Read-only by convention: only src/legacy-sync.ts uses it, with SELECTs. */
   LEGACY_DB?: D1Database;
   LEGACY_SYNC_OWNER?: string;

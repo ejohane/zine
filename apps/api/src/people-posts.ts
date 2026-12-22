@@ -12,8 +12,8 @@ import type { Env } from './types';
  * In their own words (docs/people.md): the public posts and writing of people someone follows,
  * from the accounts the socials lookup found for them on platforms open to read (Bluesky,
  * Mastodon, their blog's or newsletter's feed). Kept once for everyone in `person_posts`, keyed by
- * the person's profile key; public content only, never whose People they are in. X, Threads,
- * Instagram, LinkedIn and TikTok are not read.
+ * the person's profile key; public content only, never whose People they are in. Threads,
+ * Instagram, LinkedIn and TikTok are not read; X posts come from the X archive (`people-x.ts`).
  */
 
 export const READABLE = ['bluesky', 'mastodon', 'blog'] as const;
@@ -22,6 +22,8 @@ export type Readable = (typeof READABLE)[number];
 export const UNREADABLE = ['x', 'threads', 'instagram', 'linkedin', 'tiktok'] as const;
 const readable = (platform: string): platform is Readable =>
   (READABLE as readonly string[]).includes(platform);
+/** Readable here, or X: copied from the X archive by `people-x.ts`, never read by this file. */
+type Shown = Readable | 'x';
 
 const DAY = 86_400_000;
 /** How long posts and writing are kept, by when they were published. */
@@ -381,14 +383,22 @@ const StoredSocial = z.object({
   feed: z.string().optional(),
 });
 const StoredSocials = z.object({ socials: z.array(StoredSocial) });
-/** The readable accounts in a stored profile (`people_profiles.profile_json`). */
-export function sourcesOf(profileJson: string | null): PostSource[] {
+type ShownSource = Omit<PostSource, 'platform'> & { platform: Shown };
+/**
+ * The readable accounts in a stored profile (`people_profiles.profile_json`); with `x`, also its
+ * X account, whose posts come from the X archive (`people-x.ts`).
+ */
+export function sourcesOf(profileJson: string | null): PostSource[];
+export function sourcesOf(profileJson: string | null, options: { x: boolean }): ShownSource[];
+export function sourcesOf(profileJson: string | null, options = { x: false }): ShownSource[] {
   if (!profileJson) return [];
   try {
     const parsed = StoredSocials.safeParse(JSON.parse(profileJson));
     if (!parsed.success) return [];
     return parsed.data.socials.flatMap((social) =>
-      readable(social.platform) ? [{ ...social, platform: social.platform }] : []
+      readable(social.platform) || (options.x && social.platform === 'x')
+        ? [{ ...social, platform: social.platform as Shown }]
+        : []
     );
   } catch {
     return [];
@@ -539,10 +549,10 @@ export async function fetchPeoplePosts(
       for (let start = 0; start < writes.length; start += 50)
         await env.DB.batch(writes.slice(start, start + 50));
     }
-    // Accounts the lookup no longer backs take their posts with them.
+    // Accounts the lookup no longer backs take their posts with them. X posts are not read here.
     await stmt(
       env.DB,
-      `DELETE FROM person_posts WHERE person_key=?
+      `DELETE FROM person_posts WHERE person_key=? AND platform<>'x'
         AND platform||'|'||handle NOT IN (SELECT value FROM json_each(?))`,
       row.key,
       JSON.stringify(sources.map((source) => `${source.platform}|${source.handle}`))
@@ -609,15 +619,15 @@ const sameAccount = (a: Account, b: Account) =>
  * The person's readable accounts that Zine reads: found by the lookup under one of their keys and
  * still among their links (an owner's removal hides one).
  */
-async function readSources(env: Env, person: Person, keys: string[]) {
+async function readSources(env: Env, person: Person, keys: string[], x: boolean) {
   const rows = await all<{ key: string; profile_json: string | null }>(
     env.DB,
     `SELECT p.key,p.profile_json FROM json_each(?) j JOIN people_profiles p ON p.key=j.value`,
     JSON.stringify(keys)
   );
-  const sources: (PostSource & { key: string })[] = [];
+  const sources: (ShownSource & { key: string })[] = [];
   for (const row of rows)
-    for (const source of sourcesOf(row.profile_json))
+    for (const source of sourcesOf(row.profile_json, { x }))
       if (
         person.links.some((social) => sameAccount(source, social)) &&
         !sources.some(
@@ -631,7 +641,7 @@ async function readSources(env: Env, person: Person, keys: string[]) {
 interface PostRow {
   id: string;
   person_key: string;
-  platform: Readable;
+  platform: Shown;
   handle: string;
   url: string;
   text: string;
@@ -690,16 +700,19 @@ export async function personPosts(
   person: Person,
   creators: Map<string, CreatorFacts>,
   query: { kind?: 'post' | 'writing'; limit: number; cursor?: string },
-  at = Date.now()
+  at = Date.now(),
+  options: { x?: boolean } = {}
 ) {
+  const x = !!options.x;
   const keys = personKeys(person, creators);
-  const sources = await readSources(env, person, keys);
+  const sources = await readSources(env, person, keys, x);
   const rows = sources.length ? await postRows(env, keys, { at, kind: query.kind }) : [];
   const shown = rows.filter((row) => sources.some((source) => sameAccount(row, source)));
   const start = Number(query.cursor ?? 0);
   const end = start + query.limit;
-  const unsupported = UNREADABLE.filter((platform) =>
-    person.links.some((social) => social.platform === platform)
+  const unsupported = UNREADABLE.filter(
+    (platform) =>
+      !(x && platform === 'x') && person.links.some((social) => social.platform === platform)
   );
   return {
     posts: shown.slice(start, end).map(postJson),
@@ -709,7 +722,8 @@ export async function personPosts(
   };
 }
 
-const PLATFORM_NAME: Record<Readable, string> = {
+const PLATFORM_NAME: Record<Shown, string> = {
+  x: 'X',
   bluesky: 'Bluesky',
   mastodon: 'Mastodon',
   blog: 'Blog',
@@ -728,6 +742,8 @@ export async function postedLately(
     days?: number;
     /** People followed everywhere (`personFollows`), besides those whose sources they follow. */
     followed?: (person: Person) => boolean;
+    /** Whether X posts (`people-x.ts`) are shown. */
+    x?: boolean;
   } = {}
 ): Promise<LatelyEntry[]> {
   const at = options.at ?? Date.now();
@@ -745,6 +761,8 @@ export async function postedLately(
   for (const row of rows) {
     const person = byKey.get(row.person_key);
     if (!person) continue;
+    // X posts only for the owners allowed them (`people-x.ts`).
+    if (row.platform === 'x' && !options.x) continue;
     // Only accounts still among their links.
     if (!person.links.some((social) => sameAccount(row, social))) continue;
     const day = `${person.key}\u0000${row.created_at.slice(0, 10)}`;

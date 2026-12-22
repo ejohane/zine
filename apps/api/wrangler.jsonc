@@ -39,6 +39,9 @@
     "ADMIN_ITEM_TITLES": "on",
     // Erik's edition is built by his scheduled agent over MCP; the server builds everyone else's.
     "HOME_DAILY_EXCLUDE": "user_31ejjz59G6mTX1SIyErOi0fwu4A",
+    // Who sees people's X posts, copied from the X archive Erik's browser collector fills
+    // (src/people-x.ts). Erik chose this over the paid X API on Dec 20, 2026.
+    "X_POSTS_OWNERS": "user_31ejjz59G6mTX1SIyErOi0fwu4A",
   },
   "d1_databases": [
     {

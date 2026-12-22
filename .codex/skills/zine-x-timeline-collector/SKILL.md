@@ -61,6 +61,10 @@ Collect top-to-bottom Following or configured-list timeline entries without expo
 8. POST the completion state and explicit `terminationReason` to `<receiverUrl>/complete`. The receiver validates the termination against count/window coverage, chunks, uploads, finalizes the manifest, and reads the run back from the archive. Large uploads may outlive the browser request timeout; treat the receiver process result as authoritative.
 9. Wait for the receiver process to exit successfully. Report the run ID, requested count, collected count, excluded-ad count, recovery count, and verification result.
 
+## Zine people List
+
+When asked to collect for Zine People (or "Zine people"), follow `docs/x-timeline-archive.md`, "Zine people": get whom it should hold from the Zine MCP (`zine_request` GET `/v1/people/x-list`) or, without it, `bun run --cwd apps/x-collector people-list` (needs `ZINE_API_TOKEN`, never printed); capture the **Zine people** List's members and compare (`people-list --members <file>` prints `add` and `remove`); add and remove accounts in the X web UI until the List matches (at most 50 changes a run; report the rest), then collect the List as a `LIST` source with a 24-hour rolling window. Never add or remove accounts on any other List, and never follow or unfollow anyone.
+
 ## Invariants
 
 - For Following, “Latest N” means the first N unique organic entries observed top-to-bottom in the verified source.

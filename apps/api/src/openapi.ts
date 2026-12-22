@@ -797,7 +797,7 @@ const schemaSources: Record<string, z.ZodType> = {
     posts: z.array(
       z.object({
         id: z.string(),
-        platform: z.enum(['bluesky', 'mastodon', 'blog']),
+        platform: z.enum(['bluesky', 'mastodon', 'blog', 'x']),
         handle: z.string(),
         url: z.string(),
         text: z.string(),
@@ -815,13 +815,17 @@ const schemaSources: Record<string, z.ZodType> = {
     ),
     sources: z.array(
       z.object({
-        platform: z.enum(['bluesky', 'mastodon', 'blog']),
+        platform: z.enum(['bluesky', 'mastodon', 'blog', 'x']),
         handle: z.string(),
         url: z.string(),
       })
     ),
     unsupported: z.array(z.enum(['x', 'threads', 'instagram', 'linkedin', 'tiktok'])),
     nextCursor: nullableString,
+  }),
+  // The X List Erik's browser collector keeps in step (docs/people.md, "X posts").
+  PeopleXList: z.object({
+    people: z.array(z.object({ personId: z.string(), name: z.string(), handle: z.string() })),
   }),
   PeopleLatelyPicks: z.object({
     picks: z.array(
@@ -1894,6 +1898,13 @@ op(
 );
 op(
   'get',
+  `${p}/people/x-list`,
+  'The X accounts of the people you follow, for the X List your browser collector captures (docs/people.md, "X posts"). Lowercase handles without `@`, by name',
+  undefined,
+  'PeopleXList'
+);
+op(
+  'get',
   `${p}/people/{personId}/connections`,
   'Who a person talks to: up to 7 people they have conversations with (from public guest spots, co-hosted shows and titles naming them together, plus your own saves and Inbox), the hosts who keep having them on, and people to follow through them. `personId` is set when the person is in your People',
   undefined,
@@ -1910,7 +1921,7 @@ Object.assign(
   op(
     'get',
     `${p}/people/{personId}/posts`,
-    'In their own words: the person’s own public posts (Bluesky, Mastodon) and writing (their blog’s or newsletter’s feed), newest first, with the accounts read (`sources`) and the platforms they are on that Zine cannot read (`unsupported`: X, Threads, Instagram, LinkedIn, TikTok). Posts are kept 30 days, writing 180',
+    'In their own words: the person’s own public posts (Bluesky, Mastodon) and writing (their blog’s or newsletter’s feed), newest first, with the accounts read (`sources`) and the platforms they are on that Zine cannot read (`unsupported`: Threads, Instagram, LinkedIn, TikTok, and X except for owners shown X posts from the X archive). Posts are kept 30 days, writing 180',
     undefined,
     'PersonPosts'
   ),

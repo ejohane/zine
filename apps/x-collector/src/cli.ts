@@ -2,6 +2,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { XTimelineCaptureSchema } from '@zine/x-archive-schema';
+import { fetchZinePeople, planListSync } from './people-list';
 import { startReceiver } from './receiver';
 import { resolveCollectionConfig, resolveCollectorSource } from './source-config';
 import { uploadCapture } from './upload';
@@ -41,18 +42,37 @@ function usage(): never {
     [--source-id ID] [--source-name NAME] [--source-url URL]
     [--window-hours 24] [--safety-limit 5000]
     [--port 4319] [--api-url URL] [--token TOKEN]
+  bun run --cwd apps/x-collector people-list [--members members.json]
 
 Environment:
   ZINE_X_ARCHIVE_API_URL   defaults to https://x-archive-api.myzine.app
-  ZINE_X_ARCHIVE_TOKEN     PAT with x-archive:write and preferably x-archive:read`);
+  ZINE_X_ARCHIVE_TOKEN     PAT with x-archive:write and preferably x-archive:read
+  ZINE_API_BASE_URL        people-list only; defaults to https://api-next.myzine.app
+  ZINE_API_TOKEN           people-list only; a Zine API token with library:read`);
   process.exit(2);
 }
 
 const args = parseArgs(Bun.argv.slice(2));
 const command = args._[0];
-if (command !== 'validate' && command !== 'upload' && command !== 'receive') usage();
+if (!['validate', 'upload', 'receive', 'people-list'].includes(String(command))) usage();
 
 try {
+  if (command === 'people-list') {
+    // The people followed in Zine with an X account, and (given the List's members as a JSON
+    // array of usernames) whom to add and remove so the "Zine people" List matches.
+    const token = process.env.ZINE_API_TOKEN;
+    if (!token) throw new Error('ZINE_API_TOKEN is required');
+    const people = await fetchZinePeople({
+      apiUrl: process.env.ZINE_API_BASE_URL ?? 'https://api-next.myzine.app',
+      token,
+    });
+    const members =
+      typeof args.members === 'string' ? ((await readInput(args.members)) as string[]) : null;
+    console.log(
+      JSON.stringify(members ? { people, ...planListSync(people, members) } : { people }, null, 2)
+    );
+    process.exit(0);
+  }
   if (command === 'receive') {
     const token =
       (typeof args.token === 'string' ? args.token : undefined) ?? process.env.ZINE_X_ARCHIVE_TOKEN;

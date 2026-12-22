@@ -50,6 +50,7 @@ import {
 } from './people-rounds';
 import { peopleSuggestions, personConnections } from './people-edges';
 import { personPosts, postedLately } from './people-posts';
+import { xPostsFor } from './people-x';
 import type { AppEnv, Env } from './types';
 
 /**
@@ -756,7 +757,7 @@ peopleRoutes.get('/people/lately', async (c) => {
             c.env,
             list,
             new Map(creators.map((creator) => [creator.name, creator])),
-            { followed: (person) => follows.has(person) }
+            { followed: (person) => follows.has(person), x: xPostsFor(c.env, owner) }
           )),
         ]
       : timeline;
@@ -900,6 +901,31 @@ peopleRoutes.get('/people/suggestions', async (c) => {
   return c.json(await peopleSuggestions(c.env, owner, await edgeContext(c, owner)));
 });
 
+/**
+ * `GET /v1/people/x-list`: the X accounts of the people the owner follows (a show of theirs, or
+ * them everywhere), which the browser
+ * collector keeps in their X List so the archive captures their posts (src/people-x.ts).
+ */
+peopleRoutes.get('/people/x-list', async (c) => {
+  const owner = c.get('principal').userId;
+  const [{ people: list }, follows] = await Promise.all([
+    people(c.env, owner),
+    personFollows(c.env, owner),
+  ]);
+  const seen = new Set<string>();
+  const chosen = list
+    // Through a show of theirs you follow, or following them everywhere.
+    .filter((person) => person.following || follows.has(person))
+    .flatMap((person) => {
+      const handle = xHandleOf(person);
+      if (!handle || seen.has(handle)) return [];
+      seen.add(handle);
+      return [{ personId: personId(person.key), name: person.name, handle }];
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return c.json({ people: chosen });
+});
+
 peopleRoutes.get('/people/:personId/connections', async (c) => {
   const owner = c.get('principal').userId;
   const context = await edgeContext(c, owner);
@@ -1004,7 +1030,9 @@ peopleRoutes.get('/people/:personId/posts', async (c) => {
       c.env,
       person,
       new Map(creators.map((creator) => [creator.name, creator])),
-      query
+      query,
+      Date.now(),
+      { x: xPostsFor(c.env, owner) }
     )
   );
 });
