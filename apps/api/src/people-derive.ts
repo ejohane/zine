@@ -128,6 +128,11 @@ export interface Person {
   mentionedIn: string[];
   /** How many saves name them. */
   mentioned: number;
+  /**
+   * Every name its parts go by, as sources and saves wrote them (an owner's rename aside), so a
+   * renamed or merged person still matches what was recorded under those names.
+   */
+  names?: string[];
 }
 
 const TITLED = /^\s*(dr|prof|mr|mrs|ms|sir)\b/i;
@@ -229,6 +234,33 @@ export function joinKey(name: string) {
   const kept = parts.filter((part, i) => i === 0 || i === parts.length - 1 || part.length > 1);
   return kept.length >= 2 ? kept.join('') : normName(name);
 }
+/**
+ * The full names a person goes by, for finding them in titles: their shown name, and the names
+ * their parts were written with (kept through an owner's rename or merge).
+ */
+export function personNames(person: Pick<Person, 'name' | 'parts' | 'names'>) {
+  return [
+    ...new Set([
+      person.name,
+      ...(person.names ?? []),
+      ...person.parts.filter((part) => /^[hm]:/.test(part)).map((part) => part.slice(2)),
+    ]),
+  ].filter((name) => fullName(name) && !notAPerson(name));
+}
+
+/**
+ * Every key a person's records can be under (`joinKey` of each name in `personNames`, and the
+ * normalized names their `h:` and `m:` parts were keyed by), so whatever was recorded under an
+ * original spelling still finds them after a rename or merge.
+ */
+export function identityKeys(person: Pick<Person, 'name' | 'parts' | 'names'>) {
+  const keys = new Set<string>();
+  for (const name of personNames(person)) keys.add(joinKey(name)).add(normName(name));
+  for (const part of person.parts) if (/^[hm]:/.test(part)) keys.add(normName(part.slice(2)));
+  keys.delete('');
+  return keys;
+}
+
 /**
  * A one-word name that is plainly an alias, not a bare first name: all lower case ("swyx"), run
  * together in camel case ("ThePrimeagen") or with digits. A show's resolver names such hosts.
@@ -514,6 +546,18 @@ export function derivePeople(
   input: PersonEdits = emptyEdits(),
   mentions: Mention[] = []
 ) {
+  return derivePeopleAndHidden(creators, input, mentions).people;
+}
+
+/**
+ * `derivePeople`, and the names of the people the owner hid (every name their parts go by, such
+ * as a resolved channel's real owner), so what is recorded under those names can be left out too.
+ */
+export function derivePeopleAndHidden(
+  creators: CreatorFacts[],
+  input: PersonEdits = emptyEdits(),
+  mentions: Mention[] = []
+) {
   const edits = { ...input, merges: [...input.merges], splits: [...input.splits] };
   const parts = new Map<string, Part>();
   const byCreator = new Map(creators.map((creator) => [creator.name, creator]));
@@ -739,6 +783,7 @@ export function derivePeople(
     groups.set(root, [...(groups.get(root) ?? []), part]);
   }
   const people: Person[] = [];
+  const hidden: string[] = [];
   for (const group of groups.values()) {
     // The part that names the person: a host (a named person), else a channel or account, else
     // the creator with the most items.
@@ -751,7 +796,10 @@ export function derivePeople(
     group.sort((a, b) => rank(b) - rank(a) || b.total - a.total || (a.key < b.key ? -1 : 1));
     const lead = group[0];
     const edit = group.map((part) => edits.people.get(part.key)).find(Boolean);
-    if (edit?.hidden) continue;
+    if (edit?.hidden) {
+      hidden.push(...group.map((part) => part.name));
+      continue;
+    }
     let links = dedupe(group.flatMap((part) => part.links));
     const keys = new Set(group.map((part) => part.key));
     for (const change of edits.links)
@@ -803,11 +851,15 @@ export function derivePeople(
       latestAt: group.reduce<string | null>((at, part) => later(at, part.latestAt), null),
       mentionedIn: mention?.items ?? [],
       mentioned: mention?.total ?? 0,
+      names: [...new Set(group.map((part) => part.name))],
     });
     // Someone only named on saves counts those saves.
     if (!makes.size) people[people.length - 1].total = mention?.total ?? 0;
   }
-  return people.filter((person) => person.makes.length > 0 || person.mentioned > 0);
+  return {
+    people: people.filter((person) => person.makes.length > 0 || person.mentioned > 0),
+    hidden: [...new Set(hidden)],
+  };
 }
 
 export function socialUrl(platform: SocialPlatform, handle: string) {

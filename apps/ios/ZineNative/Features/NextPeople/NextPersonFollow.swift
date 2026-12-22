@@ -74,14 +74,9 @@ struct NextPersonFollowSheet: View {
                     toggle("Their own posts and writing", "Blog, Bluesky · when we can find them", $options.writing)
                     toggle("Shorts and clips", "Usually cut from a full episode", $options.clips)
                 } header: {
-                    Text("Bring me")
-                }
-                Section {
-                    toggle("A push when they’re a guest", "At most one a day, never at night", $options.push)
-                } header: {
-                    Text("Tell me")
+                    Text("Show me")
                 } footer: {
-                    Text("Following a person doesn’t follow their shows. You can unfollow from their page any time.")
+                    Text("Shown on their page and in Lately, never in your Inbox. Following a person doesn’t follow their shows. You can unfollow from their page any time.")
                 }
                 if following {
                     Section {
@@ -90,7 +85,7 @@ struct NextPersonFollowSheet: View {
                     }
                 }
                 if let failure {
-                    Section { Text(failure).foregroundStyle(.secondary) }
+                    Section { Text(failure).foregroundStyle(Ember.muted) }
                 }
             }
             .disabled(working)
@@ -116,7 +111,7 @@ struct NextPersonFollowSheet: View {
         Toggle(isOn: value) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                Text(detail).font(.footnote).foregroundStyle(.secondary)
+                Text(detail).font(.footnote).foregroundStyle(Ember.muted)
             }
         }
     }
@@ -148,15 +143,26 @@ struct NextPersonFollowSheet: View {
 /// "Because you follow Andrej Karpathy", in accent with a small avatar, on an Inbox row.
 struct NextFollowReasonLine: View {
     let name: String
+    /// "Found on YouTube · <channel>", under the reason, when the server said where.
+    var found: String? = nil
     var scale: CGFloat = 1
 
     var body: some View {
-        HStack(spacing: 6 * scale) {
-            NextPersonAvatar(name: name, imageURL: nil, side: 18 * scale)
-            Text(NextFollowText.reason(name))
-                .font(.system(size: 13 * scale, weight: .medium))
-                .foregroundStyle(Ember.accentText)
-                .lineLimit(1)
+        VStack(alignment: .leading, spacing: 3 * scale) {
+            HStack(spacing: 6 * scale) {
+                NextPersonAvatar(name: name, imageURL: nil, side: 18 * scale)
+                Text(NextFollowText.reason(name))
+                    .font(.system(size: 13 * scale, weight: .medium))
+                    .foregroundStyle(Ember.accentText)
+                    .lineLimit(1)
+            }
+            if let found {
+                Text(found)
+                    .font(.system(size: 12 * scale, weight: .medium))
+                    .foregroundStyle(Ember.muted)
+                    .lineLimit(1)
+                    .padding(.leading, 24 * scale)
+            }
         }
         .accessibilityElement(children: .combine)
     }

@@ -23,6 +23,20 @@ const outbound = (request: Request) => {
       { headers: { 'content-type': 'text/html' } }
     );
   }
+  // Substack rate-limits the Worker on its own hosts; the publication feed still answers and
+  // names the post's custom-domain address, where the page loads.
+  if (url.hostname === 'patterns.substack.com') {
+    if (url.pathname !== '/feed') return new Response('Too Many Requests', { status: 429 });
+    return new Response(
+      `<?xml version="1.0"?><rss version="2.0"><channel><title>Patterns</title><link>https://patterns.example/</link><item><title>Code mode explained</title><link>https://patterns.example/p/code-mode</link></item></channel></rss>`,
+      { headers: { 'content-type': 'application/rss+xml' } }
+    );
+  }
+  if (url.hostname === 'patterns.example')
+    return new Response(
+      `<html><head><title>Code mode explained</title><meta name="author" content="A. Writer"></head><body><article><h1>Code mode explained</h1><p>${'Agents write a short program against an API instead of calling one tool per step. '.repeat(30)}</p></article></body></html>`,
+      { headers: { 'content-type': 'text/html' } }
+    );
   if (url.hostname === 'api.x.com') {
     expect(request.headers.get('authorization')).toBe('Bearer synthetic-provider-token');
     if (url.pathname.startsWith('/2/users/'))
@@ -121,6 +135,22 @@ describe('automatic identity and relationship work through real Worker queue exe
     const events = await request(`/items/${source.item.id}/reconciliations`);
     expect(events.events).toHaveLength(1);
     expect(events.events[0].evidence.method).toBe('http-redirect');
+  });
+  it('moves a rate-limited Substack share link to the address its publication feed gives', async () => {
+    const request = await boot('automatic-substack-identity');
+    const saved = await request('/saves', 'POST', {
+      url: 'https://open.substack.com/pub/patterns/p/code-mode?r=1abvk&shareImageVariant=template_none',
+    });
+    const item = await until(
+      () => request(`/items/${saved.item.id}`),
+      (v) =>
+        v.content.url === 'https://patterns.example/p/code-mode' &&
+        v.content.title === 'Code mode explained'
+    );
+    expect(item.content.creator).toBe('A. Writer');
+    expect((await request('/items')).items).toHaveLength(1);
+    const receipts = await request(`/items/${saved.item.id}/reconciliations`);
+    expect(receipts.events[0].evidence.method).toBe('platform-identifier');
   });
   it('resolves an account handle to its verified immutable provider ID before canonical enrichment', async () => {
     const request = await boot('automatic-profile-identity');

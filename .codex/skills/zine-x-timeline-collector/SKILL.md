@@ -63,7 +63,7 @@ Collect top-to-bottom Following or configured-list timeline entries without expo
 
 ## Zine people List
 
-When asked to collect for Zine People (or "Zine people"), follow `docs/x-timeline-archive.md`, "Zine people": run `bun run --cwd apps/x-collector people-list` (needs `ZINE_API_TOKEN`, never printed), capture the **Zine people** List's members, run `people-list --members <file>`, add and remove accounts in the X web UI until the List matches (at most 50 changes a run; report the rest), then collect the List as a `LIST` source with a 24-hour rolling window. Never add or remove accounts on any other List, and never follow or unfollow anyone.
+When asked to collect for Zine People (or "Zine people"), follow `docs/x-timeline-archive.md`, "Zine people": get whom it should hold from the Zine MCP (`zine_request` GET `/v1/people/x-list`) or, without it, `bun run --cwd apps/x-collector people-list` (needs `ZINE_API_TOKEN`, never printed); capture the **Zine people** List's members and compare (`people-list --members <file>` prints `add` and `remove`); add and remove accounts in the X web UI until the List matches (at most 50 changes a run; report the rest), then collect the List as a `LIST` source with a 24-hour rolling window. Never add or remove accounts on any other List, and never follow or unfollow anyone.
 
 ## Invariants
 

@@ -1,17 +1,19 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod4';
 import { getItem } from './items';
-import { all, now, stmt } from './lib';
+import { all, now, operationGeneration, stmt } from './lib';
 import { normName, type CreatorFacts, type Person } from './people-derive';
 import {
   homeWorthy,
   latelyPicks,
+  providerField,
   publicPool,
+  publicPoolOwners,
   type LatelyEntry,
   type LatelyPick,
 } from './people-lately';
 import { quoteMaterial } from './people-quotes';
-import type { Env } from './types';
+import type { Env, SqlValue } from './types';
 
 /**
  * People "Making the rounds" (docs/people.md, "Making the rounds"; Erik, 20 Dec 2026): when
@@ -303,8 +305,15 @@ export const roundsRowId = (owner: string | null, burst: Pick<RoundsBurst, 'name
   digest(`v${ROUNDS_PROMPT_VERSION}|${owner ?? '*'}|${normName(burst.name)}|${burst.signature}`);
 
 /**
- * The explanations known for these bursts (the owner's own first, then a shared one), and the
- * bursts still to work out: never tried, or failed more than a day ago.
+ * What an explanation is known by in `roundsFor`: the person and the burst, since two people who
+ * turn up together on the same shows have bursts with the same signature.
+ */
+export const roundsKey = (burst: Pick<RoundsBurst, 'person' | 'signature'>) =>
+  `${burst.person}\u0000${burst.signature}`;
+
+/**
+ * The explanations known for these bursts (the owner's own first, then a shared one), by
+ * `roundsKey`, and the bursts still to work out: never tried, or failed more than a day ago.
  */
 export async function roundsFor(env: Env, owner: string, bursts: RoundsBurst[]) {
   const ids = await Promise.all(
@@ -338,7 +347,7 @@ export async function roundsFor(env: Env, owner: string, bursts: RoundsBurst[]) 
       const explanation = JSON.parse(answered.result_json!) as RoundsExplanation;
       const contents = new Set(burst.entries.map((entry) => entry.contentId));
       if (explanation.picks.every((pick) => contents.has(pick.contentId)))
-        known.set(burst.signature, explanation);
+        known.set(roundsKey(burst), explanation);
       continue;
     }
     if (!found.some((row) => row.created_at > retry)) missing.push(burst);
@@ -349,10 +358,25 @@ export async function roundsFor(env: Env, owner: string, bursts: RoundsBurst[]) 
 const str = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
 
 /**
+ * SQL that holds while an owner's row may still be written: the account was not erased since
+ * `epoch` (`?1`, `?2`), and every item read (`?3`, JSON `[{id,generation}]`, of owner `?1`) is
+ * still theirs, not deleted, at the generation read. Shared rows read nothing of anyone's.
+ */
+const OWNER_FENCE = `COALESCE((SELECT g.generation FROM owner_generations g WHERE g.owner_id=?1),0)=?2
+  AND NOT EXISTS(SELECT 1 FROM json_each(?3) r LEFT JOIN personal_items p ON p.id=json_extract(r.value,'$.id') AND p.owner_id=?1
+    WHERE p.id IS NULL OR p.status='deleted' OR p.generation IS NOT json_extract(r.value,'$.generation'))`;
+
+/**
  * Works out and keeps one burst's explanation. An episode that is the owner's (in their library)
  * or not in the shared public pool makes it the owner's; so does reading their transcript.
- * Otherwise only public source metadata is read and the row is shared. Quietly does nothing
- * without a key, and records a failure so it is not retried for a day.
+ * Otherwise only public source metadata is read and the row is shared: provider fields recorded
+ * for no account or for an account whose public subscription brought the episode in, as the public
+ * pool reads them (`providerField`). Quietly does nothing without a key, and records a failure so
+ * it is not retried for a day.
+ *
+ * An owner's row is fenced like `makeQuote`: claimed only while the account and the items read are
+ * as they were read, and completed (or marked failed) only by updating that same claim under the
+ * same check, never by inserting, so a deletion or erasure during the Claude call leaves nothing.
  */
 export async function makeRounds(
   env: Env,
@@ -366,19 +390,43 @@ export async function makeRounds(
   const entries = burst.entries.slice(0, MAX_EPISODES);
   let id = await roundsRowId(null, burst);
   let scope: string | null = null;
-  const itemIds: string[] = [];
+  let claimedAt: string | null = null;
+  let epoch = 0;
+  /** The owner's items read, at the generation they were read. */
+  let read: { id: string; generation: number }[] = [];
+  const fence = (): SqlValue[] => [owner, epoch, JSON.stringify(read)];
   try {
+    epoch = await operationGeneration(env, owner);
     const shared = new Set((await publicPool(env)).map((item) => item.contentId));
     const personal = entries.some(
       (entry) => owned.has(entry.contentId) || !shared.has(entry.contentId)
     );
-    // Public episodes: only what their source published (Zine's provider fields).
+    // Their own items, at the generation about to be read.
+    const mine = entries.flatMap((entry) => owned.get(entry.contentId)?.id ?? []);
+    if (mine.length)
+      read = await all<{ id: string; generation: number }>(
+        env.DB,
+        `SELECT id,generation FROM personal_items WHERE owner_id=? AND status!='deleted'
+          AND id IN (SELECT value FROM json_each(?))`,
+        owner,
+        JSON.stringify(mine)
+      );
+    const current = new Set(read.map((row) => row.id));
+    // Public episodes: only what their source published, as the public pool may read it.
+    const authorized = await publicPoolOwners(
+      env,
+      entries.map((entry) => entry.contentId)
+    );
     const provided = await all<{ content_id: string; description: string | null }>(
       env.DB,
-      `SELECT j.value AS content_id,(SELECT d.value_json FROM contributions d WHERE d.content_id=j.value AND d.field='description'
-        AND d.contributor='zine:provider' AND d.category='source' ORDER BY CASE WHEN d.owner_id IS NULL THEN 0 ELSE 1 END,d.priority DESC,d.created_at,d.id LIMIT 1) AS description
-      FROM json_each(?) j`,
-      JSON.stringify(entries.map((entry) => entry.contentId))
+      `WITH q AS (SELECT json_extract(value,'$.c') AS cid,json_extract(value,'$.o') AS owners FROM json_each(?))
+      SELECT q.cid AS content_id,${providerField('description', 'q.cid', 'q.owners')} AS description FROM q`,
+      JSON.stringify(
+        entries.map((entry) => ({
+          c: entry.contentId,
+          o: [...(authorized.get(entry.contentId) ?? [])],
+        }))
+      )
     );
     const descriptions = new Map(
       provided.map((row) => [
@@ -388,20 +436,19 @@ export async function makeRounds(
     );
     const episodes: (RoundsEpisode & { contentId: string })[] = [];
     for (const [index, entry] of entries.entries()) {
-      const mine = owned.get(entry.contentId);
+      const item = owned.get(entry.contentId);
       let description = descriptions.get(entry.contentId) ?? null;
       let transcriptExcerpt: string | undefined;
-      if (mine) {
+      if (item && current.has(item.id)) {
         // Their own copy, as they see it, with a short excerpt of their transcript.
-        const item = await getItem(env, owner, mine.id, ['transcript']).catch(() => null);
-        const content = (item?.content ?? {}) as Record<string, unknown>;
+        const full = await getItem(env, owner, item.id, ['transcript']).catch(() => null);
+        const content = (full?.content ?? {}) as Record<string, unknown>;
         description = str(content.description) ?? description;
         const material = quoteMaterial(
           content.transcript as Parameters<typeof quoteMaterial>[0],
           burst.name
         ).text.trim();
         if (material.length > 200) transcriptExcerpt = material.slice(0, TRANSCRIPT_CHARS);
-        itemIds.push(mine.id);
       }
       episodes.push({
         id: `e${index + 1}`,
@@ -415,32 +462,20 @@ export async function makeRounds(
         ...(transcriptExcerpt ? { transcriptExcerpt } : {}),
       });
     }
-    if (personal || itemIds.length) {
+    if (personal || mine.length) {
       scope = owner;
       id = await roundsRowId(owner, burst);
     }
     // Claimed first, so overlapping requests ask Claude once; a claim left by a run that died is
     // taken over a day later, like a failure.
-    const claimed = await stmt(
-      env.DB,
-      `INSERT INTO people_rounds(id,owner_id,person,signature,item_ids,result_json,model,created_at) VALUES(?,?,?,?,?,NULL,NULL,?)
-        ON CONFLICT(id) DO UPDATE SET created_at=excluded.created_at
-        WHERE people_rounds.result_json IS NULL AND people_rounds.created_at<?`,
-      id,
-      scope,
-      normName(burst.name),
-      burst.signature,
-      JSON.stringify(itemIds),
-      now(),
-      new Date(Date.now() - RETRY_AFTER_MS).toISOString()
-    ).run();
-    if (!claimed.meta.changes) return;
+    claimedAt = await claim(env, id, scope, burst, read, fence());
+    if (!claimedAt) return;
     const { output, model } = await explain({
       name: burst.name,
       episodes: episodes.map(({ contentId: _, ...episode }) => episode),
     });
     const explanation = validExplanation(output, episodes);
-    await keep(env, id, scope, burst, itemIds, explanation, model);
+    await keep(env, id, scope, claimedAt, read, explanation, model, fence());
   } catch (error) {
     console.warn(
       JSON.stringify({
@@ -448,20 +483,61 @@ export async function makeRounds(
         message: error instanceof Error ? error.message.slice(0, 200) : 'unknown',
       })
     );
-    await keep(env, id, scope, burst, itemIds, null, null).catch(() => undefined);
+    // Kept as a failure (not retried for a day) only under the same fence: a claim of this run's,
+    // else a fresh claim, which holds nothing but the burst.
+    await (
+      claimedAt
+        ? keep(env, id, scope, claimedAt, read, null, null, fence())
+        : claim(env, id, scope, burst, read, fence())
+    ).catch(() => undefined);
   }
 }
 
-async function keep(
+/**
+ * Claims a row (result NULL until kept): new, or a failure or dead claim over a day old. An
+ * owner's row only under `OWNER_FENCE`. Returns the claim's time, or null when not claimed.
+ */
+async function claim(
   env: Env,
   id: string,
   owner: string | null,
   burst: RoundsBurst,
-  itemIds: string[],
-  explanation: RoundsExplanation | null,
-  model: string | null
+  read: { id: string }[],
+  fence: SqlValue[]
 ) {
   const at = now();
+  const claimed = await stmt(
+    env.DB,
+    `INSERT INTO people_rounds(id,owner_id,person,signature,item_ids,result_json,model,created_at)
+      SELECT ?4,?5,?6,?7,?8,NULL,NULL,?9 WHERE ${owner ? OWNER_FENCE : '1'}
+      ON CONFLICT(id) DO UPDATE SET item_ids=excluded.item_ids,created_at=excluded.created_at
+        WHERE people_rounds.result_json IS NULL AND people_rounds.created_at<?10`,
+    ...fence,
+    id,
+    owner,
+    normName(burst.name),
+    burst.signature,
+    JSON.stringify(owner ? read.map((row) => row.id) : []),
+    at,
+    new Date(Date.now() - RETRY_AFTER_MS).toISOString()
+  ).run();
+  return claimed.meta.changes ? at : null;
+}
+
+/**
+ * Completes this run's own claim (still there, unanswered, not taken over), under the same fence:
+ * never an insert, so a row deleted with an item or an account is not brought back.
+ */
+async function keep(
+  env: Env,
+  id: string,
+  owner: string | null,
+  claimedAt: string,
+  read: { id: string }[],
+  explanation: RoundsExplanation | null,
+  model: string | null,
+  fence: SqlValue[]
+) {
   await env.DB.batch([
     stmt(
       env.DB,
@@ -470,16 +546,15 @@ async function keep(
     ),
     stmt(
       env.DB,
-      `INSERT INTO people_rounds(id,owner_id,person,signature,item_ids,result_json,model,created_at) VALUES(?,?,?,?,?,?,?,?)
-        ON CONFLICT(id) DO UPDATE SET item_ids=excluded.item_ids,result_json=excluded.result_json,model=excluded.model,created_at=excluded.created_at`,
-      id,
-      owner,
-      normName(burst.name),
-      burst.signature,
-      JSON.stringify(itemIds),
+      `UPDATE people_rounds SET item_ids=?4,result_json=?5,model=?6,created_at=?7
+        WHERE id=?8 AND result_json IS NULL AND created_at=?9 AND ${owner ? OWNER_FENCE : '1'}`,
+      ...fence,
+      JSON.stringify(owner ? read.map((row) => row.id) : []),
       explanation ? JSON.stringify(explanation) : null,
       model,
-      at
+      now(),
+      id,
+      claimedAt
     ),
   ]);
 }
@@ -502,7 +577,7 @@ export async function roundsViews(
     views: bursts.map((burst) =>
       roundsView(
         burst,
-        known.get(burst.signature) ??
+        known.get(roundsKey(burst)) ??
           fallbackExplanation(burst, (name) => following.has(normName(name)))
       )
     ),

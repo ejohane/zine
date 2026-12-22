@@ -73,9 +73,11 @@ People's X posts in Zine ("In their own words", `apps/api/docs/people.md`, "X po
 private X List named **Zine people** that holds the X accounts of the people Erik follows in Zine.
 Each day:
 
-1. With `ZINE_API_TOKEN` (a Zine API token with `library:read`) set, run
-   `bun run --cwd apps/x-collector people-list` to see whom the List should hold. After capturing
-   the List's members to a JSON array of usernames, `people-list --members members.json` prints
+1. Get whom the List should hold: `GET /v1/people/x-list` on the Zine API. An agent with the Zine
+   MCP connector (`https://api-next.myzine.app/mcp`) calls `zine_request` with that path; it signs
+   in as Erik, so no token is needed. Otherwise, with `ZINE_API_TOKEN` (a Zine API token with
+   `library:read`), `bun run --cwd apps/x-collector people-list` prints it, and
+   `people-list --members members.json` (the List's members as a JSON array of usernames) prints
    `add` and `remove`.
 2. In the signed-in X browser, add each `add` account to the List and remove each `remove` one
    (profile, ··· menu, **Add/remove from Lists**). Create the List once, private, if it does not
@@ -89,6 +91,22 @@ Each day:
    ```
 
 The Zine API copies the archived posts of those accounts within 30 minutes of the upload.
+
+### Daily Codex run
+
+Erik runs this on his Mac (Dec 22, 2026: "something personal on my machine", Codex or Claude;
+Codex because its browser control sees X's network responses, not just what is on screen). Setup:
+
+- `ZINE_X_ARCHIVE_TOKEN` in Codex's environment: a token from the previous web app's Settings with
+  **Read X archive** and **Collect X timeline**. The same token can be the Zine API's
+  `X_ARCHIVE_TOKEN` secret.
+- The Zine MCP connector added to Codex, and X signed in in the browser Codex uses.
+- A daily Codex automation in this repository with the prompt:
+
+  > Use the zine-x-timeline-collector skill to collect for Zine people. Get the people from the Zine
+  > MCP (`zine_request` GET `/v1/people/x-list`), bring the private X List "Zine people" in step
+  > with them (at most 50 changes), then capture that List's last 24 hours. Report the run id,
+  > counts, List changes and anything partial.
 
 ## API
 

@@ -4,6 +4,7 @@ import { creatorImageReference, publicUrl, strongRedirect, unrelatedRedirect } f
 import { fetchPublic, ProviderError } from '../remote';
 import { parseFeed } from './feed';
 import { improveRedditExtraction, redditPost } from './reddit';
+import { genericSubstackTitle, improveSubstackExtraction, substackPost } from './substack';
 import type { ContributionInput } from '../enrichment';
 import { safeReaderBlocks, readerText } from '../reader';
 
@@ -14,6 +15,36 @@ export interface Extraction {
   components: { component: string; status: 'available' | 'unavailable'; reasonCode?: string }[];
   feedUrls: string[];
 }
+type FeedLink = { url: string; text?: string };
+
+/**
+ * The page's own links that look like its feed: on the same site, and named RSS, Atom or Feed, or
+ * at a feed-shaped address (`/feed`, `/rss.xml`, `/feeds.xml`, `/index.xml`, `.rss`, `.atom`).
+ */
+export function feedLinks(links: readonly FeedLink[], pageUrl: string): string[] {
+  const host = new URL(pageUrl).hostname.replace(/^www\./, '');
+  const found: string[] = [];
+  for (const link of links) {
+    let url: URL;
+    try {
+      url = new URL(link.url);
+    } catch {
+      continue;
+    }
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') continue;
+    if (url.hostname.replace(/^www\./, '') !== host) continue;
+    const named = /^(rss|atom|feed|rss feed|atom feed|subscribe via rss)$/i.test(
+      (link.text ?? '').trim()
+    );
+    const shaped =
+      /\/(feeds?|rss|atom)(\.xml|\.rss|\.atom|\.json)?\/?$/i.test(url.pathname) ||
+      /\/(index|rss|atom|feeds?)\.xml$/i.test(url.pathname) ||
+      /\.(rss|atom)$/i.test(url.pathname);
+    if ((named || shaped) && !found.includes(url.toString())) found.push(url.toString());
+  }
+  return found.slice(0, 5);
+}
+
 export async function extractWeb(url: string): Promise<Extraction> {
   const reddit = redditPost(url);
   if (reddit) {
@@ -25,7 +56,34 @@ export async function extractWeb(url: string): Promise<Extraction> {
     }
     return improveRedditExtraction(url, reddit, page);
   }
+  const substack = substackPost(url);
+  if (substack) {
+    // Share links only redirect to the post; the post's own address is read instead.
+    if (substack.shareLink) return improveSubstackExtraction(url, substack, undefined);
+    let page: Extraction | undefined;
+    try {
+      page = await extractPage(url);
+    } catch (error) {
+      // Substack rate-limits cloud networks on its own hosts; its feed still answers. A custom
+      // domain's error stands unless its feed has the post.
+      const improved = await improveSubstackExtraction(url, substack, undefined);
+      if (substack.substackHost || feedFound(improved)) return improved;
+      throw error;
+    }
+    const title = page.contributions.find((value) => value.field === 'title')?.value;
+    if (substack.substackHost && genericSubstackTitle(title, substack))
+      return improveSubstackExtraction(url, substack, page);
+    return page;
+  }
   return extractPage(url);
+}
+function feedFound(extraction: Extraction) {
+  return (
+    !!extraction.verifiedIdentity ||
+    extraction.contributions.some(
+      (value) => value.provenance.description === "The publication's feed"
+    )
+  );
 }
 async function extractPage(url: string): Promise<Extraction> {
   const response = await fetchPublic(url);
@@ -202,10 +260,15 @@ export function extractWebDocument(response: {
     .filter((link) => link.url)
     .slice(0, 200);
 
-  const feedUrls = [...document.querySelectorAll('link[rel="alternate"]')]
+  const alternates = [...document.querySelectorAll('link[rel="alternate"]')]
     .filter((link) => /rss|atom|feed\+json/i.test(link.getAttribute('type') ?? ''))
     .map((link) => resolve(link.getAttribute('href') ?? undefined))
     .filter((value): value is string => !!value);
+  // Many blogs (lethain.com) only link their feed from the page as "RSS", with no
+  // `<link rel="alternate">`; those links come after any declared feeds.
+  const feedUrls = [
+    ...new Set([...alternates, ...feedLinks(originalLinks as FeedLink[], response.url)]),
+  ];
   const publisher =
     articleData?.publisher && typeof articleData.publisher === 'object'
       ? (articleData.publisher as Record<string, unknown>)

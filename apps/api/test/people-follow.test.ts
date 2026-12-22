@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runtimeHarness } from '../scripts/runtime-harness';
 import { save, saveSchema } from '../src/items';
 import { responseContract } from '../src/openapi';
-import { personId } from '../src/people';
+import { latelySkip, personId } from '../src/people';
 import {
   appearanceKind,
   findAppearances,
@@ -11,7 +11,14 @@ import {
   YOUTUBE_SEARCHES_PER_DAY,
   type FinderNet,
 } from '../src/people-appearances';
-import { deliverFollows } from '../src/people-follow';
+import {
+  aliasesOf,
+  deliverFollows,
+  PersonFollows,
+  withdrawFollowDeliveries,
+  type FollowRow,
+} from '../src/people-follow';
+import { creatorFacts, derivePeople, emptyEdits } from '../src/people-derive';
 import { lately } from '../src/people-lately';
 import { eraseAccountData } from '../src/portability';
 import type { PushMessage } from '../src/push';
@@ -26,6 +33,54 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
 const AT = new Date(new Date().toISOString().slice(0, 10) + 'T12:00:00.000Z');
 const daysAgo = (n: number) => new Date(AT.getTime() - n * 86_400_000).toISOString();
 const ADA = personId('c:adalovelace');
+
+describe('a follow after a rename or merge', () => {
+  const show = creatorFacts({
+    name: 'Analytical Pod',
+    platform: 'youtube',
+    kind: 'channel',
+    url: null,
+    image: null,
+    total: 3,
+    latestAt: '2026-12-01T00:00:00.000Z',
+    following: false,
+    samples: [],
+  });
+  show.resolution = {
+    kind: 'show',
+    people: [{ name: 'Ada Lovelace', role: 'host' }],
+  } as typeof show.resolution;
+  const row = (fields: Partial<FollowRow>): FollowRow => ({
+    owner_id: 'o',
+    follow_key: 'adalovelace',
+    name: 'Ada Lovelace',
+    aliases_json: '[]',
+    handles_json: '[]',
+    makes_json: '[]',
+    options_json: '{}',
+    last_push_at: null,
+    created_at: '2026-12-01T00:00:00.000Z',
+    updated_at: '2026-12-01T00:00:00.000Z',
+    ...fields,
+  });
+
+  it('is still found once the person is renamed, by the names they were joined from', () => {
+    const edits = emptyEdits();
+    edits.people.set('h:adalovelace', { name: 'Ada King', hidden: false });
+    const [renamed] = derivePeople([show], edits);
+    expect(renamed).toMatchObject({ key: 'h:adalovelace', name: 'Ada King' });
+    // The original spelling is kept as an alias, as written, for the finder to search.
+    expect(aliasesOf(renamed)).toEqual(['Ada Lovelace']);
+    const follows = new PersonFollows([row({})]);
+    expect(follows.has(renamed)).toBe(true);
+    // A follow made under the new name, found again with the old one only as an alias.
+    const later = new PersonFollows([
+      row({ follow_key: 'adaking', name: 'Ada King', aliases_json: '["Ada Lovelace"]' }),
+    ]);
+    const [original] = derivePeople([show]);
+    expect(later.has(original)).toBe(true);
+  });
+});
 
 describe('follow a person everywhere', () => {
   let runtime: Awaited<ReturnType<typeof runtimeHarness>>;
@@ -82,13 +137,20 @@ describe('follow a person everywhere', () => {
   async function appearance(
     id: string,
     url: string,
-    fields: { kind?: string; duration?: number; title?: string; show?: string } = {}
+    fields: {
+      kind?: string;
+      duration?: number;
+      title?: string;
+      show?: string;
+      via?: string;
+      verdict?: string;
+    } = {}
   ) {
     const { contentIdentity } = await import('../src/identity');
     const content = await contentIdentity(url);
     await sql(
       `INSERT INTO person_appearances(id,name_key,content_id,url,platform,title,show_name,published_at,duration_seconds,
-        thumbnail,audio_url,kind,found_via,first_seen) VALUES(?,?,?,?,?,?,?,?,?,NULL,NULL,?,'itunes',?)`,
+        thumbnail,audio_url,kind,found_via,first_seen,verdict) VALUES(?,?,?,?,?,?,?,?,?,NULL,NULL,?,?,?,?)`,
       id,
       'adalovelace',
       content.id,
@@ -99,7 +161,9 @@ describe('follow a person everywhere', () => {
       daysAgo(1),
       fields.duration ?? 3600,
       fields.kind ?? 'guest',
-      daysAgo(1)
+      fields.via ?? 'itunes',
+      daysAgo(1),
+      fields.verdict ?? null
     );
   }
 
@@ -134,8 +198,23 @@ describe('follow a person everywhere', () => {
       followOptions: { guests: true, talks: true, writing: true, clips: false, push: true },
     });
 
+    // Blocked shows ("Not an appearance") survive an options change, read from the stored row.
+    await sql(
+      `UPDATE person_follows SET options_json=json_set(options_json,'$.blockedShows',json('["Fan Show"]'))
+        WHERE owner_id=?`,
+      OWNER.userId
+    );
     const changed = await call(`/people/${ADA}/follow`, 'PUT', { options: { clips: true } });
     expect(changed.body.person.followOptions).toMatchObject({ clips: true, guests: true });
+    expect(changed.body.person.followOptions.blockedShows).toBeUndefined();
+    const [stored] = await rows<{ options_json: string }>(
+      'SELECT options_json FROM person_follows WHERE owner_id=?',
+      OWNER.userId
+    );
+    expect(JSON.parse(stored.options_json)).toMatchObject({
+      clips: true,
+      blockedShows: ['Fan Show'],
+    });
     expect(
       (await call(`/people/${ADA}/follow`, 'PUT', { options: { nonsense: true } })).status
     ).toBe(422);
@@ -230,6 +309,7 @@ describe('follow a person everywhere', () => {
                   snippet: {
                     title: 'Ada Lovelace keynote at Engines Conference',
                     channelTitle: 'Engines Conf',
+                    channelId: 'UCenginesconf000000000',
                     publishedAt: daysAgo(1),
                   },
                 },
@@ -238,10 +318,15 @@ describe('follow a person everywhere', () => {
                   snippet: {
                     title: 'Ada Lovelace vlog',
                     channelTitle: 'Ada Lovelace',
+                    channelId: 'UCadalovelace000000000',
                     publishedAt: daysAgo(1),
                   },
                 },
               ],
+            };
+          if (path === 'channels')
+            return {
+              items: [{ id: 'UCenginesconf000000000', statistics: { subscriberCount: '250000' } }],
             };
           return {
             items: [
@@ -255,7 +340,8 @@ describe('follow a person everywhere', () => {
     // One name for two followers; no Podcast Index without its keys.
     expect(first).toMatchObject({ searched: 1, stored: 2, youtubeSearches: 1 });
     expect(asked).toEqual(['itunes.apple.com']);
-    expect(youtubeCalls).toEqual(['search', 'videos']);
+    // The conference channel isn't known to Zine: its subscriber count decides.
+    expect(youtubeCalls).toEqual(['search', 'videos', 'channels']);
     const stored = await rows<Json>(
       'SELECT url,kind,found_via,duration_seconds,show_name FROM person_appearances ORDER BY url'
     );
@@ -314,7 +400,12 @@ describe('follow a person everywhere', () => {
     await appearance('app_one', 'https://example.com/ada-guest-1');
     await appearance('app_two', 'https://example.com/ada-guest-2');
     await appearance('app_dismissed', 'https://example.com/ada-dismissed');
-    await appearance('app_clip', 'https://example.com/ada-clip', { duration: 60 });
+    // A 10-minute video Claude called an appearance: a clip, only for those who want clips.
+    await appearance('app_clip', 'https://example.com/ada-clip', {
+      duration: 600,
+      via: 'youtube',
+      verdict: 'appearance',
+    });
     // The owner wants clips, the friend does not; the friend wants no pushes.
     await call(`/people/${ADA}/follow`, 'PUT', { options: { clips: true } });
     await call(`/people/${ADA}/follow`, 'PUT', { options: { push: false } }, friendToken);
@@ -344,7 +435,12 @@ describe('follow a person everywhere', () => {
       'https://example.com/ada-guest-1',
       'https://example.com/ada-guest-2',
     ]);
-    expect(arrived[0].reason).toEqual({ kind: 'person', personName: 'Ada Lovelace' });
+    expect(arrived.find((entry: Json) => entry.content.url.endsWith('guest-1')).reason).toEqual({
+      kind: 'person',
+      personName: 'Ada Lovelace',
+      foundVia: 'itunes',
+      show: 'Analytical Pod',
+    });
     expect(arrived[0].occurrences[0]).toMatchObject({
       route: 'person',
       contributor: 'zine:person',
@@ -380,6 +476,31 @@ describe('follow a person everywhere', () => {
     const afternoon = new Date(AT.getTime() + 2 * 86_400_000 - 7 * 3600_000);
     await deliverFollows(env, { at: afternoon, push });
     expect(pushes.filter((p) => p.owner === OWNER.userId)).toHaveLength(1);
+
+    // Follows no longer fill the Inbox: what they brought goes back out, even once the finder has
+    // forgotten the appearance (app_five).
+    await sql("DELETE FROM person_appearances WHERE id='app_five'");
+    expect(await withdrawFollowDeliveries(env)).toBeGreaterThan(0);
+    const left = await call('/items?status=received&limit=50');
+    expect(left.body.items.filter((entry: Json) => entry.reason)).toEqual([]);
+  });
+
+  it('Lately keeps what Zine took back, not what the owner dismissed', () => {
+    const pool = [
+      { contentId: 'a', found: true },
+      { contentId: 'b', found: true },
+      { contentId: 'c', found: false },
+    ];
+    const skip = latelySkip(
+      [
+        { content_id: 'a', status: 'dismissed', decision_origin: 'automatic' },
+        { content_id: 'b', status: 'dismissed', decision_origin: 'explicit' },
+        { content_id: 'c', status: 'dismissed', decision_origin: 'automatic' },
+        { content_id: 'd', status: 'received', decision_origin: null },
+      ],
+      pool
+    );
+    expect([...skip].sort()).toEqual(['b', 'c']);
   });
 
   it('is erased with the account', async () => {

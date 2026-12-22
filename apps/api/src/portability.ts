@@ -193,6 +193,7 @@ export async function eraseAccountData(env: Env, owner: string) {
       'people_quotes',
       'person_follows',
       'person_follow_seen',
+      'person_appearance_rejections',
       'people_rounds',
       'item_opens',
       'activity',

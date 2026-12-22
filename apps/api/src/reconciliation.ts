@@ -8,6 +8,7 @@ import {
 } from './identity';
 import { extractYouTube } from './providers/youtube';
 import { extractX } from './providers/x';
+import { substackPost } from './providers/substack';
 import { fetchPublic, ProviderError } from './remote';
 import {
   all,
@@ -71,6 +72,18 @@ function chooseDecision(source: PersonalRow, target: PersonalRow | null) {
 }
 
 /** The caller must have established a public HTTP redirect, never a canonical-tag hint. */
+/**
+ * A Substack post known by a Substack address (`open.substack.com/pub/{publication}/p/{slug}` or
+ * `{publication}.substack.com/p/{slug}`) moving to the same post's address that the
+ * publication's own feed states, which may be a custom domain. Only `/p/{slug}` to the same
+ * `/p/{slug}` qualifies.
+ */
+export function substackPostAlias(sourceUrl: string, targetUrl: string) {
+  const source = substackPost(sourceUrl);
+  if (!source?.substackHost) return false;
+  const target = new URL(targetUrl);
+  return target.pathname.replace(/\/$/, '') === `/p/${source.slug}` && !target.search;
+}
 export async function reconcileVerifiedIdentity(
   env: Env,
   principal: Principal,
@@ -134,7 +147,8 @@ export async function reconcileVerifiedIdentity(
         identity.platform === 'youtube' &&
         identity.key.startsWith('youtube:channel:')) ||
       (sourceContent.identity_key.startsWith('x:account:') &&
-        identity.key.startsWith('x:account_id:'));
+        identity.key.startsWith('x:account_id:')) ||
+      substackPostAlias(sourceContent.canonical_url, identity.url);
     if (['youtube', 'spotify', 'x'].includes(sourceContent.platform) && !mutableToStable)
       throw new ApiError(
         409,

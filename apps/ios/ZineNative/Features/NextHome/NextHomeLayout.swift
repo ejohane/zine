@@ -89,10 +89,15 @@ struct NextHomeLayout: Equatable {
     static let tabHeight: CGFloat = 48
     /// The least room between the Settings button and the tab bar under it, on a Duo's side strip.
     static let settingsAboveTabBar: CGFloat = 12
-    /// The Settings button's top on a Duo's side strip, from the top of the strip: just under the
-    /// status items, where iOS puts a bar item of its own there. Above this the system frosts
-    /// whatever is drawn under the status items (seen in the Simulator, 5 Dec 2026).
-    static let stripSettingsTop: CGFloat = 174
+    /// The top of the first button in a Duo's side strip (Home's Settings, Library's Search, the
+    /// reader's Back), from the top of the strip: under the status items even while a Live
+    /// Activity shows. With music playing or a timer running, the system lengthens the Dynamic
+    /// Island down the strip and moves the clock and signal below it, to 229 points on a closed
+    /// Duo; at the old 174 (just under them with no activity, seen in the Simulator, 5 Dec 2026)
+    /// the reader's Back sat hidden under them (Erik, 21 Dec 2026). An app cannot read where the
+    /// status items end, so the buttons always start below the lower place. Where that leaves too
+    /// little room, Home and Library keep their buttons in the row and the reader floats its own.
+    static let stripSettingsTop: CGFloat = 244
     /// A top safe area at least this tall is a status bar (or Dynamic Island) above Home.
     static let statusBarMin: CGFloat = 24
 
