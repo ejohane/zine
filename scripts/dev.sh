@@ -28,6 +28,11 @@ set -e
 #
 # =============================================================================
 
+# Hold one pool simulator for as long as this dev stack runs (docs/simulators.md).
+if [ -z "$ZINE_SIMULATOR_NAME$ZINE_SIMULATOR_UDID" ] && [ "$(uname -s)" = "Darwin" ]; then
+  exec ./scripts/sim-pool run -- bash "$0" "$@"
+fi
+
 WORKTREE_PATH=$(pwd)
 MAIN_WORKTREE=$(git worktree list | head -1 | awk '{print $1}')
 STATE_DIR="apps/worker/.wrangler/state"

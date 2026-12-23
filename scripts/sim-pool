@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# Three shared iPhone Duo simulators for every agent working on this Mac.
+#
+#   scripts/sim-pool run [--only N] [--wait SECONDS] -- COMMAND...
+#                                                        Borrow one (or exactly N), run COMMAND, give it back
+#   scripts/sim-pool status                              Show which are free
+#   scripts/sim-pool setup                               Create any that are missing (once per Mac)
+#
+# COMMAND gets ZINE_SIMULATOR_UDID and ZINE_SIMULATOR_NAME. The simulator is
+# shut down and returned when COMMAND exits, to give its memory back. A crash also
+# frees the reservation, so nothing is released by hand. See docs/simulators.md.
+set -euo pipefail
+
+pool_size=3
+device_type="com.apple.CoreSimulator.SimDeviceType.iPhone-Duo"
+runtime_version="27.2"
+lock_dir="${ZINE_SIM_POOL_DIR:-$HOME/.zine/sim-pool}"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# The runtime needs the matching Xcode; the Mac's selected one can be older.
+if [[ -z "${DEVELOPER_DIR:-}" && -d "/Applications/Xcode-$runtime_version.app" ]]; then
+  export DEVELOPER_DIR="/Applications/Xcode-$runtime_version.app/Contents/Developer"
+fi
+
+usage() {
+  sed -n '2,12s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2
+  exit 64
+}
+
+udid_for() {
+  xcrun simctl list devices available --json | node -e '
+    const devices = Object.values(JSON.parse(require("node:fs").readFileSync(0, "utf8")).devices).flat();
+    process.stdout.write(devices.find((device) => device.name === process.argv[1])?.udid ?? "");
+  ' "$1"
+}
+
+setup() {
+  exec 8>"$lock_dir/setup.lock"
+  lockf -s -t 300 8
+  local runtime name index udid
+  runtime="$(xcrun simctl list runtimes --json | node -e '
+    const [version, type] = process.argv.slice(1);
+    const { runtimes } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    const match = runtimes.find((runtime) => runtime.isAvailable && runtime.version === version &&
+      runtime.supportedDeviceTypes.some((device) => device.identifier === type));
+    process.stdout.write(match?.identifier ?? "");
+  ' "$runtime_version" "$device_type")"
+  if [[ -z "$runtime" ]]; then
+    echo "No installed iOS $runtime_version runtime supports iPhone Duo." >&2
+    exit 1
+  fi
+  for ((index = 1; index <= pool_size; index++)); do
+    name="Zine Pool $index"
+    udid="$(udid_for "$name")"
+    if [[ -z "$udid" ]]; then
+      udid="$(xcrun simctl create "$name" "$device_type" "$runtime")"
+      echo "Created $name ($udid)"
+    else
+      echo "Already have $name ($udid)"
+    fi
+  done
+}
+
+status() {
+  local index
+  for ((index = 1; index <= pool_size; index++)); do
+    exec 9>>"$lock_dir/$index.lock"
+    if lockf -s -t 0 9; then
+      echo "Zine Pool $index: free"
+    else
+      echo "Zine Pool $index: in use by $(cat "$lock_dir/$index.owner" 2>/dev/null || echo unknown)"
+    fi
+    exec 9>&-
+  done
+}
+
+run() {
+  local wait_seconds=1800 only="" deadline index name udid announced=0
+  while [[ "${1:-}" == "--wait" || "${1:-}" == "--only" ]]; do
+    [[ "${2:-}" =~ ^[0-9]+$ ]] || usage
+    if [[ "$1" == "--wait" ]]; then wait_seconds="$2"; else only="$2"; fi
+    shift 2
+  done
+  if [[ -n "$only" ]] && ((only < 1 || only > pool_size)); then usage; fi
+  [[ "${1:-}" == "--" ]] && shift
+  (($# > 0)) || usage
+
+  deadline=$((SECONDS + wait_seconds))
+  while true; do
+    for ((index = 1; index <= pool_size; index++)); do
+      [[ -z "$only" || "$only" == "$index" ]] || continue
+      # Descriptor 9 holds the lock. COMMAND inherits it, so the
+      # simulator stays reserved while COMMAND lives even if this script is killed.
+      exec 9>>"$lock_dir/$index.lock"
+      if lockf -s -t 0 9; then
+        break 2
+      fi
+      exec 9>&-
+    done
+    if ((SECONDS >= deadline)); then
+      echo "No pool simulator came free in ${wait_seconds}s:" >&2
+      status >&2
+      exit 75
+    fi
+    if ((announced == 0)); then
+      echo "Waiting up to ${wait_seconds}s for a busy pool simulator." >&2
+      announced=1
+    fi
+    sleep 2
+  done
+
+  name="Zine Pool $index"
+  echo "pid $$ in $PWD since $(date '+%H:%M:%S')" >"$lock_dir/$index.owner"
+  udid="$(udid_for "$name")"
+  if [[ -z "$udid" ]]; then
+    echo "$name does not exist. Run scripts/sim-pool setup once." >&2
+    exit 1
+  fi
+  "$repo_root/scripts/simulator-quiet-crashes.sh" "$udid" >&2 || true
+  xcrun simctl bootstatus "$udid" -b >/dev/null
+  # Leave nothing on screen from the previous borrower.
+  xcrun simctl terminate "$udid" app.zine.native >/dev/null 2>&1 || true
+  xcrun simctl ui "$udid" appearance light
+  echo "Using $name ($udid)" >&2
+  export ZINE_SIMULATOR_UDID="$udid" ZINE_SIMULATOR_NAME="$name"
+  # In the background so a signal reaches COMMAND at once instead of after it ends.
+  "$@" <&0 &
+  local child=$! result=0
+  trap 'kill -TERM "$child" 2>/dev/null || true' INT TERM HUP
+  wait "$child" || result=$?
+  while kill -0 "$child" 2>/dev/null; do
+    wait "$child" || result=$?
+  done
+  xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true
+  exit "$result"
+}
+
+mkdir -p "$lock_dir"
+command_name="${1:-}"
+(($# > 0)) && shift
+case "$command_name" in
+  run) run "$@" ;;
+  status) status ;;
+  setup) setup ;;
+  *) usage ;;
+esac

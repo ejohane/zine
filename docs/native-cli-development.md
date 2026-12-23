@@ -68,16 +68,12 @@ Ordinary failed remote commands exit 1. Avoid pipelines that hide that exit code
 ## Switch to the running app
 
 Follow [authenticated local setup](local-development.md) and the repository's
-local-development skill. Choose an available Simulator UUID with
-`xcrun simctl list devices available`; use a dedicated device when another task
-owns the default one. Replace the placeholders below with that device's UUID
-and name:
+local-development skill. Startup borrows a simulator from the
+[shared pool](simulators.md) and prints its UUID, which the commands below need:
 
 ```sh
 SIMCTL_CHILD_ZINE_AGENT_BRIDGE=1 \
 ZINE_DEV_HOST=localhost \
-ZINE_SIMULATOR_UDID=SIMULATOR_UUID \
-ZINE_SIMULATOR_NAME='SIMULATOR_NAME' \
 bun run dev:worktree
 ```
 
