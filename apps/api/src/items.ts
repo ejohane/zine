@@ -392,6 +392,7 @@ type ProgressRow = {
   position: number | null;
   unit: string | null;
   completed_at: string | null;
+  started_at: string | null;
   updated_at: string;
 };
 type ComponentRow = { component: string; status: string; reason_code: string | null };
@@ -507,7 +508,7 @@ export async function loadItems(
     ),
     all<ProgressRow & Keyed>(
       env.DB,
-      `SELECT pr.item_id,pr.position,pr.unit,pr.completed_at,pr.updated_at
+      `SELECT pr.item_id,pr.position,pr.unit,pr.completed_at,pr.started_at,pr.updated_at
       FROM ${owned} JOIN progress pr ON pr.item_id=p.id WHERE ${scope}`,
       unique,
       owner
@@ -652,6 +653,7 @@ function itemJson(
       position: progress?.position ?? null,
       unit: progress?.unit ?? null,
       completedAt: progress?.completed_at ?? null,
+      startedAt: progress?.started_at ?? null,
       updatedAt: progress?.updated_at ?? null,
     },
     enrichment: {
@@ -821,6 +823,7 @@ async function deleteCanonicalItem(env: Env, owner: string, itemId: string) {
       stmt(env.DB, 'DELETE FROM understanding_requests WHERE item_id=?', itemId),
       stmt(env.DB, 'DELETE FROM understanding_runs WHERE item_id=?', itemId),
       stmt(env.DB, 'DELETE FROM people_quotes WHERE owner_id=? AND item_id=?', owner, itemId),
+      stmt(env.DB, 'DELETE FROM item_books WHERE owner_id=? AND item_id=?', owner, itemId),
       stmt(
         env.DB,
         'DELETE FROM people_rounds WHERE owner_id=? AND EXISTS(SELECT 1 FROM json_each(people_rounds.item_ids) WHERE value=?)',
@@ -919,6 +922,8 @@ export const progressSchema = z
     position: z.number().finite().nonnegative().nullable().optional(),
     unit: z.enum(['seconds', 'fraction']).nullable().optional(),
     completed: z.boolean().optional(),
+    /** Under way without a position to say so, as a book being read is. */
+    started: z.boolean().optional(),
   })
   .strict()
   .refine((v) => Object.keys(v).length > 0, 'At least one change is required');
@@ -945,6 +950,7 @@ async function updateCanonicalProgress(
       position: number | null;
       unit: string | null;
       completed_at: string | null;
+      started_at: string | null;
     }>();
     const position = input.position === undefined ? (current?.position ?? null) : input.position;
     const unit = input.unit === undefined ? (current?.unit ?? null) : input.unit;
@@ -965,15 +971,23 @@ async function updateCanonicalProgress(
         : input.completed
           ? (current?.completed_at ?? timestamp)
           : null;
+    const startedAt =
+      input.started === undefined
+        ? (current?.started_at ?? null)
+        : input.started
+          ? // Starting a finished one again is a new start.
+            (!current?.completed_at && current?.started_at) || timestamp
+          : null;
     return {
       statements: [
         stmt(
           env.DB,
-          `INSERT INTO progress(item_id,position,unit,completed_at,contributor,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(item_id) DO UPDATE SET position=excluded.position,unit=excluded.unit,completed_at=excluded.completed_at,contributor=excluded.contributor,updated_at=excluded.updated_at`,
+          `INSERT INTO progress(item_id,position,unit,completed_at,started_at,contributor,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(item_id) DO UPDATE SET position=excluded.position,unit=excluded.unit,completed_at=excluded.completed_at,started_at=excluded.started_at,contributor=excluded.contributor,updated_at=excluded.updated_at`,
           itemId,
           position,
           unit,
           completedAt,
+          startedAt,
           principal.contributor,
           timestamp
         ),
@@ -1004,7 +1018,7 @@ async function updateCanonicalProgress(
             ]
           : []),
       ],
-      result: { position, unit, completedAt, updatedAt: timestamp },
+      result: { position, unit, completedAt, startedAt, updatedAt: timestamp },
     };
   });
 }

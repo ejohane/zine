@@ -11,12 +11,16 @@ for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run d
   stop at the product, before Kindle's sign-in page, and reconcile onto it like any redirect.
 - `src/providers/books.ts`: Amazon, and any page whose JSON-LD or `og:type` says it is one book, become
   type `book` with title, author, cover and edition facts (`structuredData`), and no article text.
-  Reviews, articles and lists of books stay articles. No migration.
+  Reviews, articles and lists of books stay articles.
+- `src/books.ts`, `src/providers/book-catalogue.ts`, migration `0054_books.sql` (`docs/books.md`):
+  want to read / reading / read (`progress.started_at`), a book search over Apple Books and Open
+  Library, and the books a save names (`GET /v1/items/{id}/books`, Workers AI, on demand).
 - The share sheet preview shows the book, falling back to Kindle's own share text.
 - `extractWebDocument` keeps the first value per field; before, a page's generic title replaced
   Castro's exact one when it was stored.
-- iOS and web: a Books filter in Library (not on Home), upright covers, no reader for books.
-- Tests: `test/books.test.ts`. Amazon was not reachable from the session, so its markup is a fixture.
+- iOS and web: a Books page in Library, a three-stop control on a book's page, books in a save.
+- Tests: `test/books.test.ts`. Amazon and the catalogues were not reachable from the session, so
+  their answers are fixtures, and the model that finds titles has not run on real text.
 - **Next action:** after release, save a real a.co link and check it; retry the one Amazon book saved
   before this (its imported title and "Follow the author" creator may need a correction).
 

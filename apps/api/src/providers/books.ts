@@ -1,5 +1,6 @@
 import { parseHTML } from 'linkedom';
 import { amazonCover, amazonProduct, amazonShortLink, type AmazonProduct } from '../amazon';
+import { bookByAsin } from './book-catalogue';
 import type { ContributionInput } from '../enrichment';
 import { creatorImageReference } from '../identity';
 import { fetchPublic, ProviderError } from '../remote';
@@ -266,6 +267,22 @@ export async function extractAmazonProduct(
       failure = error;
     }
   }
+  // Amazon says nothing: a book catalogue may know the product by its number.
+  const known = await bookByAsin(product.asin).catch(() => undefined);
+  if (known)
+    return {
+      ...bookExtraction(
+        {
+          title: known.title,
+          author: known.author,
+          cover: known.cover ?? amazonCover(product),
+          description: known.description ?? undefined,
+          edition: { '@type': 'Book', name: known.title, author: known.author, asin: product.asin },
+        },
+        product.url
+      ),
+      resolvedUrl: product.url,
+    };
   if (failure instanceof ProviderError && failure.code === 'source_not_found') throw failure;
   throw new ProviderError('source_access_restricted', true, 900);
 }

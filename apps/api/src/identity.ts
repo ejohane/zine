@@ -1,5 +1,6 @@
 import { ApiError, canonicalItemId, ownedItem, stableId, stmt } from './lib';
 import { amazonProduct } from './amazon';
+import { catalogueLink } from './book-links';
 import type { Env } from './types';
 
 export function creatorImageReference(value: unknown): string | undefined {
@@ -244,6 +245,10 @@ export function identify(input: string): Identity {
   }
   // One Amazon product is one save, however it was linked. Its key stays the plain `url:` one, so
   // products saved before this keep their identity. Whether it is a book is read from the page.
+  // One key however an Apple Books link spells the title or the country.
+  const catalogue = catalogueLink(url.toString());
+  if (catalogue)
+    return { key: `url:${catalogue.url}`, url: catalogue.url, platform: 'web', kind: 'article' };
   const amazon = amazonProduct(url.toString());
   if (amazon)
     return { key: `url:${amazon.url}`, url: amazon.url, platform: 'web', kind: 'article' };

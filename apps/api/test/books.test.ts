@@ -1,7 +1,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { runtimeHarness } from '../scripts/runtime-harness';
 import { amazonProduct, amazonShortLink, kindleShare } from '../src/amazon';
+import { catalogueLink } from '../src/book-links';
+import { bookPassages, itemBooks, namedBooks } from '../src/books';
 import { identify } from '../src/identity';
+import { isbn13, sameBook } from '../src/providers/book-catalogue';
+import type { Env } from '../src/types';
 import { amazonDescription } from '../src/providers/books';
 import { extractWeb, extractWebDocument } from '../src/providers/web';
 
@@ -268,4 +272,203 @@ describe('sharing and saving a book link', () => {
     await call('/saves', { url: `${PRODUCT}?tag=friend-20` });
     expect((await call('/items?limit=50')).body.items).toHaveLength(1);
   }, 30000);
+});
+
+describe('one book, whatever the shop', () => {
+  it('compares titles without subtitles, and authors by surname', () => {
+    const whale = {
+      title: 'Billion Dollar Whale: The Man Who Fooled Wall Street',
+      author: 'Tom Wright, Bradley Hope',
+    };
+    expect(
+      sameBook(whale, { title: 'Billion Dollar Whale', author: 'Bradley Hope & Tom Wright' })
+    ).toBe(true);
+    expect(sameBook(whale, { title: 'Billion Dollar Whale' })).toBe(true);
+    expect(sameBook(whale, { title: 'Billion Dollar Whale', author: 'Summary Press' })).toBe(false);
+    expect(sameBook({ title: '1493' }, { title: '1491' })).toBe(false);
+  });
+  it('turns a printed ASIN into its ISBN', () => {
+    expect(isbn13('0393317552')).toBe('9780393317558');
+    expect(isbn13('B079WVJZCH')).toBeUndefined();
+  });
+  it('keys Apple Books links by the book', () => {
+    for (const url of [
+      'https://books.apple.com/us/book/life-and-fate/id123?uo=4',
+      'https://books.apple.com/gb/book/id123',
+    ])
+      expect(identify(url)).toMatchObject({ key: 'url:https://books.apple.com/book/id123' });
+    expect(catalogueLink('https://openlibrary.org/works/OL12W/Title')?.work).toBe('OL12W');
+    expect(catalogueLink('https://books.apple.com/us/author/id123')).toBeUndefined();
+  });
+  it('reads only text that goes with books, and only titles that are in it', () => {
+    expect(bookPassages(['How to fix a bike', 'Turn the wheel.'])).toEqual([]);
+    const long = `${'Nothing here to see at all. '.repeat(2000)}The novel Life and Fate is long. ${'More of nothing. '.repeat(2000)}`;
+    const [part, ...rest] = bookPassages([long]);
+    expect(rest).toEqual([]);
+    expect(part).toContain('Life and Fate');
+    expect(part.length).toBeLessThan(1000);
+    expect(
+      namedBooks(
+        [
+          { title: 'Life and Fate', author: 'Vasily Grossman' },
+          { title: 'LIFE AND FATE: A Novel', author: null },
+          { title: 'War and Peace', author: 'Leo Tolstoy' },
+        ],
+        part
+      )
+    ).toEqual([{ title: 'Life and Fate', author: 'Vasily Grossman' }]);
+  });
+});
+
+describe('a reading list', () => {
+  let runtime: Awaited<ReturnType<typeof runtimeHarness>>;
+  let token: string;
+  const owner = 'list-keeper';
+  const apple = (id: number, trackName: string, artistName: string) => ({
+    kind: 'ebook',
+    trackId: id,
+    trackName,
+    artistName,
+    artworkUrl100: `https://is1-ssl.mzstatic.com/image/thumb/${id}/cover.jpg/100x100bb.jpg`,
+    releaseDate: '2011-03-01T08:00:00Z',
+    description: '<p>A novel &amp; more.</p>',
+  });
+  const shelf = [
+    apple(1, 'Life and Fate', 'Vasily Grossman'),
+    apple(2, 'The Diamond Age', 'Neal Stephenson'),
+  ];
+  let catalogueUp = true;
+  const catalogue = (url: URL) => {
+    if (!catalogueUp) return new Response('down', { status: 503 });
+    if (url.hostname === 'openlibrary.org') return Response.json({ docs: [] });
+    const term = (url.searchParams.get('term') ?? '').toLowerCase();
+    const id = url.searchParams.get('id');
+    return Response.json({
+      results: shelf.filter((book) =>
+        id ? String(book.trackId) === id : term.includes(book.trackName.toLowerCase())
+      ),
+    });
+  };
+  const post = `<html><head><title>How To Read More</title></head><body><article><h1>How To Read More</h1><p>${'Some thoughts on finding the time for books. '.repeat(12)}</p><p>I loved the novels Life and Fate and The Diamond Age, and a book called Nowhere Listed.</p></article></body></html>`;
+  const upstream = async (request: Request | URL) => {
+    const url = request instanceof URL ? request : new URL(request.url);
+    if (url.hostname === 'cloudflare-dns.com') return answer(url);
+    if (url.hostname === 'itunes.apple.com' || url.hostname === 'openlibrary.org')
+      return catalogue(url);
+    if (url.hostname === 'blog.example')
+      return new Response(post, { headers: { 'content-type': 'text/html' } });
+    throw new Error(`Unexpected upstream ${url}`);
+  };
+  const call = async (path: string, body?: unknown, method = body ? 'POST' : 'GET') => {
+    const response = await runtime.mf.dispatchFetch(`https://api.test/v1${path}`, {
+      method,
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return { status: response.status, body: (await response.json()) as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  };
+  const asks: string[] = [];
+  const books = async (itemId: string) => {
+    vi.stubGlobal('fetch', async (input: string | URL) => upstream(new URL(String(input))));
+    const AI = {
+      run: async (_: string, input: { messages: { content: string }[] }) => {
+        asks.push(input.messages[1].content);
+        return {
+          response: {
+            books: [
+              { title: 'Life and Fate', author: 'Vasily Grossman' },
+              { title: 'The Diamond Age', author: null },
+              { title: 'Nowhere Listed', author: null },
+              { title: 'Snow Crash', author: 'Neal Stephenson' },
+            ],
+          },
+        };
+      },
+    };
+    return itemBooks(
+      {
+        DB: runtime.db,
+        ARTIFACTS: await runtime.mf.getR2Bucket('ARTIFACTS'),
+        AI,
+      } as unknown as Env,
+      owner,
+      itemId
+    );
+  };
+  let article: string;
+  beforeAll(async () => {
+    runtime = await runtimeHarness({ outbound: upstream, consumeJobs: true });
+    token = await runtime.token(owner);
+    article = (await call('/saves', { url: 'https://blog.example/read-more' })).body.item.id;
+    await vi.waitFor(
+      async () =>
+        expect((await call(`/items/${article}`)).body.content.title).toBe('How To Read More'),
+      { timeout: 20000, interval: 300 }
+    );
+  }, 60000);
+  afterAll(() => runtime?.close());
+
+  it('finds the books a save names, tries again after an outage, and asks once', async () => {
+    catalogueUp = false;
+    expect((await books(article)).books).toEqual([]);
+    catalogueUp = true;
+    const found = await books(article);
+    expect(found.books.map(({ title, state }) => [title, state])).toEqual([
+      ['Life and Fate', null],
+      ['The Diamond Age', null],
+    ]);
+    expect(found.books[0]).toMatchObject({
+      id: 'apple:1',
+      cover: 'https://is1-ssl.mzstatic.com/image/thumb/1/cover.jpg/600x600bb.jpg',
+      url: 'https://books.apple.com/book/id1',
+      description: 'A novel & more.',
+    });
+    const before = asks.length;
+    expect((await books(article)).books).toHaveLength(2);
+    expect(asks).toHaveLength(before);
+  });
+  it('adds one, moves it through the states and remembers where it came from', async () => {
+    const added = await call('/books', { bookId: 'apple:1', fromItemId: article });
+    expect(added).toMatchObject({ status: 201, body: { created: true, state: 'want' } });
+    const { itemId } = added.body;
+    const list = async (query: string) =>
+      (await call(`/items?type=book&${query}`)).body.items.map((item: { id: string }) => item.id);
+    expect(await list('completed=false&started=false')).toEqual([itemId]);
+    expect((await call(`/items/${itemId}`)).body.content).toMatchObject({
+      type: 'book',
+      title: 'Life and Fate',
+      creator: 'Vasily Grossman',
+    });
+    expect((await call(`/items/${itemId}/books`)).body.from).toMatchObject([
+      { itemId: article, title: 'How To Read More' },
+    ]);
+
+    const again = await call('/books', { bookId: 'apple:1', state: 'reading' });
+    expect(again).toMatchObject({ status: 200, body: { itemId, created: false } });
+    expect(await list('completed=false&started=true')).toEqual([itemId]);
+    expect(await list('completed=false&started=false')).toEqual([]);
+    expect((await call('/library')).body.counts.inProgress).toBe(1);
+    const { progress } = (await call(`/items/${itemId}`)).body;
+    expect(progress).toMatchObject({ startedAt: expect.any(String), completedAt: null });
+
+    const read = await call(`/items/${itemId}/progress`, { completed: true }, 'PATCH');
+    expect(read.body).toMatchObject({ startedAt: progress.startedAt });
+    expect((await books(article)).books.map((book) => book.state)).toEqual(['read', null]);
+    expect((await books(article)).books[0].itemId).toBe(itemId);
+  });
+  it('searches the catalogue and refuses a book it never showed', async () => {
+    const { body } = await call('/books/search?q=the%20diamond%20age');
+    expect(body.books).toMatchObject([{ id: 'apple:2', state: null }]);
+    expect((await call('/books', { bookId: 'apple:99' })).status).toBe(404);
+  });
+  it('leaves nothing behind when the save is deleted', async () => {
+    await runtime.mf.dispatchFetch(`https://api.test/v1/items/${article}`, {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const row = await runtime.db
+      .prepare('SELECT COUNT(*) AS n FROM item_books')
+      .first<{ n: number }>();
+    expect(row!.n).toBe(0);
+  });
 });

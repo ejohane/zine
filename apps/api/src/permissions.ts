@@ -44,6 +44,7 @@ export function requiredScope(method: string, path: string): TokenScope | null |
     return read ? 'library:read' : 'library:write';
   if (/^\/v1\/zine-links\/[^/]+\/(?:open|follow)$/.test(path) && method === 'POST')
     return 'library:write';
+  if (/^\/v1\/books(?:\/|$)/.test(path)) return read ? 'library:read' : 'library:write';
   if (path === '/v1/following') return read ? 'subscriptions:read' : 'unsupported';
   if (path === '/v1/youtube/subscriptions') return read ? 'library:read' : 'unsupported';
   if (path === '/v1/zines-received') return read ? 'library:read' : 'unsupported';

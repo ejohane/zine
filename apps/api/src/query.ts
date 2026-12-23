@@ -24,6 +24,7 @@ export const filterSchema = z
     sourceIds: z.array(z.string()).max(30).optional(),
     creator: z.string().trim().min(1).max(300).optional(),
     completed: z.boolean().optional(),
+    started: z.boolean().optional(),
     savedAfter: z.iso.datetime({ offset: true }).optional(),
     savedBefore: z.iso.datetime({ offset: true }).optional(),
     url: z.string().max(8192).optional(),
@@ -100,6 +101,11 @@ export function filterSql(owner: string, filters: Filters) {
   if (filters.completed !== undefined)
     where.push(
       `${filters.completed ? '' : 'NOT '}EXISTS(SELECT 1 FROM progress pr WHERE pr.item_id=p.id AND pr.completed_at IS NOT NULL)`
+    );
+  // Under way: a position to go back to, or marked as started.
+  if (filters.started !== undefined)
+    where.push(
+      `${filters.started ? '' : 'NOT '}EXISTS(SELECT 1 FROM progress pr WHERE pr.item_id=p.id AND (pr.started_at IS NOT NULL OR pr.position>0))`
     );
   if (filters.savedAfter) {
     where.push('p.saved_at>=?');

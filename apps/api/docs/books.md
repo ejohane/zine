@@ -1,0 +1,34 @@
+# Books
+
+A book is an ordinary item of type `book`: it is saved, tagged, shared and searched like the rest.
+What is different is its reading state, how books are found, and where they came from.
+
+## Reading states
+
+| State        | Item                       | `PATCH /v1/items/{id}/progress`            |
+| ------------ | -------------------------- | ------------------------------------------ |
+| Want to read | open save, never started   | `{ "started": false, "completed": false }` |
+| Reading      | open save with `startedAt` | `{ "started": true, "completed": false }`  |
+| Read         | `completedAt`              | `{ "completed": true }`                    |
+
+`progress.startedAt` exists because a book has no playback position to say it is under way.
+`GET /v1/items?type=book&started=true&completed=false` lists what is being read; `started` also
+matches items with a position. Starting a finished book again gives it a new start date.
+
+## Where books come from
+
+- **A link.** Amazon products and any page that says it is one book (`src/providers/books.ts`),
+  Apple Books and Open Library links (`src/providers/book-catalogue.ts`). When Amazon refuses to
+  answer, the product's number is looked up in the catalogues.
+- **The catalogue.** `GET /v1/books/search?q=` asks Apple Books' public search, then Open Library.
+  Answers are shared and public, kept in `book_catalogue` and `book_searches` for 30 days.
+- **A save that names it.** `GET /v1/items/{id}/books`, asked when the item's page opens. The text
+  (description, article, thread, transcript) is read only if it mentions books at all, and of long
+  ones only the passages that do. Workers AI lists the titles, each is dropped unless it is in the
+  text, and only those a catalogue has are kept (`item_books`, per owner). Nothing is added to
+  anyone's library by this.
+
+`POST /v1/books { bookId, state, fromItemId }` adds one, or moves the copy the owner already has:
+the same title before its subtitle and an author's surname in common is the same book, whatever
+the edition or the shop (`sameBook`). `fromItemId` is kept as a `references` relationship, and a
+book's own `GET /v1/items/{id}/books` answers with those saves as `from`.

@@ -3,6 +3,8 @@ import { parseHTML } from 'linkedom';
 import { creatorImageReference, publicUrl, strongRedirect, unrelatedRedirect } from '../identity';
 import { fetchPublic, ProviderError } from '../remote';
 import { amazonProduct } from '../amazon';
+import { catalogueLink } from '../book-links';
+import { extractCatalogueLink } from './book-catalogue';
 import { bookExtraction, bookPage, extractAmazonProduct, resolveAmazonShortLink } from './books';
 import { parseFeed } from './feed';
 import { improveRedditExtraction, redditPost } from './reddit';
@@ -63,6 +65,11 @@ export async function extractWeb(url: string): Promise<Extraction> {
   if (shared) return { resolvedUrl: shared.url, contributions: [], components: [], feedUrls: [] };
   const product = amazonProduct(url);
   if (product) return extractAmazonProduct(product, extractWebDocument);
+  const catalogue = catalogueLink(url);
+  if (catalogue) {
+    const book = await extractCatalogueLink(catalogue);
+    if (book) return book;
+  }
   const substack = substackPost(url);
   if (substack) {
     // Share links only redirect to the post; the post's own address is read instead.
