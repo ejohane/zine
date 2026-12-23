@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
-import { House, Headphones, FileText, Play, MessageSquare, Plus, CheckCircle } from 'lucide-react';
+import {
+  BookOpen,
+  House,
+  Headphones,
+  FileText,
+  Play,
+  MessageSquare,
+  Plus,
+  CheckCircle,
+} from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { sections, progress, isComplete, resumeLabel } from './model';
 import type { Section, Item, Placement } from './model';
@@ -10,6 +19,7 @@ const icons: Record<Section, LucideIcon> = {
   Articles: FileText,
   Videos: Play,
   Posts: MessageSquare,
+  Books: BookOpen,
 };
 export function Header({
   section,
@@ -65,7 +75,7 @@ export function Header({
                 drag.current = {
                   x: e.clientX,
                   y: e.clientY,
-                  origin: sections.indexOf(section),
+                  origin: (sections as readonly Section[]).indexOf(section),
                   active: false,
                 };
             }}
@@ -91,7 +101,7 @@ export function Header({
               }
             }}
             onKeyDown={(e) => {
-              let index = sections.indexOf(section);
+              let index = (sections as readonly Section[]).indexOf(section);
               if (e.key === 'ArrowRight') index++;
               else if (e.key === 'ArrowLeft') index--;
               else if (e.key === 'Home') index = 0;

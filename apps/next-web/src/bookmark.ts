@@ -1,11 +1,12 @@
 import type { RemoteItem } from './live-api';
 
-export type BookmarkKind = 'video' | 'podcast' | 'article' | 'post';
+export type BookmarkKind = 'video' | 'podcast' | 'article' | 'post' | 'book';
 
 export function kindOf(type: string): BookmarkKind {
   if (type === 'video') return 'video';
   if (type === 'podcast_episode' || type === 'show') return 'podcast';
   if (['post', 'thread', 'account'].includes(type)) return 'post';
+  if (type === 'book') return 'book';
   return 'article';
 }
 
@@ -293,7 +294,7 @@ export function knownPerson(known: KnownPerson[], name: string) {
 }
 
 const creatorRole = (kind: BookmarkKind) =>
-  ({ podcast: 'Host', video: 'Creator', article: 'Author', post: 'Author' })[kind];
+  ({ podcast: 'Host', video: 'Creator', article: 'Author', post: 'Author', book: 'Author' })[kind];
 const https = (url: string | null | undefined) =>
   url && url.startsWith('https://') ? url : undefined;
 

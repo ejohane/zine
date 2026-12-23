@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import {
   Archive,
   Bookmark,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   CircleCheck,
@@ -59,6 +60,7 @@ const typeOf: Partial<Record<Section, string>> = {
   Articles: 'article',
   Videos: 'video',
   Posts: 'post,thread',
+  Books: 'book',
 };
 const filters: [Section, string, LucideIcon][] = [
   ['Home', 'All', LayoutGrid],
@@ -66,6 +68,7 @@ const filters: [Section, string, LucideIcon][] = [
   ['Podcasts', 'Podcasts', Headphones],
   ['Articles', 'Articles', FileText],
   ['Posts', 'Posts', MessageSquare],
+  ['Books', 'Books', BookOpen],
 ];
 
 function creatorName(item: RemoteItem) {
@@ -102,7 +105,9 @@ export function ArtworkTile({
   const image = failed ? undefined : picture(item);
   const share = done(item);
   const title = item.content.title || new URL(item.content.url).hostname;
-  const podcast = item.content.type === 'podcast_episode';
+  const shape = { podcast_episode: ' lib-tile__art--square', book: ' lib-tile__art--cover' }[
+    item.content.type
+  ];
   return (
     <a
       className="lib-tile"
@@ -113,7 +118,7 @@ export function ArtworkTile({
         open(item.id);
       }}
     >
-      <span className={podcast ? 'lib-tile__art lib-tile__art--square' : 'lib-tile__art'}>
+      <span className={'lib-tile__art' + (shape ?? '')}>
         {image ? (
           <img src={image} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
         ) : (

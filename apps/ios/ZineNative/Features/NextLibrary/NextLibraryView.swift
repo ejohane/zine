@@ -617,6 +617,13 @@ private struct NextLibraryArtCard: View {
                         .frame(width: height, height: height)
                         .clipped()
                 }
+            case .cover:
+                if let url {
+                    let size = CGSize(width: (height * 2 / 3).rounded(), height: height)
+                    CachedRemoteImage(url: url, targetSize: size) { Ember.bubble }
+                        .frame(width: size.width, height: size.height)
+                        .clipped()
+                }
             case .avatarTile:
                 NextLibraryCreatorAvatar(
                     name: row.item.creatorName ?? row.title, imageURL: row.picture, round: true,

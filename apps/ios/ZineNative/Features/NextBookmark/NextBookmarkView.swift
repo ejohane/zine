@@ -507,7 +507,8 @@ struct NextBookmarkMetrics {
         let square = kind == .podcast || kind == .post
         let across = twoColumns ? heroWidth + columnGap / 2 : width
         let wide = across * 9 / 16 + (twoColumns ? 0 : topInset / 2)
-        let tall = square ? across : wide
+        // A book's cover is upright; the limit below keeps the title on the screen.
+        let tall = kind == .book ? across * 3 / 2 : (square ? across : wide)
         // Drawn on past the page's sides under the system's controls; shaped by the page's width.
         let drawn = across + bleedLeading + (twoColumns ? 0 : bleedTrailing)
         // Never so tall that the title falls off a landscape screen.

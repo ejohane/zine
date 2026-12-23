@@ -550,7 +550,13 @@ export function BookmarkPage({
       ? lengthLabel(Math.max(60, content.durationSeconds - position))
       : undefined;
   const published = dayLabel(content.publishedAt);
-  const kindWord = { video: 'Video', podcast: 'Podcast', article: 'Article', post: 'Post' }[kind];
+  const kindWord = {
+    video: 'Video',
+    podcast: 'Podcast',
+    article: 'Article',
+    post: 'Post',
+    book: 'Book',
+  }[kind];
   const meta = [kindWord, left ? undefined : length, published && `Published ${published}`].filter(
     Boolean
   );

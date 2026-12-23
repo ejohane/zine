@@ -3,6 +3,23 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Books as their own type (2026-12-23, in review)
+
+- Why: Erik wants books in Zine, starting with links like `https://a.co/025bPYw1` being recognised and
+  sorted. The previous API did this (`docs/book-support.md`); this one saved them as articles.
+- `src/amazon.ts`: one Amazon product is one save (`/dp/{ASIN}`), however it is linked. Short links
+  stop at the product, before Kindle's sign-in page, and reconcile onto it like any redirect.
+- `src/providers/books.ts`: Amazon, and any page whose JSON-LD or `og:type` says it is one book, become
+  type `book` with title, author, cover and edition facts (`structuredData`), and no article text.
+  Reviews, articles and lists of books stay articles. No migration.
+- The share sheet preview shows the book, falling back to Kindle's own share text.
+- `extractWebDocument` keeps the first value per field; before, a page's generic title replaced
+  Castro's exact one when it was stored.
+- iOS and web: a Books filter in Library (not on Home), upright covers, no reader for books.
+- Tests: `test/books.test.ts`. Amazon was not reachable from the session, so its markup is a fixture.
+- **Next action:** after release, save a real a.co link and check it; retry the one Amazon book saved
+  before this (its imported title and "Follow the author" creator may need a correction).
+
 ## Cron stalls from D1 overload, again (2026-12-23, in review)
 
 - Observed: cron runs start, do most of their work and fail after about 50 seconds with

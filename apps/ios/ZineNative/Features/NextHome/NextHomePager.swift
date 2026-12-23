@@ -44,7 +44,7 @@ final class NextHomePager {
     /// The page index and width the view last reported.
     @ObservationIgnored private(set) var probe: Probe?
 
-    init(pages: [NextContentFilter] = NextContentFilter.allCases, selected: NextContentFilter? = nil) {
+    init(pages: [NextContentFilter] = NextContentFilter.home, selected: NextContentFilter? = nil) {
         precondition(!pages.isEmpty, "A pager needs at least one page")
         self.pages = pages
         self.selected = selected.flatMap { pages.contains($0) ? $0 : nil } ?? pages[0]

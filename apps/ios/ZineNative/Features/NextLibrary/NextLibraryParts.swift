@@ -91,6 +91,10 @@ struct NextLibraryThumbnail: View {
                     url: NextBookmarkView.https(row.picture), size: CGSize(width: slot.height, height: slot.height),
                     palette: palette)
                     .overlay(alignment: .bottom) { progress(width: slot.height) }
+            case .cover:
+                let size = CGSize(width: (slot.height * 2 / 3).rounded(), height: slot.height)
+                NextBookmarkThumbnail(url: NextBookmarkView.https(row.picture), size: size, palette: palette)
+                    .overlay(alignment: .bottom) { progress(width: size.width) }
             case .avatarTile:
                 RoundedRectangle(cornerRadius: 8)
                     .fill(Ember.bubble)

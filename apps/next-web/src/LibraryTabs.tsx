@@ -1,4 +1,4 @@
-import { FileText, Headphones, LayoutGrid, MessageSquare, Play } from 'lucide-react';
+import { BookOpen, FileText, Headphones, LayoutGrid, MessageSquare, Play } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { sections } from './model';
@@ -10,9 +10,10 @@ const tabs: Record<Section, [string, LucideIcon]> = {
   Articles: ['Articles', FileText],
   Videos: ['Videos', Play],
   Posts: ['Posts', MessageSquare],
+  Books: ['Books', BookOpen],
 };
 /** The iPhone's order. */
-const order: Section[] = ['Home', 'Videos', 'Podcasts', 'Articles', 'Posts'];
+const order: Section[] = ['Home', 'Videos', 'Podcasts', 'Articles', 'Posts', 'Books'];
 
 /**
  * The format filters as pills, names only (Erik asked for no counts). Anything in `end` (the
@@ -30,7 +31,8 @@ export function LibraryTabs({
   return (
     <nav className="sp-tabs" aria-label="Content filters">
       {order
-        .filter((id) => sections.includes(id))
+        // Books is chosen in the Library; here it shows only while it is still chosen.
+        .filter((id) => id === section || (sections as readonly Section[]).includes(id))
         .map((id) => {
           const [label, Icon] = tabs[id];
           return (

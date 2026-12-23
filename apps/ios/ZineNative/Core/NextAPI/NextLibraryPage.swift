@@ -214,6 +214,7 @@ struct NextLibraryMetrics: Equatable, Sendable {
         switch shape {
         case .wide, .avatarTile: return CGSize(width: wide, height: height)
         case .square: return CGSize(width: height, height: height)
+        case .cover: return CGSize(width: (height * 2 / 3).rounded(), height: height)
         }
     }
 }

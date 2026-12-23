@@ -63,6 +63,8 @@ export async function fetchPublic(
     headers?: Record<string, string>;
     method?: 'GET' | 'POST' | 'HEAD';
     body?: string;
+    /** Stops at a redirect to an address that already says enough; it is returned unread. */
+    stopAt?: (url: string) => boolean;
   } = {}
 ) {
   let url = publicUrl(input);
@@ -93,6 +95,14 @@ export async function fetchPublic(
         location: new URL(location, url).toString(),
       });
       url = publicUrl(new URL(location, url).toString());
+      if (options.stopAt?.(url.toString()))
+        return {
+          url: url.toString(),
+          status: response.status,
+          headers: response.headers,
+          text: '',
+          redirectChain,
+        };
       continue;
     }
     if (response.status === 304)

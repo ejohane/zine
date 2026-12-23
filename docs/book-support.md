@@ -1,5 +1,8 @@
 # Book links
 
+This describes the legacy `apps/worker`. The new API reads books in
+`apps/api/src/providers/books.ts`; see the Books entry in `apps/api/docs/STATUS.md`.
+
 Zine recognizes Penguin Random House book detail links as `BOOK` content when
 its public page exposes a JSON-LD `Book` with a title and author. Recognition is
 limited to HTTPS book detail paths on `penguinrandomhouse.com` and

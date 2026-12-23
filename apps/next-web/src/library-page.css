@@ -194,6 +194,13 @@
   aspect-ratio: 1;
   border-radius: 8px;
 }
+/* A book's cover stands upright, whole. */
+.lib-tile__art--cover img {
+  width: auto;
+  height: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: 4px;
+}
 .lib-tile__initial {
   color: var(--zn-color-muted);
   font: 700 30px/1 var(--zn-font);

@@ -101,7 +101,8 @@ struct NextBookmarkPage: Sendable {
     /// - a video: its chapters, else more from the channel;
     /// - a podcast: the show's other episodes, else its chapters;
     /// - an article: its opening paragraphs;
-    /// - a post: the post itself (and its thread).
+    /// - a post: the post itself (and its thread);
+    /// - a book: nothing.
     var sideList: NextBookmarkSideList {
         switch kind {
         case .video:
@@ -112,6 +113,8 @@ struct NextBookmarkPage: Sendable {
             return chapters.isEmpty ? .none : .chapters
         case .article:
             return opening != nil ? .opening : .none
+        case .book:
+            return .none
         case .post:
             return .post
         }
@@ -152,7 +155,7 @@ struct NextBookmarkPage: Sendable {
         case .podcast:
             let chaptersBelow: NextBookmarkSection? = !chapters.isEmpty && !side.contains(.chapters) ? .chapters : nil
             sections = [mentions, chaptersBelow, glanceBelow, topicsBelow, aboutText != nil ? .about : nil, linksBelow]
-        case .article:
+        case .article, .book:
             sections = [mentions, cards, linksBelow, glanceBelow, topicsBelow]
         case .post:
             sections = [cards, mentions, glanceBelow, topicsBelow]
@@ -187,7 +190,7 @@ struct NextBookmarkPage: Sendable {
         switch kind {
         case .video: "Channel"
         case .podcast: "Show"
-        case .article: "Author"
+        case .article, .book: "Author"
         case .post: "Account"
         }
     }
@@ -340,7 +343,7 @@ struct NextBookmarkPage: Sendable {
         switch kind {
         case .podcast: "Host"
         case .video: "Creator"
-        case .article, .post: "Author"
+        case .article, .post, .book: "Author"
         }
     }
 
@@ -381,6 +384,7 @@ struct NextBookmarkPage: Sendable {
         case .podcast: "Podcast"
         case .article: "Article"
         case .post: "Post"
+        case .book: "Book"
         }
     }
 

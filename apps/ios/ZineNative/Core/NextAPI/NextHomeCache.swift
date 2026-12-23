@@ -24,7 +24,7 @@ final class NextHomeCache: @unchecked Sendable {
         case home, inbox
         case saves(NextContentFilter)
 
-        static var allCases: [Entry] { [.home, .inbox] + NextContentFilter.allCases.map(Entry.saves) }
+        static var allCases: [Entry] { [.home, .inbox] + NextContentFilter.home.map(Entry.saves) }
 
         var fileName: String {
             switch self {
@@ -139,7 +139,7 @@ final class NextHomeCache: @unchecked Sendable {
             }
         }
         var layouts: [NextContentFilter: [NextHomeElement]] = [:]
-        for filter in NextContentFilter.allCases {
+        for filter in NextContentFilter.home {
             guard let saves = read[.saves(filter)]?.page else { continue }
             layouts[filter] = filter == .all
                 ? Self.layout(filter, home: read[.home]?.home, saves: saves, inbox: read[.inbox]?.page)

@@ -20,9 +20,13 @@ enum NextAPIError: Error, Equatable, LocalizedError {
     }
 }
 
-/// The format filters Home offers, as the new API names content types.
+/// The format filters, as the new API names content types. Library offers them all.
 enum NextContentFilter: String, CaseIterable, Hashable, Sendable {
-    case all, videos, podcasts, articles, posts
+    case all, videos, podcasts, articles, posts, books
+
+    /// Home's pages. Books are kept to come back to, not read in a sitting, so they have no page
+    /// of their own there; they still show under All.
+    static let home: [NextContentFilter] = [.all, .videos, .podcasts, .articles, .posts]
 
     var types: [String] {
         switch self {
@@ -31,6 +35,7 @@ enum NextContentFilter: String, CaseIterable, Hashable, Sendable {
         case .videos: ["video"]
         case .podcasts: ["podcast_episode"]
         case .posts: ["post", "thread"]
+        case .books: ["book"]
         }
     }
 }

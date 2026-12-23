@@ -118,7 +118,7 @@ final class NextHomeReturnTests: XCTestCase {
 
     func testBackFromAPlainOpenShowsTheSameCardsInTheSameOrder() async throws {
         let client = NextBookmarkServer.client()
-        let stores = NextContentFilter.allCases.map { NextHomeStore(client: client, filter: $0) }
+        let stores = NextContentFilter.home.map { NextHomeStore(client: client, filter: $0) }
         await appear(stores)
         let before = stores.map(shown)
         let inboxBefore = stores[0].inboxCards.map(\.id)
@@ -144,7 +144,7 @@ final class NextHomeReturnTests: XCTestCase {
     /// again quietly, never the saves; coming back reads nothing more.
     func testBackAfterAChangeOnThePageShowsAllButThatItem() async throws {
         let client = NextBookmarkServer.client()
-        let stores = NextContentFilter.allCases.map { NextHomeStore(client: client, filter: $0) }
+        let stores = NextContentFilter.home.map { NextHomeStore(client: client, filter: $0) }
         await appear(stores)
         let cardsAtStart = stores.map { $0.cards.map(\.id) }
         let savesReads = { NextBookmarkServer.log.filter { $0.path == "/v1/items" && $0.query["creator"] == nil }.count }

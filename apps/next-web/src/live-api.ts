@@ -196,6 +196,7 @@ export class API {
       Articles: 'article',
       Videos: 'video',
       Posts: 'post,thread',
+      Books: 'book',
     };
     const params = new URLSearchParams({
       limit: String(libraryPageSize),

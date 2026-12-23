@@ -369,7 +369,7 @@ final class NextHomeStores {
 
     init(client: NextAPIClient, cache: NextHomeCache? = nil) {
         make = {
-            Dictionary(uniqueKeysWithValues: NextContentFilter.allCases.map {
+            Dictionary(uniqueKeysWithValues: NextContentFilter.home.map {
                 ($0, NextHomeStore(client: client, filter: $0, cache: cache))
             })
         }

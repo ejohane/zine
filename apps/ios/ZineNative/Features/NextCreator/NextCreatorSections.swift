@@ -97,7 +97,7 @@ struct NextCreatorRowView: View {
             switch row.kind {
             case .video: video
             case .podcast: episode
-            case .article: article
+            case .article, .book: article
             case .post: post
             }
         }

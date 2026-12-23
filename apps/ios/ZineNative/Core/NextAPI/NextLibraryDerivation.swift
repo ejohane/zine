@@ -21,7 +21,7 @@ enum NextLibraryDerivation {
         case .video?: return "channel"
         case .podcast?: return "show"
         case .post?: return "account"
-        case .article?: return "publication"
+        case .article?, .book?: return "publication"
         case nil: return nil
         }
     }

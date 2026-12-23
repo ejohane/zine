@@ -1,4 +1,5 @@
 import { ApiError, canonicalItemId, ownedItem, stableId, stmt } from './lib';
+import { amazonProduct } from './amazon';
 import type { Env } from './types';
 
 export function creatorImageReference(value: unknown): string | undefined {
@@ -241,6 +242,11 @@ export function identify(input: string): Identity {
     if (key.startsWith('utm_') || ['fbclid', 'gclid', 'igshid', 'mc_cid', 'mc_eid'].includes(key))
       url.searchParams.delete(key);
   }
+  // One Amazon product is one save, however it was linked. Its key stays the plain `url:` one, so
+  // products saved before this keep their identity. Whether it is a book is read from the page.
+  const amazon = amazonProduct(url.toString());
+  if (amazon)
+    return { key: `url:${amazon.url}`, url: amazon.url, platform: 'web', kind: 'article' };
   // Reddit's share sheet adds per-share tracking, which would split one post into many saves.
   if (/(^|\.)reddit\.com$/.test(host))
     for (const key of ['share_id', 'rdt', 'ref', 'ref_source']) url.searchParams.delete(key);
@@ -308,6 +314,10 @@ const shortenerHosts = new Set([
   'spoti.fi',
   'spotify.link',
   'yt.be',
+  'a.co',
+  'amzn.to',
+  'amzn.eu',
+  'link.amazon',
 ]);
 /** A login gate or missing-page fallback does not establish content identity. */
 export function unrelatedRedirect(source: string, target: string) {

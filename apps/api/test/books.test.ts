@@ -1,0 +1,271 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { runtimeHarness } from '../scripts/runtime-harness';
+import { amazonProduct, amazonShortLink, kindleShare } from '../src/amazon';
+import { identify } from '../src/identity';
+import { amazonDescription } from '../src/providers/books';
+import { extractWeb, extractWebDocument } from '../src/providers/web';
+
+const PRODUCT = 'https://www.amazon.com/dp/B00SFZB93Y';
+// Representative of Amazon's Kindle page; its description line is the live one from Nov 2026.
+const KINDLE_PAGE = `<html lang="en-us"><head><title>The Devil's Chessboard - Kindle edition</title>
+<meta name="description" content="Amazon.com: The Devil&#39;s Chessboard: Allen Dulles, the CIA, and the Rise of America&#39;s Secret Government — A CIA Biography eBook : Talbot, David: Kindle Store">
+</head><body><span id="productTitle"> The Devil's Chessboard: Allen Dulles, the CIA, and the Rise of America's Secret Government </span>
+<div id="bylineInfo"><span class="author"><a class="a-link-normal">David Talbot</a><span class="contribution">(Author)</span></span>
+<span class="author"><a class="a-link-normal">Peter Altschuler</a><span class="contribution">(Narrator)</span></span></div>
+<img id="landingImage" src="https://m.media-amazon.com/images/I/small.jpg" data-old-hires="https://m.media-amazon.com/images/I/large.jpg">
+<div id="bookDescription_feature_div"><div class="a-expander-content"><p>A history of Allen Dulles.</p><p>And of the CIA.</p></div></div>
+<div class="follow">Follow the author</div><p>${'Reviews, menus and other things that are not the book. '.repeat(20)}</p></body></html>`;
+const html = (text: string, url = 'https://books.example/one') => ({
+  url,
+  headers: new Headers({ 'content-type': 'text/html' }),
+  text,
+});
+const fields = (contributions: { field: string; value: unknown }[]) =>
+  Object.fromEntries(contributions.map(({ field, value }) => [field, value]));
+const answer = (url: URL) =>
+  Response.json({
+    Status: 0,
+    Answer: url.searchParams.get('type') === 'AAAA' ? [] : [{ type: 1, data: '93.184.216.34' }],
+  });
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('Amazon links', () => {
+  it('names one product however it is linked, keeping the key of earlier saves', () => {
+    for (const url of [
+      PRODUCT,
+      `${PRODUCT}?ref_=quick_view_ref_tag`,
+      'https://www.amazon.com/Devils-Chessboard-Allen-Dulles/dp/b00sfzb93y/ref=sr_1_1?tag=x-20',
+      'https://amazon.com/gp/product/B00SFZB93Y',
+      'https://www.amazon.com/gp/aw/d/B00SFZB93Y#details',
+      'https://read.amazon.com/kp/kshare?asin=B00SFZB93Y&id=abc',
+    ])
+      expect(identify(url)).toMatchObject({ key: `url:${PRODUCT}`, url: PRODUCT, kind: 'article' });
+    expect(amazonProduct('https://www.amazon.co.uk/dp/0141033576')?.url).toBe(
+      'https://www.amazon.co.uk/dp/0141033576'
+    );
+    for (const url of [
+      'https://amazon.com.evil.example/dp/B00SFZB93Y',
+      'https://www.amazon.com/dp/SHORT',
+      'https://www.amazon.com/s?k=books',
+      'https://aws.amazon.com/dp/B00SFZB93Y',
+    ])
+      expect(amazonProduct(url)).toBeUndefined();
+    expect(amazonShortLink('https://a.co/025bPYw1')).toBe(true);
+    expect(amazonShortLink('https://a.co/')).toBe(false);
+  });
+
+  it('stops a share link at its product, before the sign-in page', async () => {
+    const requested: string[] = [];
+    vi.stubGlobal('fetch', async (input: string | URL) => {
+      const url = new URL(String(input));
+      if (url.hostname === 'cloudflare-dns.com') return answer(url);
+      requested.push(url.toString());
+      return new Response(null, {
+        status: 302,
+        headers: { location: 'https://read.amazon.com/kp/kshare?asin=B00SFZB93Y&id=1' },
+      });
+    });
+    const result = await extractWeb('https://a.co/025bPYw1');
+    expect(result.resolvedUrl).toBe(PRODUCT);
+    expect(result.contributions).toEqual([]);
+    expect(requested).toEqual(['https://a.co/025bPYw1']);
+  });
+
+  it('reads the book, not the shop page around it', () => {
+    const found = fields(extractWebDocument(html(KINDLE_PAGE, PRODUCT)).contributions);
+    expect(found).toMatchObject({
+      type: 'book',
+      title:
+        "The Devil's Chessboard: Allen Dulles, the CIA, and the Rise of America's Secret Government",
+      creator: 'David Talbot',
+      thumbnail: 'https://m.media-amazon.com/images/I/large.jpg',
+      description: 'A history of Allen Dulles.\n\nAnd of the CIA.',
+      structuredData: [{ '@type': 'Book', asin: 'B00SFZB93Y' }],
+    });
+    expect(found).not.toHaveProperty('article');
+    expect(found).not.toHaveProperty('links');
+  });
+
+  it('reads the title and author from the page description', () => {
+    expect(
+      amazonDescription(
+        "Amazon.com: The Devil's Chessboard: Allen Dulles eBook : Talbot, David: Kindle Store"
+      )
+    ).toEqual({ title: "The Devil's Chessboard: Allen Dulles", author: 'David Talbot' });
+    expect(
+      amazonDescription(
+        'A Mind at Play: How Claude Shannon Invented the Information Age: Soni, Jimmy, Goodman, Rob: 9781476766690: Amazon.com: Books'
+      )
+    ).toEqual({
+      title: 'A Mind at Play: How Claude Shannon Invented the Information Age',
+      author: 'Jimmy Soni, Rob Goodman',
+    });
+    expect(amazonDescription('Amazon.com: USB cable : Electronics')).toBeUndefined();
+  });
+
+  it('leaves other products as ordinary links', () => {
+    const page =
+      '<html><head><title>Amazon.com: USB cable</title></head><body><span id="productTitle">USB cable</span></body></html>';
+    const found = fields(
+      extractWebDocument(html(page, 'https://www.amazon.com/dp/B0FX5K4QR3')).contributions
+    );
+    expect(found.title).toBe('Amazon.com: USB cable');
+    expect(found).not.toHaveProperty('type');
+  });
+
+  it('tries the phone page, and asks to retry when Amazon refuses both', async () => {
+    const requested: string[] = [];
+    let phone = KINDLE_PAGE;
+    vi.stubGlobal('fetch', async (input: string | URL) => {
+      const url = new URL(String(input));
+      if (url.hostname === 'cloudflare-dns.com') return answer(url);
+      requested.push(url.pathname);
+      return url.pathname.startsWith('/gp/aw/d/')
+        ? new Response(phone, { headers: { 'content-type': 'text/html' } })
+        : new Response('unavailable', { status: 503 });
+    });
+    expect(fields((await extractWeb(PRODUCT)).contributions).type).toBe('book');
+    expect(requested).toEqual(['/dp/B00SFZB93Y', '/gp/aw/d/B00SFZB93Y']);
+    phone = '<html><head><title>Amazon.com</title></head><body>Continue shopping</body></html>';
+    await expect(extractWeb(PRODUCT)).rejects.toMatchObject({
+      code: 'source_access_restricted',
+      retryable: true,
+    });
+  });
+
+  it('reads the Kindle app share text', () => {
+    expect(
+      kindleShare('I think you might like this book: Stand by Me by Ann Lee https://a.co/025bPYw1')
+    ).toEqual({ title: 'Stand by Me', author: 'Ann Lee' });
+    expect(
+      kindleShare('I think you might like this book: Neuromancer by William Gibsonhttps://a.co/1')
+    ).toEqual({ title: 'Neuromancer', author: 'William Gibson' });
+    expect(kindleShare('Look at this https://a.co/025bPYw1')).toBeUndefined();
+  });
+});
+
+describe('book pages elsewhere', () => {
+  const book = {
+    '@type': 'Book',
+    name: 'Guns, Germs &amp; Steel',
+    author: [{ '@type': 'Person', name: 'Jared Diamond' }],
+    image: '/cover.jpg',
+    isbn: '9780393317558',
+    numberOfPages: 528,
+  };
+  const page = (data: unknown, head = '') =>
+    extractWebDocument(
+      html(
+        `<html><head><title>Shop</title>${head}<script type="application/ld+json">${JSON.stringify(data)}</script></head><body><article><p>${'Words about it. '.repeat(30)}</p></article></body></html>`
+      )
+    ).contributions;
+
+  it('reads a page whose structured data is a book', () => {
+    for (const data of [book, { '@type': 'WebPage', mainEntity: book }, { '@graph': [book] }])
+      expect(fields(page(data))).toMatchObject({
+        type: 'book',
+        title: 'Guns, Germs & Steel',
+        creator: 'Jared Diamond',
+        thumbnail: 'https://books.example/cover.jpg',
+        structuredData: [{ isbn: '9780393317558', numberOfPages: 528 }],
+      });
+  });
+  it('reads a page that calls itself a book socially', () => {
+    expect(
+      fields(
+        page(
+          {},
+          '<meta property="og:type" content="book"><meta property="og:title" content="1493"><meta property="book:author" content="Charles C. Mann">'
+        )
+      )
+    ).toMatchObject({ type: 'book', title: '1493', creator: 'Charles C. Mann' });
+  });
+  it('keeps a review, an article and a list of books as they were', () => {
+    for (const data of [
+      { '@type': 'Review', itemReviewed: book },
+      [{ '@type': 'BlogPosting', headline: 'My year in books' }, book],
+      [book, { ...book, name: 'Collapse' }],
+    ]) {
+      const found = fields(page(data));
+      expect(found).not.toHaveProperty('type');
+      expect(found).toHaveProperty('article');
+    }
+  });
+});
+
+describe('sharing and saving a book link', () => {
+  let runtime: Awaited<ReturnType<typeof runtimeHarness>>;
+  let token: string;
+  let blocked = false;
+  const outbound = async (request: Request) => {
+    const url = new URL(request.url);
+    if (url.hostname === 'cloudflare-dns.com') return answer(url);
+    if (url.hostname === 'a.co')
+      return new Response(null, { status: 301, headers: { location: `${PRODUCT}?ref_=cm_sw` } });
+    if (url.hostname === 'www.amazon.com')
+      return blocked
+        ? new Response('no', { status: 503 })
+        : new Response(KINDLE_PAGE, { headers: { 'content-type': 'text/html' } });
+    throw new Error(`Unexpected upstream ${url}`);
+  };
+  const call = async (path: string, body?: unknown) => {
+    const response = await runtime.mf.dispatchFetch(`https://api.test/v1${path}`, {
+      method: body ? 'POST' : 'GET',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+        'idempotency-key': crypto.randomUUID(),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return { status: response.status, body: (await response.json()) as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  };
+  beforeAll(async () => {
+    runtime = await runtimeHarness({ outbound, consumeJobs: true });
+    token = await runtime.token('book-reader');
+  }, 60000);
+  afterAll(() => runtime?.close());
+
+  it('previews a short link as its book', async () => {
+    const { body } = await call('/saves/preview', { url: 'https://a.co/025bPYw1' });
+    expect(body.preview).toMatchObject({
+      type: 'book',
+      creator: 'David Talbot',
+      siteName: 'Amazon',
+    });
+  });
+  it('previews from the Kindle share text when Amazon refuses', async () => {
+    blocked = true;
+    const { body } = await call('/saves/preview', {
+      url: 'https://a.co/025bPYw1',
+      sharedText:
+        'I think you might like this book: Neuromancer by William Gibson https://a.co/025bPYw1',
+    });
+    blocked = false;
+    expect(body.preview).toMatchObject({
+      type: 'book',
+      title: 'Neuromancer',
+      creator: 'William Gibson',
+    });
+  });
+  it('saves a short link as the book itself, once, under the Books filter', async () => {
+    const saved = await call('/saves', { url: 'https://a.co/025bPYw1' });
+    expect(saved.status).toBeLessThan(300);
+    const books = async () => (await call('/items?type=book')).body.items;
+    await vi.waitFor(async () => expect(await books()).toHaveLength(1), {
+      timeout: 20000,
+      interval: 300,
+    });
+    const [item] = await books();
+    expect(item.content).toMatchObject({
+      type: 'book',
+      url: PRODUCT,
+      creator: 'David Talbot',
+      thumbnail: expect.any(String),
+    });
+    expect(item.content).not.toHaveProperty('readMinutes');
+    await call('/saves', { url: `${PRODUCT}?tag=friend-20` });
+    expect((await call('/items?limit=50')).body.items).toHaveLength(1);
+  }, 30000);
+});
