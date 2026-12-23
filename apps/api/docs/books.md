@@ -22,14 +22,18 @@ new start date, unless it was finished within the day (then the finish was a sli
   Apple Books and Open Library links (`src/providers/book-catalogue.ts`). When Amazon refuses to
   answer, the product's number is looked up in the catalogues.
 - **The catalogue.** `GET /v1/books/search?q=` asks Apple Books' public search, then Open Library.
-  Answers are shared and public, kept in `book_catalogue` and `book_searches` for 30 days.
+  Answers are shared and public, kept in `book_catalogue` and `book_searches` for 30 days. In
+  production Apple answers 429 to nearly every request, because its limit is per address and
+  Workers share theirs, so in practice the answers are Open Library's.
 - **A save that names it.** `GET /v1/items/{id}/books`, asked when the item's page opens. The text
   (description, article, thread, transcript) is read only if it mentions books at all, and of long
   ones only the passages that do. Workers AI lists the titles, each is dropped unless it is in the
   text, and only those a catalogue has are kept (`item_books`, per owner). Nothing is added to
-  anyone's library by this.
+  anyone's library by this. The prompt must spell out the JSON shape: with the schema alone the
+  model answers every text with an empty list. Raise `FINDER` in `src/books.ts` when the prompt or
+  the matching changes, so that remembered answers are asked again.
 
 `POST /v1/books { bookId, state, fromItemId }` adds one, or moves the copy the owner already has:
-the same title before its subtitle and an author's surname in common is the same book, whatever
+the same title before its subtitle and an author's family name in common is the same book, whatever
 the edition or the shop (`sameBook`). `fromItemId` is kept as a `references` relationship, and a
 book's own `GET /v1/items/{id}/books` answers with those saves as `from`.

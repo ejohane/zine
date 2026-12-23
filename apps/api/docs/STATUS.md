@@ -3,7 +3,7 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
-## Books as their own type (2026-12-23, in review)
+## Books as their own type (2026-12-23, live)
 
 - Why: Erik wants books in Zine, starting with links like `https://a.co/025bPYw1` being recognised and
   sorted. The previous API did this (`docs/book-support.md`); this one saved them as articles.
@@ -21,8 +21,13 @@ for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run d
 - iOS and web: a Books page in Library, a three-stop control on a book's page, books in a save.
 - Tests: `test/books.test.ts`. Amazon and the catalogues were not reachable from the session, so
   their answers are fixtures, and the model that finds titles has not run on real text.
-- **Next action:** after release, save a real a.co link and check it; retry the one Amazon book saved
-  before this (its imported title and "Follow the author" creator may need a correction).
+- Released 2026-12-23 (PR 594) and tried on the live API. A real post naming seven books found none:
+  the model needed the JSON shape in the prompt. Apple's search refuses Workers (429). Both are
+  handled in the follow-up. A probe with `wrangler dev --remote` found them; fixtures could not.
+- Checked live: `https://a.co/025bPYw1` becomes a book with title, authors, cover and description
+  about 35 seconds after the save (Amazon's product page answers the Worker).
+- **Next action:** check the seven-book post again after the follow-up; retry the one Amazon book
+  saved before this (its imported title and "Follow the author" creator may need a correction).
 
 ## Cron stalls from D1 overload, again (2026-12-23, in review)
 

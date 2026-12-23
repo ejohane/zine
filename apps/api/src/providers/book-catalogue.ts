@@ -40,7 +40,7 @@ const people = (author: string) =>
 
 /**
  * Whether two descriptions are of one book, whatever the edition: the same title before any
- * subtitle, and an author in common by surname when both name one.
+ * subtitle, and an author in common by family name when both name one.
  */
 export function sameBook(
   a: { title: string; author?: string | null },
@@ -49,8 +49,11 @@ export function sameBook(
   if (shortTitle(a.title) !== shortTitle(b.title)) return false;
   const [mine, theirs] = [people(a.author ?? ''), people(b.author ?? '')];
   if (!mine.length || !theirs.length) return true;
-  const surname = (name: string) => name.split(' ').at(-1);
-  return mine.some((name) => theirs.some((other) => surname(name) === surname(other)));
+  // The last word of one name among the family names of the other: "Oli Franklin" is Oliver
+  // Franklin-Wallis.
+  const families = (name: string) => name.split(' ').slice(name.includes(' ') ? 1 : 0);
+  const shares = (one: string, other: string) => families(other).includes(families(one).at(-1)!);
+  return mine.some((name) => theirs.some((other) => shares(name, other) || shares(other, name)));
 }
 
 const text = (value: unknown) =>
@@ -104,6 +107,20 @@ async function apple(path: string, query: Record<string, string>) {
 
 // MARK: Open Library
 
+/** "Wright, Tom (reporter)" and "Tom Wright" are one author, shown as the latter. */
+const plainAuthors = (names: string[]) => {
+  const plain = names.map((name) =>
+    name
+      .replace(/\s*\([^)]*\)/g, '')
+      .trim()
+      .replace(/^([^,]+), ([^,]+)$/, '$2 $1')
+  );
+  return plain
+    .filter((name, at) => plain.findIndex((other) => bookWords(other) === bookWords(name)) === at)
+    .slice(0, 4)
+    .join(', ');
+};
+
 function libraryBook(entry: Record<string, unknown>): CatalogueBook | undefined {
   const work = text(entry.key)?.match(/OL\d+W$/)?.[0];
   const title = text(entry.title);
@@ -113,7 +130,7 @@ function libraryBook(entry: Record<string, unknown>): CatalogueBook | undefined 
   return {
     id: `openlibrary:${work}`,
     title,
-    author: authors.slice(0, 4).join(', '),
+    author: plainAuthors(authors as string[]),
     cover:
       Number(entry.cover_i) > 0
         ? `https://covers.openlibrary.org/b/id/${Number(entry.cover_i)}-L.jpg`
@@ -138,18 +155,24 @@ async function openLibrary(query: Record<string, string>) {
 
 // MARK: Asking them
 
-/** Asks each in turn until one has an answer; an outage of one is not a "no". */
+/**
+ * Asks each in turn until one has a book. Apple turns away most requests from Cloudflare's shared
+ * addresses (429), so the word of the one that did answer is enough for a "no"; only when none
+ * answered is it a failure, to be tried again.
+ */
 async function firstAnswer(asks: (() => Promise<CatalogueBook[]>)[]) {
   let failure: unknown;
+  let answered = false;
   for (const ask of asks) {
     try {
       const books = await ask();
       if (books.length) return books;
+      answered = true;
     } catch (error) {
       failure = error;
     }
   }
-  if (failure) throw failure;
+  if (!answered) throw failure;
   return [];
 }
 
@@ -160,9 +183,7 @@ function distinct(books: CatalogueBook[]) {
 
 /** "Summary of …", "Workbook for …": someone else's digest of a book, not the book. */
 const isDigest = (book: CatalogueBook) =>
-  /^(?:an? )?(?:summary|analysis|study guide|workbook)(?: and \w+)? (?:of|for|to)\b/.test(
-    bookWords(book.title)
-  );
+  /^(?:an? )?(?:summary|analysis|study guide|workbook)\b/.test(bookWords(book.title));
 
 export async function searchCatalogue(query: string) {
   const books = distinct(
@@ -174,20 +195,31 @@ export async function searchCatalogue(query: string) {
   // Shops sell digests under the name of the book, so they go below the books themselves.
   return [...books.filter((book) => !isDigest(book)), ...books.filter(isDigest)];
 }
-/** One book by the title and author something gave it, or nothing when neither has that book. */
-export async function findBook(wanted: { title: string; author?: string }) {
-  const matching = (books: CatalogueBook[]) => books.filter((book) => sameBook(book, wanted));
+/** Whether a handle such as "@sapinker" could be one of a book's authors: it holds a name of theirs. */
+const heldBy = (handle: string, author: string) =>
+  bookWords(author)
+    .split(' ')
+    .some((name) => name.length > 3 && bookWords(handle).replace(/ /g, '').includes(name));
+
+/**
+ * One book by the title and author something gave it, or nothing when neither has that book. Posts
+ * often name an author by handle, which no catalogue knows: then the title is looked up alone and
+ * the handle decides which of the answers it is.
+ */
+export async function findBook(mention: { title: string; author?: string }) {
+  const handle = mention.author?.startsWith('@') ? mention.author : undefined;
+  const wanted = handle ? { title: mention.title } : mention;
+  const matching = (books: CatalogueBook[]) =>
+    books.filter((book) => sameBook(book, wanted) && (!handle || heldBy(handle, book.author)));
   const term = [wanted.title, wanted.author].filter(Boolean).join(' ');
   const [found] = await firstAnswer([
     async () =>
       matching(await apple('search', { media: 'ebook', entity: 'ebook', term, limit: '10' })),
-    async () =>
-      matching(
-        await openLibrary({
-          title: wanted.title,
-          ...(wanted.author ? { author: wanted.author } : {}),
-        })
-      ),
+    ...(wanted.author
+      ? [async () => matching(await openLibrary({ title: wanted.title, author: wanted.author! }))]
+      : []),
+    // By title alone, for an author written another way than the catalogue does.
+    async () => matching(await openLibrary({ title: wanted.title })),
   ]);
   return found;
 }
