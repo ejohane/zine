@@ -46,6 +46,7 @@ struct NextFinishButton: View {
         }
         .opacity(isEnabled ? 1 : 0.5)
         .accessibilityAddTraits(finished ? .isSelected : [])
+        .accessibilityRemoveTraits(finished ? [] : .isSelected)
         .task(id: celebrations) {
             guard sprayStart != nil else { return }
             try? await Task.sleep(for: .seconds(NextFinishSpray.duration))
@@ -60,7 +61,9 @@ struct NextFinishButton: View {
             .frame(width: Self.size, height: Self.size)
             .background {
                 ZStack {
-                    Circle().strokeBorder(palette.outline, lineWidth: 1.5)
+                    // The page's ink, not its outline: the outline is lost over bright artwork.
+                    Circle().fill(palette.bubble)
+                        .overlay { Circle().strokeBorder(palette.ink.opacity(0.8), lineWidth: 1.75) }
                         .opacity(finished ? 0 : 1)
                     Circle().fill(ZineNextTokens.Colors.done)
                         .scaleEffect(finished || reduceMotion ? 1 : 0.2)
