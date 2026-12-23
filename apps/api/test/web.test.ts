@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractWebDocument, feedLinks } from '../src/providers/web';
+import { blogOwner, extractWebDocument, feedLinks } from '../src/providers/web';
 const page = (html: string, mime = 'text/html') => ({
   url: 'https://publisher.example/article',
   headers: new Headers({ 'content-type': mime }),
@@ -100,5 +100,44 @@ describe('web material access and extraction', () => {
     expect(first('creator')).toBe('Business Success Japan');
     expect(first('publishedAt')).toBe('2021-12-12T00:00:00.000Z');
     expect(first('durationSeconds')).toBe(3960);
+  });
+  it("names a personal blog's author from the blog's name, with their X account", () => {
+    const text = 'A long enough paragraph about software and how it is written. '.repeat(12);
+    const blog = (head: string, header = "Boris Cherny's Blog") =>
+      extractWebDocument(
+        page(
+          `<html><head><title>The software singularity</title>${head}<script type="application/ld+json">{"@type":"BlogPosting","headline":"The software singularity"}</script></head><body><header><a href="/">${header}</a><a href="/about">About</a></header><article><h2>The software singularity</h2><p>${text}</p></article></body></html>`
+        )
+      );
+    const value = (result: ReturnType<typeof blog>, field: string) =>
+      result.contributions.find((c) => c.field === field)?.value;
+    const x = { url: 'https://x.com/bcherny', text: '@bcherny' };
+
+    const own = blog('<meta name="twitter:site" content="@bcherny">');
+    expect(value(own, 'creator')).toBe('Boris Cherny');
+    expect(value(own, 'links')).toContainEqual(x);
+
+    // A stated author wins, and a publication's account is not the author's.
+    const stated = blog(
+      '<meta name="author" content="Ada Lovelace"><meta name="twitter:site" content="@bcherny">'
+    );
+    expect(value(stated, 'creator')).toBe('Ada Lovelace');
+    expect(value(stated, 'links')).not.toContainEqual(x);
+
+    expect(value(blog('', 'Hacker News'), 'creator')).toBeUndefined();
+  });
+  it('takes only a possessive full name for a blog owner', () => {
+    expect(blogOwner([undefined, 'Home', 'Martin Fowler’s website'])).toBe('Martin Fowler');
+    expect(blogOwner(["Evan Jones' Blog"])).toBe('Evan Jones');
+    expect(blogOwner(["Jean-Luc O'Brien's personal site"])).toBe("Jean-Luc O'Brien");
+    for (const name of [
+      "Lenny's Newsletter",
+      "Dan's Blog",
+      "The Economist's Blog",
+      "Trader Joe's",
+      'Simon Willison',
+      'Engineering Blog',
+    ])
+      expect(blogOwner([name])).toBeUndefined();
   });
 });

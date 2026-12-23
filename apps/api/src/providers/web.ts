@@ -1,5 +1,6 @@
 import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
+import { handleMatches } from '../people-derive';
 import { creatorImageReference, publicUrl, strongRedirect, unrelatedRedirect } from '../identity';
 import { fetchPublic, ProviderError } from '../remote';
 import { amazonProduct } from '../amazon';
@@ -342,6 +343,18 @@ export function extractWebDocument(response: {
     if (article?.byline && !contributions.some((c) => c.field === 'creator'))
       add('creator', article.byline);
   }
+  // A personal blog often names its author only in its own name ("Boris Cherny's Blog").
+  if (!contributions.some((c) => c.field === 'creator'))
+    add(
+      'creator',
+      blogOwner([meta('og:site_name'), ...homeLinkTexts(originalLinks, response.url)])
+    );
+  // The author's X account, when the page's card metadata names one that is plainly theirs.
+  const creator = contributions.find((c) => c.field === 'creator')?.value;
+  const handle = [meta('twitter:creator'), meta('twitter:site')]
+    .map((value) => /^@?([A-Za-z0-9_]{2,15})$/.exec(value?.trim() ?? '')?.[1])
+    .find((value) => value && typeof creator === 'string' && handleMatches(value, creator));
+  if (handle) originalLinks.push({ url: `https://x.com/${handle}`, text: `@${handle}` });
   if (!socialImage)
     add(
       'thumbnail',
@@ -380,6 +393,34 @@ export function extractWebDocument(response: {
     ],
     feedUrls,
   };
+}
+
+/** The texts of a page's links to its own site's home, such as the site's name in the header. */
+function homeLinkTexts(links: { url?: string; text?: string }[], pageUrl: string) {
+  const home = new URL('/', pageUrl).toString();
+  return links.filter((link) => link.url === home).map((link) => link.text);
+}
+/**
+ * The person a site is named after, from names such as "Boris Cherny's Blog". Only a possessive
+ * full name counts: "Lenny's Newsletter" or "Hacker News" does not say who wrote the page.
+ */
+export function blogOwner(siteNames: (string | undefined)[]): string | undefined {
+  for (const siteName of siteNames) {
+    const name =
+      /^(.+?)(?:['’]s|(?<=s)['’])\s+(?:(?:personal|tech|engineering|dev)\s+)?(?:blog|weblog|site|website|web\s?site|home\s?page|notes|journal|writing)$/i.exec(
+        siteName?.replace(/\s+/g, ' ').trim() ?? ''
+      )?.[1];
+    const words = name?.split(' ') ?? [];
+    if (
+      words.length >= 2 &&
+      words.length <= 4 &&
+      !/^(the|a|an|my|our)$/i.test(words[0]) &&
+      words.every((word) => /^\p{L}[\p{L}.'’-]*$/u.test(word)) &&
+      [words[0], words[words.length - 1]].every((word) => /^\p{Lu}/u.test(word))
+    )
+      return name;
+  }
+  return undefined;
 }
 
 const COVER_ATTRIBUTE = 'data-zine-cover';
