@@ -91,7 +91,9 @@ export function PeoplePage({
       stopped = true;
     };
   }, [api, offline]);
-  useEffect(() => window.scrollTo(0, 0), [shelf, all]);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [shelf, all]);
   const openPerson = (person: Person) =>
     setShelf({ kind: 'creator', name: person.makes[0]?.creator ?? person.name });
   if (shelf)

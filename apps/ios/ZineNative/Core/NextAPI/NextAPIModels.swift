@@ -8,6 +8,10 @@ struct NextProgress: Codable, Hashable, Sendable {
     var position: Double?
     var unit: String?
     var completedAt: String?
+    /// When it was said to be under way, for what has no position to show it: a book being read.
+    var startedAt: String?
+
+    var isStarted: Bool { startedAt != nil || (position ?? 0) > 0 }
 }
 
 /// A creator arrives as a plain name or as `{ "name": ..., "url": ... }`.

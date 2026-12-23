@@ -2,7 +2,8 @@ import nativeData from './data/DevSamples.json';
 import apiData from './data/APIPreview.json';
 
 export const sections = ['Home', 'Podcasts', 'Articles', 'Videos', 'Posts'] as const;
-export type Section = (typeof sections)[number];
+/** Books are a filter in the Library only: `sections` is what Home pages between. */
+export type Section = (typeof sections)[number] | 'Books';
 export type Scope = 'saved' | 'received' | 'archived' | 'dismissed';
 export type SearchMode = 'keyword' | 'semantic' | 'hybrid';
 export type ContextEntry = { id: string; text: string; origin: string; contributor?: string };
@@ -64,6 +65,7 @@ export const headlines: Record<Section, string> = {
   Articles: 'Stay with a good story',
   Videos: 'See something differently',
   Posts: 'A thought worth keeping',
+  Books: 'Something for the shelf',
 };
 export const storageKey = 'zine-next-web-library-v1';
 export const initialItems = (): Item[] =>

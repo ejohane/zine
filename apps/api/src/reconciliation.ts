@@ -30,6 +30,7 @@ interface Progress {
   position: number | null;
   unit: string | null;
   completed_at: string | null;
+  started_at: string | null;
   updated_at: string;
   contributor: string;
 }
@@ -48,6 +49,7 @@ const progressObservation = (p: Progress | null) =>
         position: p.position,
         unit: p.unit,
         completedAt: p.completed_at,
+        startedAt: p.started_at,
         updatedAt: p.updated_at,
         contributor: p.contributor,
       }
@@ -181,12 +183,12 @@ export async function reconcileVerifiedIdentity(
       await Promise.all([
         stmt(
           env.DB,
-          'SELECT position,unit,completed_at,updated_at,contributor FROM progress WHERE item_id=?',
+          'SELECT position,unit,completed_at,started_at,updated_at,contributor FROM progress WHERE item_id=?',
           sourceItemId
         ).first<Progress>(),
         stmt(
           env.DB,
-          'SELECT position,unit,completed_at,updated_at,contributor FROM progress WHERE item_id=?',
+          'SELECT position,unit,completed_at,started_at,updated_at,contributor FROM progress WHERE item_id=?',
           targetId
         ).first<Progress>(),
         all<{ collection_id: string; position: number }>(
@@ -431,11 +433,12 @@ export async function reconcileVerifiedIdentity(
         statements.push(
           stmt(
             env.DB,
-            'INSERT INTO progress(item_id,position,unit,completed_at,updated_at,contributor) VALUES(?,?,?,?,?,?) ON CONFLICT(item_id) DO UPDATE SET position=excluded.position,unit=excluded.unit,completed_at=excluded.completed_at,updated_at=excluded.updated_at,contributor=excluded.contributor',
+            'INSERT INTO progress(item_id,position,unit,completed_at,started_at,updated_at,contributor) VALUES(?,?,?,?,?,?,?) ON CONFLICT(item_id) DO UPDATE SET position=excluded.position,unit=excluded.unit,completed_at=excluded.completed_at,started_at=excluded.started_at,updated_at=excluded.updated_at,contributor=excluded.contributor',
             targetId,
             progress.position,
             progress.unit,
             progress.completed_at,
+            progress.started_at,
             progress.updated_at,
             progress.contributor
           )

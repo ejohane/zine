@@ -5,7 +5,7 @@ import Foundation
 // and `\w` spelled out as ASCII and `$` as `\z`, so they match what JavaScript matches.
 
 enum NextBookmarkKind: String, Hashable, Sendable {
-    case article, video, podcast, post
+    case article, video, podcast, post, book
 }
 
 /// The mark beside the bookmark page's "Open": one of the app's service marks (an asset name) or
@@ -40,6 +40,7 @@ enum NextBookmarkText {
         case "video": .video
         case "podcast_episode", "show": .podcast
         case "post", "thread", "account": .post
+        case "book": .book
         default: .article
         }
     }

@@ -223,7 +223,7 @@ final class NextHomePageTests: XCTestCase {
     }
 
     func testFormatFiltersAreUnaffected() {
-        for filter in NextContentFilter.allCases where filter != .all {
+        for filter in NextContentFilter.home where filter != .all {
             let page = NextHomeFeed.page(home: editionHome, saves: saves, inbox: cards(ids(3, "i")), filter: filter)
             XCTAssertEqual(outline(page), NextHomeFeed.spreads(NextHomeFeed.items(home: nil, saves: saves, filter: filter))
                 .map { "block - \($0.hero.id)" })

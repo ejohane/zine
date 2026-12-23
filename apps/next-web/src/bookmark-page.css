@@ -936,6 +936,10 @@ span.bm-post__picture {
 .bm-bar__picture--podcast {
   width: 44px;
 }
+.bm-bar__picture--book {
+  width: 30px;
+  border-radius: 4px;
+}
 .bm-bar__text {
   display: flex;
   flex: 1;

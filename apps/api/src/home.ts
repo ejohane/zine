@@ -423,6 +423,7 @@ type HomeRow = {
   position: number | null;
   unit: string | null;
   completed_at: string | null;
+  started_at: string | null;
   progress_updated_at: string | null;
 };
 
@@ -439,7 +440,7 @@ async function homeRows(env: Env, owner: string, ids: readonly string[]) {
     env.DB,
     `
     SELECT p.id,p.status,p.archived,p.saved_at,p.content_id,p.content_type,c.canonical_url,c.platform,c.kind,
-      pr.position,pr.unit,pr.completed_at,pr.updated_at AS progress_updated_at
+      pr.position,pr.unit,pr.completed_at,pr.started_at,pr.updated_at AS progress_updated_at
     FROM json_each(?) j CROSS JOIN personal_items p JOIN content_items c ON c.id=p.content_id
     LEFT JOIN progress pr ON pr.item_id=p.id
     WHERE p.id=j.value AND ${where.join(' AND ')}`,
@@ -459,7 +460,7 @@ export async function itemCards(env: Env, owner: string, ids: readonly string[])
     env.DB,
     `
     SELECT p.id,p.status,p.archived,p.saved_at,p.content_id,p.content_type,c.canonical_url,c.platform,c.kind,
-      pr.position,pr.unit,pr.completed_at,pr.updated_at AS progress_updated_at
+      pr.position,pr.unit,pr.completed_at,pr.started_at,pr.updated_at AS progress_updated_at
     FROM json_each(?) j CROSS JOIN personal_items p JOIN content_items c ON c.id=p.content_id
     LEFT JOIN progress pr ON pr.item_id=p.id
     WHERE p.id=j.value AND p.owner_id=? AND p.status!='deleted'`,
@@ -527,6 +528,7 @@ async function homeCards(
           position: row.position,
           unit: row.unit,
           completedAt: row.completed_at,
+          startedAt: row.started_at,
           updatedAt: row.progress_updated_at,
         },
         content: {

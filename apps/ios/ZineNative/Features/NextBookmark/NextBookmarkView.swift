@@ -150,6 +150,7 @@ struct NextBookmarkView: View {
             NextPerf.complete("bookmark.open.full", part: "load")
             // Nothing to colour the page from: the colour is as done as it gets.
             if tintSource == nil { NextPerf.complete("bookmark.open.full", part: "tint") }
+            await store.loadBooks()
         }
         .onAppear {
             if appearedAt == nil { appearedAt = Date() }
@@ -258,6 +259,7 @@ struct NextBookmarkView: View {
                     .transition(.opacity)
             }
         }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: store.books)
         // Fades when the item arrives; the frame-later swap of a known page is not animated.
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: store.hasDetail)
     }
@@ -515,6 +517,9 @@ struct NextBookmarkMetrics {
         let most: CGFloat = twoColumns ? 560 : (isPhone ? 520 : max(520, (height * 0.5).rounded()))
         return CGSize(width: drawn, height: min(tall, most))
     }
+
+    /// A book's cover in the hero: one size for every book, whatever shape its picture is.
+    var bookCoverWidth: CGFloat { isPhone ? 164 : 184 }
 
     /// How far the title rises into the artwork's faded foot.
     var artworkOverlap: CGFloat { twoColumns ? 72 : 60 }

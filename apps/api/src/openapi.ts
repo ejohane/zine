@@ -6,6 +6,7 @@ import { alertSchema } from './operations';
 import { eventSchema, webhookSchema, webhookInputSchema, webhookPatchSchema } from './events';
 import { authorizationCodeSchema, googleCredentialSchema } from './connections';
 import { importSettingsSchema } from './imports';
+import { bookSaveSchema, readingStates } from './books';
 import { saveSchema, patchItemSchema, progressSchema } from './items';
 import { activityBatchSchema, openContextSchema } from './activity';
 import { deviceSchema } from './push';
@@ -70,7 +71,19 @@ const progress = z.object({
   position: z.number().nullable(),
   unit: nullableString,
   completedAt: nullableString,
+  startedAt: nullableString.optional(),
   updatedAt: nullableString.optional(),
+});
+const book = z.object({
+  id: z.string(),
+  title: z.string(),
+  author: z.string(),
+  cover: nullableString,
+  url: z.string(),
+  publishedAt: nullableString,
+  description: nullableString,
+  itemId: nullableString,
+  state: z.enum(readingStates).nullable(),
 });
 const item = z.object({
   id: z.string(),
@@ -985,6 +998,26 @@ const schemaSources: Record<string, z.ZodType> = {
   ContextPatchResult: context.pick({ id: true, text: true, updatedAt: true }),
   ContextList: z.object({ entries: z.array(context) }),
   ProgressInput: progressSchema,
+  BookSaveInput: bookSaveSchema,
+  BookSaved: z.object({
+    itemId: z.string(),
+    created: z.boolean(),
+    state: z.enum(readingStates),
+  }),
+  BookSearch: z.object({ books: z.array(book) }),
+  ItemBooks: z.object({
+    status: z.enum(['ready', 'unavailable']),
+    books: z.array(book),
+    from: z.array(
+      z.object({
+        itemId: z.string(),
+        title: nullableString,
+        creator: nullableString,
+        type: z.string(),
+        platform: nullableString,
+      })
+    ),
+  }),
   Progress: progress,
   AnnotationInput: annotationSchema,
   Annotation: annotation,
@@ -2282,6 +2315,28 @@ op(
   'Progress'
 );
 op(
+  'get',
+  `${p}/items/{itemId}/books`,
+  'The books a save names, matched to a catalogue, or for a book the saves it came from',
+  undefined,
+  'ItemBooks'
+);
+op(
+  'get',
+  `${p}/books/search`,
+  'Search the book catalogues by title or author (`q`)',
+  undefined,
+  'BookSearch'
+);
+op(
+  'post',
+  `${p}/books`,
+  'Add a catalogue book in a reading state, or move your own copy of it there',
+  'BookSaveInput',
+  'BookSaved',
+  201
+);
+op(
   'post',
   `${p}/items/{itemId}/relationships`,
   'Record a private relationship without merging or automatically saving the target',
@@ -2754,6 +2809,7 @@ browse.query = [
   },
   { name: 'archived', schema: { type: 'boolean' } },
   { name: 'completed', schema: { type: 'boolean' } },
+  { name: 'started', schema: { type: 'boolean' } },
   { name: 'tagMatch', schema: { type: 'string', enum: ['any', 'all'], default: 'any' } },
   {
     name: 'order',
@@ -2788,6 +2844,10 @@ for (const operation of operations) {
         name: 'direction',
         schema: { type: 'string', enum: ['both', 'incoming', 'outgoing'], default: 'both' },
       },
+    ];
+  if (operation.path === '/v1/books/search')
+    operation.query = [
+      { name: 'q', schema: { type: 'string', minLength: 2, maxLength: 200 }, required: true },
     ];
   if (operation.path === '/v1/items/{itemId}' && operation.method === 'get')
     operation.query = [

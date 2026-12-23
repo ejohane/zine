@@ -97,7 +97,7 @@ struct NextCreatorRowView: View {
             switch row.kind {
             case .video: video
             case .podcast: episode
-            case .article: article
+            case .article, .book: article
             case .post: post
             }
         }
@@ -304,7 +304,7 @@ struct NextCreatorRowActions: View {
             }
         case .saved:
             Button {
-                ActionRowHaptics.play(style: .heavy)
+                ActionRowHaptics.celebrate()
                 Task { await store.setFinished(item, true) }
             } label: {
                 Label("Mark as finished", systemImage: "checkmark")

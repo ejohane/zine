@@ -33,8 +33,14 @@ struct NextBookmarkHero: View {
 
     var body: some View {
         let artwork = NextBookmarkView.artworkURL(of: item)
+        // A book stands whole over the page; anything else bleeds in from its edges.
+        let bleeds = artwork != nil && page.kind != .book
         VStack(alignment: .center, spacing: 0) {
-            if let artwork {
+            if page.kind == .book {
+                NextBookHeroCover(
+                    title: page.title, author: page.creator, url: artwork, palette: palette, metrics: metrics,
+                    topInset: topInset)
+            } else if let artwork {
                 let size = metrics.artworkSize(kind: page.kind)
                 let foot = NextBookmarkBleedArtwork.foot(for: size)
                 // Laid out at the hero's width; it runs on past the page's sides into the space
@@ -51,7 +57,11 @@ struct NextBookmarkHero: View {
             VStack(alignment: .center, spacing: 0) {
                 titleBlock
                     .padding(.bottom, 22)
-                actions
+                // Above the words that follow, so the Complete button's sparks fly over them.
+                Group {
+                    if page.kind == .book { bookActions } else { actions }
+                }
+                .zIndex(1)
                 if let failure = store.failure {
                     NextBookmarkAlert(text: failure, palette: palette)
                         .padding(.top, 16)
@@ -71,9 +81,9 @@ struct NextBookmarkHero: View {
             .padding(.leading, metrics.leading)
             .padding(.trailing, metrics.twoColumns ? metrics.columnGap / 2 : metrics.trailing)
             // The words rise into the artwork's faded foot, as the references' titles do.
-            .padding(.top, artwork.map { _ in
-                -(metrics.artworkOverlap + NextBookmarkBleedArtwork.foot(for: metrics.artworkSize(kind: page.kind)))
-            } ?? 0)
+            .padding(.top, bleeds
+                ? -(metrics.artworkOverlap + NextBookmarkBleedArtwork.foot(for: metrics.artworkSize(kind: page.kind)))
+                : 0)
         }
         .frame(maxWidth: .infinity)
         .fullScreenCover(item: $readingItem, onDismiss: {
@@ -102,7 +112,13 @@ struct NextBookmarkHero: View {
             if let creator = page.creator {
                 creatorLine(creator)
             }
-            if !page.meta.isEmpty || page.left != nil {
+            if page.kind == .book {
+                Text(NextBookText.facts(item, state: store.readingState, source: page.source).joined(separator: " · "))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(palette.muted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if !page.meta.isEmpty || page.left != nil {
                 metaLine
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(palette.muted)
@@ -152,6 +168,34 @@ struct NextBookmarkHero: View {
     }
 
     // MARK: Buttons
+
+    /// A book's three states, then a quieter way to the shop it came from: a book is rarely opened
+    /// from here, but moves along the row each time.
+    private var bookActions: some View {
+        VStack(spacing: 12) {
+            NextReadingControl(state: store.readingState, startedBefore: item.progress.startedAt != nil, palette: palette) {
+                store.tapReading($0)
+            }
+            if let url = URL(string: item.content.url) {
+                Button {
+                    recordOpen(item, origin.toLink(platform: item.content.platform))
+                    openURL(url)
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(page.actionLabel).font(.system(size: 14, weight: .medium)).lineLimit(1)
+                        Image(systemName: "arrow.up.right").font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(palette.muted)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.nextBookmark)
+                .accessibilityIdentifier("next-bookmark-open")
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
 
     /// Bookmark, the wide Open pill, Complete: one centred row, as the references' Play row.
     private var actions: some View {
@@ -218,7 +262,7 @@ struct NextBookmarkHero: View {
             .accessibilityLabel(page.actionLabel)
             .accessibilityIdentifier("next-bookmark-open")
 
-            NextBookmarkRoundButton(symbol: "checkmark", pressed: finished, haptic: .heavy, palette: palette) {
+            NextFinishButton(finished: finished, palette: palette) {
                 store.setFinished(!finished)
             }
             .disabled(!store.canFinish)

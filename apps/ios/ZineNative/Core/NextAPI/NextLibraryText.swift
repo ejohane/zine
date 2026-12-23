@@ -53,6 +53,7 @@ enum NextLibraryText {
         case .post:
             if let posts = content.threadPosts, posts > 1 { return "\(posts) posts" }
             return nil
+        case .book: return nil
         }
     }
 
@@ -131,6 +132,8 @@ enum NextThumbnailShape: Hashable, Sendable {
     case wide
     /// Square: show art.
     case square
+    /// Upright, two by three: a book's cover.
+    case cover
     /// A soft glass tile with the author's avatar in the middle: posts.
     case avatarTile
 
@@ -139,6 +142,7 @@ enum NextThumbnailShape: Hashable, Sendable {
         case .video, .article: .wide
         case .podcast: .square
         case .post: .avatarTile
+        case .book: .cover
         }
     }
 }

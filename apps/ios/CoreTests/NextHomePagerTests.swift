@@ -27,7 +27,7 @@ final class NextHomePagerTests: XCTestCase {
     }
 
     func testIndexFlipsAtTheMidpointAndClampsAtBothEnds() {
-        let count = NextContentFilter.allCases.count
+        let count = NextContentFilter.home.count
         XCTAssertEqual(NextHomePager.index(offset: 0, width: width, count: count), 0)
         XCTAssertEqual(NextHomePager.index(offset: width * 0.49, width: width, count: count), 0)
         XCTAssertEqual(NextHomePager.index(offset: width * 0.5, width: width, count: count), 1)
@@ -223,6 +223,8 @@ final class NextHomePagerTests: XCTestCase {
     }
 
     func testTheTabsRunAllVideosPodcastsArticlesPosts() {
-        XCTAssertEqual(NextContentFilter.allCases, [.all, .videos, .podcasts, .articles, .posts])
+        XCTAssertEqual(NextContentFilter.home, [.all, .videos, .podcasts, .articles, .posts])
+        XCTAssertEqual(NextContentFilter.allCases, NextContentFilter.home + [.books], "Library adds Books")
+        XCTAssertEqual(NextContentFilter.books.types, ["book"])
     }
 }

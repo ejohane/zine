@@ -50,7 +50,13 @@ export type RemoteItem = {
   tags: string[];
   occurrences?: { route: string; subscriptionId: string | null }[];
   collectionIds: string[];
-  progress: { position: number | null; unit: string | null; completedAt: string | null };
+  progress: {
+    position: number | null;
+    unit: string | null;
+    completedAt: string | null;
+    /** When it was said to be under way, for what has no position: a book being read. */
+    startedAt?: string | null;
+  };
   enrichment: {
     fields: Record<
       string,
@@ -196,6 +202,7 @@ export class API {
       Articles: 'article',
       Videos: 'video',
       Posts: 'post,thread',
+      Books: 'book',
     };
     const params = new URLSearchParams({
       limit: String(libraryPageSize),

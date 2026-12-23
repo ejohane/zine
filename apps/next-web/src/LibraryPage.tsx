@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import {
   Archive,
   Bookmark,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   CircleCheck,
@@ -21,6 +22,9 @@ import type { LucideIcon } from 'lucide-react';
 import { formatSaved } from '@zine/next-ui';
 import { message } from './live-api';
 import type { API, Collection, Page, RemoteItem } from './live-api';
+import { BookCover } from './BookViews';
+import { BooksPage, BookShelf, useBooks } from './BooksPage';
+import { isStarted } from './books';
 import type { Section } from './model';
 
 /** What `GET /v1/library` counts. */
@@ -42,11 +46,16 @@ type Creator = {
 /** A list the Library page opens over itself: a place, a collection, a tag or a creator. */
 export type Shelf =
   | { kind: 'inProgress' | 'saved' | 'finished' | 'archived' | 'creators' | 'tags' }
+  | { kind: 'books' }
   | { kind: 'collection'; id: string; name: string }
   | { kind: 'tag'; name: string }
   | { kind: 'creator'; name: string };
 
-const places: [Exclude<Shelf['kind'], 'collection' | 'tag' | 'creator'>, string, LucideIcon][] = [
+const places: [
+  Exclude<Shelf['kind'], 'books' | 'collection' | 'tag' | 'creator'>,
+  string,
+  LucideIcon,
+][] = [
   ['inProgress', 'In progress', Clock],
   ['saved', 'Saved', Bookmark],
   ['finished', 'Finished', CircleCheck],
@@ -59,6 +68,7 @@ const typeOf: Partial<Record<Section, string>> = {
   Articles: 'article',
   Videos: 'video',
   Posts: 'post,thread',
+  Books: 'book',
 };
 const filters: [Section, string, LucideIcon][] = [
   ['Home', 'All', LayoutGrid],
@@ -66,6 +76,7 @@ const filters: [Section, string, LucideIcon][] = [
   ['Podcasts', 'Podcasts', Headphones],
   ['Articles', 'Articles', FileText],
   ['Posts', 'Posts', MessageSquare],
+  ['Books', 'Books', BookOpen],
 ];
 
 function creatorName(item: RemoteItem) {
@@ -102,7 +113,12 @@ export function ArtworkTile({
   const image = failed ? undefined : picture(item);
   const share = done(item);
   const title = item.content.title || new URL(item.content.url).hostname;
-  const podcast = item.content.type === 'podcast_episode';
+  const book = item.content.type === 'book';
+  const shape = book
+    ? ' lib-tile__art--cover'
+    : item.content.type === 'podcast_episode'
+      ? ' lib-tile__art--square'
+      : '';
   return (
     <a
       className="lib-tile"
@@ -113,8 +129,10 @@ export function ArtworkTile({
         open(item.id);
       }}
     >
-      <span className={podcast ? 'lib-tile__art lib-tile__art--square' : 'lib-tile__art'}>
-        {image ? (
+      <span className={'lib-tile__art' + shape}>
+        {book ? (
+          <BookCover title={title} author={creatorName(item)} src={picture(item)} />
+        ) : image ? (
           <img src={image} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
         ) : (
           <span className="lib-tile__initial" aria-hidden="true">
@@ -194,6 +212,7 @@ export function LibraryPage({
   capture,
   search,
   offline,
+  hidden,
 }: {
   api: API;
   items: RemoteItem[];
@@ -205,6 +224,8 @@ export function LibraryPage({
   capture: () => void;
   search: () => void;
   offline: boolean;
+  /** Behind an open bookmark page: books are read again when it closes. */
+  hidden: boolean;
 }) {
   const [counts, setCounts] = useState<LibraryCounts>();
   const [shelf, setShelf] = useState<Shelf | null>(null);
@@ -220,7 +241,21 @@ export function LibraryPage({
       stopped = true;
     };
   }, [api, section, offline]);
-  useEffect(() => window.scrollTo(0, 0), [shelf]);
+  const books = useBooks(api, offline || hidden);
+  useEffect(() => {
+    // In braces: newer browsers answer scrollTo with a promise, which is no cleanup.
+    window.scrollTo(0, 0);
+  }, [shelf]);
+  if (shelf?.kind === 'books')
+    return (
+      <BooksPage
+        api={api}
+        books={books}
+        open={open}
+        hrefFor={hrefFor}
+        back={() => setShelf(null)}
+      />
+    );
   if (shelf)
     return (
       <ShelfView
@@ -260,6 +295,19 @@ export function LibraryPage({
           </button>
         ))}
       </nav>
+      {(section === 'Home' || section === 'Books') && (
+        <BookShelf
+          books={books}
+          open={open}
+          hrefFor={hrefFor}
+          seeAll={
+            <SectionHeading
+              title="Books"
+              action={{ label: 'See all', run: () => setShelf({ kind: 'books' }) }}
+            />
+          }
+        />
+      )}
       <section aria-labelledby="lib-recent">
         <SectionHeading
           title="Recently saved"
@@ -390,7 +438,9 @@ export function ShelfView({
         if (stopped) return;
         // In progress has no filter of its own: open saves that have been started.
         setItems(
-          shelf.kind === 'inProgress' ? page.items.filter((item) => done(item) > 0) : page.items
+          shelf.kind === 'inProgress'
+            ? page.items.filter((item) => isStarted(item.progress))
+            : page.items
         );
         setCursor(page.nextCursor);
       }
@@ -410,7 +460,9 @@ export function ShelfView({
       const page = await api.request<Page>('GET', '/v1/items?' + query);
       setItems((current) => [
         ...current,
-        ...(shelf.kind === 'inProgress' ? page.items.filter((item) => done(item) > 0) : page.items),
+        ...(shelf.kind === 'inProgress'
+          ? page.items.filter((item) => isStarted(item.progress))
+          : page.items),
       ]);
       setCursor(page.nextCursor);
     } catch (reason) {

@@ -42,7 +42,7 @@ function publicCard(card: HomeCard) {
     status: 'saved' as const,
     archived: false,
     savedAt: null,
-    progress: { position: null, unit: null, completedAt: null, updatedAt: null },
+    progress: { position: null, unit: null, completedAt: null, startedAt: null, updatedAt: null },
     content: card.content,
     enrichment: card.enrichment,
   };

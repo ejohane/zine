@@ -3,6 +3,10 @@ import { parseHTML } from 'linkedom';
 import { handleMatches } from '../people-derive';
 import { creatorImageReference, publicUrl, strongRedirect, unrelatedRedirect } from '../identity';
 import { fetchPublic, ProviderError } from '../remote';
+import { amazonProduct } from '../amazon';
+import { catalogueLink } from '../book-links';
+import { extractCatalogueLink } from './book-catalogue';
+import { bookExtraction, bookPage, extractAmazonProduct, resolveAmazonShortLink } from './books';
 import { parseFeed } from './feed';
 import { improveRedditExtraction, redditPost } from './reddit';
 import { genericSubstackTitle, improveSubstackExtraction, substackPost } from './substack';
@@ -57,6 +61,16 @@ export async function extractWeb(url: string): Promise<Extraction> {
     }
     return improveRedditExtraction(url, reddit, page);
   }
+  // A share link's product is another identity: it is read once the save has moved there.
+  const shared = await resolveAmazonShortLink(url);
+  if (shared) return { resolvedUrl: shared.url, contributions: [], components: [], feedUrls: [] };
+  const product = amazonProduct(url);
+  if (product) return extractAmazonProduct(product, extractWebDocument);
+  const catalogue = catalogueLink(url);
+  if (catalogue) {
+    const book = await extractCatalogueLink(catalogue);
+    if (book) return book;
+  }
   const substack = substackPost(url);
   if (substack) {
     // Share links only redirect to the post; the post's own address is read instead.
@@ -105,7 +119,9 @@ export function extractWebDocument(response: {
   const provenance = { sourceUrl: response.url, method, inputContributionIds: [] };
   const contributions: ContributionInput[] = [];
   const add = (field: ContributionInput['field'], value: unknown) => {
-    if (value !== undefined && value !== null && value !== '')
+    // One value per field: a second would replace the first, more exact one when it is stored.
+    if (value === undefined || value === null || value === '') return;
+    if (!contributions.some((c) => c.field === field))
       contributions.push({ field, value, category: 'source', provenance });
   };
   if (
@@ -165,6 +181,8 @@ export function extractWebDocument(response: {
   const { document } = parseHTML(response.text);
   if (document.querySelector('#challenge-form,#cf-challenge-running'))
     throw new ProviderError('source_access_restricted', false);
+  const book = bookPage(document, response.url);
+  if (book) return bookExtraction(book, response.url);
   const meta = (...names: string[]) => {
     for (const name of names) {
       const node = document.querySelector(`meta[property="${name}"],meta[name="${name}"]`);

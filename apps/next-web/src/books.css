@@ -1,0 +1,345 @@
+/* Books (Dec 2026): covers, the three-stop control, and rows of named books. */
+
+/* Every cover is 2:3 at the width it is given; the picture is cropped to fill it. */
+.book-cover {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: 2px 5px 5px 2px;
+  background: var(--zn-color-bubble);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.14),
+    0 6px 14px rgb(0 0 0 / 0.2);
+}
+.book-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* The spine's edge and the crease beside it. */
+.book-cover::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    to right,
+    rgb(0 0 0 / 0.16),
+    rgb(255 255 255 / 0.22) 1.8%,
+    rgb(0 0 0 / 0.14) 4.5%,
+    rgb(255 255 255 / 0.1) 6.5%,
+    transparent 12%
+  );
+  box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.12);
+  content: '';
+}
+.book-cover__plain {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  height: 100%;
+  padding: 14% 8% 8% 14%;
+  background: #5b6472;
+  color: #fff;
+  font: 500 11px/1.25 var(--zn-font);
+}
+.book-cover__plain strong {
+  font-size: 13px;
+}
+
+/* The three stops: the one it is at is a wide pill, the others round. */
+.book-stops {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.book-stops button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  flex: none;
+  border-radius: var(--zn-radius-pill);
+  background: var(--bm-fill, var(--zn-color-bubble));
+  color: var(--zn-color-ink);
+  font: 600 16px/1 var(--zn-font);
+  transition:
+    width 0.28s cubic-bezier(0.3, 1.3, 0.5, 1),
+    background-color 0.2s;
+}
+.book-stops svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.book-stops__name {
+  line-height: 1.4;
+  max-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  white-space: nowrap;
+  transition: opacity 0.2s;
+}
+.book-stops button[data-wide='true'] {
+  gap: 9px;
+  width: 176px;
+}
+.book-stops button[data-wide='true'] .book-stops__name {
+  max-width: none;
+  opacity: 1;
+}
+.book-stops button[aria-pressed='true'] {
+  background: var(--zn-color-ink);
+  color: var(--zn-color-canvas);
+}
+.book-stops button[data-stop='read'][aria-pressed='true'] {
+  background: var(--zn-color-done);
+  color: var(--zn-color-on-done);
+}
+.book-stops button:disabled {
+  opacity: 0.5;
+}
+@media (max-width: 420px) {
+  .book-stops {
+    gap: 10px;
+  }
+  .book-stops button {
+    width: 48px;
+    height: 48px;
+  }
+  .book-stops button[data-wide='true'] {
+    width: 166px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .book-stops button,
+  .book-stops__name {
+    transition: none;
+  }
+}
+
+/* A cover, its words and one button or state per row. */
+.book-rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.book-rows li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--zn-color-line);
+}
+.book-rows__book {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+.book-rows .book-cover {
+  width: 48px;
+  flex: none;
+}
+.book-rows .book-cover__plain {
+  font-size: 0;
+}
+.book-rows__words {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.book-rows__words strong {
+  font: 500 16px/1.3 var(--zn-font);
+  overflow-wrap: anywhere;
+}
+.book-rows__words span,
+.book-rows__state {
+  color: var(--bm-muted, var(--zn-color-muted));
+  font: 400 14px/1.3 var(--zn-font);
+}
+.book-rows li > button,
+.book-rows__state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  font: 600 13px/1 var(--zn-font);
+}
+.book-rows li > button {
+  min-height: 36px;
+  padding: 0 14px 0 11px;
+  border-radius: var(--zn-radius-pill);
+  background: var(--bm-fill, var(--zn-color-bubble));
+  color: var(--zn-color-ink);
+}
+.book-rows li > button:disabled {
+  opacity: 0.5;
+}
+.book-rows svg {
+  width: 14px;
+  height: 14px;
+}
+.book-rows__failure {
+  margin: 0 0 8px;
+}
+
+/* The saves a book came up in. */
+.book-from {
+  display: grid;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.book-from a {
+  display: grid;
+  gap: 3px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--zn-color-line);
+  color: inherit;
+  text-decoration: none;
+}
+.book-from strong {
+  font: 500 16px/1.3 var(--zn-font);
+}
+.book-from span {
+  color: var(--bm-muted);
+  font: 400 14px/1.3 var(--zn-font);
+}
+
+/* A book's page: the cover whole over a blur of itself. */
+.bm-book {
+  position: relative;
+  display: grid;
+  width: 100%;
+  margin: 8px 0 26px;
+  place-items: center;
+  isolation: isolate;
+}
+.bm-book .book-cover {
+  width: 184px;
+}
+.bm-book__glow {
+  position: absolute;
+  inset: -40px -20%;
+  z-index: -1;
+  background-position: center;
+  background-size: cover;
+  filter: blur(48px);
+  opacity: 0.45;
+  mask-image: radial-gradient(closest-side, #000 30%, transparent);
+}
+.bm-book-actions {
+  display: grid;
+  width: 100%;
+  margin-bottom: 14px;
+  justify-items: center;
+}
+.bm-book-open {
+  padding: 14px 8px;
+  color: var(--bm-muted);
+  font: 500 14px/1.4 var(--zn-font);
+}
+
+/* The Books page and the Library's row of covers. */
+.book-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(120px, 27vw), 1fr));
+  gap: 26px 18px;
+}
+.book-tile {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+.book-tile .book-cover {
+  margin-bottom: 9px;
+}
+.book-tile strong,
+.book-tile > span:last-child {
+  overflow: hidden;
+  font: 600 14px/1.3 var(--zn-font);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.book-tile > span:last-child {
+  color: var(--zn-color-muted);
+  font-weight: 500;
+  font-size: 13px;
+}
+.book-tile:hover strong {
+  text-decoration: underline;
+}
+/* One row, however many fit: the rest wait behind See all. */
+.book-shelf .book-grid {
+  grid-template-rows: auto;
+  grid-auto-rows: 0;
+  row-gap: 0;
+  overflow: hidden;
+  /* Room for the covers' shadows, which hiding the later rows would cut; the clip hides the
+     shadows those rows cast above themselves. */
+  margin: 0 -16px -14px;
+  padding: 0 16px;
+  clip-path: inset(0 0 12px);
+}
+.book-shelf .book-tile {
+  padding-bottom: 14px;
+}
+/* What is being read: the same columns as the covers below, so the covers are the same size; each
+   book takes one for its cover and two for its words. */
+.book-reading {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(120px, 27vw), 1fr));
+  gap: 26px 18px;
+}
+.book-reading__book {
+  display: grid;
+  grid-column: span 3;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+.book-reading__words {
+  display: grid;
+  grid-column: span 2;
+  gap: 4px;
+  min-width: 0;
+}
+.book-reading__words strong {
+  font: 600 18px/1.25 var(--zn-font);
+}
+.book-reading__words span {
+  font: 500 15px/1.3 var(--zn-font);
+}
+.book-reading__words small {
+  margin-top: 4px;
+  color: var(--zn-color-muted);
+  font: 500 14px/1.3 var(--zn-font);
+}
+.book-add {
+  display: grid;
+  gap: 14px;
+}
+.book-add input {
+  min-height: 48px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--zn-color-bubble);
+  color: var(--zn-color-ink);
+  font: 500 16px/1 var(--zn-font);
+}

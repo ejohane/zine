@@ -486,9 +486,11 @@ struct NextReaderView: View {
             }
             if page.canFinish {
                 Button {
+                    if !page.isFinished { ActionRowHaptics.celebrate() }
                     page.setFinished(!page.isFinished)
                 } label: {
-                    Label(page.isFinished ? "Mark as not finished" : "Mark as finished", systemImage: "checkmark.circle")
+                    Label(page.isFinished ? "Mark as not finished" : "Mark as finished",
+                        systemImage: page.isFinished ? "checkmark.circle.fill" : "checkmark.circle")
                 }
             }
         } label: {
