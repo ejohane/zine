@@ -291,8 +291,12 @@ enum NextBookText {
     }
 
     /// The hero's facts: when it was started or finished, else the year it came out and the shop.
-    static func facts(_ item: NextItem, state: NextReadingState?, source: String?) -> [String] {
-        if let state, let when = when(state, item.progress) { return ["Book", when] }
+    /// `state` is the one shown, which a tap moves before the server has answered with its date:
+    /// until then the date is now's, so the line never falls back to the shop on its way.
+    static func facts(_ item: NextItem, state: NextReadingState?, source: String?, now: Date = Date()) -> [String] {
+        if let state, let when = when(state, state.applied(to: item.progress, at: now.ISO8601Format()), now: now) {
+            return ["Book", when]
+        }
         let year = item.content.publishedAt.map { String($0.prefix(4)) }.flatMap { Int($0) == nil ? nil : $0 }
         return ["Book", year, source].compactMap { $0 }
     }

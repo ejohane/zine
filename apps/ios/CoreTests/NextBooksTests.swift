@@ -54,6 +54,17 @@ final class NextBooksTests: XCTestCase {
         XCTAssertEqual(NextBookText.shortTitle("It: A Novel"), "It: A Novel")
     }
 
+    func testTheFactsFollowATapBeforeTheServerHasDatedIt() {
+        let reading = book("a", started: "2026-12-02T12:00:00Z")
+        func facts(_ state: NextReadingState?) -> [String] {
+            NextBookText.facts(reading, state: state, source: "books.example", now: now)
+        }
+        XCTAssertEqual(facts(.reading), ["Book", "Reading since 2 Dec"])
+        XCTAssertEqual(facts(.read), ["Book", "Read 23 Dec"])
+        XCTAssertEqual(facts(.want), ["Book", "books.example"])
+        XCTAssertEqual(facts(nil), ["Book", "books.example"])
+    }
+
     func testCoversFillThePagesWidthAtEverySize() {
         for width: CGFloat in [343, 375, 393, 430, 604, 811, 859, 1032] {
             let grid = NextBookGrid(width: width)
