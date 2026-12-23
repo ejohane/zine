@@ -127,6 +127,8 @@ struct NextReadingControl: View {
             .frame(minWidth: isWide ? 168 : Self.height, minHeight: Self.height)
             .foregroundStyle(ink(stop, isCurrent: isCurrent))
             .background(fill(stop, isCurrent: isCurrent), in: .capsule)
+            // A name on its way out leaves with its pill, not over the button beside it.
+            .clipShape(.capsule)
             .contentShape(.capsule)
         }
         .buttonStyle(.nextBookmark)
