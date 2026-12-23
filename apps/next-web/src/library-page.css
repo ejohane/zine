@@ -194,12 +194,10 @@
   aspect-ratio: 1;
   border-radius: 8px;
 }
-/* A book's cover stands upright, whole. */
-.lib-tile__art--cover img {
+/* A book stands upright on the panel, with room around it. */
+.lib-tile__art--cover .book-cover {
   width: auto;
-  height: 100%;
-  aspect-ratio: 2 / 3;
-  border-radius: 4px;
+  height: calc(100% - 28px);
 }
 .lib-tile__initial {
   color: var(--zn-color-muted);

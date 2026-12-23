@@ -44,6 +44,9 @@ import type {
   SiblingGroup,
   SourceMark,
 } from './bookmark';
+import { BookCover, BookRows, ReadingControl } from './BookViews';
+import { itemBooks, readingState, shortTitle, when as readWhen } from './books';
+import type { Book, BookSource, ReadingState } from './books';
 import './bookmark-page.css';
 
 type Mutation = (
@@ -357,6 +360,7 @@ export function BookmarkPage({
   mutation,
   setBookmarked,
   setFinished,
+  setReading,
   open,
   openSheet,
   hrefFor,
@@ -372,6 +376,8 @@ export function BookmarkPage({
   /** Turn the bookmark or the finished tick on or off; rejects with a message when it fails. */
   setBookmarked: (id: string, on: boolean) => Promise<void>;
   setFinished: (id: string, on: boolean) => Promise<void>;
+  /** Puts a book in one of its three states; null takes it off your books. */
+  setReading: (id: string, state: ReadingState | null) => Promise<void>;
   open: (id: string) => void;
   openSheet: (id: string) => void;
   hrefFor: (id: string) => string;
@@ -396,9 +402,19 @@ export function BookmarkPage({
   const [failure, setFailure] = useState('');
   // What the two toggles show while their change is on its way: they answer the tap at once and
   // fall back to the item's real state when the last change lands, or fails.
-  const [shown, setShown] = useState<{ bookmarked?: boolean; finished?: boolean }>({});
+  const [shown, setShown] = useState<{
+    bookmarked?: boolean;
+    finished?: boolean;
+    reading?: ReadingState | null;
+  }>({});
   const queue = useRef<Promise<void>>(Promise.resolve());
-  const waiting = useRef({ bookmarked: 0, finished: 0 });
+  const waiting = useRef({ bookmarked: 0, finished: 0, reading: 0 });
+  const [named, setNamed] = useState<{
+    id: string;
+    books: Book[];
+    from: BookSource[];
+    beside: Book[];
+  }>();
   const [scrolled, setScrolled] = useState(false);
   const lead = useRef<HTMLDivElement>(null);
 
@@ -409,7 +425,7 @@ export function BookmarkPage({
     setFailure('');
     setLists(undefined);
     setShown({});
-    waiting.current = { bookmarked: 0, finished: 0 };
+    waiting.current = { bookmarked: 0, finished: 0, reading: 0 };
   }, [itemId]);
 
   useEffect(() => {
@@ -459,6 +475,27 @@ export function BookmarkPage({
       active = false;
     };
   }, [api, itemId, creator, personNames, offline]);
+
+  // The books this save names or, for a book, the saves it came up in and the others named there.
+  // Asked for after the page shows: the first time, Zine may have to read the save for them.
+  const isBook = content?.type === 'book';
+  useEffect(() => {
+    if (!itemId || offline) return;
+    let active = true;
+    void (async () => {
+      const found = await itemBooks(api, itemId);
+      if (!active) return;
+      const own = { id: itemId, books: found.books, from: found.from, beside: [] as Book[] };
+      setNamed(own);
+      const source = isBook ? found.from[0] : undefined;
+      if (!source) return;
+      const { books } = await itemBooks(api, source.itemId);
+      if (active) setNamed({ ...own, beside: books.filter((book) => book.itemId !== itemId) });
+    })().catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [api, itemId, isBook, offline]);
 
   // Some posts come with their conversation; it holds the full words, every picture and the
   // posts being replied to. The page shows the stored post until (and unless) it arrives.
@@ -525,16 +562,22 @@ export function BookmarkPage({
   const length = lengthLabel(content.durationSeconds);
   const done = shown.finished ?? !!item.progress.completedAt;
   const bookmarked = shown.bookmarked ?? isBookmarked(item);
-  const toggle = (key: 'bookmarked' | 'finished', on: boolean) => {
-    const id = item.id;
+  const state = shown.reading !== undefined ? shown.reading : readingState(item);
+  const toggle = (key: 'bookmarked' | 'finished', on: boolean) =>
+    change(key, on, () => (key === 'bookmarked' ? setBookmarked : setFinished)(item.id, on));
+  const change = (
+    key: 'bookmarked' | 'finished' | 'reading',
+    value: boolean | ReadingState | null,
+    send: () => Promise<void>
+  ) => {
     setFailure('');
-    setShown((previous) => ({ ...previous, [key]: on }));
+    setShown((previous) => ({ ...previous, [key]: value }));
     waiting.current[key]++;
     // One at a time and in order, so two quick taps end where the second one pointed.
     queue.current = queue.current.then(async () => {
       let problem = '';
       try {
-        await (key === 'bookmarked' ? setBookmarked : setFinished)(id, on);
+        await send();
       } catch (error) {
         problem = error instanceof Error ? error.message : 'Changes could not be saved.';
       }
@@ -557,9 +600,12 @@ export function BookmarkPage({
     post: 'Post',
     book: 'Book',
   }[kind];
-  const meta = [kindWord, left ? undefined : length, published && `Published ${published}`].filter(
-    Boolean
-  );
+  const meta = [
+    kindWord,
+    kind === 'book' ? readWhen(state, item.progress) : undefined,
+    left ? undefined : length,
+    published && !(kind === 'book' && state && state !== 'want') && `Published ${published}`,
+  ].filter(Boolean);
   const act = async (operation: () => Promise<unknown>, id: string, success: string) => {
     setFailure('');
     try {
@@ -634,6 +680,7 @@ export function BookmarkPage({
   const hasSiblings = count(everything) > 0;
   // Until the list has loaded, keep its place for anything that could have one.
   const expectSiblings = hasSiblings || (!lists && !!creator && !!platform && !offline);
+  const ownNamed = named?.id === item.id ? named : undefined;
   const sections = pageSections({
     chapters: chapters.length > 1,
     siblings: expectSiblings,
@@ -641,6 +688,13 @@ export function BookmarkPage({
     glance: !!glance,
     topics: topics.length > 0,
     mentions: mentioned.length > 0,
+    books: ownNamed?.books.length
+      ? kind === 'article' || kind === 'post'
+        ? 'side'
+        : 'band'
+      : false,
+    cameFrom: !!ownNamed?.from.length,
+    booksBeside: !!ownNamed?.beside.length,
   });
   const moreFrom = `More from ${creator ?? host}`;
   const siblingMeta = (sibling: RemoteItem) => {
@@ -851,6 +905,70 @@ export function BookmarkPage({
             </ul>
           </section>
         );
+      case 'books':
+      case 'booksBeside': {
+        const beside = part === 'booksBeside';
+        const source = beside ? ownNamed?.from[0]?.itemId : item.id;
+        return (
+          <section key={part} className="bm-section">
+            <h2 className="bm-heading">{beside ? 'Named beside it' : 'Books'}</h2>
+            <BookRows
+              api={api}
+              books={(beside ? ownNamed?.beside : ownNamed?.books) ?? []}
+              from={source}
+              disabled={locked}
+              link={(id, children) => (
+                <a
+                  className="book-rows__book"
+                  href={hrefFor(id)}
+                  onClick={(event) => {
+                    if (!plainClick(event)) return;
+                    event.preventDefault();
+                    open(id);
+                  }}
+                >
+                  {children}
+                </a>
+              )}
+              changed={(book) => {
+                const moved = (list: Book[]) =>
+                  list.map((entry) => (entry.id === book.id ? book : entry));
+                setNamed(
+                  (current) =>
+                    current && {
+                      ...current,
+                      books: moved(current.books),
+                      beside: moved(current.beside),
+                    }
+                );
+              }}
+            />
+          </section>
+        );
+      }
+      case 'cameFrom':
+        return (
+          <section key={part} className="bm-section">
+            <h2 className="bm-heading">Where it came up</h2>
+            <ul className="book-from">
+              {ownNamed?.from.map((source) => (
+                <li key={source.itemId}>
+                  <a
+                    href={hrefFor(source.itemId)}
+                    onClick={(event) => {
+                      if (!plainClick(event)) return;
+                      event.preventDefault();
+                      open(source.itemId);
+                    }}
+                  >
+                    <strong>{source.title ?? 'A save'}</strong>
+                    {source.creator && <span>{source.creator}</span>}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
       case 'notes':
         return (
           <section key={part} className="bm-section bm-notes-section">
@@ -931,13 +1049,24 @@ export function BookmarkPage({
             </div>
           ) : (
             <>
-              {picture && (
+              {kind === 'book' ? (
+                <div className="bm-book">
+                  {picture && (
+                    <span
+                      className="bm-book__glow"
+                      aria-hidden
+                      style={{ backgroundImage: `url(${JSON.stringify(picture)})` }}
+                    />
+                  )}
+                  <BookCover title={title} author={creator} src={picture} />
+                </div>
+              ) : picture ? (
                 <div className={`bm-art bm-art--${kind}`}>
                   <Picture src={picture} className="bm-picture" />
                 </div>
-              )}
+              ) : null}
               <div className="bm-heading-block">
-                <h1 className="bm-title">{title}</h1>
+                <h1 className="bm-title">{kind === 'book' ? shortTitle(title) : title}</h1>
                 {creator && (
                   <p className="bm-creator">
                     {avatar && <Picture src={avatar} className="bm-avatar" />}
@@ -954,29 +1083,48 @@ export function BookmarkPage({
               </div>
             </>
           )}
-          <div className="bm-actions" ref={lead}>
-            <button
-              type="button"
-              className="bm-round bm-round--large"
-              aria-label={bookmarked ? 'Saved. Tap to archive' : 'Save'}
-              aria-pressed={bookmarked}
-              disabled={offline}
-              onClick={() => toggle('bookmarked', !bookmarked)}
-            >
-              <Bookmark aria-hidden fill={bookmarked ? 'currentColor' : 'none'} />
-            </button>
-            {primary(false)}
-            <button
-              type="button"
-              className="bm-round bm-round--large"
-              aria-label={done ? 'Mark as not finished' : 'Mark as finished'}
-              aria-pressed={done}
-              disabled={offline || !(item.status === 'saved' || bookmarked)}
-              onClick={() => toggle('finished', !done)}
-            >
-              <Check aria-hidden />
-            </button>
-          </div>
+          {kind === 'book' ? (
+            <div ref={lead} className="bm-book-actions">
+              <ReadingControl
+                state={state}
+                wasStarted={!!item.progress.startedAt}
+                disabled={offline}
+                move={(next) => change('reading', next, () => setReading(item.id, next))}
+              />
+              <a
+                className="bm-book-open"
+                href={content.url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {label} ↗
+              </a>
+            </div>
+          ) : (
+            <div className="bm-actions" ref={lead}>
+              <button
+                type="button"
+                className="bm-round bm-round--large"
+                aria-label={bookmarked ? 'Saved. Tap to archive' : 'Save'}
+                aria-pressed={bookmarked}
+                disabled={offline}
+                onClick={() => toggle('bookmarked', !bookmarked)}
+              >
+                <Bookmark aria-hidden fill={bookmarked ? 'currentColor' : 'none'} />
+              </button>
+              {primary(false)}
+              <button
+                type="button"
+                className="bm-round bm-round--large"
+                aria-label={done ? 'Mark as not finished' : 'Mark as finished'}
+                aria-pressed={done}
+                disabled={offline || !(item.status === 'saved' || bookmarked)}
+                onClick={() => toggle('finished', !done)}
+              >
+                <Check aria-hidden />
+              </button>
+            </div>
+          )}
           {(failure || error) && (
             <p className="bm-alert" role="alert">
               {failure || error}

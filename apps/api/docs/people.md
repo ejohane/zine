@@ -157,6 +157,9 @@ the result.
 - **Unresolved source** (no key yet, or not reached): every creator is a part `c:<name>`, unless
   its items name the same people in at least 60% (and at least 3) of its 6 most recent items; those
   are its hosts, `h:<name>`. First-name-only hosts are dropped.
+- A web page that states no author takes one from its site's name when that is a possessive full
+  name ("Boris Cherny's Blog", `blogOwner` in `providers/web.ts`), and a page's `twitter:creator` or
+  `twitter:site` account joins its links when the handle matches its creator's name.
 - A creator's own socials (X, Instagram, Threads, LinkedIn, TikTok profile pages) are profile links
   seen in at least two items and at least half of them, or whose handle matches the creator's name.
   A show's go to the host whose name matches the handle.

@@ -19,6 +19,8 @@ import { DESK_HOME_QUERY, DeskHome } from './DeskHome';
 import { BookmarkPage } from './BookmarkPage';
 import { bookmarkChange, readPageColour, writePageColour } from './bookmark';
 import { LibraryTabs } from './LibraryTabs';
+import { progressChange, progressState } from './books';
+import type { ReadingState } from './books';
 import { ArtworkTile, LibraryPage } from './LibraryPage';
 import { PeoplePage } from './PeoplePage';
 import { progress, resumeLabel, safeURL, timestamp } from './model';
@@ -789,6 +791,14 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
     quietChange(id, async (current) => {
       if (!!current.progress.completedAt !== on) await api.progress(id, { completed: on });
     });
+  /** Puts a book in one of its three states, keeping it first when it was not; null puts it away. */
+  const setReading = (id: string, state: ReadingState | null) =>
+    quietChange(id, async (current) => {
+      const body = bookmarkChange(current, state !== null);
+      if (body) await api.patch(id, body);
+      if (state && progressState(current.progress) !== state)
+        await api.progress(id, progressChange(state));
+    });
   async function save(body: unknown) {
     if (offline || busy) throw Error('Connect to save a link.');
     setBusy(true);
@@ -882,6 +892,7 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
             mutation={mutation}
             setBookmarked={setBookmarked}
             setFinished={setFinished}
+            setReading={setReading}
             open={openBookmark}
             openSheet={navigate}
             hrefFor={bookmarkHref}
@@ -948,6 +959,7 @@ function Library({ identity, signOut }: { identity: Identity; signOut: () => Pro
               capture={() => navigate('capture')}
               search={() => chooseDestination('Search')}
               offline={offline}
+              hidden={!!page}
             />
           )}
           {destination === 'People' && (
