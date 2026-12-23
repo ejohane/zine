@@ -51,7 +51,8 @@ struct NextBookmarkHero: View {
             VStack(alignment: .center, spacing: 0) {
                 titleBlock
                     .padding(.bottom, 22)
-                actions
+                // Above the words that follow, so the Complete button's sparks fly over them.
+                actions.zIndex(1)
                 if let failure = store.failure {
                     NextBookmarkAlert(text: failure, palette: palette)
                         .padding(.top, 16)
@@ -218,7 +219,7 @@ struct NextBookmarkHero: View {
             .accessibilityLabel(page.actionLabel)
             .accessibilityIdentifier("next-bookmark-open")
 
-            NextBookmarkRoundButton(symbol: "checkmark", pressed: finished, haptic: .heavy, palette: palette) {
+            NextFinishButton(finished: finished, palette: palette) {
                 store.setFinished(!finished)
             }
             .disabled(!store.canFinish)

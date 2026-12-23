@@ -242,7 +242,7 @@ struct NextLibraryRowMenu: View {
                 action("Save", "bookmark", openSave: item.progress.completedAt == nil) { try await client.setStatusSaved(itemID: item.id) }
             } else {
                 if item.progress.completedAt == nil {
-                    action("Mark as finished", "checkmark", openSave: false) { try await client.setCompleted(itemID: item.id, true) }
+                    action("Mark as finished", "checkmark", openSave: false, celebrates: true) { try await client.setCompleted(itemID: item.id, true) }
                 } else {
                     action("Mark as unfinished", "arrow.uturn.backward", openSave: !item.archived) {
                         try await client.setCompleted(itemID: item.id, false)
@@ -272,12 +272,13 @@ struct NextLibraryRowMenu: View {
 
     /// `openSave`: whether the item is an open save once the change lands.
     private func action(
-        _ title: String, _ symbol: String, openSave: Bool, _ work: @escaping @Sendable () async throws -> Void
+        _ title: String, _ symbol: String, openSave: Bool, celebrates: Bool = false,
+        _ work: @escaping @Sendable () async throws -> Void
     ) -> some View {
         let change = NextItemChange(id: item.id, isOpenSave: openSave, isWaitingInInbox: false)
         return Button {
-            ActionRowHaptics.play()
-            Task { await NextLibraryActions.run(change, cache: cache, work) }
+            if celebrates { ActionRowHaptics.celebrate() } else { ActionRowHaptics.play() }
+            Task { await NextLibraryActions.run(change, cache: cache, confirms: !celebrates, work) }
         } label: {
             Label(title, systemImage: symbol)
         }
@@ -288,12 +289,16 @@ struct NextLibraryRowMenu: View {
 enum NextLibraryActions {
     /// Runs a change to an item, then forgets the cached copy and announces what it is now, so
     /// every list showing it reads again. A success tap when it lands; a warning on failure (the
-    /// item stays as it was).
-    static func run(_ change: NextItemChange, cache: NextItemCache?, _ work: @Sendable () async throws -> Void) async {
+    /// item stays as it was). `confirms` false leaves the success tap out, for a change whose own
+    /// haptic is still playing.
+    static func run(
+        _ change: NextItemChange, cache: NextItemCache?, confirms: Bool = true,
+        _ work: @Sendable () async throws -> Void
+    ) async {
         let feedback = UINotificationFeedbackGenerator()
         do {
             try await work()
-            feedback.notificationOccurred(.success)
+            if confirms { feedback.notificationOccurred(.success) }
             cache?.invalidate(change.id)
             change.post()
         } catch {
