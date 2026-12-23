@@ -5,7 +5,7 @@ import SwiftUI
 /// app (a tab view whose Library tab holds its own navigation stack, bars hidden as `AppRootView`
 /// hides them), reading from `NextLibraryFixtureServer`. No network, no sign-in.
 /// `-next-creator-open <name>` opens that creator's page at launch (pushed on the Library tab's
-/// stack), `-next-creator-scroll <points>` and `-next-library-scroll <points>` scroll the page shown
+/// stack), `-next-item-open <id>` an item's page (`book-<key>` for a book), `-next-creator-scroll <points>` and `-next-library-scroll <points>` scroll the page shown
 /// for screenshots, and `-next-library-tab home` starts on the Home tab (a plain placeholder).
 struct ScreenshotNextLibraryShell: View {
     @State private var tab = ProcessInfo.processInfo.arguments.contains("-next-library-tab-home") ? 0 : 1
@@ -24,6 +24,10 @@ struct ScreenshotNextLibraryShell: View {
                             NextCreatorView(name: route.name, client: NextLibraryFixtureServer.client)
                                 .zinePushedDestinationChrome()
                         }
+                        .navigationDestination(for: ScreenshotItemRoute.self) { route in
+                            NextBookmarkView(itemID: route.id, client: NextLibraryFixtureServer.client)
+                                .zineTabStackPage()
+                        }
                 }
             }
             Tab("Inbox", systemImage: "tray", value: 2) {
@@ -33,9 +37,11 @@ struct ScreenshotNextLibraryShell: View {
         .zineTabShellChrome()
         .environment(\.nextAPIClient, NextLibraryFixtureServer.client)
         .task {
-            guard let name = Self.argument("-next-creator-open") else { return }
+            let creator = Self.argument("-next-creator-open"), item = Self.argument("-next-item-open")
+            guard creator != nil || item != nil else { return }
             try? await Task.sleep(for: .seconds(0.6))
-            path.append(ScreenshotCreatorRoute(name: name))
+            if let creator { path.append(ScreenshotCreatorRoute(name: creator)) }
+            if let item { path.append(ScreenshotItemRoute(id: item)) }
         }
     }
 
@@ -48,5 +54,9 @@ struct ScreenshotNextLibraryShell: View {
 
 private struct ScreenshotCreatorRoute: Hashable {
     var name: String
+}
+
+private struct ScreenshotItemRoute: Hashable {
+    var id: String
 }
 #endif
