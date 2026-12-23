@@ -260,7 +260,7 @@ struct NextBookmarkRowMenu: View {
                 .disabled(store.isWorking)
             case .saved:
                 Button {
-                    ActionRowHaptics.play()
+                    ActionRowHaptics.celebrate()
                     Task { await store.finishSibling(id: sibling.id) }
                 } label: {
                     Label("Mark as finished", systemImage: "checkmark")
