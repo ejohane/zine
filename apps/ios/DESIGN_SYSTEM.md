@@ -250,7 +250,7 @@ back button and the page's bar items (iOS 27.1's vertical bar, beside the tab ba
 rows push in the same stack; re-selecting Home returns to its cards, and switching tabs keeps the
 page. The page hides no bars, and Zine draws no back control of its own. Its title uses the `title` type token
 (21pt) up to 760 points wide and the web's 26-to-30 step beyond (24pt); a post's headline stays
-at 21pt. Home is the first tab: Home, Library, Search, Inbox.
+at 21pt. Home is the first tab: Home, Inbox, People, Library, Search.
 
 ## Verification
 

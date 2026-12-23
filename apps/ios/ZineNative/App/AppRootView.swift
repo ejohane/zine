@@ -697,6 +697,37 @@ struct AuthenticatedAppView: View {
                 }
             }
 
+            Tab("Inbox", systemImage: "tray", value: AppTab.inbox) {
+                if usesNextHome {
+                    nextInbox
+                } else {
+                tabRoot(path: $navigationPath, compactTitle: "Inbox", collapseState: inboxTitleCollapseState) {
+                HomeSectionListView(
+                    route: .inbox,
+                    client: client,
+                    inboxCache: inboxCache,
+                    initialItems: homeStore.inboxPreviewItems,
+                    // With new Home on, the tab shows the inbox Home's Inbox row shows.
+                    nextClient: usesNextHome ? nextClient : nil,
+                    onContentChanged: markBookmarkContentChanged,
+                    onExternalOpen: handleExternalOpen,
+                    tabReselection: inboxTabReselection,
+                    title: "Inbox",
+                    background: ZineTheme.canvas,
+                    refreshRevision: libraryRevision,
+                    titleCollapseState: inboxTitleCollapseState
+                )
+                .tint(ZineTheme.brandAccent)
+                }
+                }
+            }
+
+            if usesNextHome {
+                Tab("People", systemImage: "person.2", value: AppTab.people) {
+                    nextPeople
+                }
+            }
+
             Tab("Library", systemImage: "books.vertical", value: AppTab.library) {
                 if usesNextHome {
                     nextLibrary
@@ -714,12 +745,6 @@ struct AuthenticatedAppView: View {
                     )
                 }
                 .tint(ZineTheme.brandAccent)
-                }
-            }
-
-            if usesNextHome {
-                Tab("People", systemImage: "person.2", value: AppTab.people) {
-                    nextPeople
                 }
             }
 
@@ -751,31 +776,6 @@ struct AuthenticatedAppView: View {
                         withConfiguration: UIImage.SymbolConfiguration(weight: .medium)
                     )!)
                     .renderingMode(.template)
-                }
-            }
-
-            Tab("Inbox", systemImage: "tray", value: AppTab.inbox) {
-                if usesNextHome {
-                    nextInbox
-                } else {
-                tabRoot(path: $navigationPath, compactTitle: "Inbox", collapseState: inboxTitleCollapseState) {
-                HomeSectionListView(
-                    route: .inbox,
-                    client: client,
-                    inboxCache: inboxCache,
-                    initialItems: homeStore.inboxPreviewItems,
-                    // With new Home on, the tab shows the inbox Home's Inbox row shows.
-                    nextClient: usesNextHome ? nextClient : nil,
-                    onContentChanged: markBookmarkContentChanged,
-                    onExternalOpen: handleExternalOpen,
-                    tabReselection: inboxTabReselection,
-                    title: "Inbox",
-                    background: ZineTheme.canvas,
-                    refreshRevision: libraryRevision,
-                    titleCollapseState: inboxTitleCollapseState
-                )
-                .tint(ZineTheme.brandAccent)
-                }
                 }
             }
         }
