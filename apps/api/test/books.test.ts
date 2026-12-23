@@ -4,7 +4,7 @@ import { amazonProduct, amazonShortLink, kindleShare } from '../src/amazon';
 import { catalogueLink } from '../src/book-links';
 import { bookPassages, itemBooks, namedBooks } from '../src/books';
 import { identify } from '../src/identity';
-import { isbn13, sameBook } from '../src/providers/book-catalogue';
+import { findBook, isbn13, sameBook, searchCatalogue } from '../src/providers/book-catalogue';
 import type { Env } from '../src/types';
 import { amazonDescription } from '../src/providers/books';
 import { extractWeb, extractWebDocument } from '../src/providers/web';
@@ -275,7 +275,7 @@ describe('sharing and saving a book link', () => {
 });
 
 describe('one book, whatever the shop', () => {
-  it('compares titles without subtitles, and authors by surname', () => {
+  it('compares titles without subtitles, and authors by family name', () => {
     const whale = {
       title: 'Billion Dollar Whale: The Man Who Fooled Wall Street',
       author: 'Tom Wright, Bradley Hope',
@@ -286,6 +286,39 @@ describe('one book, whatever the shop', () => {
     expect(sameBook(whale, { title: 'Billion Dollar Whale' })).toBe(true);
     expect(sameBook(whale, { title: 'Billion Dollar Whale', author: 'Summary Press' })).toBe(false);
     expect(sameBook({ title: '1493' }, { title: '1491' })).toBe(false);
+    const waste = { title: 'Wasteland', author: 'Oliver Franklin-Wallis' };
+    expect(sameBook(waste, { title: 'Wasteland', author: 'Oli Franklin' })).toBe(true);
+    expect(sameBook(waste, { title: 'Wasteland', author: 'Oliver Stone' })).toBe(false);
+  });
+  it('makes do with Open Library when Apple turns it away', async () => {
+    const docs = [
+      { key: '/works/OL1W', title: 'Wasteland', author_name: ['Francesca Lia Block'] },
+      { key: '/works/OL2W', title: 'Wasteland', author_name: ['Oliver Franklin-Wallis'] },
+      {
+        key: '/works/OL3W',
+        title: 'Billion dollar whale',
+        author_name: ['Wright, Tom (Wall Street Journal reporter)', 'Tom Wright', 'Hope, Bradley'],
+      },
+    ];
+    vi.stubGlobal('fetch', async (input: string | URL) => {
+      const url = new URL(String(input));
+      if (url.hostname === 'cloudflare-dns.com') return answer(url);
+      if (url.hostname === 'itunes.apple.com') return new Response('limit', { status: 429 });
+      const author = url.searchParams.get('author');
+      return Response.json({
+        docs: docs.filter((doc) => !author || doc.author_name.includes(author)),
+      });
+    });
+    expect(await findBook({ title: 'Wasteland', author: 'Oli Franklin' })).toMatchObject({
+      id: 'openlibrary:OL2W',
+    });
+    expect(await findBook({ title: 'Wasteland', author: '@olifranklin' })).toMatchObject({
+      id: 'openlibrary:OL2W',
+    });
+    expect(await findBook({ title: 'Nowhere Listed' })).toBeUndefined();
+    expect((await searchCatalogue('billion dollar whale')).at(-1)).toMatchObject({
+      author: 'Tom Wright, Bradley Hope',
+    });
   });
   it('turns a printed ASIN into its ISBN', () => {
     expect(isbn13('0393317552')).toBe('9780393317558');
