@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The bookmark page's Complete button. Open, it is a hollow ring with a thin tick; done, a solid
-/// green disc with a heavy one, so the two never read alike (Erik, 23 Dec 2026). Finishing an item
+/// The bookmark page's Complete button. Open, it is a soft, borderless circle with a plain tick;
+/// done, a solid green disc with a heavy one, so the two never read alike (Erik, 23 Dec 2026). Finishing an item
 /// is celebrated: the disc springs in, a ring and a spray of sparks fly out from behind it, and
 /// `ActionRowHaptics.celebrate()` plays in time. Only the tap that finishes celebrates: undoing
 /// it, or an item that arrives already finished, does not. With Reduce Motion the colour changes
@@ -56,14 +56,13 @@ struct NextFinishButton: View {
 
     private var disc: some View {
         Image(systemName: "checkmark")
-            .font(.system(size: 18, weight: finished ? .heavy : .medium))
+            .font(.system(size: 18, weight: finished ? .heavy : .semibold))
             .foregroundStyle(finished ? ZineNextTokens.Colors.onDone : palette.ink)
             .frame(width: Self.size, height: Self.size)
             .background {
                 ZStack {
-                    // The page's ink, not its outline: the outline is lost over bright artwork.
-                    Circle().fill(palette.bubble)
-                        .overlay { Circle().strokeBorder(palette.ink.opacity(0.8), lineWidth: 1.75) }
+                    // A see-through veil of the page's ink: no border and no dark disc (Erik).
+                    Circle().fill(palette.ink.opacity(0.16))
                         .opacity(finished ? 0 : 1)
                     Circle().fill(ZineNextTokens.Colors.done)
                         .scaleEffect(finished || reduceMotion ? 1 : 0.2)
