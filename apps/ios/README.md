@@ -57,11 +57,12 @@ while preserving the existing iPhone orientations and device support.
 Select the `ZineNative` scheme in Xcode and use Product → Test to run
 `ZineNativeTests`. These tests are separate from the root JavaScript test command.
 
-For the dedicated Simulator used by the local development workflow:
+On a simulator borrowed from the [shared pool](../../docs/simulators.md), which gives
+you `SIMULATOR_UUID` as `$ZINE_SIMULATOR_UDID`:
 
 ```sh
 xcodebuild -project apps/ios/ZineNative.xcodeproj -scheme ZineNative \
-  -destination 'platform=iOS Simulator,name=iPhone 17 — Zine' test
+  -destination 'platform=iOS Simulator,id=SIMULATOR_UUID' test
 ```
 
 Run this command from the repository root.
@@ -74,7 +75,7 @@ Start the worktree stack and native app:
 ZINE_DEV_HOST=localhost bun run dev:worktree
 ```
 
-The command boots `iPhone 17 — Zine`, builds and installs the current
+The command borrows an iPhone Duo from the shared pool, builds and installs the current
 `ZineNative` checkout against the selected local API, launches `app.zine.native`,
 and opens the device in Apple Simulator. Use computer use directly in the
 Simulator app for login, taps, scrolling, and visual verification. Follow the
@@ -83,7 +84,6 @@ retrieve allowlisted Bitwarden credentials with `secretsctl` and use the native
 `setValue` action on the current settable Clerk fields. Generic typing and paste
 are not proof that credential entry worked.
 
-Set `ZINE_SIMULATOR_NAME` or `ZINE_SIMULATOR_UDID` to select another device.
 Set `ZINE_SKIP_IOS_BUILD=1` to relaunch an already installed build; startup checks
 that both the app and share extension target this worktree's local API.
 
@@ -94,7 +94,7 @@ ZINE_LOCAL_API_URL=http://localhost:WORKER_PORT bun run ios:simulator
 ```
 
 This workflow requires macOS, Xcode command-line tools, and the Node 22 version
-pinned by the repository. Coordinate device ownership with other active tasks.
+pinned by the repository. Use only the shared simulator pool.
 Stopping the stack stops its services and any in-progress native build; the
 Simulator remains available for inspection.
 
@@ -252,7 +252,7 @@ Focused reader checks:
 
 ```sh
 xcodebuild -project apps/ios/ZineNative.xcodeproj -scheme ZineNative \
-  -destination 'platform=iOS Simulator,name=iPhone 17 — Zine' \
+  -destination 'platform=iOS Simulator,id=SIMULATOR_UUID' \
   -parallel-testing-enabled NO \
   -only-testing:ZineNativeTests/ArticleReaderTests \
   -only-testing:ZineNativeTests/ArticleReaderWebTests \
@@ -306,7 +306,7 @@ Focused widget checks:
 ```sh
 bun run test:native:core
 xcodebuild -project apps/ios/ZineNative.xcodeproj -scheme ZineNative \
-  -destination 'platform=iOS Simulator,name=iPhone 17 — Zine Widgets' \
+  -destination 'platform=iOS Simulator,id=SIMULATOR_UUID' \
   -only-testing:ZineNativeTests/JumpBackInWidgetPublisherTests test
 ```
 

@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Film the native app on a pool simulator while a UI test drives it.
+#
+#   scripts/sim-film APP TEST.swift OUT.mp4
+#
+# APP is a built simulator "Zine Native.app". TEST.swift holds an XCTestCase that
+# launches app.zine.native; scripts/fixtures/FilmExample.swift is a starting point.
+# The harness is built before a simulator is borrowed. See docs/simulators.md.
+set -euo pipefail
+
+if (($# != 3)); then
+  sed -n '2,8s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2
+  exit 64
+fi
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+app="$1" test_file="$2" out="$3"
+work="$repo_root/.local-data/sim-film"
+[[ -d "$app" ]] || { echo "No app at $app" >&2; exit 1; }
+[[ -f "$test_file" ]] || { echo "No test at $test_file" >&2; exit 1; }
+
+if [[ -z "${ZINE_SIM_FILM_READY:-}" ]]; then
+  command -v xcodegen >/dev/null || { echo "Missing xcodegen (brew install xcodegen)." >&2; exit 1; }
+  mkdir -p "$work" "$(dirname "$out")"
+  exec 7>"$work/lock"
+  lockf -s -t 900 7
+  rm -rf "$work/Tests"
+  mkdir -p "$work/Tests"
+  cp "$test_file" "$work/Tests/"
+  cat >"$work/project.yml" <<'YML'
+name: Film
+options: { deploymentTarget: { iOS: "18.0" } }
+targets:
+  Film:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests]
+    settings:
+      GENERATE_INFOPLIST_FILE: YES
+      PRODUCT_BUNDLE_IDENTIFIER: app.zine.film
+      CODE_SIGNING_ALLOWED: NO
+      TEST_TARGET_NAME: ""
+schemes:
+  Film:
+    build: { targets: { Film: [test] } }
+    test: { targets: [Film] }
+YML
+  (cd "$work" && xcodegen generate --quiet)
+  if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode-27.2.app ]]; then
+    export DEVELOPER_DIR=/Applications/Xcode-27.2.app/Contents/Developer
+  fi
+  xcodebuild build-for-testing -quiet -project "$work/Film.xcodeproj" -scheme Film \
+    -destination 'generic/platform=iOS Simulator' -derivedDataPath "$work/DerivedData"
+  ZINE_SIM_FILM_READY=1 exec "$repo_root/scripts/sim-pool" run -- "$0" "$@"
+fi
+
+udid="${ZINE_SIMULATOR_UDID:?}"
+# iPhone Duo has two screens: 1 is the outer one (closed, the default), 3 the inner one (open).
+display="${ZINE_FILM_DISPLAY:-1}"
+xcrun simctl install "$udid" "$app"
+xcrun simctl io "$udid" recordVideo --display="$display" --codec h264 --force "$out" 2>"$work/record.log" &
+recorder=$!
+trap 'kill -INT "$recorder" 2>/dev/null || true; wait "$recorder" 2>/dev/null || true' EXIT
+for _ in {1..50}; do
+  grep -q "Recording started" "$work/record.log" && break
+  sleep 0.2
+done
+if ! grep -q "Recording started" "$work/record.log"; then
+  echo "Recording did not start:" >&2
+  cat "$work/record.log" >&2
+  exit 1
+fi
+result=0
+xcodebuild test-without-building -project "$work/Film.xcodeproj" -scheme Film \
+  -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO \
+  -derivedDataPath "$work/DerivedData" >"$work/test.log" 2>&1 || result=$?
+kill -INT "$recorder" 2>/dev/null || true
+wait "$recorder" 2>/dev/null || true
+trap - EXIT
+if ((result != 0)); then
+  echo "The UI test failed; see $work/test.log" >&2
+  grep -E "error:" "$work/test.log" | head -5 | cut -c1-600 >&2 || true
+  exit "$result"
+fi
+[[ -s "$out" ]] || { echo "No video was written; see $work/record.log" >&2; exit 1; }
+echo "Filmed $out"

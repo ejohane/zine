@@ -31,9 +31,8 @@ the Debug native app, and opens the selected device in Apple Simulator. Initial
 provisioning requires Cloudflare access and can take several minutes. Existing
 compatible state and local edits are reused on subsequent starts.
 
-The default device is `iPhone 17 — Zine`. It must already exist in
-`xcrun simctl list devices available`. Use `ZINE_SIMULATOR_UDID` or
-`ZINE_SIMULATOR_NAME` for a dedicated alternate when another task owns it.
+The device is an iPhone Duo borrowed from the [shared simulator pool](simulators.md)
+and held until the stack stops. If all three are busy, startup waits.
 `localhost` is the simplest Simulator setup and is required for the optional
 Debug bridge. Without the host override, startup prefers Tailscale when available
 and starts an API proxy for access from a physical device. This API proxy forwards

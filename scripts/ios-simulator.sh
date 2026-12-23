@@ -4,8 +4,14 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 project_path="$repo_root/apps/ios/ZineNative.xcodeproj"
+
+# Without an explicit simulator, borrow one from the shared pool (docs/simulators.md).
+if [[ -z "${ZINE_SIMULATOR_NAME:-}${ZINE_SIMULATOR_UDID:-}" && "$(uname -s)" == "Darwin" ]]; then
+  ZINE_SIM_POOL_HOLD=1 exec "$repo_root/scripts/sim-pool" run -- bash "${BASH_SOURCE[0]}" "$@"
+fi
+
 derived_data_path="$repo_root/.local-data/ios-simulator-derived-data"
-simulator_name="${ZINE_SIMULATOR_NAME:-iPhone 17 — Zine}"
+simulator_name="${ZINE_SIMULATOR_NAME:-}"
 simulator_udid="${ZINE_SIMULATOR_UDID:-}"
 bundle_id="app.zine.native"
 build_pid=""
@@ -133,3 +139,9 @@ xcrun simctl launch --terminate-running-process "$simulator_udid" "$bundle_id"
 open -a Simulator --args -CurrentDeviceUDID "$simulator_udid"
 echo "Zine is running in Apple Simulator: $simulator_name ($simulator_udid)."
 echo "Use computer use directly in the Simulator app for login and UI verification."
+
+if [[ -n "${ZINE_SIM_POOL_HOLD:-}" ]]; then
+  echo "Holding this pool simulator until you stop this command."
+  trap 'exit 0' INT TERM HUP
+  while true; do sleep 1; done
+fi
