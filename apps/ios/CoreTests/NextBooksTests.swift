@@ -48,6 +48,42 @@ final class NextBooksTests: XCTestCase {
         XCTAssertEqual(lists.shelf.map(\.id).prefix(3), ["r2", "r1", "w2"])
     }
 
+    func testHomesBooksAreWhatIsBeingReadThenWhatWaits() {
+        let saves = [
+            book("w1", savedAt: "2026-11-01T00:00:00Z"), book("w2", savedAt: "2026-12-01T00:00:00Z"),
+            book("r1", started: "2026-11-14T00:00:00Z"), book("d1", completed: "2026-08-05T00:00:00Z"),
+            book("gone", archived: true),
+        ]
+        func outline(_ options: NextHomeListOptions) -> [String] {
+            NextHomeBookSection.sections(saves, options: options)
+                .map { "\($0.title): \($0.books.map(\.id).joined(separator: " "))" }
+        }
+        XCTAssertEqual(outline(.standard), ["Reading: r1", "Want to read: w2 w1"])
+        XCTAssertEqual(
+            outline(NextHomeListOptions(sort: .oldest, showsFinished: true, showsArchived: true)),
+            ["Reading: r1", "Want to read: w1 w2", "Read: d1", "Archived: gone"])
+        XCTAssertEqual(NextHomeBookSection.sections([], options: .standard), [])
+    }
+
+    func testOnlyAKindleEditionOpensInKindle() {
+        let open = "kindle://book?action=open&asin=B079WVJZCH"
+        for link in [
+            "https://www.amazon.com/dp/B079WVJZCH", "https://amazon.co.uk/Some-Title/dp/b079wvjzch/ref=sr_1_1?tag=x",
+            "https://www.amazon.com/gp/product/B079WVJZCH", "https://www.amazon.com/gp/aw/d/B079WVJZCH",
+        ] {
+            XCTAssertEqual(NextKindle.url(link: link)?.absoluteString, open, link)
+        }
+        for link in [
+            "https://www.amazon.com/dp/031643650X", "https://amazon.com.evil.example/dp/B079WVJZCH",
+            "https://openlibrary.org/works/OL1W", "https://www.amazon.com/dp",
+        ] {
+            XCTAssertNil(NextKindle.url(link: link), link)
+        }
+        XCTAssertEqual(
+            NextKindle.search(title: "1493: Uncovering the New World", author: "Charles C. Mann & Co")?.absoluteString,
+            "https://www.amazon.com/s?k=1493%20Charles%20C.%20Mann%20%26%20Co&i=digital-text")
+    }
+
     func testASubtitleIsLeftOffUnderACover() {
         XCTAssertEqual(NextBookText.shortTitle("Billion Dollar Whale: The Man Who Fooled Wall Street"), "Billion Dollar Whale")
         XCTAssertEqual(NextBookText.shortTitle("Dune"), "Dune")

@@ -221,23 +221,7 @@ struct NextBooksView: View {
             ) {
                 ForEach(books) { book in
                     NextOwnBookLink(book: book, store: store, client: client, cache: cache) {
-                        HStack(alignment: .center, spacing: 16) {
-                            cover(book, grid)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(book.title)
-                                    .font(.system(size: 18, weight: .semibold))
-                                    .foregroundStyle(Ember.ink)
-                                    .lineLimit(3)
-                                if let author = book.author {
-                                    Text(author).font(.system(size: 15)).foregroundStyle(Ember.ink).lineLimit(2)
-                                }
-                                if let when = book.when {
-                                    Text(when).font(.system(size: 14)).foregroundStyle(Ember.muted).padding(.top, 4)
-                                }
-                            }
-                            .multilineTextAlignment(.leading)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
+                        NextBookReadingLabel(book: book, coverWidth: grid.coverWidth)
                     }
                 }
             }
@@ -265,28 +249,10 @@ struct NextBooksView: View {
         ) {
             ForEach(books) { book in
                 NextOwnBookLink(book: book, store: store, client: client, cache: cache) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        cover(book, grid)
-                        Text(book.title)
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(Ember.ink)
-                            .lineLimit(1)
-                            .padding(.top, 11)
-                        Text(book.author ?? " ")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Ember.muted)
-                            .lineLimit(1)
-                            .padding(.top, 2)
-                    }
-                    .frame(width: grid.coverWidth, alignment: .leading)
+                    NextBookCoverLabel(book: book, coverWidth: grid.coverWidth)
                 }
             }
         }
-    }
-
-    private func cover(_ book: NextOwnBook, _ grid: NextBookGrid) -> some View {
-        NextBookCover(
-            title: book.title, author: book.author, url: NextBookmarkView.https(book.cover), width: grid.coverWidth)
     }
 
     private func empty(_ list: NextReadingState) -> some View {
@@ -331,6 +297,57 @@ struct NextBooksView: View {
         }
     }
 #endif
+}
+
+/// A book being read: its cover beside its words.
+struct NextBookReadingLabel: View {
+    let book: NextOwnBook
+    let coverWidth: CGFloat
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            NextBookCover(
+                title: book.title, author: book.author, url: NextBookmarkView.https(book.cover), width: coverWidth)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(book.title)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Ember.ink)
+                    .lineLimit(3)
+                if let author = book.author {
+                    Text(author).font(.system(size: 15)).foregroundStyle(Ember.ink).lineLimit(2)
+                }
+                if let when = book.when {
+                    Text(when).font(.system(size: 14)).foregroundStyle(Ember.muted).padding(.top, 4)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// A book in a grid: its cover over its title and author.
+struct NextBookCoverLabel: View {
+    let book: NextOwnBook
+    let coverWidth: CGFloat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            NextBookCover(
+                title: book.title, author: book.author, url: NextBookmarkView.https(book.cover), width: coverWidth)
+            Text(book.title)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Ember.ink)
+                .lineLimit(1)
+                .padding(.top, 11)
+            Text(book.author ?? " ")
+                .font(.system(size: 13))
+                .foregroundStyle(Ember.muted)
+                .lineLimit(1)
+                .padding(.top, 2)
+        }
+        .frame(width: coverWidth, alignment: .leading)
+    }
 }
 
 /// One of your books: opens its page; holding it moves it between the lists.

@@ -20,13 +20,13 @@ enum NextAPIError: Error, Equatable, LocalizedError {
     }
 }
 
-/// The format filters, as the new API names content types. Library offers them all.
+/// The format filters, as the new API names content types. Home and Library offer them all, in
+/// this order.
 enum NextContentFilter: String, CaseIterable, Hashable, Sendable {
     case all, videos, podcasts, articles, posts, books
 
-    /// Home's pages. Books are kept to come back to, not read in a sitting, so they have no page
-    /// of their own there; they still show under All.
-    static let home: [NextContentFilter] = [.all, .videos, .podcasts, .articles, .posts]
+    /// Home's pages. Books come last (Erik, 23 Dec 2026).
+    static let home = allCases
 
     var types: [String] {
         switch self {

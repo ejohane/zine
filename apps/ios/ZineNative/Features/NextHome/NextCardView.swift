@@ -463,7 +463,7 @@ struct NextCreatorLine: View {
 }
 
 /// The whole card is the zoom source, as on the older Home cards.
-private struct NextCardZoomSource: ViewModifier {
+struct NextCardZoomSource: ViewModifier {
     let id: NextCardSourceID
     let namespace: Namespace.ID?
 

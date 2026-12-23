@@ -169,32 +169,56 @@ struct NextBookmarkHero: View {
 
     // MARK: Buttons
 
-    /// A book's three states, then a quieter way to the shop it came from: a book is rarely opened
-    /// from here, but moves along the row each time.
+    /// A book's three states, then quieter ways out: the Kindle app for a book with a Kindle edition,
+    /// and the shop it came from, which is also where a book not bought yet is found.
     private var bookActions: some View {
         VStack(spacing: 12) {
             NextReadingControl(state: store.readingState, startedBefore: item.progress.startedAt != nil, palette: palette) {
                 store.tapReading($0)
             }
             if let url = URL(string: item.content.url) {
-                Button {
-                    recordOpen(item, origin.toLink(platform: item.content.platform))
-                    openURL(url)
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(page.actionLabel).font(.system(size: 14, weight: .medium)).lineLimit(1)
-                        Image(systemName: "arrow.up.right").font(.system(size: 11, weight: .semibold))
+                HStack(spacing: 4) {
+                    if let kindle = NextKindle.url(link: item.content.url) {
+                        bookLink("Open in Kindle", color: palette.ink) { openKindle(kindle, otherwise: url) }
+                            .accessibilityIdentifier("next-bookmark-open-kindle")
+                    } else if let search = NextKindle.search(title: page.title, author: page.creator) {
+                        bookLink("Find on Kindle", color: palette.ink) {
+                            recordOpen(item, origin.to(.safari))
+                            openURL(search)
+                        }
+                        .accessibilityIdentifier("next-bookmark-find-kindle")
                     }
-                    .foregroundStyle(palette.muted)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 44)
-                    .contentShape(.rect)
+                    bookLink(page.actionLabel, color: palette.muted) {
+                        recordOpen(item, origin.toLink(platform: item.content.platform))
+                        openURL(url)
+                    }
+                    .accessibilityIdentifier("next-bookmark-open")
                 }
-                .buttonStyle(.nextBookmark)
-                .accessibilityIdentifier("next-bookmark-open")
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private func bookLink(_ title: String, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Text(title).font(.system(size: 14, weight: .medium)).lineLimit(1)
+                Image(systemName: "arrow.up.right").font(.system(size: 11, weight: .semibold))
+            }
+            .foregroundStyle(color)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.nextBookmark)
+    }
+
+    /// The Kindle app, or the shop's page on a phone without it.
+    private func openKindle(_ kindle: URL, otherwise shop: URL) {
+        UIApplication.shared.open(kindle) { opened in
+            recordOpen(item, opened ? origin.to(.platform) : origin.toLink(platform: item.content.platform))
+            if !opened { openURL(shop) }
+        }
     }
 
     /// Bookmark, the wide Open pill, Complete: one centred row, as the references' Play row.

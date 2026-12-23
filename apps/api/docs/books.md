@@ -16,6 +16,13 @@ What is different is its reading state, how books are found, and where they came
 matches items with a position. Starting a finished book again gives it a
 new start date, unless it was finished within the day (then the finish was a slip).
 
+## On the iPhone
+
+Home's last tab is Books (`NextHomeBooks`). A book saved from a Kindle edition's Amazon link has
+"Open in Kindle" (`NextKindle`): `kindle://book?action=open&asin=`, which Amazon does not document,
+and the shop's page when the app is missing. Any other book has "Find on Kindle", a Kindle Store
+search, because no catalogue we can ask knows Kindle numbers.
+
 ## Where books come from
 
 - **A link.** Amazon products and any page that says it is one book (`src/providers/books.ts`),

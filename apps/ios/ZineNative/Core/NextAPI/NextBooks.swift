@@ -270,6 +270,70 @@ struct NextBookLists: Hashable, Sendable {
     }
 }
 
+/// One heading of Home's Books page and the covers under it.
+struct NextHomeBookSection: Identifiable, Hashable, Sendable {
+    var title: String
+    var books: [NextOwnBook]
+    /// What is being read stands beside its words; the rest are covers.
+    var isReading = false
+
+    var id: String { title }
+
+    /// Reading, then want to read; with the filter button's options, finished and archived ones
+    /// after them, and each list the other way round.
+    static func sections(_ saves: [NextItem], options: NextHomeListOptions) -> [NextHomeBookSection] {
+        let shown = saves.filter(options.keeps)
+        let lists = NextBookLists(shown.filter { !$0.archived })
+        let archived = shown.filter(\.archived).compactMap { item in
+            var kept = item
+            kept.archived = false
+            return NextOwnBook(kept).map { book in
+                var book = book
+                book.item = item
+                return book
+            }
+        }
+        func ordered(_ books: [NextOwnBook]) -> [NextOwnBook] { options.sort == .oldest ? books.reversed() : books }
+        return [
+            NextHomeBookSection(title: NextReadingState.reading.title, books: ordered(lists.reading), isReading: true),
+            NextHomeBookSection(title: NextReadingState.want.title, books: ordered(lists.want)),
+            NextHomeBookSection(title: NextReadingState.read.title, books: ordered(lists.read)),
+            // Already in the order asked for.
+            NextHomeBookSection(title: "Archived", books: archived),
+        ].filter { !$0.books.isEmpty }
+    }
+}
+
+/// Opening a book in the Kindle app. Amazon does not document the link; a book that is not in the
+/// reader's Kindle library only opens the app.
+enum NextKindle {
+    /// The number of the Kindle edition an Amazon link names. A printed book's number is its
+    /// ISBN, which Kindle does not know.
+    static func asin(in link: String) -> String? {
+        guard let url = URL(string: link), let host = url.host()?.lowercased() else { return nil }
+        guard host.range(of: #"^((www|m|smile)\.)?amazon\.[a-z]{2,3}(\.[a-z]{2})?$"#, options: .regularExpression) != nil
+        else { return nil }
+        let parts = url.path().split(separator: "/").map(String.init)
+        guard let marker = parts.lastIndex(where: { ["dp", "product", "d"].contains($0) }), marker + 1 < parts.count
+        else { return nil }
+        let asin = parts[marker + 1].uppercased()
+        return asin.range(of: "^B[0-9A-Z]{9}$", options: .regularExpression) == nil ? nil : asin
+    }
+
+    static func url(link: String) -> URL? {
+        asin(in: link).flatMap { URL(string: "kindle://book?action=open&asin=\($0)") }
+    }
+
+    /// The Kindle Store's search for a book saved as another edition or from another site: nothing
+    /// Zine can ask knows a book's Kindle number (Open Library has none, and Amazon refuses servers).
+    static func search(title: String, author: String?) -> URL? {
+        var parts = URLComponents(string: "https://www.amazon.com/s")
+        let words = [NextBookText.shortTitle(title), author].compactMap { $0 }.joined(separator: " ")
+        parts?.queryItems = [URLQueryItem(name: "k", value: words), URLQueryItem(name: "i", value: "digital-text")]
+        return parts?.url
+    }
+}
+
 enum NextBookText {
     /// A title without its subtitle, for under a cover: "Billion Dollar Whale".
     static func shortTitle(_ title: String) -> String {

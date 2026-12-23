@@ -222,9 +222,8 @@ final class NextHomePagerTests: XCTestCase {
         XCTAssertEqual(pager.probe(offset: 0, pageWidth: page, visibleWidth: 0).width, 0, "Off screen has no width")
     }
 
-    func testTheTabsRunAllVideosPodcastsArticlesPosts() {
-        XCTAssertEqual(NextContentFilter.home, [.all, .videos, .podcasts, .articles, .posts])
-        XCTAssertEqual(NextContentFilter.allCases, NextContentFilter.home + [.books], "Library adds Books")
+    func testTheTabsRunAllVideosPodcastsArticlesPostsBooks() {
+        XCTAssertEqual(NextContentFilter.home, [.all, .videos, .podcasts, .articles, .posts, .books])
         XCTAssertEqual(NextContentFilter.books.types, ["book"])
     }
 }
