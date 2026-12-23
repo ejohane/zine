@@ -124,13 +124,6 @@
 .bm-art--podcast .bm-picture {
   aspect-ratio: 1;
 }
-/* A book's cover, upright and whole. */
-.bm-art--book {
-  width: min(62%, 260px);
-}
-.bm-art--book .bm-picture {
-  aspect-ratio: 2 / 3;
-}
 .bm-picture--empty {
   background: var(--bm-fill);
 }
