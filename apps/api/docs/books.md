@@ -30,7 +30,8 @@ new start date, unless it was finished within the day (then the finish was a sli
   ones only the passages that do. Workers AI lists the titles, each is dropped unless it is in the
   text, and only those a catalogue has are kept (`item_books`, per owner). Nothing is added to
   anyone's library by this. The prompt must spell out the JSON shape: with the schema alone the
-  model answers every text with an empty list. Raise `FINDER` in `src/books.ts` when the prompt or
+  model answers every text with an empty list. An answer of
+  "none" is asked again after a day. Raise `FINDER` in `src/books.ts` when the prompt or
   the matching changes, so that remembered answers are asked again.
 
 `POST /v1/books { bookId, state, fromItemId }` adds one, or moves the copy the owner already has:
