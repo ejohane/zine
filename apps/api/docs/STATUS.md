@@ -3,6 +3,23 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Cron stalls from D1 overload, again (2026-12-23, in review)
+
+- Observed: cron runs start, do most of their work and fail after about 50 seconds with
+  `D1_ERROR: D1 DB is overloaded`; the write that records the failure fails too, so
+  `cron_stale` opens with no `failed_at`. Same signature as 2026-11-28, different queries.
+- D1 insights, 24h to 04:00 UTC: 1.41 billion rows read. The event retention statement in
+  `scheduledWebhooks` read 37% (2.5M rows, 4.4 s a run: SQLite walked every event through the owner
+  index), `scheduleIndexes` 20% and `scheduleUnderstanding` 17% (full scans after every queue
+  batch), and the owner list in `scheduledOperations` 4% (438k rows a run).
+- Fix: an index hint on the retention statement, a stepped owner lookup, and migration
+  `0053_dirty_request_indexes.sql` (partial indexes on requests with work left).
+- Not addressed: `jobs` history is never pruned, so per-owner job counts in `operationalStatus`
+  keep growing (57k rows, 0.4 s a call); about 85% of job claims are put back because the provider
+  budget is busy (76% of rows written).
+- **Next action:** after release, confirm `succeeded_at` advances every five minutes and
+  `cron_stale` and `queue_stalled` resolve.
+
 ## Starter edition for new readers (2026-12-19, in review)
 
 - Why: the first friend followed six sources and Home stayed empty. Rules in

@@ -310,7 +310,17 @@ export async function scheduledOperations(env: Env) {
     )) ?? '';
   const owners = await all<{ owner_id: string; generation: number }>(
     env.DB,
-    `SELECT o.owner_id,COALESCE(g.generation,0) AS generation FROM (SELECT owner_id FROM jobs UNION SELECT owner_id FROM subscriptions) o LEFT JOIN owner_generations g ON g.owner_id=o.owner_id WHERE o.owner_id>? ORDER BY o.owner_id LIMIT 50`,
+    // Steps from one owner to the next through the owner index. UNION over jobs would read every
+    // job ever run (about 440,000 rows on 2026-12-22) to find a handful of owners.
+    `WITH RECURSIVE job_owners(owner_id) AS (
+      SELECT MIN(owner_id) FROM jobs WHERE owner_id>?1
+      UNION ALL
+      SELECT (SELECT MIN(j.owner_id) FROM jobs j WHERE j.owner_id>o.owner_id) FROM job_owners o WHERE o.owner_id IS NOT NULL
+    )
+    SELECT o.owner_id,COALESCE(g.generation,0) AS generation FROM (
+      SELECT owner_id FROM job_owners WHERE owner_id IS NOT NULL
+      UNION SELECT owner_id FROM subscriptions WHERE owner_id>?1
+    ) o LEFT JOIN owner_generations g ON g.owner_id=o.owner_id ORDER BY o.owner_id LIMIT 50`,
     cursor
   );
   for (const { owner_id: owner, generation } of owners) {
