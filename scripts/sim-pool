@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Three shared iPhone Duo simulators for every agent working on this Mac.
 #
-#   scripts/sim-pool run [--wait SECONDS] -- COMMAND...  Borrow one, run COMMAND, give it back
+#   scripts/sim-pool run [--only N] [--wait SECONDS] -- COMMAND...
+#                                                        Borrow one (or exactly N), run COMMAND, give it back
 #   scripts/sim-pool status                              Show which are free
 #   scripts/sim-pool setup                               Create any that are missing (once per Mac)
 #
@@ -22,7 +23,7 @@ if [[ -z "${DEVELOPER_DIR:-}" && -d "/Applications/Xcode-$runtime_version.app" ]
 fi
 
 usage() {
-  sed -n '2,10s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2
+  sed -n '2,12s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2
   exit 64
 }
 
@@ -74,17 +75,20 @@ status() {
 }
 
 run() {
-  local wait_seconds=1800 deadline index name udid announced=0
-  if [[ "${1:-}" == "--wait" ]]; then
-    wait_seconds="${2:?--wait needs a number of seconds}"
+  local wait_seconds=1800 only="" deadline index name udid announced=0
+  while [[ "${1:-}" == "--wait" || "${1:-}" == "--only" ]]; do
+    [[ "${2:-}" =~ ^[0-9]+$ ]] || usage
+    if [[ "$1" == "--wait" ]]; then wait_seconds="$2"; else only="$2"; fi
     shift 2
-  fi
+  done
+  if [[ -n "$only" ]] && ((only < 1 || only > pool_size)); then usage; fi
   [[ "${1:-}" == "--" ]] && shift
   (($# > 0)) || usage
 
   deadline=$((SECONDS + wait_seconds))
   while true; do
     for ((index = 1; index <= pool_size; index++)); do
+      [[ -z "$only" || "$only" == "$index" ]] || continue
       # Descriptor 9 holds the lock. COMMAND inherits it, so the
       # simulator stays reserved while COMMAND lives even if this script is killed.
       exec 9>>"$lock_dir/$index.lock"
@@ -94,12 +98,12 @@ run() {
       exec 9>&-
     done
     if ((SECONDS >= deadline)); then
-      echo "All $pool_size pool simulators stayed busy for ${wait_seconds}s:" >&2
+      echo "No pool simulator came free in ${wait_seconds}s:" >&2
       status >&2
       exit 75
     fi
     if ((announced == 0)); then
-      echo "All $pool_size pool simulators are busy; waiting up to ${wait_seconds}s." >&2
+      echo "Waiting up to ${wait_seconds}s for a busy pool simulator." >&2
       announced=1
     fi
     sleep 2

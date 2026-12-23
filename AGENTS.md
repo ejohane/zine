@@ -97,7 +97,7 @@
 
 - Use `.codex/skills/zine-local-development/SKILL.md` for every request to implement, run, test, verify, debug, inspect, or visually review local Zine runtime behavior.
 - For live app integration and UI verification, `bun run dev:worktree` is the default local entrypoint. It builds, installs, and launches the canonical native app in Apple Simulator.
-- For native UI verification, drive the relevant user journey with a UI test on a pool simulator and film it with `scripts/sim-film`, then look at frames from the video. This needs no approval from Erik. Do not use the Claude desktop app's simulator panel tools or desktop computer use unless Erik asks: they stop to ask him for access.
+- For native UI verification, drive the relevant user journey with a UI test on a pool simulator and film it with `scripts/sim-film`, then look at frames from the video. This needs no approval from Erik. Do not use the Claude desktop app's simulator panel tools or desktop computer use unless Erik asks: they stop to ask him for access. The exception is opening the hinge for an open-Duo film, which he has approved for good; see [docs/simulators.md](docs/simulators.md).
 - A successful native build, test run, install, launch, or shell-only `simctl` interaction is not UI verification. Require real taps and swipes, from a UI test, and a visibly observed final state.
 - Report automated checks, build, install, launch, UI-test interaction, and UI observation as separate evidence states.
 - If the host cannot run a pool simulator, run every remaining safe check but report native UI verification as skipped or blocked; never substitute a static screenshot or logs.

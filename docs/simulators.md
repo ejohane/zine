@@ -10,7 +10,8 @@ build for, test on and film.
   delete one for a task, and never boot one outside the pool.
 - Drive the app with a UI test and record it from the command line. Do not use the
   Claude desktop app's simulator panel tools: they ask Erik for approval each time
-  they meet a simulator. The same goes for desktop computer use, unless Erik asks.
+  they meet a new simulator. The one exception is opening the hinge, below. Leave
+  desktop computer use alone too, unless Erik asks.
 - Build before you borrow, and return the simulator as soon as you have what you need.
 - Keep build output in the worktree with `-derivedDataPath .local-data/<name>`, so it
   goes away with the worktree. Without that flag, Xcode adds a new folder to
@@ -62,9 +63,16 @@ scripts/sim-pool run -- sh -c 'xcodebuild test \
 
 4. Look at frames from the video before sending it or calling the change verified.
 
-The film shows the Duo closed. Opening the hinge has no command-line control, so an
-open-Duo film needs Erik's approval in the desktop app; ask him first. Then set
-`ZINE_FILM_DISPLAY=3` to record the inner screen.
+### Film the opened Duo
+
+You never need to ask Erik first. Only the desktop app's simulator tool can move the
+hinge, and Erik has already allowed it for `Zine Pool 1`, so open films always use
+that one. The permission belongs to that exact simulator: never delete or replace it.
+
+1. Run step 3 in the background with `ZINE_FILM_OPEN=1` in front.
+2. When it prints a simulator UDID, call the simulator tool's `set_posture` action with
+   that `device` and `state: open`. Filming starts by itself once the inner screen lights.
+3. When the film is done the simulator shuts down. Nothing else needs the panel.
 
 ## Set up the pool
 

@@ -5,11 +5,12 @@
 #
 # APP is a built simulator "Zine Native.app". TEST.swift holds an XCTestCase that
 # launches app.zine.native; scripts/fixtures/FilmExample.swift is a starting point.
+# ZINE_FILM_OPEN=1 films the opened Duo; it prints the one step you do meanwhile.
 # The harness is built before a simulator is borrowed. See docs/simulators.md.
 set -euo pipefail
 
 if (($# != 3)); then
-  sed -n '2,8s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2
+  sed -n '2,9s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2
   exit 64
 fi
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -50,12 +51,33 @@ YML
   fi
   xcodebuild build-for-testing -quiet -project "$work/Film.xcodeproj" -scheme Film \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath "$work/DerivedData"
-  ZINE_SIM_FILM_READY=1 exec "$repo_root/scripts/sim-pool" run -- "$0" "$@"
+  # Erik has allowed the desktop app to use simulator 1, and only that app can move the hinge.
+  only=()
+  [[ -z "${ZINE_FILM_OPEN:-}" ]] || only=(--only 1)
+  ZINE_SIM_FILM_READY=1 exec "$repo_root/scripts/sim-pool" run ${only[@]+"${only[@]}"} -- "$0" "$@"
 fi
 
 udid="${ZINE_SIMULATOR_UDID:?}"
 # iPhone Duo has two screens: 1 is the outer one (closed, the default), 3 the inner one (open).
-display="${ZINE_FILM_DISPLAY:-1}"
+display=1
+if [[ -n "${ZINE_FILM_OPEN:-}" ]]; then
+  display=3
+  echo "Now open the hinge: simulator tool, action set_posture, state open, device $udid"
+  # The inner screen is black, so a tiny PNG, until the hinge opens onto the Home Screen.
+  opened=0
+  for _ in {1..90}; do
+    xcrun simctl io "$udid" screenshot --display=3 "$work/inner.png" >/dev/null 2>&1 || true
+    if (($(stat -f %z "$work/inner.png" 2>/dev/null || echo 0) > 300000)); then
+      opened=1
+      break
+    fi
+    sleep 2
+  done
+  if ((opened == 0)); then
+    echo "The hinge was not opened within 3 minutes." >&2
+    exit 1
+  fi
+fi
 xcrun simctl install "$udid" "$app"
 xcrun simctl io "$udid" recordVideo --display="$display" --codec h264 --force "$out" 2>"$work/record.log" &
 recorder=$!

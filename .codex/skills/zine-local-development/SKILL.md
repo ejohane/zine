@@ -99,7 +99,7 @@ web behavior.
   installed native build is intentionally sufficient. Startup must confirm both the app and share extension
   installed API URLs match the selected local Worker.
 - Never create, clone, erase or delete a simulator, and leave the Claude desktop
-  app's simulator panel tools alone. If the host cannot run a pool simulator, run the remaining checks and report UI verification as blocked.
+  app's simulator panel tools alone, except to open the hinge as `docs/simulators.md` describes. If the host cannot run a pool simulator, run the remaining checks and report UI verification as blocked.
 - The production native Clerk key works in native sign-in and rejects localhost web origins. Report web
   verification as blocked until an approved local-origin Clerk instance,
   matching Worker JWKS, and corresponding data identity are configured.
