@@ -166,6 +166,7 @@ final class NextLibraryPageTests: XCTestCase {
         XCTAssertEqual(NextThumbnailShape.of("podcast_episode"), .square)
         XCTAssertEqual(NextThumbnailShape.of("post"), .avatarTile)
         XCTAssertEqual(NextThumbnailShape.of("thread"), .avatarTile)
+        XCTAssertEqual(NextThumbnailShape.of("book"), .cover)
     }
 
     // MARK: Layout

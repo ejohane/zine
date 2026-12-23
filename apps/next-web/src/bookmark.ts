@@ -1,11 +1,12 @@
 import type { RemoteItem } from './live-api';
 
-export type BookmarkKind = 'video' | 'podcast' | 'article' | 'post';
+export type BookmarkKind = 'video' | 'podcast' | 'article' | 'post' | 'book';
 
 export function kindOf(type: string): BookmarkKind {
   if (type === 'video') return 'video';
   if (type === 'podcast_episode' || type === 'show') return 'podcast';
   if (['post', 'thread', 'account'].includes(type)) return 'post';
+  if (type === 'book') return 'book';
   return 'article';
 }
 
@@ -184,6 +185,9 @@ export type PageSection =
   | 'topics'
   | 'people'
   | 'siblingCards'
+  | 'books'
+  | 'cameFrom'
+  | 'booksBeside'
   | 'notes';
 
 /**
@@ -202,15 +206,24 @@ export function pageSections(page: {
   glance: boolean;
   topics: boolean;
   mentions: boolean;
+  /** The save names books: beside an article or a post they lead, elsewhere the band does. */
+  books?: 'side' | 'band' | false;
+  /** On a book: the saves it came up in, and the others named there. */
+  cameFrom?: boolean;
+  booksBeside?: boolean;
 }) {
   const side: PageSection[] = [];
+  if (page.cameFrom) side.push('cameFrom');
+  if (page.books === 'side') side.push('books');
   if (page.chapters) side.push('chapters');
   else if (page.siblings) side.push('siblings');
-  if (!side.length) {
+  if (!page.chapters && !page.siblings) {
     if (page.glance) side.push('glance');
     if (page.topics) side.push('topics');
   }
   const band: PageSection[] = [];
+  if (page.booksBeside) band.push('booksBeside');
+  if (page.books === 'band') band.push('books');
   if (page.mentions) band.push('people');
   if (page.chapters && page.siblings) band.push('siblingCards');
   if (page.links) band.push('links');
@@ -293,7 +306,7 @@ export function knownPerson(known: KnownPerson[], name: string) {
 }
 
 const creatorRole = (kind: BookmarkKind) =>
-  ({ podcast: 'Host', video: 'Creator', article: 'Author', post: 'Author' })[kind];
+  ({ podcast: 'Host', video: 'Creator', article: 'Author', post: 'Author', book: 'Author' })[kind];
 const https = (url: string | null | undefined) =>
   url && url.startsWith('https://') ? url : undefined;
 

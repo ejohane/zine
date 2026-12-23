@@ -14,7 +14,23 @@ final class NextBookmarkStore {
         case gone
     }
 
-    enum Toggle: Hashable, Sendable { case bookmarked, finished }
+    enum Toggle: Hashable, Sendable { case bookmarked, finished, reading }
+
+    /// One change of the item's state, as its button asks for it.
+    private enum Change: Sendable {
+        case bookmarked(Bool)
+        case finished(Bool)
+        /// A book's state; nil takes it off your books.
+        case reading(NextReadingState?)
+
+        var key: Toggle {
+            switch self {
+            case .bookmarked: .bookmarked
+            case .finished: .finished
+            case .reading: .reading
+            }
+        }
+    }
 
     private(set) var phase = Phase.idle
     /// The item's id; follows the server when the item has been merged into another.
@@ -39,6 +55,15 @@ final class NextBookmarkStore {
     /// What the toggles show while their change is on its way; nil once the last one lands.
     private(set) var shownBookmarked: Bool?
     private(set) var shownFinished: Bool?
+    /// A book's state while it is on its way; `.some(nil)` while it is being taken off.
+    private(set) var shownReading: NextReadingState??
+    /// The books this save names, or for a book the saves it came from. Read by `loadBooks`.
+    private(set) var books = NextItemBooks()
+    /// For a book: the others named by the newest save it came from.
+    private(set) var booksBeside: [NextBook] = []
+    @ObservationIgnored private var booksKey: String?
+    /// Books being added, by catalogue id.
+    private(set) var addingBooks: Set<String> = []
     /// The latest change or refresh that failed, in words for the page.
     private(set) var failure: String?
     /// The latest sibling action or note that succeeded, in words for the page.
@@ -99,8 +124,17 @@ final class NextBookmarkStore {
         }
     }
 
-    var isBookmarked: Bool { shownBookmarked ?? item.map(NextBookmarkChange.isBookmarked) ?? false }
-    var isFinished: Bool { shownFinished ?? (item?.progress.completedAt != nil) }
+    var isBookmarked: Bool {
+        if let shownReading { return shownReading != nil }
+        return shownBookmarked ?? item.map(NextBookmarkChange.isBookmarked) ?? false
+    }
+    var isFinished: Bool {
+        if let shownReading { return shownReading == .read }
+        return shownFinished ?? (item?.progress.completedAt != nil)
+    }
+    var isBook: Bool { item.map { NextBookmarkText.kindOf($0.content.type) == .book } ?? false }
+    /// A book's state as the page shows it; nil while it is not one of your books.
+    var readingState: NextReadingState? { shownReading ?? item.flatMap(NextReadingState.of) }
     /// Only a save (or something being bookmarked) can be marked finished.
     var canFinish: Bool { item != nil && phase != .gone && (item?.status == "saved" || isBookmarked) }
     var hasPendingChanges: Bool { waiting.values.contains { $0 > 0 } }
@@ -115,7 +149,7 @@ final class NextBookmarkStore {
         let start = NextPerf.isLogging ? NextPerf.now() : 0
         let made = NextBookmarkLayout(
             item: item, isFinished: isFinished, siblingsLoaded: siblingsLoaded, saved: savedSiblings,
-            feed: feedSiblings, finished: finishedSiblings, people: people)
+            feed: feedSiblings, finished: finishedSiblings, people: people, books: books, booksBeside: booksBeside)
         // `-next-perf-log`: each time the layout is worked out, and what it costs.
         if NextPerf.isLogging {
             NextPerf.event("bookmark.layout", ms: NextPerf.now() - start, detail: "siblings=\(made.everythingCount)")
@@ -221,14 +255,30 @@ final class NextBookmarkStore {
     /// time and in order. The returned task finishes when this change has landed or failed.
     @discardableResult
     func setBookmarked(_ on: Bool) -> Task<Void, Never>? {
-        toggle(.bookmarked, on)
+        if isBook, let item { return setReading(on ? NextReadingState(progress: item.progress) : nil) }
+        return perform(.bookmarked(on))
     }
 
     /// Marks the item finished or not. Only allowed when `canFinish`.
     @discardableResult
     func setFinished(_ on: Bool) -> Task<Void, Never>? {
         guard canFinish else { return nil }
-        return toggle(.finished, on)
+        if isBook { return setReading(on ? .read : .reading) }
+        return perform(.finished(on))
+    }
+
+    /// Puts a book in one of its three states, saving it first when it was not kept; nil takes it
+    /// off your books (it goes to the archive, with its dates).
+    @discardableResult
+    func setReading(_ state: NextReadingState?) -> Task<Void, Never>? {
+        guard isBook else { return nil }
+        return perform(.reading(state))
+    }
+
+    /// What a tap on one stop of the reading control does: go there, or one step back from it.
+    func tapReading(_ stop: NextReadingState) {
+        let current = readingState
+        setReading(current == stop ? stop.stepBack(wasStarted: item?.progress.startedAt != nil) : stop)
     }
 
     /// Waits until every toggle change tapped so far has landed or failed.
@@ -236,14 +286,15 @@ final class NextBookmarkStore {
         await queue?.value
     }
 
-    private func toggle(_ key: Toggle, _ on: Bool) -> Task<Void, Never>? {
+    private func perform(_ change: Change) -> Task<Void, Never>? {
+        let key = change.key
         guard let item, phase != .gone else { return nil }
         let id = item.id
         failure = nil
         // `-next-perf-log`: tap to toggle drawn, and tap to the server's confirmation.
-        NextPerf.begin("bookmark.toggle.ui", detail: "toggle=\(key) on=\(on)")
-        NextPerf.begin("bookmark.toggle.server", detail: "toggle=\(key) on=\(on)")
-        setShown(key, on)
+        NextPerf.begin("bookmark.toggle.ui", detail: "\(change)")
+        NextPerf.begin("bookmark.toggle.server", detail: "\(change)")
+        setShown(change)
         NextPerf.endAfterFrame("bookmark.toggle.ui")
         // Kept at once, so a page opened again meanwhile shows the change, and no read already on
         // its way can put the old state back.
@@ -252,7 +303,7 @@ final class NextBookmarkStore {
         let previous = queue
         let task = Task {
             await previous?.value
-            await self.perform(key, on, id)
+            await self.land(change, id)
         }
         queue = task
         return task
@@ -264,21 +315,34 @@ final class NextBookmarkStore {
     /// the last queued change has landed the item is read again, quietly. A change that landed is
     /// never reported as failed: if that read fails, the page keeps the change it knows the
     /// server made instead of going back to what was there before.
-    private func perform(_ key: Toggle, _ on: Bool, _ id: String) async {
+    private func land(_ change: Change, _ id: String) async {
+        let key = change.key
         var problem: String?
         var landed: NextItem?
         do {
             var current = try await baseForChange(id)
-            switch key {
-            case .bookmarked:
+            switch change {
+            case let .bookmarked(on):
                 if let patch = NextBookmarkChange.change(current, on: on) {
                     try await client.patchItem(id: current.id, patch)
                     NextBookmarkChange.apply(patch, to: &current)
                 }
-            case .finished:
+            case let .finished(on):
                 if (current.progress.completedAt != nil) != on {
                     try await client.setCompleted(itemID: current.id, on)
                     current.progress.completedAt = on ? Self.timestamp() : nil
+                }
+            case let .reading(state):
+                if let patch = NextBookmarkChange.change(current, on: state != nil) {
+                    try await client.patchItem(id: current.id, patch)
+                    NextBookmarkChange.apply(patch, to: &current)
+                    // Known from here on, whatever becomes of the second half.
+                    fetchTicket += 1
+                    show(current, ticket: fetchTicket)
+                }
+                if let state, NextReadingState(progress: current.progress) != state {
+                    try await client.setReading(itemID: current.id, state)
+                    current.progress = state.applied(to: current.progress, at: Self.timestamp())
                 }
             }
             landed = current
@@ -292,7 +356,7 @@ final class NextBookmarkStore {
         // A failure resets the count, so changes queued before it may land below zero; clamp.
         waiting[key] = max(0, (waiting[key] ?? 0) - 1)
         if problem != nil { waiting[key] = 0 }
-        if (waiting[key] ?? 0) == 0 { setShown(key, nil) }
+        if (waiting[key] ?? 0) == 0 { clearShown(key) }
         if let problem { failure = problem }
         // The cache now holds what the server has, or (after a failure) what the page shows again.
         cache?.changeFinished(id, item: landed ?? item.map(shownItem), isComplete: hasDetail)
@@ -322,15 +386,91 @@ final class NextBookmarkStore {
         if let on = shownFinished, (shown.progress.completedAt != nil) != on {
             shown.progress.completedAt = on ? Self.timestamp() : nil
         }
+        if let state = shownReading {
+            if let patch = NextBookmarkChange.change(shown, on: state != nil) {
+                NextBookmarkChange.apply(patch, to: &shown)
+            }
+            if let state { shown.progress = state.applied(to: shown.progress, at: Self.timestamp()) }
+        }
         return shown
     }
 
-    private func setShown(_ key: Toggle, _ value: Bool?) {
-        switch key {
-        case .bookmarked: shownBookmarked = value
-        case .finished:
-            shownFinished = value
+    private func setShown(_ change: Change) {
+        switch change {
+        case let .bookmarked(on): shownBookmarked = on
+        case let .finished(on):
+            shownFinished = on
             layoutVersion += 1
+        case let .reading(state):
+            shownReading = .some(state)
+            layoutVersion += 1
+        }
+    }
+
+    private func clearShown(_ key: Toggle) {
+        switch key {
+        case .bookmarked: shownBookmarked = nil
+        case .finished:
+            shownFinished = nil
+            layoutVersion += 1
+        case .reading:
+            shownReading = nil
+            layoutVersion += 1
+        }
+    }
+
+    // MARK: Books
+
+    /// Reads the books this save names (or, for a book, where it came from and what was named
+    /// beside it), once per item. The page asks after it has shown, since the server may have to
+    /// read the save first; a failure or an older server leaves the page without them.
+    func loadBooks() async {
+        let id = itemID
+        guard phase == .loaded, booksKey != id else { return }
+        booksKey = id
+        guard let found = try? await client.itemBooks(id: id) else {
+            if booksKey == id { booksKey = nil }
+            return
+        }
+        guard booksKey == id, phase != .gone else { return }
+        books = found
+        layoutVersion += 1
+        guard isBook, let source = found.from.first,
+              let named = try? await client.itemBooks(id: source.itemId), booksKey == id
+        else { return }
+        booksBeside = named.books.filter { $0.itemId != id }
+        layoutVersion += 1
+    }
+
+    /// Adds a named book to your books, or moves it, remembering the save that named it.
+    @discardableResult
+    func addBook(_ book: NextBook, _ state: NextReadingState) async -> Bool {
+        guard phase != .gone, addingBooks.insert(book.id).inserted else { return false }
+        defer { addingBooks.remove(book.id) }
+        failure = nil
+        let from = isBook ? books.from.first?.itemId : itemID
+        do {
+            let saved = try await client.saveBook(id: book.id, state: state, from: from)
+            func moved(_ list: [NextBook]) -> [NextBook] {
+                list.map {
+                    guard $0.id == book.id else { return $0 }
+                    var copy = $0
+                    copy.itemId = saved.itemId
+                    copy.state = saved.state
+                    return copy
+                }
+            }
+            books.books = moved(books.books)
+            booksBeside = moved(booksBeside)
+            layoutVersion += 1
+            cache?.invalidate(saved.itemId)
+            NextItemChange(
+                id: saved.itemId, isOpenSave: saved.state != .read, isWaitingInInbox: false, isSaved: true,
+                isFinished: saved.state == .read).post(to: changes)
+            return true
+        } catch {
+            failure = Self.message(error)
+            return false
         }
     }
 
@@ -523,6 +663,7 @@ final class NextBookmarkStore {
         setSiblings(nil)
         shownBookmarked = nil
         shownFinished = nil
+        shownReading = nil
     }
 
     static func isGone(_ error: Error) -> Bool {

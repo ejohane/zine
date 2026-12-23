@@ -55,6 +55,7 @@ async function itemOneByOne(env: Env, owner: string, itemId: string, include: st
           position: number | null;
           unit: string | null;
           completed_at: string | null;
+          started_at: string | null;
           updated_at: string;
         }>(),
         all<{ component: string; status: string; reason_code: string | null }>(
@@ -107,6 +108,7 @@ async function itemOneByOne(env: Env, owner: string, itemId: string, include: st
         position: progress?.position ?? null,
         unit: progress?.unit ?? null,
         completedAt: progress?.completed_at ?? null,
+        startedAt: progress?.started_at ?? null,
         updatedAt: progress?.updated_at ?? null,
       },
       enrichment: {

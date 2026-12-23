@@ -51,6 +51,9 @@ struct NextBookmarkPage: Sendable {
     /// The people in your People tab who make the creator or whom the item names, so their
     /// circles open their person pages. Empty until they are read.
     var known: [NextPersonSummary] = []
+    /// The books a save names, or for a book: the saves it came from, and the others named there.
+    var books = NextItemBooks()
+    var booksBeside: [NextBook] = []
 
     init(item: NextItem, isFinished: Bool, siblingsLoaded: Bool, siblingCount: Int, now: Date = Date()) {
         let content = item.content
@@ -101,7 +104,8 @@ struct NextBookmarkPage: Sendable {
     /// - a video: its chapters, else more from the channel;
     /// - a podcast: the show's other episodes, else its chapters;
     /// - an article: its opening paragraphs;
-    /// - a post: the post itself (and its thread).
+    /// - a post: the post itself (and its thread);
+    /// - a book: nothing (the saves it came up in lead there).
     var sideList: NextBookmarkSideList {
         switch kind {
         case .video:
@@ -112,6 +116,8 @@ struct NextBookmarkPage: Sendable {
             return chapters.isEmpty ? .none : .chapters
         case .article:
             return opening != nil ? .opening : .none
+        case .book:
+            return .none
         case .post:
             return .post
         }
@@ -121,6 +127,19 @@ struct NextBookmarkPage: Sendable {
     /// the hero; the description's links never do (Erik, 4 Dec 2026: they sit below). A post's
     /// own links follow it.
     var sideSections: [NextBookmarkSection] {
+        let list = listSections
+        if kind == .book { return (books.from.isEmpty ? [] : [.cameFrom]) + list }
+        guard !books.books.isEmpty else { return list }
+        // The books an article or a post names are often why it was kept: they lead beside an
+        // article, and follow the post. Under a video or an episode they go to the band.
+        switch kind {
+        case .article: return [.books] + list
+        case .post: return list + [.books]
+        case .video, .podcast, .book: return list
+        }
+    }
+
+    private var listSections: [NextBookmarkSection] {
         switch sideList {
         case .chapters: return [.chapters]
         case .siblings: return [.siblings]
@@ -152,11 +171,13 @@ struct NextBookmarkPage: Sendable {
         case .podcast:
             let chaptersBelow: NextBookmarkSection? = !chapters.isEmpty && !side.contains(.chapters) ? .chapters : nil
             sections = [mentions, chaptersBelow, glanceBelow, topicsBelow, aboutText != nil ? .about : nil, linksBelow]
-        case .article:
+        case .article, .book:
             sections = [mentions, cards, linksBelow, glanceBelow, topicsBelow]
         case .post:
             sections = [cards, mentions, glanceBelow, topicsBelow]
         }
+        if !books.books.isEmpty, !side.contains(.books) { sections.insert(.books, at: 0) }
+        if kind == .book, !booksBeside.isEmpty { sections.insert(.booksBeside, at: 0) }
         sections.append(information.isEmpty ? nil : .information)
         sections.append(.notes)
         return sections.compactMap { $0 }
@@ -187,7 +208,7 @@ struct NextBookmarkPage: Sendable {
         switch kind {
         case .video: "Channel"
         case .podcast: "Show"
-        case .article: "Author"
+        case .article, .book: "Author"
         case .post: "Account"
         }
     }
@@ -340,7 +361,7 @@ struct NextBookmarkPage: Sendable {
         switch kind {
         case .podcast: "Host"
         case .video: "Creator"
-        case .article, .post: "Author"
+        case .article, .post, .book: "Author"
         }
     }
 
@@ -381,6 +402,7 @@ struct NextBookmarkPage: Sendable {
         case .podcast: "Podcast"
         case .article: "Article"
         case .post: "Post"
+        case .book: "Book"
         }
     }
 
@@ -502,7 +524,8 @@ struct NextBookmarkLayout: Sendable {
 
     init(
         item: NextItem, isFinished: Bool, siblingsLoaded: Bool, saved: [NextItem], feed: [NextItem],
-        finished: [NextItem], people: [NextPersonSummary] = [], now: Date = Date()
+        finished: [NextItem], people: [NextPersonSummary] = [], books: NextItemBooks = NextItemBooks(),
+        booksBeside: [NextBook] = [], now: Date = Date()
     ) {
         let newFirst = NextBookmarkText.kindOf(item.content.type) == .podcast
         let all = NextBookmarkSiblings.orderSiblings(
@@ -513,6 +536,8 @@ struct NextBookmarkLayout: Sendable {
         let count = all.reduce(0) { $0 + $1.items.count }
         page = NextBookmarkPage(item: item, isFinished: isFinished, siblingsLoaded: siblingsLoaded, siblingCount: count, now: now)
         page.known = people
+        page.books = books
+        page.booksBeside = booksBeside
         let creator = page.creator
         var rows: [String: NextSiblingRow] = [:]
         func groups(_ list: [NextSiblingGroup]) -> [NextSiblingRowGroup] {
@@ -557,6 +582,8 @@ enum NextBookmarkSideList: Equatable, Sendable {
 enum NextBookmarkSection: Equatable, Sendable {
     case chapters, siblings, opening, post, postLinks, links, glance, topics, people, siblingCards, about
     case information, notes
+    /// The books a save names; for a book, the saves it came up in and the others named there.
+    case books, cameFrom, booksBeside
 }
 
 /// One line of the Information section: "Published", "1 Jun 2025".

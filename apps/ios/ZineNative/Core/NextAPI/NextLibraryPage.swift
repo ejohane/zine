@@ -51,10 +51,10 @@ enum NextLibraryShelf: String, CaseIterable, Hashable, Sendable {
         }
     }
 
-    /// In progress has no filter of its own: open saves with a position.
+    /// In progress has no filter of its own: open saves that were started.
     func keeps(_ item: NextItem) -> Bool {
         switch self {
-        case .inProgress: item.isOpenSave && (item.progress.position ?? 0) > 0
+        case .inProgress: item.isOpenSave && item.progress.isStarted
         case .saved: item.isOpenSave
         case .finished: item.progress.completedAt != nil
         case .archived: item.archived
@@ -214,6 +214,7 @@ struct NextLibraryMetrics: Equatable, Sendable {
         switch shape {
         case .wide, .avatarTile: return CGSize(width: wide, height: height)
         case .square: return CGSize(width: height, height: height)
+        case .cover: return CGSize(width: (height * 2 / 3).rounded(), height: height)
         }
     }
 }

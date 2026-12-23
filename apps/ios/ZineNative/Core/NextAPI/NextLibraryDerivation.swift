@@ -21,7 +21,7 @@ enum NextLibraryDerivation {
         case .video?: return "channel"
         case .podcast?: return "show"
         case .post?: return "account"
-        case .article?: return "publication"
+        case .article?, .book?: return "publication"
         case nil: return nil
         }
     }
@@ -62,7 +62,7 @@ enum NextLibraryDerivation {
                 counts.finished += 1
             } else if !item.archived {
                 counts.saved += 1
-                if (item.progress.position ?? 0) > 0 { counts.inProgress += 1 }
+                if item.progress.isStarted { counts.inProgress += 1 }
             }
         }
         let url = newest.lazy.compactMap { $0.content.creator?.url ?? $0.content.source?.url }.first
@@ -103,7 +103,7 @@ enum NextLibraryDerivation {
         }
         let creators = Set((open + finished + archived + inbox).compactMap(\.creatorName)).count
         let counts = NextLibraryCounts(
-            saved: open.count, inProgress: open.filter { ($0.progress.position ?? 0) > 0 }.count,
+            saved: open.count, inProgress: open.filter(\.progress.isStarted).count,
             finished: finished.count, archived: archived.count, inbox: inbox.count, creators: creators, tags: tags,
             collections: 0)
         return NextLibrarySummary(counts: counts, byType: byType, isExact: false)

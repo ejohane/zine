@@ -364,7 +364,7 @@ struct NextCreatorRow: Identifiable, Equatable, Sendable {
         progress = NextLibraryText.progressFraction(item)
         when = NextLibraryText.dayWord(content.publishedAt ?? item.savedAt, now: now) ?? ""
         let blurbText = NextBookmarkPage.blurb(item) ?? NextBookmarkPage.trimmed(content.preview)
-        blurb = (kind == .article || kind == .podcast) ? blurbText.flatMap { $0 == title ? nil : $0 } : nil
+        blurb = (kind == .article || kind == .podcast || kind == .book) ? blurbText.flatMap { $0 == title ? nil : $0 } : nil
         play = NextLibraryText.left(item) ?? NextBookmarkText.lengthLabel(content.durationSeconds)
         meta = Self.meta(item, group: group, kind: kind, now: now)
     }

@@ -1,3 +1,4 @@
+import { bookRoutes } from './books';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { matchedRoutes } from 'hono/route';
@@ -362,6 +363,7 @@ app.get('/v1/items', async (c) => {
     sourceIds: list('sourceId'),
     creator: q.creator,
     completed: bool('completed'),
+    started: bool('started'),
     savedAfter: q.savedAfter,
     savedBefore: q.savedBefore,
     url: q.url,
@@ -499,6 +501,7 @@ app.route('/v1', portabilityRoutes);
 app.route('/v1', memberRoutes);
 app.route('/v1', zineRoutes);
 app.route('/v1', itemShareRoutes);
+app.route('/v1', bookRoutes);
 app.route('/v1', circleRoutes);
 app.route('/v1', peopleRoutes);
 app.notFound((c) =>

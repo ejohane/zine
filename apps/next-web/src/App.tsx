@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Bookmark,
+  BookOpen,
   Check,
   CheckCircle,
   Clock,
@@ -52,6 +53,7 @@ const icons: Record<Section, LucideIcon> = {
   Articles: FileText,
   Videos: Play,
   Posts: MessageSquare,
+  Books: BookOpen,
 };
 function readPanels(): Panel[] {
   try {

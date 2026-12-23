@@ -11,6 +11,7 @@ final class NextBookmarkTextTests: XCTestCase {
         XCTAssertEqual(Text.kindOf("show"), .podcast)
         XCTAssertEqual(Text.kindOf("thread"), .post)
         XCTAssertEqual(Text.kindOf("account"), .post)
+        XCTAssertEqual(Text.kindOf("book"), .book)
         XCTAssertEqual(Text.kindOf("unknown"), .article)
     }
 

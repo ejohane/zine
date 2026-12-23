@@ -955,6 +955,7 @@ extension NextContentFilter {
         case .videos: "Videos"
         case .podcasts: "Podcasts"
         case .posts: "Posts"
+        case .books: "Books"
         }
     }
 
@@ -965,6 +966,7 @@ extension NextContentFilter {
         case .videos: "play"
         case .podcasts: "headphones"
         case .posts: "text.bubble"
+        case .books: "book.closed"
         }
     }
 }

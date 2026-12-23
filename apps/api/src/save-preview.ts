@@ -1,4 +1,5 @@
 import { z } from 'zod4';
+import { amazonProduct, amazonShortLink, kindleShare } from './amazon';
 import { acquireBudget, budgetScope, releaseBudget } from './budgets';
 import { creatorRecordFor } from './creators';
 import { readingMinutes } from './home';
@@ -119,6 +120,7 @@ function project(
     siteName:
       publication ??
       platformNames[identity.platform] ??
+      (amazonShortLink(identity.url) || amazonProduct(identity.url) ? 'Amazon' : undefined) ??
       new URL(identity.url).hostname.replace(/^www\./, ''),
     description: description ?? null,
     durationSeconds: number(fields.durationSeconds) ?? null,
@@ -188,7 +190,11 @@ async function extract(env: Env, owner: string, identity: Identity) {
       ).contributions;
     return (await extractYouTube(env, identity.url, owner)).contributions;
   }
-  return (await extractWeb(identity.url)).contributions;
+  const web = await extractWeb(identity.url);
+  // A share link that only names a product: the sheet shows the product.
+  return !web.contributions.length && web.resolvedUrl && amazonProduct(web.resolvedUrl)
+    ? (await extractWeb(web.resolvedUrl)).contributions
+    : web.contributions;
 }
 
 /**
@@ -301,5 +307,15 @@ export async function savePreview(
     );
     if (record) fetched.creatorImageUrl = record.image_url;
   }
-  return { preview: project(content, content.kind, fetched, input.sharedText), existing };
+  // Kindle's share text names the book, for when Amazon's page could not be read.
+  const kindle =
+    !text(fetched.title) && (amazonShortLink(content.url) || amazonProduct(content.url))
+      ? kindleShare(input.sharedText)
+      : undefined;
+  if (kindle) Object.assign(fetched, { type: 'book', title: kindle.title, creator: kindle.author });
+  const type = fetched.type === 'book' ? 'book' : content.kind;
+  return {
+    preview: project(content, type, fetched, kindle ? undefined : input.sharedText),
+    existing,
+  };
 }

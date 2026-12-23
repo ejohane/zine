@@ -117,6 +117,13 @@ This contextual treatment does not change the app-wide brand accent. Episodes wi
 creator avatar share a palette; missing or failed avatars use the neutral
 fallback rather than the episode cover.
 
+The Complete button is the one green control: a soft, borderless circle until the item is
+finished, then a solid `ZineNextTokens.Colors.done` disc. The tap that finishes
+an item springs the disc in, throws green, gold and orange sparks and plays
+`ActionRowHaptics.celebrate()`. Undoing it does neither. Reduce Motion keeps the
+colour and the haptic and drops the sparks. Row and reader menus play the same
+haptic.
+
 Creator pages use the same contextual avatar palette across their header,
 provider action, saved and latest content lists, and empty states. Palette
 extraction uses one fixed avatar image-processing size on both creator and

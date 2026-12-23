@@ -60,6 +60,7 @@ type ItemRow = {
   at: string;
   position: number | null;
   completed_at: string | null;
+  started_at: string | null;
 };
 
 /**
@@ -87,7 +88,7 @@ function count(counts: CreatorCounts, row: ItemRow) {
   if (row.completed_at) counts.finished++;
   else if (!row.archived) {
     counts.saved++;
-    if ((row.position ?? 0) > 0) counts.inProgress++;
+    if ((row.position ?? 0) > 0 || row.started_at) counts.inProgress++;
   }
 }
 
@@ -97,7 +98,7 @@ async function libraryItems(env: Env, owner: string, types?: string[]) {
     env.DB,
     `SELECT p.id,${SHOWN_CREATOR_NAME} AS name,p.status,p.archived,${TYPE} AS type,c.platform,c.canonical_url,
       CASE WHEN p.status='received' THEN COALESCE(p.ingested_at,p.created_at) ELSE COALESCE(p.saved_at,p.created_at) END AS at,
-      pr.position,pr.completed_at
+      pr.position,pr.completed_at,pr.started_at
     FROM personal_items p JOIN content_items c ON c.id=p.content_id LEFT JOIN progress pr ON pr.item_id=p.id
     WHERE ${LIBRARY}${filter.sql}`,
     owner,

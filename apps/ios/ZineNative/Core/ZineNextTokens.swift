@@ -18,6 +18,9 @@ enum ZineNextTokens {
         static let onRaised = adaptive(0xFAFAF8, 0xF5F5F3)
         static let onRaisedMuted = adaptive(0xB5B5BA, 0xA3A3A8)
         static let bubble = adaptive(0xECECE8, 0x1A1A1D)
+        static let done = adaptive(0x1A8A43, 0x34D364)
+        static let onDone = adaptive(0xFFFFFF, 0x0E0E10)
+        static let spark = adaptive(0xE5A100, 0xFFD84D)
 
         private static func adaptive(_ day: UInt32, _ night: UInt32) -> Color {
             Color(uiColor: UIColor { traits in
