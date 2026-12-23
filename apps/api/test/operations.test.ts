@@ -112,4 +112,76 @@ describe('owner operations and durable alert lifecycle', () => {
     ).rejects.toMatchObject({ code: 'account_data_erased' });
     expect(await listAlerts(env, owner)).toEqual([]);
   });
+  it('checks every owner of jobs or subscriptions and expires old events on a scheduled run', async () => {
+    const timestamp = now(),
+      old = '2020-01-01T00:00:00.000Z';
+    for (const [id, owner] of [
+      ['scan-1', 'scan-a'],
+      ['scan-2', 'scan-a'],
+      ['scan-3', 'scan-b'],
+    ])
+      await stmt(
+        env.DB,
+        `INSERT INTO jobs(id,owner_id,kind,payload_json,status,available_at,created_at,updated_at) VALUES(?,?,'sync','{}','failed',?,?,?)`,
+        id,
+        owner,
+        timestamp,
+        timestamp,
+        timestamp
+      ).run();
+    for (const [id, at] of [
+      ['scan-old-1', old],
+      ['scan-old-2', old],
+      ['scan-new', timestamp],
+    ])
+      await stmt(
+        env.DB,
+        "INSERT INTO service_events(id,owner_id,type,subject_id,data_json,occurred_at) VALUES(?,'scan-a','item.updated','x','{}',?)",
+        id,
+        at
+      ).run();
+    const lastExpired = await stmt(
+      env.DB,
+      "SELECT sequence FROM service_events WHERE id='scan-old-2'"
+    ).first<number>('sequence');
+    await scheduled({} as ScheduledController, env);
+    for (const owner of ['scan-a', 'scan-b'])
+      expect(
+        (await listAlerts(env, owner)).find((alert) => alert.code === 'jobs_failed')
+      ).toMatchObject({ status: 'open' });
+    expect(
+      (
+        await stmt(env.DB, "SELECT id FROM service_events WHERE id LIKE 'scan-%'").all<{
+          id: string;
+        }>()
+      ).results
+    ).toEqual([{ id: 'scan-new' }]);
+    expect(
+      await stmt(
+        env.DB,
+        "SELECT min_sequence FROM event_retention WHERE owner_id='scan-a'"
+      ).first<number>('min_sequence')
+    ).toBe(lastExpired);
+  });
+  it('keeps the scheduler queries off full scans of jobs history and events', async () => {
+    const plan = async (sql: string) =>
+      (await env.DB.prepare('EXPLAIN QUERY PLAN ' + sql).all<{ detail: string }>()).results
+        .map((row) => row.detail)
+        .join('\n');
+    expect(
+      await plan(
+        "SELECT owner_id,MAX(sequence) FROM service_events INDEXED BY service_events_retention WHERE occurred_at<'2026' GROUP BY owner_id"
+      )
+    ).toContain('SEARCH service_events USING INDEX service_events_retention');
+    expect(
+      await plan(
+        'SELECT r.item_id FROM index_requests r JOIN personal_items p ON p.id=r.item_id WHERE r.requested_revision>r.indexed_revision LIMIT 100'
+      )
+    ).toContain('index_requests_dirty');
+    expect(
+      await plan(
+        'SELECT r.item_id FROM understanding_requests r JOIN personal_items p ON p.id=r.item_id WHERE r.requested_revision>r.processed_revision LIMIT 30'
+      )
+    ).toContain('understanding_requests_dirty');
+  });
 });

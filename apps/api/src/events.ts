@@ -402,7 +402,9 @@ export async function scheduledWebhooks(env: Env) {
   await env.DB.batch([
     stmt(
       env.DB,
-      `INSERT INTO event_retention(owner_id,min_sequence) SELECT owner_id,MAX(sequence) FROM service_events WHERE occurred_at<? GROUP BY owner_id
+      // Without the hint SQLite walks every event through the owner index to serve GROUP BY,
+      // which overloaded D1 on 2026-12-22; the retention index reads only expired events.
+      `INSERT INTO event_retention(owner_id,min_sequence) SELECT owner_id,MAX(sequence) FROM service_events INDEXED BY service_events_retention WHERE occurred_at<? GROUP BY owner_id
         ON CONFLICT(owner_id) DO UPDATE SET min_sequence=MAX(event_retention.min_sequence,excluded.min_sequence)`,
       cutoff
     ),
