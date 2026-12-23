@@ -154,11 +154,7 @@ const CUE =
  * passages around words that go with books. None when nothing suggests a book at all.
  */
 export function bookPassages(pieces: string[]): string[] {
-  // Pages often break their lines mid-sentence; only blank lines and lists end a thought.
-  const text = pieces
-    .filter(Boolean)
-    .map((piece) => piece.replace(/([^\n]{60,})\n[ \t]*(?=\S)/g, '$1 '))
-    .join('\n\n');
+  const text = pieces.filter(Boolean).join('\n\n');
   if (!CUE.test(text)) return [];
   let kept = text;
   if (text.length > PART_CHARS) {

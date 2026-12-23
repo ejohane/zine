@@ -340,8 +340,6 @@ describe('one book, whatever the shop', () => {
     expect(rest).toEqual([]);
     expect(part).toContain('Life and Fate');
     expect(part.length).toBeLessThan(1000);
-    const wrapped = `The best novels I have read so far this year, in no particular order: Life\n  and Fate, and others.\n\nThe end.`;
-    expect(bookPassages([wrapped])[0]).toContain('Life and Fate, and others.\n\nThe end.');
     expect(
       namedBooks(
         [
