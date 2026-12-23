@@ -158,13 +158,21 @@ function distinct(books: CatalogueBook[]) {
   return books.filter((book, index) => books.findIndex((other) => sameBook(book, other)) === index);
 }
 
+/** "Summary of …", "Workbook for …": someone else's digest of a book, not the book. */
+const isDigest = (book: CatalogueBook) =>
+  /^(?:an? )?(?:summary|analysis|study guide|workbook)(?: and \w+)? (?:of|for|to)\b/.test(
+    bookWords(book.title)
+  );
+
 export async function searchCatalogue(query: string) {
-  return distinct(
+  const books = distinct(
     await firstAnswer([
       () => apple('search', { media: 'ebook', entity: 'ebook', term: query, limit: '20' }),
       () => openLibrary({ q: query }),
     ])
   );
+  // Shops sell digests under the name of the book, so they go below the books themselves.
+  return [...books.filter((book) => !isDigest(book)), ...books.filter(isDigest)];
 }
 /** One book by the title and author something gave it, or nothing when neither has that book. */
 export async function findBook(wanted: { title: string; author?: string }) {

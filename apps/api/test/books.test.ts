@@ -334,6 +334,7 @@ describe('a reading list', () => {
     description: '<p>A novel &amp; more.</p>',
   });
   const shelf = [
+    apple(3, 'Summary of The Diamond Age', 'Quick Reads'),
     apple(1, 'Life and Fate', 'Vasily Grossman'),
     apple(2, 'The Diamond Age', 'Neal Stephenson'),
   ];
@@ -460,6 +461,10 @@ describe('a reading list', () => {
     const { body } = await call('/books/search?q=the%20diamond%20age');
     expect(body.books).toMatchObject([{ id: 'apple:2', state: null }]);
     expect((await call('/books', { bookId: 'apple:99' })).status).toBe(404);
+  });
+  it('puts a digest of a book below the book', async () => {
+    const { body } = await call('/books/search?q=summary%20of%20the%20diamond%20age');
+    expect(body.books.map((book: { id: string }) => book.id)).toEqual(['apple:2', 'apple:3']);
   });
   it('leaves nothing behind when the save is deleted', async () => {
     await runtime.mf.dispatchFetch(`https://api.test/v1/items/${article}`, {
