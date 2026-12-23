@@ -24,10 +24,10 @@ for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run d
 - Released 2026-12-23 (PR 594) and tried on the live API. A real post naming seven books found none:
   the model needed the JSON shape in the prompt. Apple's search refuses Workers (429). Both are
   handled in the follow-up. A probe with `wrangler dev --remote` found them; fixtures could not.
-- Open: `https://a.co/025bPYw1` is saved as a book without a title. Amazon answers the Worker with a
-  sign-in page and Open Library does not know that Kindle number.
-- **Next action:** a source for the titles of Kindle-only products; retry the one Amazon book saved
-  before this (its imported title and "Follow the author" creator may need a correction).
+- Checked live: `https://a.co/025bPYw1` becomes a book with title, authors, cover and description
+  about 35 seconds after the save (Amazon's product page answers the Worker).
+- **Next action:** check the seven-book post again after the follow-up; retry the one Amazon book
+  saved before this (its imported title and "Follow the author" creator may need a correction).
 
 ## Cron stalls from D1 overload, again (2026-12-23, in review)
 
