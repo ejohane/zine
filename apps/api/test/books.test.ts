@@ -462,6 +462,29 @@ describe('a reading list', () => {
     expect(body.books).toMatchObject([{ id: 'apple:2', state: null }]);
     expect((await call('/books', { bookId: 'apple:99' })).status).toBe(404);
   });
+  it('makes a book of a link that was saved as an article', async () => {
+    const { itemId } = (await call('/books', { bookId: 'apple:2' })).body;
+    await vi.waitFor(async () =>
+      expect((await call(`/items/${itemId}`)).body.content.title).toBe('The Diamond Age')
+    );
+    await runtime.db
+      .prepare(
+        `UPDATE contributions SET value_json='"article"' WHERE field='type' AND content_id=(SELECT content_id FROM personal_items WHERE id=?)`
+      )
+      .bind(itemId)
+      .run();
+    await runtime.db
+      .prepare("UPDATE personal_items SET content_type='article' WHERE id=?")
+      .bind(itemId)
+      .run();
+    expect((await call('/books', { bookId: 'apple:2', state: 'reading' })).body).toMatchObject({
+      itemId,
+      state: 'reading',
+    });
+    expect((await call(`/items/${itemId}`)).body.content.type).toBe('book');
+    const { body } = await call('/books/search?q=the%20diamond%20age');
+    expect(body.books).toMatchObject([{ id: 'apple:2', itemId, state: 'reading' }]);
+  });
   it('puts a digest of a book below the book', async () => {
     const { body } = await call('/books/search?q=summary%20of%20the%20diamond%20age');
     expect(body.books.map((book: { id: string }) => book.id)).toEqual(['apple:2', 'apple:3']);

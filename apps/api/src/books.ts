@@ -370,7 +370,11 @@ export async function saveBook(
     const saved = await save(env, principal, { url: book.url, tags: [], collectionIds: [] });
     itemId = saved.body.item.id as string;
     // Shown at once: the save's own job reads the same facts again later.
-    const { content_id: contentId } = await ownedItem(env, principal.userId, itemId);
+    const { content_id: contentId, content_type: type } = await ownedItem(
+      env,
+      principal.userId,
+      itemId
+    );
     const described = await stmt(
       env.DB,
       "SELECT 1 FROM contributions WHERE content_id=? AND owner_id=? AND field='title' LIMIT 1",
@@ -380,6 +384,11 @@ export async function saveBook(
     if (!described)
       for (const contribution of catalogueContributions(book))
         await contribute(env, principal, itemId, contribution);
+    // A link saved before Zine knew books can be here as an article; the owner now says it is one.
+    else if (type !== 'book') {
+      const isBook = catalogueContributions(book).find(({ field }) => field === 'type')!;
+      await contribute(env, principal, itemId, { ...isBook, category: 'correction' });
+    }
   } else if (!mine.state) {
     // Put away or never kept: saving its own link again brings it back.
     const { content } = await getItem(env, principal.userId, itemId);
