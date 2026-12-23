@@ -5,7 +5,8 @@ private typealias Ember = ZineNextTokens.Colors
 /// One of Home's floating filter pills (All, Videos, Podcasts, Articles, Posts): a piece of glass,
 /// ink-tinted when selected. Shared by Home's filter row and the Library page's.
 struct NextFilterPill: View {
-    let filter: NextContentFilter
+    let symbol: String
+    let title: String
     let selected: Bool
     let layout: NextHomeLayout
     let action: () -> Void
@@ -13,11 +14,11 @@ struct NextFilterPill: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                Image(systemName: filter.symbol)
+                Image(systemName: symbol)
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(selected ? Ember.accent : Ember.accentText)
                     .frame(width: 20, height: 20)
-                Text(filter.title)
+                Text(title)
                     .font(.system(size: 14, weight: .semibold))
             }
             .padding(.leading, layout.pillLeading)
@@ -29,6 +30,12 @@ struct NextFilterPill: View {
         }
         .buttonStyle(NextHomePillStyle())
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+extension NextFilterPill {
+    init(filter: NextContentFilter, selected: Bool, layout: NextHomeLayout, action: @escaping () -> Void) {
+        self.init(symbol: filter.symbol, title: filter.title, selected: selected, layout: layout, action: action)
     }
 }
 

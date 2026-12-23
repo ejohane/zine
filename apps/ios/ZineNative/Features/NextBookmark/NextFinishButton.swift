@@ -112,7 +112,7 @@ private struct NextFinishButtonStyle: ButtonStyle {
 
 /// One spray: a ring that widens and thins, and sparks (four-pointed stars and dots) that shoot
 /// out, slow, sink a little and twinkle away. All of it is worked out from the time since `start`.
-private struct NextFinishSpray: View {
+struct NextFinishSpray: View {
     let start: Date
     let sparks: [Spark]
 

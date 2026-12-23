@@ -13,7 +13,8 @@ What is different is its reading state, how books are found, and where they came
 
 `progress.startedAt` exists because a book has no playback position to say it is under way.
 `GET /v1/items?type=book&started=true&completed=false` lists what is being read; `started` also
-matches items with a position. Starting a finished book again gives it a new start date.
+matches items with a position. Starting a finished book again gives it a
+new start date, unless it was finished within the day (then the finish was a slip).
 
 ## Where books come from
 

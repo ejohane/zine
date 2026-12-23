@@ -44,9 +44,12 @@ final class NextLibraryFixtureServer: URLProtocol, @unchecked Sendable {
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var following: [String: NextCreatorSubscription] = Fixture.initialFollows
+    /// The books, moved between lists by the changes below.
+    nonisolated(unsafe) private static var books: [NextItem] = NextLibraryFixtureBooks.items
 
     static func answer(_ request: URLRequest) -> (Int, Data, String) {
         guard let url = request.url else { return (400, Data(), "text/plain") }
+        if url.path.hasPrefix("/cover/") { return (200, NextLibraryFixtureBooks.cover(url.path), "image/jpeg") }
         if url.path.hasPrefix("/art/") { return (200, image(url.path), "image/jpeg") }
         let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let value = { (name: String) in query.first { $0.name == name }?.value }
@@ -77,7 +80,24 @@ final class NextLibraryFixtureServer: URLProtocol, @unchecked Sendable {
             if oldAPI { return missing }
             return json(Fixture.library(types: types))
         case ("GET", "/v1/items"):
-            return json(page(Fixture.items.filter { matches($0, value) }, value))
+            return json(page((books + Fixture.items).filter { matches($0, value) }, value))
+        case ("GET", "/v1/books/search"):
+            let words = (value("q") ?? "").lowercased()
+            return json(Envelope.Books(books: NextLibraryFixtureBooks.catalogue(books).filter {
+                "\($0.title) \($0.author ?? "")".lowercased().contains(words)
+            }))
+        case ("POST", "/v1/books"):
+            let body = bodyData(request).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            guard let id = body?["bookId"] as? String,
+                  let state = (body?["state"] as? String).flatMap(NextReadingState.init),
+                  let book = NextLibraryFixtureBooks.all.first(where: { "apple:\($0.key)" == id })
+            else { return missing }
+            if let index = books.firstIndex(where: { $0.id == book.itemID }) {
+                books[index].progress = state.applied(to: books[index].progress, at: Fixture.iso(daysAgo: 0))
+            } else {
+                books.insert(book.item(state, daysAgo: 0), at: 0)
+            }
+            return (201, Data(#"{"itemId":"\#(book.itemID)","created":true,"state":"\#(state.rawValue)"}"#.utf8), "application/json")
         case ("GET", "/v1/tags"):
             return json(Envelope.Tags(tags: Fixture.tags))
         case ("GET", "/v1/collections"):
@@ -132,10 +152,25 @@ final class NextLibraryFixtureServer: URLProtocol, @unchecked Sendable {
         }
         if method == "GET", path.hasPrefix("/v1/items/") {
             let id = String(path.dropFirst("/v1/items/".count))
-            guard let item = Fixture.items.first(where: { $0.id == id }) else { return missing }
+            if id.hasSuffix("/books") {
+                return json(NextLibraryFixtureBooks.named(by: String(id.dropLast("/books".count)), books: books))
+            }
+            guard let item = (books + Fixture.items).first(where: { $0.id == id }) else { return missing }
             return json(item)
         }
         if method == "PATCH", path.hasPrefix("/v1/items/") {
+            let id = String(path.split(separator: "/")[2])
+            let body = bodyData(request).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+            if let index = books.firstIndex(where: { $0.id == id }) {
+                if let archived = body["archived"] as? Bool { books[index].archived = archived }
+                let at = Fixture.iso(daysAgo: 0)
+                if let started = body["started"] as? Bool {
+                    books[index].progress.startedAt = started ? books[index].progress.startedAt ?? at : nil
+                }
+                if let completed = body["completed"] as? Bool {
+                    books[index].progress.completedAt = completed ? books[index].progress.completedAt ?? at : nil
+                }
+            }
             return (200, Data(#"{}"#.utf8), "application/json")
         }
         return missing
@@ -194,6 +229,7 @@ final class NextLibraryFixtureServer: URLProtocol, @unchecked Sendable {
         struct Creators: Encodable { var creators: [NextCreatorRecord]; var nextCursor: String? }
         struct Items: Encodable { var items: [NextItem]; var nextCursor: String? }
         struct Search: Encodable { var items: [NextItem]; var nextCursor: String? }
+        struct Books: Encodable { var books: [NextBook] }
         struct Tags: Encodable { var tags: [NextTag] }
         struct Collections: Encodable { var collections: [NextCollection]; var nextCursor: String? }
         struct Member: Encodable { var position: Int; var item: NextItem }
@@ -501,6 +537,116 @@ private enum Fixture {
                 saved: n(214), inProgress: n(6), finished: n(389), archived: n(52), inbox: n(5), creators: n(96),
                 tags: n(31), collections: 4),
             byType: byType)
+    }
+}
+
+// MARK: - The fixture's books
+
+/// Real titles with drawn covers of different shapes, to see that they are all shown the same
+/// size. `-next-fixture-covers <folder>` uses the pictures there instead (`<key>.jpg`).
+enum NextLibraryFixtureBooks {
+    struct Book {
+        var key: String
+        var title: String
+        var author: String
+        var hex: UInt32
+        /// The picture's height for a width of 400.
+        var height: Int = 600
+        var state: NextReadingState?
+        var daysAgo: Double = 0
+
+        var itemID: String { "book-\(key)" }
+        var coverURL: String { "https://\(NextLibraryFixtureServer.host)/cover/\(key).jpg" }
+
+        func item(_ state: NextReadingState, daysAgo: Double) -> NextItem {
+            let since = NextLibraryFixtureBooks.iso(daysAgo)
+            let progress = NextProgress(
+                position: nil, unit: nil, completedAt: state == .read ? since : nil,
+                startedAt: state == .want ? nil : NextLibraryFixtureBooks.iso(daysAgo + (state == .read ? 20 : 0)))
+            let content = NextContent(
+                url: "https://books.apple.com/us/book/id\(key)", platform: "web", type: "book", title: title,
+                creator: NextCreator(name: author), thumbnail: coverURL,
+                description: "The story behind \(NextBookText.shortTitle(title)), told by \(author): where it began, who was there, and what everyone else missed until it was far too late to matter.",
+                publishedAt: "2021-03-09T00:00:00Z")
+            return NextItem(
+                id: itemID, status: "saved", archived: false, savedAt: NextLibraryFixtureBooks.iso(daysAgo + 1),
+                progress: progress, content: content)
+        }
+    }
+
+    static func iso(_ daysAgo: Double) -> String {
+        ISO8601DateFormatter().string(from: Date().addingTimeInterval(-daysAgo * 86_400))
+    }
+
+    static let all: [Book] = [
+        Book(key: "book-of-elon", title: "The Book of Elon", author: "Eric Jorgenson", hex: 0xC8102E, state: .reading, daysAgo: 21),
+        Book(key: "designing-data-intensive-applications", title: "Designing Data-Intensive Applications", author: "Martin Kleppmann", hex: 0x8C8C8C, height: 525, state: .reading, daysAgo: 39),
+        Book(key: "world-of-yesterday", title: "The World of Yesterday", author: "Stefan Zweig", hex: 0x12402E, state: .reading, daysAgo: 17),
+        Book(key: "billion-dollar-whale", title: "Billion Dollar Whale: The Man Who Fooled Wall Street, Hollywood, and the World", author: "Tom Wright & Bradley Hope", hex: 0x123A56, height: 604, state: .want, daysAgo: 1),
+        Book(key: "when-the-heavens-went-on-sale", title: "When the Heavens Went on Sale", author: "Ashlee Vance", hex: 0x2B4C9B, height: 604, state: .want, daysAgo: 3),
+        Book(key: "life-and-fate", title: "Life and Fate", author: "Vasily Grossman", hex: 0xB98B73, height: 640, state: .want, daysAgo: 6),
+        Book(key: "frictionless", title: "Frictionless", author: "Nicole Forsgren & Abi Noda", hex: 0x3B2A57, height: 604, state: .want, daysAgo: 9),
+        Book(key: "wasteland", title: "Wasteland", author: "Oliver Franklin-Wallis", hex: 0x5D8FB5, state: .want, daysAgo: 12),
+        Book(key: "house-of-suns", title: "House of Suns", author: "Alastair Reynolds", hex: 0xB4511B, height: 610, state: .want, daysAgo: 30),
+        Book(key: "devils-chessboard", title: "The Devil's Chessboard", author: "David Talbot", hex: 0x1B1B1B, state: .read, daysAgo: 120),
+        Book(key: "how-the-mind-works", title: "How the Mind Works", author: "Steven Pinker", hex: 0x2F7F79, height: 610, state: .read, daysAgo: 220),
+        Book(key: "learning-domain-driven-design", title: "Learning Domain-Driven Design", author: "Vlad Khononov", hex: 0x9A9A8A, height: 525, state: .read, daysAgo: 310),
+        Book(key: "1493", title: "1493: Uncovering the New World Columbus Created", author: "Charles C. Mann", hex: 0x6E9C8F, height: 620, state: .read, daysAgo: 410),
+        Book(key: "ai-engineering", title: "AI Engineering", author: "Chip Huyen", hex: 0x8A8078, height: 525, state: .read, daysAgo: 640),
+        Book(key: "everything-is-predictable", title: "Everything Is Predictable", author: "Tom Chivers", hex: 0xC76F8E),
+        Book(key: "my-inventions", title: "My Inventions", author: "Nikola Tesla", hex: 0xD9441E, height: 660),
+        Book(key: "diamond-age", title: "The Diamond Age", author: "Neal Stephenson", hex: 0x3E6B63),
+        Book(key: "invention-of-morel", title: "The Invention of Morel", author: "Adolfo Bioy Casares", hex: 0xA44A4A),
+    ]
+
+    static let items: [NextItem] = all.compactMap { book in book.state.map { book.item($0, daysAgo: book.daysAgo) } }
+
+    /// Every book as the catalogue answers, with where it is now.
+    static func catalogue(_ items: [NextItem]) -> [NextBook] {
+        all.map { book in
+            let mine = items.first { $0.id == book.itemID }
+            return NextBook(
+                id: "apple:\(book.key)", title: book.title, author: book.author, cover: book.coverURL,
+                itemId: mine?.id, state: mine.flatMap(NextReadingState.of))
+        }
+    }
+
+    /// Ada Moreno's essays name books; every book came from the first of them.
+    static func named(by id: String, books: [NextItem]) -> NextItemBooks {
+        if id.hasPrefix("book-") {
+            return NextItemBooks(from: [
+                NextBookSource(itemId: "adamoreno-0", title: "Favourite books I read this year", creator: "Ada Moreno", type: "article", platform: "substack"),
+            ])
+        }
+        guard id.hasPrefix("adamoreno") else { return NextItemBooks() }
+        let keys = ["when-the-heavens-went-on-sale", "everything-is-predictable", "my-inventions", "wasteland", "diamond-age", "invention-of-morel", "world-of-yesterday", "how-the-mind-works"]
+        let known = catalogue(books)
+        return NextItemBooks(books: keys.compactMap { key in known.first { $0.id == "apple:\(key)" } })
+    }
+
+    static func cover(_ path: String) -> Data {
+        let key = path.dropFirst("/cover/".count).replacingOccurrences(of: ".jpg", with: "")
+        if let folder = ScreenshotNextLibraryShell.argument("-next-fixture-covers"),
+           let data = FileManager.default.contents(atPath: "\(folder)/\(key).jpg") { return data }
+        guard let book = all.first(where: { $0.key == key }) else { return Data() }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let size = CGSize(width: 400, height: book.height)
+        let color = UIColor(
+            red: CGFloat(book.hex >> 16 & 0xFF) / 255, green: CGFloat(book.hex >> 8 & 0xFF) / 255,
+            blue: CGFloat(book.hex & 0xFF) / 255, alpha: 1)
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            color.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            let title = NSAttributedString(string: NextBookText.shortTitle(book.title), attributes: [
+                .font: UIFont.systemFont(ofSize: 50, weight: .black), .foregroundColor: UIColor.white,
+            ])
+            title.draw(in: CGRect(x: 44, y: 60, width: 320, height: 360))
+            let author = NSAttributedString(string: book.author, attributes: [
+                .font: UIFont.systemFont(ofSize: 26, weight: .medium), .foregroundColor: UIColor.white.withAlphaComponent(0.8),
+            ])
+            author.draw(in: CGRect(x: 44, y: size.height - 100, width: 320, height: 80))
+        }.jpegData(compressionQuality: 0.85) ?? Data()
     }
 }
 #endif

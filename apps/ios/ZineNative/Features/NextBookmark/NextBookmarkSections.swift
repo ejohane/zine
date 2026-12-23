@@ -40,7 +40,10 @@ struct NextBookmarkSide: View {
                     }
                 case .glance: NextBookmarkGlance(page: page, palette: palette)
                 case .topics: NextBookmarkTopics(page: page, palette: palette)
-                case .links, .people, .siblingCards, .about, .information, .notes: EmptyView()
+                case .books:
+                    NextBookmarkBooks(heading: "Books", books: page.books.books, store: store, client: client, palette: palette)
+                case .cameFrom: NextBookmarkCameFrom(sources: page.books.from, store: store, client: client, palette: palette)
+                case .links, .people, .siblingCards, .about, .information, .notes, .booksBeside: EmptyView()
                 }
             }
         }
@@ -546,7 +549,14 @@ struct NextBookmarkBand: View {
                         NextBookmarkNotes(item: item, store: store, palette: palette)
                             .id(item.id)
                             .frame(maxWidth: 620, alignment: .leading))
-                case .siblings, .opening, .post, .postLinks: EmptyView()
+                case .books, .booksBeside:
+                    margined(
+                        NextBookmarkBooks(
+                            heading: section == .books ? "Books" : "Named beside it",
+                            books: section == .books ? page.books.books : page.booksBeside, store: store,
+                            client: client, palette: palette)
+                            .frame(maxWidth: 620, alignment: .leading))
+                case .siblings, .opening, .post, .postLinks, .cameFrom: EmptyView()
                 }
             }
         }

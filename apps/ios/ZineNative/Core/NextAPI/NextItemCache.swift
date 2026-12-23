@@ -310,6 +310,7 @@ final class NextItemCache {
         read.status = mine.status
         read.archived = mine.archived
         read.progress.completedAt = mine.progress.completedAt
+        read.progress.startedAt = mine.progress.startedAt
     }
 
     private func applyChange(_ item: NextItem, isComplete: Bool) {

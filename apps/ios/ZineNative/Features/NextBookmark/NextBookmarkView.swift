@@ -150,6 +150,7 @@ struct NextBookmarkView: View {
             NextPerf.complete("bookmark.open.full", part: "load")
             // Nothing to colour the page from: the colour is as done as it gets.
             if tintSource == nil { NextPerf.complete("bookmark.open.full", part: "tint") }
+            await store.loadBooks()
         }
         .onAppear {
             if appearedAt == nil { appearedAt = Date() }
@@ -258,6 +259,7 @@ struct NextBookmarkView: View {
                     .transition(.opacity)
             }
         }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: store.books)
         // Fades when the item arrives; the frame-later swap of a known page is not animated.
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: store.hasDetail)
     }
@@ -507,8 +509,7 @@ struct NextBookmarkMetrics {
         let square = kind == .podcast || kind == .post
         let across = twoColumns ? heroWidth + columnGap / 2 : width
         let wide = across * 9 / 16 + (twoColumns ? 0 : topInset / 2)
-        // A book's cover is upright; the limit below keeps the title on the screen.
-        let tall = kind == .book ? across * 3 / 2 : (square ? across : wide)
+        let tall = square ? across : wide
         // Drawn on past the page's sides under the system's controls; shaped by the page's width.
         let drawn = across + bleedLeading + (twoColumns ? 0 : bleedTrailing)
         // Never so tall that the title falls off a landscape screen.
@@ -516,6 +517,9 @@ struct NextBookmarkMetrics {
         let most: CGFloat = twoColumns ? 560 : (isPhone ? 520 : max(520, (height * 0.5).rounded()))
         return CGSize(width: drawn, height: min(tall, most))
     }
+
+    /// A book's cover in the hero: one size for every book, whatever shape its picture is.
+    var bookCoverWidth: CGFloat { isPhone ? 164 : 184 }
 
     /// How far the title rises into the artwork's faded foot.
     var artworkOverlap: CGFloat { twoColumns ? 72 : 60 }

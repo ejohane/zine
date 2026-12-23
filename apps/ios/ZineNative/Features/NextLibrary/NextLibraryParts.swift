@@ -92,9 +92,9 @@ struct NextLibraryThumbnail: View {
                     palette: palette)
                     .overlay(alignment: .bottom) { progress(width: slot.height) }
             case .cover:
-                let size = CGSize(width: (slot.height * 2 / 3).rounded(), height: slot.height)
-                NextBookmarkThumbnail(url: NextBookmarkView.https(row.picture), size: size, palette: palette)
-                    .overlay(alignment: .bottom) { progress(width: size.width) }
+                NextBookCover(
+                    title: row.title, author: row.creator, url: NextBookmarkView.https(row.picture),
+                    width: (slot.height / NextBookCover.aspect).rounded())
             case .avatarTile:
                 RoundedRectangle(cornerRadius: 8)
                     .fill(Ember.bubble)
@@ -245,7 +245,15 @@ struct NextLibraryRowMenu: View {
             if item.status != "saved" {
                 action("Save", "bookmark", openSave: item.progress.completedAt == nil) { try await client.setStatusSaved(itemID: item.id) }
             } else {
-                if item.progress.completedAt == nil {
+                if NextBookmarkText.kindOf(item.content.type) == .book {
+                    let current = NextReadingState(progress: item.progress)
+                    ForEach(NextReadingState.allCases.filter { $0 != current }, id: \.self) { state in
+                        action(
+                            state.title, state.symbol(filled: false), openSave: state != .read && !item.archived,
+                            celebrates: state == .read
+                        ) { try await client.setReading(itemID: item.id, state) }
+                    }
+                } else if item.progress.completedAt == nil {
                     action("Mark as finished", "checkmark", openSave: false, celebrates: true) { try await client.setCompleted(itemID: item.id, true) }
                 } else {
                     action("Mark as unfinished", "arrow.uturn.backward", openSave: !item.archived) {

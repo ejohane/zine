@@ -9,7 +9,7 @@ private typealias Ember = ZineNextTokens.Colors
 /// "Shelves and artwork" (Erik, 8 Dec 2026, from `library-layout-mockups/round5`): one column on
 /// Home's plain canvas, whatever the screen. "Library" with Search and New collection beside it,
 /// the places (In progress, Saved, Finished, Archived, Creators, Tags) as rounded pill rows in a
-/// grid, "Recently saved" as artwork with the type filter beside it, then Collections. On a Duo
+/// grid, your books as a row of covers, "Recently saved" as artwork with the type filter beside it, then Collections. On a Duo
 /// with its tab bar in the side strip, Search and New collection move into the strip, where Home
 /// keeps Settings. The type filter applies to the whole page, counts included.
 struct NextLibraryView: View {
@@ -17,6 +17,8 @@ struct NextLibraryView: View {
     let cache: NextItemCache?
 
     @State private var stores: NextLibraryStores
+    @State private var books: NextBooksStore
+    @State private var showsBooks = false
     @State private var filter: NextContentFilter = .all
     @State private var haptic = NextHomeSelectionHaptic()
     @State private var isVisible = false
@@ -43,6 +45,7 @@ struct NextLibraryView: View {
         self.client = client
         self.cache = cache
         _stores = State(initialValue: NextLibraryStores(client: client))
+        _books = State(initialValue: NextBooksStore(client: client))
     }
 
     private var store: NextLibraryStore { stores[filter] }
@@ -60,7 +63,7 @@ struct NextLibraryView: View {
                 NextLibraryPageContent(
                     store: store, grid: grid, filter: filter, client: client, cache: cache,
                     showsActions: strip == nil,
-                    zines: zines,
+                    zines: zines, books: books, openBooks: { showsBooks = true },
                     open: { openShelf = $0 }, select: select,
                     search: { showsSearch = true }, newCollection: askForCollection,
                     newZine: askForZine, zinesChanged: { Task { await loadZines() } })
@@ -68,7 +71,11 @@ struct NextLibraryView: View {
                     .padding(.bottom, 32)
             }
             .scrollIndicators(.hidden)
-            .refreshable { await store.load() }
+            .refreshable {
+                async let shelf: Void = books.load()
+                await store.load()
+                await shelf
+            }
 #if DEBUG
             .scrollPosition($debugPosition)
 #endif
@@ -91,6 +98,9 @@ struct NextLibraryView: View {
         .background(Ember.canvas.ignoresSafeArea())
         .navigationDestination(isPresented: $showsSearch) {
             NextLibrarySearchView(filter: filter, client: client, cache: cache, initialText: searchText)
+        }
+        .navigationDestination(isPresented: $showsBooks) {
+            NextBooksView(store: books, client: client, cache: cache)
         }
         .navigationDestination(item: $openShelf) { shelf in
             shelfPage(shelf)
@@ -125,12 +135,17 @@ struct NextLibraryView: View {
         .onAppear {
             haptic.prepare()
             stores.observeChanges()
+            books.observeChanges()
             isVisible = true
+            Task { await books.loadIfNeeded() }
             if store.needsRefresh(maxAge: 300), store.fetchedAt != nil { Task { await store.load() } }
         }
         .onDisappear { isVisible = false }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, isVisible, store.needsRefresh(maxAge: 300) { Task { await store.load() } }
+        }
+        .onChange(of: books.isStale) { _, stale in
+            if stale, isVisible { Task { await books.load() } }
         }
         .onChange(of: store.isStale) { _, stale in
             if stale, isVisible { Task { await store.load() } }
@@ -249,6 +264,10 @@ struct NextLibraryView: View {
             try? await Task.sleep(for: .seconds(0.8))
             openShelf = shelf
         }
+        if ProcessInfo.processInfo.arguments.contains("-next-library-books") {
+            try? await Task.sleep(for: .seconds(0.8))
+            showsBooks = true
+        }
         if let text = argument("-next-library-search") {
             try? await Task.sleep(for: .seconds(0.8))
             debugSearch = text
@@ -272,6 +291,8 @@ private struct NextLibraryPageContent: View {
     /// Search and New collection beside the title (false when they are in a Duo's side strip).
     let showsActions: Bool
     let zines: [NextZineSummary]
+    let books: NextBooksStore
+    let openBooks: () -> Void
     let open: (NextLibraryShelf) -> Void
     let select: (NextContentFilter) -> Void
     let search: () -> Void
@@ -290,6 +311,10 @@ private struct NextLibraryPageContent: View {
                 zines: zines, columns: artColumns, side: grid.artWidth, client: client, cache: cache,
                 newZine: newZine, changed: zinesChanged)
                 .padding(.top, 34)
+            if filter == .all || filter == .books {
+                NextBookShelf(store: books, width: grid.width, client: client, cache: cache, open: openBooks)
+                    .padding(.top, 34)
+            }
             recent.padding(.top, 36)
             collections.padding(.top, 36)
         }
@@ -618,12 +643,10 @@ private struct NextLibraryArtCard: View {
                         .clipped()
                 }
             case .cover:
-                if let url {
-                    let size = CGSize(width: (height * 2 / 3).rounded(), height: height)
-                    CachedRemoteImage(url: url, targetSize: size) { Ember.bubble }
-                        .frame(width: size.width, height: size.height)
-                        .clipped()
-                }
+                // A book stands on the bubble colour with room around it, as on its shelf.
+                NextBookCover(
+                    title: row.title, author: row.creator, url: url,
+                    width: ((height - 28) / NextBookCover.aspect).rounded())
             case .avatarTile:
                 NextLibraryCreatorAvatar(
                     name: row.item.creatorName ?? row.title, imageURL: row.picture, round: true,

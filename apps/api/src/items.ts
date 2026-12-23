@@ -975,8 +975,13 @@ async function updateCanonicalProgress(
       input.started === undefined
         ? (current?.started_at ?? null)
         : input.started
-          ? // Starting a finished one again is a new start.
-            (!current?.completed_at && current?.started_at) || timestamp
+          ? // Starting a finished one again is a new start, unless it was finished only today:
+            // then it was marked by mistake, and it keeps its date.
+            (current?.started_at &&
+              (!current.completed_at ||
+                Date.parse(timestamp) - Date.parse(current.completed_at) < 864e5) &&
+              current.started_at) ||
+            timestamp
           : null;
     return {
       statements: [
