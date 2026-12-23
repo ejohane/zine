@@ -114,6 +114,7 @@ struct NextBooksView: View {
                 .accessibilityIdentifier("books-add")
             }
         }
+        .tint(Ember.ink)
         .sheet(isPresented: $showsAdd) { NextBookAddSheet(client: client) }
         .onAppear {
             haptic.prepare()
@@ -132,27 +133,40 @@ struct NextBooksView: View {
 #endif
     }
 
+    /// The lists as pills, scrolling sideways where they do not fit, as Home's: clipped at the
+    /// page's sides so none runs under a Duo's side strip, and the chosen one kept in view.
     private func pills(_ grid: NextBookGrid) -> some View {
         let layout = NextHomeLayout(pageWidth: grid.width)
-        return ScrollView(.horizontal) {
-            HStack(spacing: 12) {
-                NextFilterPill(symbol: "square.grid.2x2", title: "All", selected: state == nil, layout: layout) {
-                    select(nil)
+        return ScrollViewReader { reader in
+            ScrollView(.horizontal) {
+                HStack(spacing: 12) {
+                    NextFilterPill(symbol: "square.grid.2x2", title: "All", selected: state == nil, layout: layout) {
+                        select(nil)
+                    }
+                    .id(Self.pillID(nil))
+                    ForEach(NextReadingState.allCases, id: \.self) { item in
+                        NextFilterPill(
+                            symbol: item == .read ? "checkmark.circle" : item.symbol(filled: false), title: item.title,
+                            selected: state == item, layout: layout
+                        ) { select(item) }
+                            .accessibilityIdentifier("books-filter-\(item.rawValue)")
+                            .id(Self.pillID(item))
+                    }
                 }
-                ForEach(NextReadingState.allCases, id: \.self) { item in
-                    NextFilterPill(
-                        symbol: item == .read ? "checkmark.circle" : item.symbol(filled: false), title: item.title,
-                        selected: state == item, layout: layout
-                    ) { select(item) }
-                        .accessibilityIdentifier("books-filter-\(item.rawValue)")
-                }
+                .padding(.horizontal, grid.margin)
+                .padding(.vertical, 6)
             }
-            .padding(.horizontal, grid.margin)
-            .padding(.vertical, 6)
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+            .clipShape(NextHomeSidesOnly())
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .onChange(of: state) { _, next in
+                withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo(Self.pillID(next), anchor: .center) }
+            }
         }
-        .scrollIndicators(.hidden)
-        .scrollClipDisabled()
     }
+
+    private static func pillID(_ state: NextReadingState?) -> String { state?.rawValue ?? "all" }
 
     private func select(_ next: NextReadingState?) {
         guard next != state else { return }
