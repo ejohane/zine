@@ -460,6 +460,13 @@ describe('a reading list', () => {
     const before = asks.length;
     expect((await books(article)).books).toHaveLength(2);
     expect(asks).toHaveLength(before);
+    // An answer of "none" is kept for a day, then asked again.
+    const forget = (at: string) =>
+      runtime.db.prepare("UPDATE item_books SET ids_json='[]',created_at=?").bind(at).run();
+    await forget(new Date().toISOString());
+    expect((await books(article)).books).toEqual([]);
+    await forget('2026-01-01T00:00:00.000Z');
+    expect((await books(article)).books).toHaveLength(2);
   });
   it('adds one, moves it through the states and remembers where it came from', async () => {
     const added = await call('/books', { bookId: 'apple:1', fromItemId: article });
