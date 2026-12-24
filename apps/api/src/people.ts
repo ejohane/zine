@@ -165,24 +165,33 @@ async function refresh(env: Env, owner: string, digest: string) {
 const REFRESH_CHECKS = 50;
 const REFRESHES_PER_RUN = 5;
 /**
- * Every cron run: makes People again for accounts whose library changed since (or whose people
- * were looked up), so the next look finds it ready. Only accounts that have opened People.
+ * Lookups are shared by everyone and arrive nearly every run, so on their own they make an
+ * account's People again at most this often. Opening People still picks them up right after.
+ */
+const REFRESH_FOR_LOOKUPS_MS = 60 * 60 * 1000;
+/** The part of a digest that is the account's own library, without the shared lookups. */
+const libraryPart = (digest: string) => digest.split('|').slice(0, 4).join('|');
+/**
+ * Every cron run: makes People again for accounts whose library changed since (or, hourly, when
+ * people were looked up), so the next look finds it ready. Only accounts that have opened People.
  */
 export async function refreshPeople(env: Env) {
   const [stamps, builds] = await Promise.all([
     lookupStamps(env),
-    all<{ owner_id: string; library_digest: string }>(
+    all<{ owner_id: string; library_digest: string; built_at: string }>(
       env.DB,
       // Random order: past the limit, every account still gets its turn.
-      'SELECT owner_id,library_digest FROM people_builds ORDER BY RANDOM() LIMIT ?',
+      'SELECT owner_id,library_digest,built_at FROM people_builds ORDER BY RANDOM() LIMIT ?',
       REFRESH_CHECKS
     ),
   ]);
+  const recent = new Date(Date.now() - REFRESH_FOR_LOOKUPS_MS).toISOString();
   let refreshed = 0;
-  for (const { owner_id: owner, library_digest: made } of builds) {
+  for (const { owner_id: owner, library_digest: made, built_at: builtAt } of builds) {
     if (refreshed >= REFRESHES_PER_RUN) break;
     const digest = await wantedDigest(env, owner, Promise.resolve(stamps));
     if (digest === made) continue;
+    if (libraryPart(digest) === libraryPart(made) && builtAt > recent) continue;
     refreshed++;
     // One account's failure leaves the others.
     await refresh(env, owner, digest).catch((error) =>

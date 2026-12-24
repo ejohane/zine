@@ -29,6 +29,18 @@ for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run d
 - **Next action:** check the seven-book post again after the follow-up; retry the one Amazon book
   saved before this (its imported title and "Follow the author" creator may need a correction).
 
+## Lighter status check and People refresh (2026-12-24, in review)
+
+- Observed after PR 611: cron runs of 44 to 85 s; the 16:15 UTC run died with `D1 DB is overloaded`
+  and could not record its failure. People refresh was 6 to 15 s of a run: any new lookup marked all
+  accounts' builds out of date, so all 5 were made again every run.
+- The job count in `operationalStatus` was 58% of D1 time over a day (738 of 1,281 s; one call read
+  419,120 rows). Migration `0056_open_jobs_index.sql` lets it skip finished jobs. `/v1/ops/status`
+  no longer returns `jobs.total`, which nothing used.
+- Lookups alone now make an account's People again at most hourly. Library changes still do at once.
+- Not shown: what caused the overload. **Next action:** after release, compare run length and D1
+  insights, and check no run ends without `succeeded_at` or `failed_at`.
+
 ## Cron stalls from D1 overload, again (2026-12-23, in review)
 
 - Observed: cron runs start, do most of their work and fail after about 50 seconds with

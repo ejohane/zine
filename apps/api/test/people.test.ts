@@ -1137,6 +1137,21 @@ describe('people', () => {
     await own(5, 'Rosa Fifth');
     await refreshPeople(env);
     expect(await refreshPeople(env)).toBe(0);
+
+    // A lookup for anyone moves the shared stamp: that alone waits until the build is an hour old.
+    await sql(
+      "INSERT INTO people_profiles(key,name,context_json,seen_at,created_at,looked_up_at) VALUES('someone else','Someone Else','{}',?,?,?)",
+      at,
+      at,
+      '2099-01-01T00:00:00.000Z'
+    );
+    expect(await refreshPeople(env)).toBe(0);
+    await sql(
+      'UPDATE people_builds SET built_at=? WHERE owner_id=?',
+      new Date(Date.now() - 61 * 60_000).toISOString(),
+      owner
+    );
+    expect(await refreshPeople(env)).toBe(1);
     const kept = () =>
       runtime.db
         .prepare('SELECT list_key,data_json FROM people_lists WHERE owner_id=?')
