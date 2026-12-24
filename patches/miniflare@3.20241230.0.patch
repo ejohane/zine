@@ -1,0 +1,24 @@
+diff --git a/dist/src/index.js b/dist/src/index.js
+index 43e0e8b84640922d4843cd081e9544134fc1f92d..f138997e3d80fe7da40c11de2eded2fc8dd1a1ad 100644
+--- a/dist/src/index.js
++++ b/dist/src/index.js
+@@ -6232,6 +6232,8 @@ port.addEventListener("message", async (event) => {
+     dispatcherUrl = url;
+     dispatcher = new Pool(url, {
+       connect: { rejectUnauthorized: false },
++      // Zine patch: workerd closes idle connections after 5s, so reusing one can fail with "other side closed".
++      pipelining: 0,
+     });
+   }
+   headers["${CoreHeaders.OP_SYNC}"] = "true";
+@@ -10005,7 +10007,9 @@ var Miniflare2 = class {
+     }
+     if (previousEntryURL?.toString() !== this.#runtimeEntryURL.toString()) {
+       this.#runtimeDispatcher = new import_undici8.Pool(this.#runtimeEntryURL, {
+-        connect: { rejectUnauthorized: false }
++        connect: { rejectUnauthorized: false },
++        // Zine patch: workerd closes idle connections after 5s, so reusing one can fail with "other side closed".
++        pipelining: 0
+       });
+     }
+     if (this.#proxyClient === void 0) {
