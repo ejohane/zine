@@ -80,7 +80,8 @@ struct NextPeopleView: View {
             .scrollIndicators(.hidden)
             .refreshable {
                 latelyReload += 1
-                await load()
+                // In its own task: the redraw `latelyReload` causes cancels this one, and its requests.
+                await Task { await load() }.value
             }
             .modifier(NextHomeNoTopEdgeEffect())
             .safeAreaInset(edge: .top, spacing: 0) {
