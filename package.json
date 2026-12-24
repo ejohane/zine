@@ -94,5 +94,8 @@
     "turbo": "^2.3.3",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.49.0"
+  },
+  "patchedDependencies": {
+    "miniflare@3.20241230.0": "patches/miniflare@3.20241230.0.patch"
   }
 }
