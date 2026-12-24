@@ -266,6 +266,9 @@ describe('zines', () => {
         items: 2,
       },
     ]);
+    const [sent] = received.body.zines;
+    expect(sent.coverItemIds).toHaveLength(2);
+    expect(sent.coverItemIds[0]).toBe(sent.coverItemId);
     // example.com pages name no creator here, so there is nothing to follow, but it answers.
     const followed = await call(`/zine-links/${code}/follow`, 'POST', undefined, reader);
     expect(followed.status).toBe(200);

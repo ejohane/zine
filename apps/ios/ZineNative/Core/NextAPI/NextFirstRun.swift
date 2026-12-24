@@ -59,7 +59,7 @@ extension NextFirstRunZine {
         }
     }
 
-    /// From Home's "Sent to you" list, when the zine opened in an earlier launch.
+    /// From the Library's list of zines sent to you, when the zine opened in an earlier launch.
     init(received zine: NextReceivedZine, cover: URL?) {
         title = zine.title
         author = zine.author.name
