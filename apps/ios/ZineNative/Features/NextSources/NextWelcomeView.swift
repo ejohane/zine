@@ -163,7 +163,7 @@ struct NextWelcomeView: View {
           }
           if part != .lead {
             cover(zine)
-                .padding(.top, part == .detail ? 0 : 24)
+                .padding(.top, part == .detail ? 0 : 16)
             Text(zine.title ?? "Your zine")
                 .font(.system(size: 21, weight: .bold))
                 .tracking(-0.6)
@@ -181,11 +181,11 @@ struct NextWelcomeView: View {
                 leadRow(lead, author: zine.author)
                     .padding(.top, 18)
             }
-            Text("Open it any time from Library, under Zines. Follow \(zine.author.map { "\($0)'s" } ?? "its") sources from the zine with one tap.")
+            Text("Open it any time from Library, under Zines.")
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Ember.muted)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 20)
+                .padding(.top, 12)
           }
         }
     }
