@@ -40,7 +40,7 @@ struct NextHomePickSheet: View {
                 // Scrolls only where the sheet is shorter than the card (a phone on its side).
                 ScrollView {
                     content(width: proxy.size.width)
-                        .frame(maxWidth: .infinity, minHeight: proxy.size.height, alignment: .top)
+                        .frame(maxWidth: .infinity, minHeight: proxy.size.height, alignment: alignment)
                         .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: pick.phase)
                 }
                 .scrollIndicators(.hidden)
@@ -56,6 +56,11 @@ struct NextHomePickSheet: View {
         .presentationBackground(Ember.canvas)
         // Each time it opens it picks afresh.
         .task { await pick.pick() }
+    }
+
+    /// A card with no picture is short, so it stands in the middle of the space.
+    private var alignment: Alignment {
+        if case let .picked(item) = pick.phase, !item.hasPicture { .center } else { .top }
     }
 
     @ViewBuilder private func content(width: CGFloat) -> some View {
@@ -81,7 +86,7 @@ struct NextHomePickSheet: View {
         } else {
             NextCardView(
                 item: item, size: .large(stage: min(width * 9 / 16, 230)), scale: 1, width: width, page: pick.filter,
-                open: { item, _ in open(item) })
+                hugsText: true, open: { item, _ in open(item) })
         }
     }
 
