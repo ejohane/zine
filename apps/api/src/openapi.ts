@@ -291,6 +291,18 @@ const adminItemSchema = z.object({
     .nullable(),
   title: z.string().nullable(),
 });
+const homeCardShape = item
+  .pick({ id: true, status: true, archived: true, savedAt: true, progress: true })
+  .extend({
+    content: item.shape.content.omit({ id: true }).extend({
+      publishedAt: z.string().optional(),
+      preview: z.string().optional(),
+      readMinutes: z.number().int().positive().optional(),
+      threadPosts: z.number().int().min(2).optional(),
+    }),
+    // As on the item, but holding only `thread`, when the item keeps a conversation.
+    enrichment: item.shape.enrichment.pick({ fields: true }),
+  });
 const schemaSources: Record<string, z.ZodType> = {
   SaveInput: saveSchema,
   SaveReceipt: receipt,
@@ -972,6 +984,8 @@ const schemaSources: Record<string, z.ZodType> = {
     blockedShow: nullableString,
   }),
   HomePublished: z.object({ editionId: z.string(), generatedAt: z.string() }),
+  /** `card` is null when nothing unfinished matches; `total` counts what it was picked from. */
+  HomePick: z.object({ card: homeCardShape.nullable(), total: z.number().int().min(0) }),
   Home: z.object({
     editionId: nullableString,
     generatedAt: nullableString,
@@ -985,20 +999,7 @@ const schemaSources: Record<string, z.ZodType> = {
         id: z.string(),
         kind: z.enum(['resume', 'recent', 'collection', 'missed']),
         title: z.string(),
-        cards: z.array(
-          item
-            .pick({ id: true, status: true, archived: true, savedAt: true, progress: true })
-            .extend({
-              content: item.shape.content.omit({ id: true }).extend({
-                publishedAt: z.string().optional(),
-                preview: z.string().optional(),
-                readMinutes: z.number().int().positive().optional(),
-                threadPosts: z.number().int().min(2).optional(),
-              }),
-              // As on the item, but holding only `thread`, when the item keeps a conversation.
-              enrichment: item.shape.enrichment.pick({ fields: true }),
-            })
-        ),
+        cards: z.array(homeCardShape),
         /** Collections only: further eligible ids waiting behind the shown cards. */
         backlog: z.number().int().min(0).optional(),
         /**
@@ -1701,6 +1702,30 @@ Object.assign(
   } satisfies Partial<Operation>
 );
 op('get', `${p}/home`, 'Read the current personal Home edition', undefined, 'Home');
+Object.assign(
+  op(
+    'get',
+    `${p}/home/pick`,
+    'Pick for me: one open save at random, never a finished or archived one',
+    undefined,
+    'HomePick'
+  ),
+  {
+    query: [
+      {
+        name: 'type',
+        schema: { type: 'string' },
+        description: 'Comma-separated content types to pick from; everything by default',
+      },
+      {
+        name: 'seen',
+        schema: { type: 'string' },
+        description:
+          'Comma-separated ids already shown, oldest first (at most 100); they come round again only once everything has been shown',
+      },
+    ],
+  } satisfies Partial<Operation>
+);
 op(
   'post',
   `${p}/home/preview`,

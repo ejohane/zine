@@ -472,6 +472,67 @@ export async function itemCards(env: Env, owner: string, ids: readonly string[])
   return homeCards(env, owner, rows);
 }
 
+/** What Pick for me may show when no `type` is asked for: everything a client can draw as a card. */
+const PICK_TYPES = ['article', 'book', 'podcast_episode', 'post', 'thread', 'unknown', 'video'];
+/** Most ids a pick may be told it has already shown. */
+export const HOME_PICK_SEEN = 100;
+
+const csv = (value: string | undefined) => value?.split(',').filter(Boolean);
+export const homePickQuerySchema = z
+  .object({
+    type: z
+      .string()
+      .optional()
+      .transform(csv)
+      .pipe(z.array(z.string().max(100)).max(30).optional()),
+    seen: z
+      .string()
+      .optional()
+      .transform(csv)
+      .pipe(
+        z
+          .array(z.string().regex(/^itm_[a-f0-9]+$/))
+          .max(HOME_PICK_SEEN)
+          .optional()
+      ),
+  })
+  .strict();
+
+/**
+ * "Pick for me": one open save at random, of the given types, never a finished or archived one.
+ * `seen` holds the ids already shown, oldest first. Anything not seen comes first, at random; once
+ * all have been seen they come round again, the one shown longest ago first. `total` counts every
+ * save it could have picked from. One owner-scoped statement, then one card.
+ */
+export async function pickForMe(
+  env: Env,
+  owner: string,
+  { type, seen = [] }: z.infer<typeof homePickQuerySchema>
+) {
+  const { where, params } = filterSql(
+    owner,
+    filterSchema.parse({
+      status: 'saved',
+      archived: false,
+      completed: false,
+      types: type?.length ? type : PICK_TYPES,
+    })
+  );
+  const [row] = await all<{ id: string; total: number }>(
+    env.DB,
+    `
+    SELECT p.id,COUNT(*) OVER () AS total
+    FROM personal_items p JOIN content_items c ON c.id=p.content_id
+    LEFT JOIN (SELECT value AS id,MAX(key) AS place FROM json_each(?) GROUP BY value) s ON s.id=p.id
+    WHERE ${where.join(' AND ')}
+    ORDER BY COALESCE(s.place,-1),RANDOM() LIMIT 1`,
+    JSON.stringify(seen),
+    ...params
+  );
+  const card = row && (await itemCards(env, owner, [row.id])).get(row.id);
+  return { card: card ?? null, total: row?.total ?? 0 };
+}
+
 const CARD_FIELDS = ['article', 'thread'];
 /** Large fields a card never reads; their inline values are not fetched. */
 const UNUSED_LARGE_FIELDS = ['transcript', 'raw', 'members', 'structuredData'];

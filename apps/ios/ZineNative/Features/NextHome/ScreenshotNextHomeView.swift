@@ -15,7 +15,8 @@ import UIKit
 /// far down; `-next-home-landscape` turns the device first, for side safe areas);
 /// `-next-home-rest-scroll <points>` scrolls the shown page down that far and stays, so cards sit
 /// under the floating pills.
-/// `-next-home-fixture-no-edition` serves Home without an edition (see `NextHomeFixtureServer.home`).
+/// `-next-home-fixture-no-edition` serves Home without an edition (see `NextHomeFixtureServer.home`);
+/// `-next-home-fixture-pictures` puts a drawn picture on its cards.
 struct ScreenshotNextHomeShell: View {
     @State private var tab = 0
     @State private var path = NavigationPath()
@@ -131,6 +132,9 @@ final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
         let body: String
         if url.path == "/v1/home" {
             body = Self.home
+        } else if url.path == "/v1/home/pick" {
+            body = Self.pick(types: value("type")?.split(separator: ",").map(String.init),
+                             seen: value("seen")?.split(separator: ",").map(String.init) ?? [])
         } else if url.path.hasPrefix("/v1/items/") {
             // The bookmark page's item; its extra materials are not served.
             let id = String(url.path.dropFirst("/v1/items/".count))
@@ -221,6 +225,32 @@ final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
         return out
     }()
 
+    /// `/v1/home/pick` as the API answers it: something not `seen`, else the one seen longest ago.
+    private static func pick(types: [String]?, seen: [String]) -> String {
+        var cards: [(id: String, json: String)] = []
+        if types == nil || types!.contains("book") {
+            cards += NextLibraryFixtureBooks.items.filter { $0.progress.completedAt == nil }
+                .compactMap { item in encoded(item).map { (item.id, $0) } }
+        }
+        if types?.contains("post") == true {
+            cards += NextHomePostFixtures.ids.compactMap { id in NextHomePostFixtures.item(id).map { (id, $0) } }
+        } else {
+            cards += saves.enumerated().filter { types == nil || types!.contains($0.element.type) }
+                .map { ($0.element.id, json($0.element, index: $0.offset)) }
+        }
+        let card = cards.filter { !seen.contains($0.id) }.randomElement()
+            ?? seen.lazy.compactMap { id in cards.first { $0.id == id } }.first
+        return #"{"card":\#(card?.json ?? "null"),"total":\#(cards.count)}"#
+    }
+
+    /// `-next-home-fixture-pictures`: a drawn picture on every card but the posts, for filming.
+    private static let drawsPictures = ProcessInfo.processInfo.arguments.contains("-next-home-fixture-pictures")
+
+    private static func picture(_ item: Fixture, index: Int) -> String {
+        guard drawsPictures, item.type != "post" else { return "" }
+        return #","thumbnail":"\#(NextHomePostFixtures.address(index))""#
+    }
+
     /// Titles from one line to far more than a tile shows, some with a description and some
     /// without, so the rail shows every tile is one height with its text in the same places.
     private static let inbox: [Fixture] = [
@@ -310,7 +340,7 @@ final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
             {"id":"\(item.id)","status":"\(item.status)","archived":false,"savedAt":"\(savedAt)",\
             "progress":\(progress),\
             "content":{"url":"\(url)","type":"\(item.type)","title":"\(item.title)","creator":"\(item.creator)",\
-            "preview":"\(item.title)"\(minutes)\(summary)}}
+            "preview":"\(item.title)"\(minutes)\(summary)\(picture(item, index: index))}}
             """
         }
     }
@@ -323,7 +353,7 @@ final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
         {"id":"\(item.id)","status":"\(item.status)","archived":false,"savedAt":"2026-12-0\(1 + index % 3)T09:00:00Z",\
         "progress":{"position":null,"unit":null,"completedAt":null},\
         "content":{"url":"\(url)","type":"\(item.type)","title":"\(item.title)","creator":"\(item.creator)",\
-        "preview":"\(item.title)"\(minutes)}}
+        "preview":"\(item.title)"\(minutes)\(picture(item, index: index))}}
         """
     }
 }
@@ -333,7 +363,7 @@ final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
 private enum NextHomePostFixtures {
     static let picturePath = "/post-picture.jpg"
 
-    private static func address(_ n: Int) -> String {
+    static func address(_ n: Int) -> String {
         "https://next-home-fixture.invalid\(picturePath)?n=\(n)"
     }
 
@@ -352,6 +382,8 @@ private enum NextHomePostFixtures {
     }
 
     static let page = #"{"items":["# + items.map(\.json).joined(separator: ",") + #"],"nextCursor":null}"#
+
+    static var ids: [String] { items.map(\.id) }
 
     static func item(_ id: String) -> String? { items.first { $0.id == id }?.json }
 

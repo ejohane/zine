@@ -22,6 +22,8 @@ import {
 } from './items';
 import {
   getHome,
+  homePickQuerySchema,
+  pickForMe,
   homeCandidates,
   homeCandidatesQuerySchema,
   homeDraftInputSchema,
@@ -306,6 +308,14 @@ app.get('/v1/library', async (c) =>
 );
 app.get('/v1/home', async (c) =>
   c.json(await clientImages(c, await getHome(c.env, c.get('principal').userId)))
+);
+app.get('/v1/home/pick', async (c) =>
+  c.json(
+    await clientImages(
+      c,
+      await pickForMe(c.env, c.get('principal').userId, homePickQuerySchema.parse(c.req.query()))
+    )
+  )
 );
 app.post('/v1/home/preview', async (c) =>
   c.json(
