@@ -33,8 +33,8 @@ final class NextHomePagerTests: XCTestCase {
         XCTAssertEqual(NextHomePager.index(offset: width * 0.5, width: width, count: count), 1)
         XCTAssertEqual(NextHomePager.index(offset: width * 1.51, width: width, count: count), 2)
         XCTAssertEqual(NextHomePager.index(offset: -120, width: width, count: count), 0, "Rubber-band before the first page")
-        XCTAssertEqual(NextHomePager.index(offset: width * 4.4, width: width, count: count), 4)
-        XCTAssertEqual(NextHomePager.index(offset: width * 9, width: width, count: count), 4, "Rubber-band after the last page")
+        XCTAssertEqual(NextHomePager.index(offset: width * 5.4, width: width, count: count), 5)
+        XCTAssertEqual(NextHomePager.index(offset: width * 9, width: width, count: count), 5, "Rubber-band after the last page")
         XCTAssertEqual(NextHomePager.index(offset: 100, width: 0, count: count), 0, "No width yet")
         XCTAssertEqual(NextHomePager.index(offset: .nan, width: width, count: count), 0)
     }
@@ -71,14 +71,14 @@ final class NextHomePagerTests: XCTestCase {
         XCTAssertEqual(pager.selected, .all)
         XCTAssertEqual(reported(), [])
 
-        pager.select(.posts, animated: false)
-        scroll(pager, from: 0, to: 4)
+        pager.select(.books, animated: false)
+        scroll(pager, from: 0, to: 5)
         pager.settled()
         pager.dragBegan()
-        scroll(pager, from: 4, to: 4.6)
+        scroll(pager, from: 5, to: 5.6)
         pager.settled()
-        XCTAssertEqual(pager.selected, .posts)
-        XCTAssertEqual(reported(), [.posts], "Rubber-banding past the last page changes nothing")
+        XCTAssertEqual(pager.selected, .books)
+        XCTAssertEqual(reported(), [.books], "Rubber-banding past the last page changes nothing")
     }
 
     func testATapSelectsAtOnceAndItsScrollNeverFeedsBack() {

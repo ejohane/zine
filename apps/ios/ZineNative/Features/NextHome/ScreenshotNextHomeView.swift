@@ -88,7 +88,8 @@ struct ScreenshotNextHomeShell: View {
     }
 }
 
-/// Serves `/v1/home`, `/v1/items` (open saves, by type) and the inbox from fixtures.
+/// Serves `/v1/home`, `/v1/items` (open saves, by type; books only when asked for by type) and the
+/// inbox from fixtures.
 final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
     static let client: NextAPIClient = {
         let configuration = URLSessionConfiguration.ephemeral
@@ -134,7 +135,9 @@ final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
             // The bookmark page's item; its extra materials are not served.
             let id = String(url.path.dropFirst("/v1/items/".count))
             let all = Self.saves + Self.inbox
-            body = all.firstIndex { $0.id == id }.map { Self.json(all[$0], index: $0) } ?? "{}"
+            body = Self.book(id) ?? all.firstIndex { $0.id == id }.map { Self.json(all[$0], index: $0) } ?? "{}"
+        } else if value("type") == "book" {
+            body = Self.books(completed: value("completed") != "false")
         } else if value("completed") == "true" {
             body = Self.page([])
         } else if value("status") == "received" {
@@ -153,6 +156,20 @@ final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
     }
 
     override func stopLoading() {}
+
+    /// The Books page's saves: the Library fixture's books, whose covers that fixture draws.
+    private static func books(completed: Bool) -> String {
+        let books = NextLibraryFixtureBooks.items.filter { completed || $0.progress.completedAt == nil }
+        return #"{"items":["# + books.compactMap(encoded).joined(separator: ",") + #"],"nextCursor":null}"#
+    }
+
+    private static func book(_ id: String) -> String? {
+        NextLibraryFixtureBooks.items.first { $0.id == id }.flatMap(encoded)
+    }
+
+    private static func encoded(_ item: NextItem) -> String? {
+        (try? JSONEncoder().encode(item)).map { String(decoding: $0, as: UTF8.self) }
+    }
 
     private struct Fixture {
         var id: String
