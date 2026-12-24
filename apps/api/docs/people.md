@@ -106,7 +106,8 @@ platform, URL, role).
   with the photo filling in when there is none.
 - **When and how much:** at the end of each cron run, up to 6 lookups (3 at a time), never-looked-up
   first (newest seen first), then any looked up more than 90 days ago. At most
-  `PEOPLE_LOOKUPS_PER_DAY` (default 60) start in any 24 hours, across everyone. A search costs
+  `PEOPLE_LOOKUPS_PER_DAY` (200 in production, set in `wrangler.jsonc`; 60 when unset) start in
+  any 24 hours, across everyone. A search costs
   $0.01; a lookup is roughly 5 to 12 cents with tokens. A failure is retried on later runs, then
   weekly after 3 in a row. People no library has shown for 180 days are deleted.
 
