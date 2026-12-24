@@ -371,6 +371,14 @@ describe('a reading list', () => {
     apple(1, 'Life and Fate', 'Vasily Grossman'),
     apple(2, 'The Diamond Age', 'Neal Stephenson'),
   ];
+  const spotify = (id: string, name: string, author: string, languages = ['en']) => ({
+    name,
+    authors: [{ name: author }],
+    languages,
+    external_urls: { spotify: `https://open.spotify.com/show/${id.repeat(22)}` },
+  });
+  let audiobooks: unknown[] | undefined;
+  const spotifyAsks: URL[] = [];
   let catalogueUp = true;
   const catalogue = (url: URL) => {
     if (!catalogueUp) return new Response('down', { status: 503 });
@@ -389,6 +397,14 @@ describe('a reading list', () => {
     if (url.hostname === 'cloudflare-dns.com') return answer(url);
     if (url.hostname === 'itunes.apple.com' || url.hostname === 'openlibrary.org')
       return catalogue(url);
+    if (url.hostname === 'accounts.spotify.com')
+      return Response.json({ access_token: 'token', expires_in: 3600 });
+    if (url.hostname === 'api.spotify.com') {
+      spotifyAsks.push(url);
+      return audiobooks
+        ? Response.json({ audiobooks: { items: audiobooks } })
+        : new Response('down', { status: 503 });
+    }
     if (url.hostname === 'blog.example')
       return new Response(post, { headers: { 'content-type': 'text/html' } });
     throw new Error(`Unexpected upstream ${url}`);
@@ -424,6 +440,8 @@ describe('a reading list', () => {
         DB: runtime.db,
         ARTIFACTS: await runtime.mf.getR2Bucket('ARTIFACTS'),
         AI,
+        SPOTIFY_CLIENT_ID: 'synthetic-books',
+        SPOTIFY_CLIENT_SECRET: 'synthetic-secret',
       } as unknown as Env,
       owner,
       itemId
@@ -529,6 +547,40 @@ describe('a reading list', () => {
     const { body } = await call('/books/search?q=summary%20of%20the%20diamond%20age');
     expect(body.books.map((book: { id: string }) => book.id)).toEqual(['apple:2', 'apple:3']);
   });
+  it('links a book to its audiobook, and only to its own', async () => {
+    const { itemId } = (await call('/books', { bookId: 'apple:2', state: 'want' })).body;
+    audiobooks = undefined;
+    expect((await books(itemId)).audiobook).toBeNull();
+    audiobooks = [
+      null,
+      spotify('a', 'Summary of The Diamond Age', 'Neal Stephenson'),
+      spotify('b', 'The Diamond Age', 'Somebody Else'),
+    ];
+    // The outage was not remembered; "none" is, for a week.
+    expect((await books(itemId)).audiobook).toBeNull();
+    const asked = spotifyAsks.length;
+    audiobooks.push(
+      spotify('c', 'The Diamond Age', 'Neal Stephenson', ['de']),
+      spotify('d', "The Diamond Age: Or, a Young Lady's Illustrated Primer", 'Neal Stephenson')
+    );
+    expect((await books(itemId)).audiobook).toBeNull();
+    expect(spotifyAsks).toHaveLength(asked);
+    await runtime.db
+      .prepare("UPDATE book_searches SET checked_at=? WHERE query LIKE 'spotify1:%'")
+      .bind('2026-01-01T00:00:00.000Z')
+      .run();
+    const link = `https://open.spotify.com/show/${'d'.repeat(22)}`;
+    expect((await books(itemId)).audiobook).toBe(link);
+    expect((await books(itemId)).audiobook).toBe(link);
+    expect(spotifyAsks).toHaveLength(asked + 1);
+    expect(Object.fromEntries(spotifyAsks.at(-1)!.searchParams)).toEqual({
+      market: 'US',
+      q: 'The Diamond Age Neal Stephenson',
+      type: 'audiobook',
+      limit: '10',
+    });
+  });
+
   it('leaves nothing behind when the save is deleted', async () => {
     await runtime.mf.dispatchFetch(`https://api.test/v1/items/${article}`, {
       method: 'DELETE',

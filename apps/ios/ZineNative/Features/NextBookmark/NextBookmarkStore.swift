@@ -285,6 +285,12 @@ final class NextBookmarkStore {
         setReading(current == stop ? stop.stepBack(wasStarted: item?.progress.startedAt != nil) : stop)
     }
 
+    /// The book was opened in a reading app: one waiting to be read is now being read. A book that
+    /// was read, or is not kept, stays as it is.
+    func openedToRead() {
+        if readingState == .want { setReading(.reading) }
+    }
+
     /// Waits until every toggle change tapped so far has landed or failed.
     func waitForPendingChanges() async {
         await queue?.value

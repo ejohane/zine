@@ -244,10 +244,19 @@
   margin-bottom: 14px;
   justify-items: center;
 }
+.bm-book-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 12px;
+}
 .bm-book-open {
   padding: 14px 8px;
   color: var(--bm-muted);
   font: 500 14px/1.4 var(--zn-font);
+}
+.bm-book-open--app {
+  color: var(--zn-color-ink);
 }
 
 /* The Books page and the Library's row of covers. */
