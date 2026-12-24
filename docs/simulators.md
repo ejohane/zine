@@ -45,17 +45,22 @@ scripts/sim-pool run -- sh -c 'xcodebuild test \
 ## Sign in
 
 Debug fixtures need no account; use one when it can show the change. When the change
-needs a real account, sign in to Zine's test account:
+needs a real account, the three pool simulators are already signed in to Zine's test
+account. Install a Debug build over the old one, launch it with no fixture argument, and
+it opens on Home. The sign-in survives a shutdown and a reinstall; uninstalling is
+untested, so do not uninstall the app.
+
+If the app shows the sign-in screen, the session has ended. This signs it in again, with a
+Debug build that includes `SimulatorTestSignIn.swift`:
 
 ```sh
-scripts/sim-pool run -- sh -c 'scripts/sim-sign-in "PATH/TO/Zine Native.app" && COMMAND...'
+scripts/sim-pool run --only N -- scripts/sim-sign-in "PATH/TO/Zine Native.app"
 ```
 
-The app must be a Debug build that includes `SimulatorTestSignIn.swift`. The app signs
-itself in, and the script fails with Clerk's reason if that did not work. It needs nothing
-from Erik. The simulator stays signed in after it is returned; running the script again
-costs a few seconds and signs in again only if the session has ended. A simulator signed
-in to another account is switched to the test account.
+It fails with Clerk's reason if that did not work, and leaves a simulator that is already
+signed in as it is. It creates the account on first use and submits Clerk's test code to
+the live sign-in service. If your own rules do not let you do that, give Erik the exact
+command to run in Terminal and carry on with a simulator that is still signed in.
 
 - An ordinary build talks to production, so what you save there is real data in the test
   account. Never use this account to change anything shared with other people.
@@ -90,8 +95,10 @@ in to another account is switched to the test account.
 
 4. Look at frames from the video before sending it or calling the change verified.
 
-To film the test account instead of a fixture, put `ZINE_FILM_SIGNED_IN=1` in front of
-step 3 and leave the fixture argument out of the test.
+To film the test account instead of a fixture, leave the fixture argument out of the test.
+`ZINE_FILM_SIGNED_IN=1` in front of step 3 runs `scripts/sim-sign-in` first. The account
+starts empty. On the Search tab the keyboard covers the tab bar, so tap Done before
+changing tabs.
 
 ### Film the opened Duo
 
