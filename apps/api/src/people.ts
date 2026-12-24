@@ -2,7 +2,16 @@ import { Hono, type Context } from 'hono';
 import { z } from 'zod4';
 import { clientImages } from './image-proxy';
 import { libraryDigest, peopleCreators, peopleEntities } from './library';
-import { ApiError, all, atomicOwnerWrite, id, now, parseBody, stmt } from './lib';
+import {
+  ApiError,
+  all,
+  atomicOwnerWrite,
+  id,
+  now,
+  operationGeneration,
+  parseBody,
+  stmt,
+} from './lib';
 import {
   creatorFacts,
   derivePeopleAndHidden,
@@ -51,6 +60,7 @@ import {
 } from './people-rounds';
 import { peopleSuggestions, personConnections } from './people-edges';
 import { personPosts, postedLately } from './people-posts';
+import { diagnostic } from './diagnostics';
 import type { AppEnv, Env } from './types';
 
 /**
@@ -65,7 +75,42 @@ type Build = { creators: CreatorFacts[]; mentions?: Mention[] };
 /** Bumped when what a build holds changes, so cached builds are made again. */
 const BUILD_VERSION = 4;
 
-async function build(env: Env, owner: string): Promise<Build> {
+/** Runs work after the response (`waitUntil`). */
+type Later = (work: Promise<unknown>) => void;
+const later =
+  (c: Context<AppEnv>): Later =>
+  (work) => {
+    try {
+      c.executionCtx.waitUntil(work);
+    } catch {
+      // No execution context (a direct call): let it finish on its own.
+    }
+  };
+/**
+ * Whether an older build may be shown while a new one is made: the same version, and the same
+ * number of follows, so a follow or unfollow shows in People at once.
+ */
+const showable = (cached: string, wanted: string) => {
+  const parts = (digest: string) => {
+    const [version, , , follows] = digest.split('|');
+    return `${version}|${follows}`;
+  };
+  return parts(cached) === parts(wanted);
+};
+/** Rebuilds this isolate has under way, by owner and digest, so opening People starts one, not three. */
+const rebuilding = new Map<string, number>();
+const REBUILD_GIVE_UP_MS = 60_000;
+
+/**
+ * The owner's build. When it is out of date the last one is returned at once (`stale`) and a new
+ * one is made after the response; without `after`, or a build worth showing, the new one is
+ * waited for.
+ */
+async function build(
+  env: Env,
+  owner: string,
+  after?: Later
+): Promise<{ data: Build; stale: boolean }> {
   // Rebuilt when the library changes, any source is newly resolved or anyone's socials are found.
   const [library, stamp, profiles] = await Promise.all([
     libraryDigest(env, owner),
@@ -78,7 +123,26 @@ async function build(env: Env, owner: string): Promise<Build> {
     'SELECT library_digest,data_json FROM people_builds WHERE owner_id=?',
     owner
   ).first<{ library_digest: string; data_json: string }>();
-  if (cached?.library_digest === digest) return JSON.parse(cached.data_json) as Build;
+  if (cached?.library_digest === digest)
+    return { data: JSON.parse(cached.data_json) as Build, stale: false };
+  if (!after || !cached || !showable(cached.library_digest, digest))
+    return { data: await rebuild(env, owner, digest), stale: false };
+  const key = `${owner}|${digest}`;
+  if ((rebuilding.get(key) ?? 0) < Date.now() - REBUILD_GIVE_UP_MS) {
+    rebuilding.set(key, Date.now());
+    after(
+      rebuild(env, owner, digest)
+        .catch((error) =>
+          console.warn(JSON.stringify({ event: 'people_rebuild_failed', ...diagnostic(error) }))
+        )
+        .finally(() => rebuilding.delete(key))
+    );
+  }
+  return { data: JSON.parse(cached.data_json) as Build, stale: true };
+}
+
+async function rebuild(env: Env, owner: string, digest: string): Promise<Build> {
+  const generation = await operationGeneration(env, owner);
   const [inputs, named] = await Promise.all([
     peopleCreators(env, owner),
     peopleEntities(env, owner),
@@ -113,7 +177,7 @@ async function build(env: Env, owner: string): Promise<Build> {
     };
   });
   const data: Build = { creators, mentions: mentionsOf(named) };
-  await stmt(
+  const write = stmt(
     env.DB,
     `INSERT INTO people_builds(owner_id,library_digest,built_at,data_json) VALUES(?,?,?,?)
       ON CONFLICT(owner_id) DO UPDATE SET library_digest=excluded.library_digest,built_at=excluded.built_at,data_json=excluded.data_json`,
@@ -121,7 +185,9 @@ async function build(env: Env, owner: string): Promise<Build> {
     digest,
     now(),
     JSON.stringify(data)
-  ).run();
+  );
+  // Never kept for an account erased meanwhile.
+  await atomicOwnerWrite(env, owner, [write], generation);
   return data;
 }
 
@@ -180,8 +246,11 @@ const xHandleOf = (person: Person) => {
   )?.handle.toLowerCase();
 };
 
-async function people(env: Env, owner: string) {
-  const [data, corrections] = await Promise.all([build(env, owner), edits(env, owner)]);
+async function people(env: Env, owner: string, after?: Later) {
+  const [{ data, stale }, corrections] = await Promise.all([
+    build(env, owner, after),
+    edits(env, owner),
+  ]);
   const { people: list, hidden } = derivePeopleAndHidden(
     data.creators,
     corrections,
@@ -197,7 +266,7 @@ async function people(env: Env, owner: string) {
     const avatar = handle ? avatars.get(handle) : undefined;
     if (avatar) person.image = avatar;
   }
-  return { creators: data.creators, edits: corrections, people: list, hidden };
+  return { creators: data.creators, edits: corrections, people: list, hidden, stale };
 }
 
 const toBase64Url = (bytes: Uint8Array) =>
@@ -501,10 +570,16 @@ peopleRoutes.get('/people', async (c) => {
   const owner = c.get('principal').userId;
   const query = listQuery.parse(c.req.query());
   const image = imageFor(c);
-  const [{ creators, people: list }, follows] = await Promise.all([
-    people(c.env, owner),
+  const [found, follows] = await Promise.all([
+    people(c.env, owner, later(c)),
     personFollows(c.env, owner),
   ]);
+  // Asked about a creator the last build has never seen (something just saved): worth the wait.
+  const unseen =
+    found.stale &&
+    !!query.creator &&
+    !found.creators.some((creator) => creator.name === query.creator);
+  const { creators, people: list } = unseen ? await people(c.env, owner) : found;
   const byName = new Map(creators.map((creator) => [creator.name, creator]));
   const pick = async (chosen: Person[]) =>
     Promise.all(chosen.map((person) => summary(person, byName, image, follows)));
@@ -590,9 +665,9 @@ export function latelySkip(
   );
 }
 
-async function latelyFor(env: Env, owner: string) {
+async function latelyFor(env: Env, owner: string, after: Later) {
   const [{ creators, people: list }, pool] = await Promise.all([
-    people(env, owner),
+    people(env, owner, after),
     lately(env, owner),
   ]);
   const ids = JSON.stringify(pool.map((item) => item.contentId));
@@ -725,7 +800,7 @@ peopleRoutes.get('/people/lately', async (c) => {
   const owner = c.get('principal').userId;
   const query = latelyQuery.parse(c.req.query());
   const [found, follows] = await Promise.all([
-    latelyFor(c.env, owner),
+    latelyFor(c.env, owner, later(c)),
     personFollows(c.env, owner),
   ]);
   const { creators, list, owned } = found;
@@ -823,7 +898,7 @@ peopleRoutes.get('/people/lately', async (c) => {
 /** At most three for Home: guest spots, someone several shows talked about, their new things. */
 peopleRoutes.get('/people/lately/picks', async (c) => {
   const owner = c.get('principal').userId;
-  const found = await latelyFor(c.env, owner);
+  const found = await latelyFor(c.env, owner, later(c));
   const { creators, list, owned, entries } = found;
   const byKey = new Map(list.map((person) => [person.key, person]));
   const saved = new Set(
@@ -865,7 +940,7 @@ peopleRoutes.get('/people/lately/picks', async (c) => {
 });
 
 async function respond(c: Context<AppEnv>, owner: string, partKey: string) {
-  const { creators, edits: corrections, people: list } = await people(c.env, owner);
+  const { creators, edits: corrections, people: list } = await people(c.env, owner, later(c));
   const person = list.find((candidate) => candidate.parts.includes(partKey));
   if (!person) return { person: null, suggestions: [] };
   return detail(
@@ -882,7 +957,7 @@ async function respond(c: Context<AppEnv>, owner: string, partKey: string) {
 /** What `people-edges.ts` needs: the owner's People, whom they hid and whom they follow everywhere. */
 async function edgeContext(c: Context<AppEnv>, owner: string) {
   const [{ creators, edits: corrections, people: list, hidden }, follows] = await Promise.all([
-    people(c.env, owner),
+    people(c.env, owner, later(c)),
     personFollows(c.env, owner),
   ]);
   return {
@@ -910,12 +985,17 @@ peopleRoutes.get('/people/:personId/connections', async (c) => {
 
 peopleRoutes.get('/people/:personId', async (c) => {
   const owner = c.get('principal').userId;
-  let { creators, edits: corrections, people: list } = await people(c.env, owner);
+  const found = await people(c.env, owner, later(c));
+  const key = keyOf(c.req.param('personId'));
+  // Someone the last build does not have yet: worth the wait.
+  const unseen =
+    found.stale && !!key && !found.people.some((candidate) => candidate.parts.includes(key));
+  let { creators, edits: corrections, people: list } = unseen ? await people(c.env, owner) : found;
   let person = find(list, c.req.param('personId'));
   // First time anyone opens them: fetch their X picture now rather than wait for the queue.
   const handle = xHandleOf(person);
   if (handle && !person.image?.startsWith('xavatar:') && (await xAvatarNow(c.env, handle))) {
-    ({ creators, edits: corrections, people: list } = await people(c.env, owner));
+    ({ creators, edits: corrections, people: list } = await people(c.env, owner, later(c)));
     person = find(list, c.req.param('personId'));
   }
   return c.json(
@@ -946,13 +1026,13 @@ peopleRoutes.put('/people/:personId/follow', async (c) => {
   const input = c.req.header('content-type')
     ? await parseBody(c.req.raw, followBodySchema)
     : { options: undefined };
-  const person = find((await people(c.env, owner)).people, c.req.param('personId'));
+  const person = find((await people(c.env, owner, later(c))).people, c.req.param('personId'));
   await followPerson(c.env, owner, person, input.options ?? {});
   return c.json(await respond(c, owner, person.key));
 });
 peopleRoutes.delete('/people/:personId/follow', async (c) => {
   const owner = c.get('principal').userId;
-  const person = find((await people(c.env, owner)).people, c.req.param('personId'));
+  const person = find((await people(c.env, owner, later(c))).people, c.req.param('personId'));
   await unfollowPerson(c.env, owner, person);
   return c.json(await respond(c, owner, person.key));
 });
@@ -998,7 +1078,7 @@ const postsQuery = z.object({
 peopleRoutes.get('/people/:personId/posts', async (c) => {
   const owner = c.get('principal').userId;
   const query = postsQuery.parse(c.req.query());
-  const { creators, people: list } = await people(c.env, owner);
+  const { creators, people: list } = await people(c.env, owner, later(c));
   const person = find(list, c.req.param('personId'));
   return c.json(
     await personPosts(
@@ -1013,7 +1093,7 @@ peopleRoutes.get('/people/:personId/posts', async (c) => {
 peopleRoutes.patch('/people/:personId', async (c) => {
   const owner = c.get('principal').userId;
   const input = await parseBody(c.req.raw, personUpdate);
-  const person = find((await people(c.env, owner)).people, c.req.param('personId'));
+  const person = find((await people(c.env, owner, later(c))).people, c.req.param('personId'));
   await record(c.env, owner, 'person', person.key, { value: input });
   if (input.hidden) return c.json({ person: null, suggestions: [] });
   return c.json(await respond(c, owner, person.key));
@@ -1024,7 +1104,7 @@ for (const kind of ['merge', 'split'] as const)
   peopleRoutes.post(`/people/:personId/${kind}`, async (c) => {
     const owner = c.get('principal').userId;
     const input = await parseBody(c.req.raw, otherPerson);
-    const list = (await people(c.env, owner)).people;
+    const list = (await people(c.env, owner, later(c))).people;
     const person = find(list, c.req.param('personId'));
     const other = find(list, input.personId);
     if (other.key === person.key) throw new ApiError(422, 'same_person', 'That is the same person');
@@ -1038,7 +1118,7 @@ const creatorChange = z
 peopleRoutes.post('/people/:personId/creators', async (c) => {
   const owner = c.get('principal').userId;
   const input = await parseBody(c.req.raw, creatorChange);
-  const { creators, people: list } = await people(c.env, owner);
+  const { creators, people: list } = await people(c.env, owner, later(c));
   const person = find(list, c.req.param('personId'));
   if (input.action === 'add' && !creators.some((creator) => creator.name === input.creator))
     throw new ApiError(404, 'not_found', 'No creator by that name in your library');
@@ -1061,7 +1141,7 @@ peopleRoutes.post('/people/:personId/creators', async (c) => {
  */
 peopleRoutes.post('/people/:personId/refresh', async (c) => {
   const owner = c.get('principal').userId;
-  const { creators, people: list } = await people(c.env, owner);
+  const { creators, people: list } = await people(c.env, owner, later(c));
   const person = find(list, c.req.param('personId'));
   const byName = new Map(creators.map((creator) => [creator.name, creator]));
   const made = person.makes.flatMap((make) => byName.get(make.creator) ?? []);
@@ -1110,7 +1190,7 @@ peopleRoutes.post('/people/:personId/links', async (c) => {
       'unsupported_link',
       'Use a profile link on X, Instagram, Threads, LinkedIn, TikTok or Bluesky'
     );
-  const person = find((await people(c.env, owner)).people, c.req.param('personId'));
+  const person = find((await people(c.env, owner, later(c))).people, c.req.param('personId'));
   await record(c.env, owner, 'link', person.key, {
     action: input.action,
     value: { platform: profile.platform, handle: profile.handle },
