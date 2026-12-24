@@ -1,4 +1,5 @@
 import { z } from 'zod4';
+import { separatePeople } from './authors';
 import { all, ApiError, canonicalJson, digest } from './lib';
 import { SHOWN_CREATOR_NAME } from './query';
 import { creatorRecords, shownCreatorImageFrom, shownCreatorImageLookup } from './creators';
@@ -485,9 +486,11 @@ export async function peopleCreators(env: Env, owner: string) {
             )
           : [];
         const entities = Array.isArray(value.entities)
-          ? value.entities.filter(
-              (entity): entity is { name: string; kind: string } =>
-                typeof entity?.name === 'string' && typeof entity?.kind === 'string'
+          ? separatePeople(
+              value.entities.filter(
+                (entity): entity is { name: string; kind: string } =>
+                  typeof entity?.name === 'string' && typeof entity?.kind === 'string'
+              )
             )
           : [];
         return {
@@ -526,9 +529,11 @@ export async function peopleEntities(env: Env, owner: string) {
       itemId: row.item_id,
       at: row.at,
       entities: Array.isArray(value)
-        ? value.filter(
-            (entity): entity is { name: string; kind: string } =>
-              typeof entity?.name === 'string' && typeof entity?.kind === 'string'
+        ? separatePeople(
+            value.filter(
+              (entity): entity is { name: string; kind: string } =>
+                typeof entity?.name === 'string' && typeof entity?.kind === 'string'
+            )
           )
         : [],
     };

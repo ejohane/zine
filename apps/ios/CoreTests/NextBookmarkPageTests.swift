@@ -231,6 +231,31 @@ final class NextBookmarkPageTests: XCTestCase {
         XCTAssertEqual(page.personNames, ["Dr. Anna Lée", "Carl Pei"])
     }
 
+    func testSeveralAuthorsAreSeveralPeople() {
+        let book = item(#"{"id":"b","status":"saved","archived":false,"progress":{},"content":{"url":"https://www.amazon.com/dp/B079WVJZCH","platform":"web","type":"book","creator":"Bradley Hope, Tom Wright","authors":["Bradley Hope","Tom Wright"],"entities":[{"name":"Jho Low","kind":"person"},{"name":"Tom Wright","kind":"person"}]}}"#)
+        var page = page(book)
+        // Before the People tab answers.
+        XCTAssertEqual(page.mentions, [
+            NextBookmarkMention(name: "Bradley Hope", initials: "BH", role: "Author"),
+            NextBookmarkMention(name: "Tom Wright", initials: "TW", role: "Author"),
+            NextBookmarkMention(name: "Jho Low", initials: "JL", role: "Mentioned"),
+        ])
+        page.known = [
+            person("per_tom", "Tom Wright", makes: [("Bradley Hope, Tom Wright", "maker")], image: "https://img/tom"),
+            person("per_brad", "Bradley Hope", makes: [("Bradley Hope, Tom Wright", "maker")]),
+        ]
+        XCTAssertEqual(page.mentions, [
+            NextBookmarkMention(name: "Bradley Hope", initials: "BH", role: "Author", personID: "per_brad"),
+            NextBookmarkMention(name: "Tom Wright", initials: "TW", role: "Author", personID: "per_tom", imageURL: "https://img/tom"),
+            NextBookmarkMention(name: "Jho Low", initials: "JL", role: "Mentioned"),
+        ])
+        XCTAssertTrue(page.information.contains(NextBookmarkFact(label: "Authors", value: "Bradley Hope, Tom Wright")))
+        // The cache keeps them, and a single creator has none.
+        let kept = try! JSONDecoder().decode(NextContent.self, from: JSONEncoder().encode(book.content))
+        XCTAssertEqual(kept.authors, ["Bradley Hope", "Tom Wright"])
+        XCTAssertEqual(self.page(video()).authors, [])
+    }
+
     func testHostsLeadGuestsAndEveryoneShowsOnce() {
         // The item names a guest before its hosts, and one guest twice in two spellings.
         let podcast = item(#"{"id":"e","status":"saved","archived":false,"progress":{},"content":{"url":"https://example.com/e","type":"podcast_episode","creator":"Two Hosts Pod","entities":[{"name":"Carl Pei","kind":"person"},{"name":"Rust","kind":"technology"},{"name":"Anna Lee","kind":"person"},{"name":"carl pei","kind":"person"},{"name":"Two Hosts Pod","kind":"person"},{"name":"Dr. Anna Lée","kind":"person"},{"name":"山田 太郎","kind":"person"},{"name":"佐藤 花子","kind":"person"}]}}"#)

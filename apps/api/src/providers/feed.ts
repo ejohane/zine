@@ -1,5 +1,6 @@
 import { XMLParser } from 'fast-xml-parser';
 import { parseHTML } from 'linkedom';
+import { authorLine } from '../authors';
 import { creatorImageReference, publicUrl } from '../identity';
 import { ProviderError } from '../remote';
 
@@ -174,7 +175,10 @@ function rssFeed(channel: Obj, url: string): Feed {
         text: clean(html),
         html,
         creator:
-          text(item['dc:creator']) || text(item['itunes:author']) || text(item.author) || undefined,
+          authorLine(array(item['dc:creator']).map(text)) ||
+          text(item['itunes:author']) ||
+          authorLine(array(item.author).map(text)) ||
+          undefined,
         publishedAt: date(item.pubDate) || date(item['dc:date']),
         kind: text(item['yt:videoId'])
           ? 'video'
@@ -230,7 +234,9 @@ function atomFeed(feed: Obj, url: string): Feed {
         .filter((e) => e.url);
       const content = object(item.content);
       const html = text(item.content) || text(item.summary) || text(content['#text']);
-      const creator = text(object(item.author).name) || text(object(feed.author).name) || undefined;
+      const named = (authors: unknown) =>
+        authorLine(array(authors).map((author) => text(object(author).name)));
+      const creator = named(item.author) || named(feed.author);
       return {
         id: text(item.id) || entryUrl,
         url: entryUrl,
@@ -280,7 +286,10 @@ function jsonFeed(value: unknown, url: string): Feed {
       const entryUrl =
         absolute(text(item.url) || text(item.external_url), url) || enclosures[0]?.url;
       if (!entryUrl) return null as unknown as FeedEntry;
-      const author = object(array(item.authors)[0] ?? item.author ?? array(feed.authors)[0]);
+      const authors = [item.authors, item.author, feed.authors]
+        .map((stated) => array(stated).map(object))
+        .find((stated) => stated.length > 0);
+      const author = authors?.[0] ?? {};
       return {
         id: text(item.id) || entryUrl,
         url: entryUrl,
@@ -292,7 +301,7 @@ function jsonFeed(value: unknown, url: string): Feed {
         ),
         text: text(item.content_text) || clean(text(item.content_html)),
         html: text(item.content_html) || undefined,
-        creator: text(author.name) || undefined,
+        creator: authorLine((authors ?? []).map((stated) => text(stated.name))),
         publishedAt: date(item.date_published),
         kind: enclosureKind(enclosures.map((e) => e.type)),
         durationSeconds:

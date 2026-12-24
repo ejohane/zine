@@ -102,6 +102,8 @@ const item = z.object({
       type: z.string(),
       title: z.string().optional(),
       creatorImageUrl: z.url().optional(),
+      /** The people `creator` names, when it names two or more. */
+      authors: z.array(z.string()).optional(),
       description: z.string().optional(),
       summary: z.string().optional(),
       durationSeconds: z.number().optional(),

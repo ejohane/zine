@@ -1,3 +1,4 @@
+import { separatePeople } from './authors';
 import { all } from './lib';
 import { youtubeRequest } from './providers/youtube-api';
 import { appearancePool } from './people-appearances';
@@ -82,13 +83,14 @@ const COLUMNS = (field: (name: string) => string) =>
 function poolItem(row: Row, shared = false): PoolItem | null {
   const entities = parse(row.entities);
   const people = Array.isArray(entities)
-    ? entities
-        .filter(
+    ? separatePeople(
+        entities.filter(
           (entity): entity is { name: string; kind: string } =>
             typeof entity?.name === 'string' &&
             typeof entity?.kind === 'string' &&
             entity.kind.trim().toLowerCase() === 'person'
         )
+      )
         .map((entity) => entity.name.trim().replace(/\s+/g, ' '))
         .filter(Boolean)
     : [];

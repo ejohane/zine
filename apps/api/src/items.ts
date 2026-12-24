@@ -18,6 +18,7 @@ import {
   tagsSchema,
 } from './lib';
 import { personalContentIdentity } from './identity';
+import { jointAuthors, separatePeople } from './authors';
 import {
   creatorRecords,
   shownCreatorImage,
@@ -325,6 +326,10 @@ export async function shownFields(
       if (object) fields[contribution.field] = await object.json();
     }
   }
+  // Several people in one creator line, and in one entity, are given apart (`authors.ts`).
+  const authors = jointAuthors(fields.creator, content.platform);
+  if (authors.length) fields.authors = authors;
+  if (Array.isArray(fields.entities)) fields.entities = separatePeople(fields.entities);
   if (creatorImage) {
     fields.creatorImageUrl = creatorImage.value;
     selected.creatorImageUrl = creatorImage.selection;

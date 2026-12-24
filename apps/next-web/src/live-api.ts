@@ -35,6 +35,8 @@ export type RemoteItem = {
     type: string;
     title?: string;
     creator?: string | { name: string };
+    /** The people `creator` names, when it names two or more. */
+    authors?: string[];
     description?: string;
     thumbnail?: string;
     creatorImageUrl?: string;
