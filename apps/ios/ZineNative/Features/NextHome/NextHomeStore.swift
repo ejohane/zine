@@ -238,6 +238,15 @@ final class NextHomeStore {
             phase = savesFailure.map { .failed(Self.message($0)) } ?? .loaded
         }
         if savesFailure == nil { fetchedAt = Date() }
+        // Books are grouped by reading state but come in the order they were saved: one being read
+        // may be on a later page, and belongs at the top.
+        if filter == .books {
+            var asked: String?
+            while ticket == generation, let cursor = nextCursor, cursor != asked {
+                asked = cursor
+                await loadMore()
+            }
+        }
         // `-next-perf-log`: Home's launch interval waits for "All" and its neighbour.
         NextPerf.complete("launch.home.loaded", part: "store.\(filter)")
     }
@@ -269,6 +278,9 @@ final class NextHomeStore {
     /// item out of its copies itself, on the same notification.)
     func apply(_ change: NextItemChange) {
         var removed = false
+        // A book moved between want to read and reading stays on the page in another section:
+        // read it again when Home is next shown.
+        if filter == .books { fetchedAt = nil }
         // A format page showing finished or archived saves keeps one that was just finished or
         // archived (its card shows that on the next read).
         let stays = filter != .all && options.keeps(change)
@@ -359,7 +371,7 @@ final class NextHomeStore {
     }
 }
 
-/// Home's five stores, one per filter, made once on first use. A view that is made again (every
+/// Home's stores, one per filter, made once on first use. A view that is made again (every
 /// time the app's shell redraws) gets a new holder that is thrown away unused, so no extra stores
 /// are made and no extra listeners registered.
 @MainActor

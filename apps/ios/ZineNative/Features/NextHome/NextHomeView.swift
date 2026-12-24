@@ -388,7 +388,7 @@ private struct NextHomeStripSettings: View {
     }
 }
 
-/// The filter button of a format page (Videos, Podcasts, Articles, Posts): sort newest or oldest
+/// The filter button of a format page (Videos, Podcasts, Articles, Posts, Books): sort newest or oldest
 /// first, and show finished and archived saves too (Erik, 10 Dec 2026). Under Settings in a Duo's
 /// side strip, otherwise just before Settings at the end of the filter row. Not on "All", whose
 /// page is the edition. Drawn as Settings is, and filled with ink while the page is not listed
@@ -893,6 +893,10 @@ private struct NextHomePage: View, Equatable {
                 NextHomeElementsView(
                     elements: Array(elements.dropFirst(split)), layout: layout, transition: transition,
                     page: store.filter, open: open.callAsFunction)
+            } else if store.filter == .books {
+                NextHomeBooks(
+                    sections: NextHomeBookSection.sections(store.saves, options: store.options),
+                    grid: NextBookGrid(width: layout.pageWidth), transition: transition, open: open.callAsFunction)
             } else {
                 NextHomeElementsView(
                     elements: elements, layout: layout, transition: transition, page: store.filter,
@@ -906,7 +910,8 @@ private struct NextHomePage: View, Equatable {
         .environment(\.nextHomeShownScope, NextHomeShownScope(
             surface: "home", editionId: store.filter == .all ? store.home?.editionId : nil,
             fallbackSection: store.filter == .all ? "Saves" : store.filter.title))
-        .nextHomePicturePrefetch(store.filter, elements: elements, layout: layout)
+        // Books are drawn as covers, not cards, which load their own pictures.
+        .nextHomePicturePrefetch(store.filter, elements: store.filter == .books ? [] : elements, layout: layout)
         .onAppear {
             // `-next-perf-log`: this page's first cards are drawn.
             let filter = store.filter

@@ -564,7 +564,9 @@ enum NextLibraryFixtureBooks {
                 position: nil, unit: nil, completedAt: state == .read ? since : nil,
                 startedAt: state == .want ? nil : NextLibraryFixtureBooks.iso(daysAgo + (state == .read ? 20 : 0)))
             let content = NextContent(
-                url: "https://books.apple.com/us/book/id\(key)", platform: "web", type: "book", title: title,
+                url: key == "billion-dollar-whale"
+                    ? "https://www.amazon.com/dp/B079WVJZCH" : "https://books.apple.com/us/book/id\(key)",
+                platform: "web", type: "book", title: title,
                 creator: NextCreator(name: author), thumbnail: coverURL,
                 description: "The story behind \(NextBookText.shortTitle(title)), told by \(author): where it began, who was there, and what everyone else missed until it was far too late to matter.",
                 publishedAt: "2021-03-09T00:00:00Z")

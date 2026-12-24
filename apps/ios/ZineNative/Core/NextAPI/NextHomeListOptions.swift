@@ -1,6 +1,6 @@
 import Foundation
 
-/// How one of Home's format pages (Videos, Podcasts, Articles, Posts) lists its saves, from the
+/// How one of Home's format pages (Videos, Podcasts, Articles, Posts, Books) lists its saves, from the
 /// filter button under Settings (Erik, 10 Dec 2026: "filter and sort for a specific category and
 /// show archived or completed ones as well"). Each format page keeps its own; "All" has none, as
 /// its page is the edition. The default is the page as it always was: open saves, newest first.

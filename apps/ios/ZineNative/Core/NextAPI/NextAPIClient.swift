@@ -20,13 +20,13 @@ enum NextAPIError: Error, Equatable, LocalizedError {
     }
 }
 
-/// The format filters, as the new API names content types. Library offers them all.
+/// The format filters, as the new API names content types. Home and Library offer them all, in
+/// this order.
 enum NextContentFilter: String, CaseIterable, Hashable, Sendable {
     case all, videos, podcasts, articles, posts, books
 
-    /// Home's pages. Books are kept to come back to, not read in a sitting, so they have no page
-    /// of their own there; they still show under All.
-    static let home: [NextContentFilter] = [.all, .videos, .podcasts, .articles, .posts]
+    /// Home's pages. Books come last (Erik, 23 Dec 2026).
+    static let home = allCases
 
     var types: [String] {
         switch self {
@@ -80,7 +80,9 @@ struct NextAPIClient: Sendable {
     func openSavesResponse(
         filter: NextContentFilter = .all, options: NextHomeListOptions = .standard, cursor: String? = nil
     ) async throws -> NextResponse<NextItemPage> {
-        try await fetch("/v1/items", query: options.queryItems(types: filter.types, limit: Self.pageSize, cursor: cursor))
+        // The Books page is grouped by reading state, so it needs them all (`NextHomeStore.fetch`).
+        let limit = filter == .books ? Self.maxPageSize : Self.pageSize
+        return try await fetch("/v1/items", query: options.queryItems(types: filter.types, limit: limit, cursor: cursor))
     }
 
     /// The first page of what waits in the inbox, with its bytes.
