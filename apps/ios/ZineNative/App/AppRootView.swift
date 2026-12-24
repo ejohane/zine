@@ -1504,6 +1504,11 @@ struct AuthenticatedAppView: View {
         for open in opens {
             do {
                 try await nextClient.recordOpen(itemID: open.bookmarkID, context: NextOpenContext(open))
+                // Opening a waiting book in Kindle starts it, as on the bookmark page.
+                if open.link.scheme == "kindle", let book = try? await nextClient.item(id: open.bookmarkID),
+                   NextReadingState.of(book) == .want {
+                    try? await nextClient.setReading(itemID: book.id, .reading)
+                }
             } catch {
                 if NextActivityRecorder.disposition(of: error) == .keep { return }
             }
