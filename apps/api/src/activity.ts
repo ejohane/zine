@@ -89,6 +89,13 @@ export const openContextSchema = z
     position: z.number().int().min(0).max(10000).optional(),
     editionId: z.string().max(100).optional(),
     destination: label.optional(),
+    // An open the app could not send as it happened (a Home Screen widget tap): when it was, and
+    // an id of the app's own so that sending it twice counts once.
+    openedAt: z.iso.datetime({ offset: true }).optional(),
+    openId: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{8,64}$/)
+      .optional(),
   })
   .strict();
 export type OpenContext = z.infer<typeof openContextSchema>;
@@ -129,7 +136,7 @@ export function activityStatement(env: Env, input: ActivityInput) {
   );
 }
 
-export function openActivityStatement(
+export async function openActivityStatement(
   env: Env,
   owner: string,
   itemId: string,
@@ -140,6 +147,7 @@ export function openActivityStatement(
   return activityStatement(env, {
     owner,
     type: 'item_opened',
+    id: context.openId && (await scopedId(owner, context.openId)),
     itemId,
     source,
     surface: context.surface,
@@ -170,6 +178,12 @@ async function scopedId(owner: string, clientId: string) {
 /** A clock a few minutes fast is the app's; one further ahead is not believed. */
 const FUTURE_SKEW_MS = 5 * 60 * 1000;
 
+/** The app's time for something it reports later, or now when its clock can't be believed. */
+export function reportedAt(at: string) {
+  const time = Date.parse(at);
+  return time > Date.now() + FUTURE_SKEW_MS ? now() : new Date(time).toISOString();
+}
+
 export async function recordClientActivity(
   env: Env,
   owner: string,
@@ -177,10 +191,9 @@ export async function recordClientActivity(
   input: z.infer<typeof activityBatchSchema>
 ) {
   const recordedAt = now();
-  const latest = Date.now() + FUTURE_SKEW_MS;
   const statements = await Promise.all(
     input.events.map(async (event) => {
-      const at = Date.parse(event.at) > latest ? recordedAt : new Date(event.at).toISOString();
+      const at = reportedAt(event.at);
       const values = [
         await scopedId(owner, event.id),
         owner,

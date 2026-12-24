@@ -7,7 +7,7 @@ import { z } from 'zod4';
 import { authenticate } from './auth';
 import { authorizeScopes } from './permissions';
 import { recentlyOpened, recordOpen, saveOpenedStarter } from './opens';
-import { activityRoutes, activitySource, openContextSchema } from './activity';
+import { activityRoutes, activitySource, openContextSchema, reportedAt } from './activity';
 import { accountRequestUsage, UsageLimitError } from './usage';
 import { ApiError, canonicalItemId, id, parseBody } from './lib';
 import {
@@ -408,7 +408,8 @@ app.post('/v1/items/:itemId/opened', async (c) => {
     ? await parseBody(c.req.raw, openContextSchema)
     : {};
   const source = activitySource(principal.contributor);
-  const opened = await recordOpen(c.env, principal.userId, c.req.param('itemId'), undefined, {
+  const at = context.openedAt ? reportedAt(context.openedAt) : undefined;
+  const opened = await recordOpen(c.env, principal.userId, c.req.param('itemId'), at, {
     source,
     context,
   });

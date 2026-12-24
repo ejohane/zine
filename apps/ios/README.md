@@ -289,7 +289,15 @@ receives no Clerk tokens. iOS schedules widget rendering; it may delay a request
 refresh. Changes on another device appear after this app refreshes. Sign-out and
 account/API-environment switches clear the shared snapshot.
 
-Each tile has a scoped `zine://widget/bookmark` link. The app waits for sign-in,
+A tile opens the item where it lives, except an article, which opens its page in Zine
+(a Substack post with a `substack.com` link opens in Substack). `JumpBackInWidgetItem.nativeLink`
+picks the link when the app writes the snapshot. An https link is an `OpenInAppIntent` button,
+which iOS hands to the app that claims it without showing Zine. iOS refuses custom schemes from
+a widget, so a Kindle book is a `zine://widget/open` link that Zine passes on at once.
+Either way the tap waits in `WidgetOpenOutbox` (the extension has no sign-in) and the app
+sends it as an open from `widget`, with the time of the tap, when it next runs.
+
+Other tiles have a scoped `zine://widget/bookmark` link. The app waits for sign-in,
 checks the account and API environment, then fetches that bookmark through the
 existing REST client. Articles resume in the normal bookmark reader. Unavailable
 bookmarks show a recoverable error. Tapping unused widget space opens Home.

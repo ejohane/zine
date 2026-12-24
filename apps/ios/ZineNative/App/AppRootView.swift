@@ -134,6 +134,9 @@ struct AppRootView: View {
             pendingBookmarkLink = nil
             pendingWidgetURL = nil
             showsWidgetAppearance = true
+        } else if let link = JumpBackInWidgetLink(url: url), link.opensLink {
+            showsWidgetAppearance = false
+            openInItsApp(link)
         } else if JumpBackInWidgetLink(url: url) != nil || url.absoluteString == "zine://widget/home" {
             showsWidgetAppearance = false
             pendingBookmarkLink = nil
@@ -142,6 +145,35 @@ struct AppRootView: View {
             Task { try? await Clerk.shared.handle(url) }
         }
     }
+
+    /// A widget tap on a book: straight on to Kindle, which a widget cannot open itself. The link
+    /// comes from Zine's own snapshot, never from the tapped URL. Without that app, the bookmark
+    /// page opens as before.
+    private func openInItsApp(_ link: JumpBackInWidgetLink) {
+        pendingBookmarkLink = nil
+        let page = JumpBackInWidgetLink(scope: link.scope, bookmarkID: link.bookmarkID).url
+        guard let snapshot = JumpBackInWidgetStorage().load(), snapshot.scope == link.scope,
+              let target = snapshot.items.first(where: { $0.id == link.bookmarkID })?.link
+        else {
+            pendingWidgetURL = page
+            return
+        }
+        pendingWidgetURL = nil
+        let tapped = Date()
+        UIApplication.shared.open(target) { opened in
+            guard opened else {
+                pendingWidgetURL = page
+                return
+            }
+            WidgetOpenOutbox().add(WidgetOpen(at: tapped, scope: link.scope, bookmarkID: link.bookmarkID, link: target))
+            NotificationCenter.default.post(name: .zineWidgetOpenRecorded, object: nil)
+        }
+    }
+}
+
+extension Notification.Name {
+    /// A widget tap was passed on to another app and waits in `WidgetOpenOutbox`.
+    static let zineWidgetOpenRecorded = Notification.Name("ZineWidgetOpenRecorded")
 }
 
 private struct WidgetBookmarkRoute: Hashable {
@@ -223,6 +255,7 @@ struct AuthenticatedAppView: View {
     @State private var searchTitleCollapseState = ListTitleCollapseState()
     @State private var homeRevision = 0
     @State private var nextWidgetRevision = 0
+    @State private var widgetPodcastLinks: [String: URL] = [:]
     @State private var libraryRevision = 0
     @State private var offlineSyncRevision = 0
     @State private var externalOpenEvent: ExternalBookmarkOpenEvent?
@@ -533,6 +566,9 @@ struct AuthenticatedAppView: View {
                 let scope = JumpBackInWidgetScope(userID: userID, apiBaseURL: configuration.apiBaseURL)
                 await JumpBackInWidgetPublisher.shared.publish(items, scope: scope)
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .zineWidgetOpenRecorded).receive(on: RunLoop.main)) { _ in
+            nextWidgetRevision += 1
         }
         .task(id: pendingWidgetURL) {
             guard let url = pendingWidgetURL else { return }
@@ -1442,10 +1478,58 @@ struct AuthenticatedAppView: View {
     /// With new Home on, the widget shows the new API's recently opened items; the older Home's
     /// Jump Back In only knows opens of items the previous app has as saves.
     private func publishNextWidget() async {
-        guard usesNextHome, let items = try? await nextClient.recentlyOpened(limit: 6) else { return }
         let scope = JumpBackInWidgetScope(userID: userID, apiBaseURL: configuration.apiBaseURL)
-        await JumpBackInWidgetPublisher.shared.publish(
-            widgetItems: items.map(JumpBackInWidgetItem.init(next:)), scope: scope)
+        // Taps first, so the list comes back in their order.
+        await sendWidgetOpens(scope)
+        guard usesNextHome, let items = try? await nextClient.recentlyOpened(limit: 6) else { return }
+        var widgetItems: [JumpBackInWidgetItem] = []
+        for item in items {
+            var widgetItem = JumpBackInWidgetItem(next: item)
+            if let link = await chosenPodcastLink(for: item) { widgetItem.link = link }
+            widgetItems.append(widgetItem)
+        }
+        guard !Task.isCancelled else { return }
+        await JumpBackInWidgetPublisher.shared.publish(widgetItems: widgetItems, scope: scope)
+    }
+
+    /// Sends the taps the widget made while Zine was not running. One that can't be sent now waits
+    /// for the next time; one the server refuses (the item is gone) is dropped.
+    private func sendWidgetOpens(_ scope: JumpBackInWidgetScope) async {
+        let outbox = WidgetOpenOutbox()
+        let opens = outbox.pending(for: scope)
+        guard !opens.isEmpty else { return }
+        // Zine may be on its way to the background, having just passed a tap on to Kindle.
+        let background = BackgroundTaskAssertion(name: "Send widget opens")
+        defer { background.end() }
+        for open in opens {
+            do {
+                try await nextClient.recordOpen(itemID: open.bookmarkID, context: NextOpenContext(open))
+                // Opening a waiting book in Kindle starts it, as on the bookmark page.
+                if open.link.scheme == "kindle", let book = try? await nextClient.item(id: open.bookmarkID),
+                   NextReadingState.of(book) == .want {
+                    try? await nextClient.setReading(itemID: book.id, .reading)
+                }
+            } catch {
+                if NextActivityRecorder.disposition(of: error) == .keep { return }
+            }
+            outbox.remove(open)
+        }
+    }
+
+    /// A followed show's episode in the podcast app picked in Settings, as the bookmark page's Open
+    /// button finds it. Looked up once per episode and app while Zine runs.
+    private func chosenPodcastLink(for item: NextItem) async -> URL? {
+        guard let player = NextPodcastApp.chosen(), let title = item.content.title,
+              let url = URL(string: item.content.url),
+              NextPodcastApp.shouldRedirect(url: url, type: item.content.type, platform: item.content.platform)
+        else { return nil }
+        let key = "\(player.rawValue) \(item.id)"
+        if let known = widgetPodcastLinks[key] { return known }
+        let link = await NextPodcastApp.destination(
+            for: player, title: title, show: item.content.creator?.name,
+            durationSeconds: item.content.durationSeconds)
+        if let link { widgetPodcastLinks[key] = link }
+        return link
     }
 
     private func handleHomeItemExternalOpen(_ item: HomeItem) {

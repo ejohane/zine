@@ -65,4 +65,34 @@ final class NextOpenRecorderTests: XCTestCase {
         XCTAssertEqual(untitled.creator, "")
         XCTAssertNil(untitled.artworkURL)
     }
+
+    func testAWidgetTapOpensEverythingButArticlesInItsOwnApp() throws {
+        func link(_ url: String, _ type: String, savedFrom: String? = nil) throws -> String? {
+            let occurrences = savedFrom.map { #"[{"route":"explicit","inputUrl":"\#($0)"}]"# } ?? "[]"
+            return JumpBackInWidgetItem(next: try item(#"""
+            {"id":"itm_1","status":"saved","archived":false,"savedAt":null,
+             "progress":{"position":null,"unit":null,"completedAt":null},
+             "content":{"url":"\#(url)","type":"\#(type)"},"occurrences":\#(occurrences)}
+            """#)).link?.absoluteString
+        }
+        XCTAssertEqual(try link("https://www.amazon.com/dp/B079WVJZCH", "book"), "kindle://book?action=open&asin=B079WVJZCH")
+        XCTAssertEqual(try link("https://www.amazon.com/dp/0316436500", "book"), "https://www.amazon.com/dp/0316436500")
+        for (url, type) in [
+            ("https://www.youtube.com/watch?v=abcdefghijk", "video"),
+            ("https://open.spotify.com/episode/1", "podcast_episode"),
+            ("https://x.com/i/status/1", "post"),
+        ] { XCTAssertEqual(try link(url, type), url) }
+
+        // Articles are read in Zine, apart from posts the Substack app opens.
+        XCTAssertNil(try link("https://www.seangoedecke.com/weak-engineers/", "article"))
+        XCTAssertNil(try link("https://generativeprogrammer.com/p/code-mode", "article"))
+        XCTAssertNil(try link("https://support.substack.com/hc/articles/1", "article"))
+        XCTAssertEqual(
+            try link("https://generativeprogrammer.substack.com/p/12-mcp-patterns?r=1", "article"),
+            "https://generativeprogrammer.substack.com/p/12-mcp-patterns")
+        XCTAssertEqual(
+            try link("https://generativeprogrammer.com/p/code-mode", "article",
+                     savedFrom: "https://open.substack.com/pub/generativeprogrammer/p/code-mode?r=1&utm_medium=ios"),
+            "https://open.substack.com/pub/generativeprogrammer/p/code-mode")
+    }
 }

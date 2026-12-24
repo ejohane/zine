@@ -46,6 +46,35 @@ extension JumpBackInWidgetItem {
         self.init(
             id: item.id, title: item.content.title ?? item.content.url, creator: item.creatorName ?? "",
             symbol: type.systemImage, artworkURL: item.content.thumbnail.flatMap(URL.init(string:)))
+        link = Self.nativeLink(for: item)
+    }
+
+    /// The link a widget tap opens instead of the bookmark page: the book in Kindle, the video in
+    /// YouTube, the episode in Spotify, the post in X. Articles are read in Zine, except a Substack
+    /// post, which has an app of its own.
+    static func nativeLink(for item: NextItem) -> URL? {
+        if let post = substackAppLink(NextOpenRecorder.urls(for: item)) { return post }
+        if let kindle = NextKindle.url(link: item.content.url) { return kindle }
+        guard item.content.type != "article",
+              let url = URL(string: item.content.url),
+              ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host() != nil
+        else { return nil }
+        return url
+    }
+
+    /// A post link the Substack app claims, from any link the item was saved by: a post on
+    /// `{publication}.substack.com`, or its `open.substack.com` share link. A publication on its own
+    /// domain only has one when the item was shared from Substack.
+    static func substackAppLink(_ links: [String]) -> URL? {
+        for link in links {
+            guard let url = URL(string: link), let host = url.host()?.lowercased() else { continue }
+            let parts = url.path().split(separator: "/").map(String.init)
+            let isShare = host == "open.substack.com" && parts.count == 4 && parts[0] == "pub" && parts[2] == "p"
+            let isPost = host.hasSuffix(".substack.com") && parts.count == 2 && parts[0] == "p"
+            guard isShare || isPost else { continue }
+            return URL(string: "https://\(host)/\(parts.joined(separator: "/"))")
+        }
+        return nil
     }
 
     /// Whether the id is a `/v1` item's rather than a previous-app bookmark's.
