@@ -238,6 +238,15 @@ final class NextHomeStore {
             phase = savesFailure.map { .failed(Self.message($0)) } ?? .loaded
         }
         if savesFailure == nil { fetchedAt = Date() }
+        // Books are grouped by reading state but come in the order they were saved: one being read
+        // may be on a later page, and belongs at the top.
+        if filter == .books {
+            var asked: String?
+            while ticket == generation, let cursor = nextCursor, cursor != asked {
+                asked = cursor
+                await loadMore()
+            }
+        }
         // `-next-perf-log`: Home's launch interval waits for "All" and its neighbour.
         NextPerf.complete("launch.home.loaded", part: "store.\(filter)")
     }
