@@ -12,16 +12,31 @@ struct NextHomePickButton: View {
     }
 }
 
-/// One unfinished save from the category Home is on, as Home's big card, with a button to open it
-/// and one to pick again.
+/// One unfinished save of a chosen type, as Home's big card, with a button to open it and one to
+/// pick again. It starts on the type Home is on; the chips under the title change it here without
+/// moving Home (Erik, 24 Dec 2026).
 struct NextHomePickSheet: View {
-    let pick: NextHomePick
+    let picks: NextHomePicks
     let open: (NextCardItem, NextCardSourceID) -> Void
 
+    @State private var filter: NextContentFilter
+    /// The types picked from since the sheet opened: going back to one shows its pick again.
+    @State private var visited: Set<NextContentFilter> = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let margin: CGFloat = 24
     private static let buttonHeight: CGFloat = 50
+
+    init(
+        picks: NextHomePicks, start: NextContentFilter,
+        open: @escaping (NextCardItem, NextCardSourceID) -> Void
+    ) {
+        self.picks = picks
+        self.open = open
+        _filter = State(initialValue: start)
+    }
+
+    private var pick: NextHomePick { picks[filter] }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -36,6 +51,7 @@ struct NextHomePickSheet: View {
                     .foregroundStyle(Ember.muted)
                     .accessibilityIdentifier("home-pick-summary")
             }
+            types
             GeometryReader { proxy in
                 // Scrolls only where the sheet is shorter than the card (a phone on its side).
                 ScrollView {
@@ -51,11 +67,60 @@ struct NextHomePickSheet: View {
         .padding(.horizontal, Self.margin)
         .padding(.top, 30)
         .padding(.bottom, 16)
-        .presentationDetents([.height(570)])
+        .presentationDetents([.height(630)])
         .presentationDragIndicator(.visible)
         .presentationBackground(Ember.canvas)
         // Each time it opens it picks afresh.
-        .task { await pick.pick() }
+        .onAppear { pickOnFirstVisit() }
+    }
+
+    /// The types to pick from, scrolling out to the sheet's edges when they do not fit.
+    private var types: some View {
+        ScrollViewReader { reader in
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(NextContentFilter.home, id: \.self) { type in chip(type).id(type) }
+                }
+                .padding(.horizontal, Self.margin)
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .onAppear { reader.scrollTo(filter, anchor: .center) }
+            .onChange(of: filter) { _, type in
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { reader.scrollTo(type, anchor: .center) }
+            }
+        }
+        .padding(.horizontal, -Self.margin)
+        // The chips are drawn shorter than the 44 points they can be tapped on.
+        .padding(.vertical, -4)
+    }
+
+    private func chip(_ type: NextContentFilter) -> some View {
+        let selected = type == filter
+        return Button {
+            filter = type
+            pickOnFirstVisit()
+        } label: {
+            Text(type.title)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(selected ? Ember.canvas : Ember.ink)
+                .padding(.horizontal, 14)
+                .frame(height: 36)
+                .background(selected ? Ember.ink : Ember.bubble, in: .capsule)
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.zineHaptic)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("home-pick-type-\(type.rawValue)")
+    }
+
+    /// Not tied to the view's life: a type left while its pick is on its way still gets it, rather
+    /// than a cancelled request that reads as a failure.
+    private func pickOnFirstVisit() {
+        guard visited.insert(filter).inserted else { return }
+        let pick = pick
+        Task { await pick.pick() }
     }
 
     /// A card with no picture is short, so it stands in the middle of the space.

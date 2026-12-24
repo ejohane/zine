@@ -46,7 +46,7 @@ struct NextHomeView: View {
     @State private var stores: NextHomeStores
     @State private var pager = NextHomePager()
     @State private var picks: NextHomePicks
-    /// The Pick for me sheet, for the filter it was opened on.
+    /// The Pick for me sheet, by the filter it was opened on (the type can be changed in it).
     @State private var picking: NextHomePick?
     @State private var haptic = NextHomeSelectionHaptic()
     /// The tab bar's frame in the window, read only on an opened Duo (see `NextHomeTabBarReader`).
@@ -139,7 +139,7 @@ struct NextHomeView: View {
         .background(Ember.canvas)
         .nextScreen("home")
         .sheet(item: $picking) { pick in
-            NextHomePickSheet(pick: pick) { item, source in
+            NextHomePickSheet(picks: picks, start: pick.filter) { item, source in
                 picking = nil
                 NextHomeOpen(bookmark: openBookmark, url: openURL)(item, source)
             }
