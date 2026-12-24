@@ -286,3 +286,20 @@ struct NextBookRow: View {
         add(state)
     }
 }
+
+/// An e-reader, for opening a book in Kindle: the open book is already the Reading stop's.
+struct NextKindleMark: View {
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 3.5, style: .continuous).stroke(lineWidth: 1.7)
+            VStack(alignment: .leading, spacing: 2.4) {
+                ForEach(0..<3, id: \.self) { line in
+                    Capsule().frame(width: line == 2 ? 5 : 8, height: 1.5)
+                }
+            }
+            .offset(y: -1.6)
+        }
+        .frame(width: 16, height: 21)
+        .accessibilityHidden(true)
+    }
+}

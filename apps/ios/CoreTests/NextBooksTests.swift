@@ -193,6 +193,28 @@ final class NextBooksTests: XCTestCase {
     }
 
     @MainActor
+    func testOpeningAWaitingBookToReadStartsIt() async throws {
+        let shelf = FakeShelf(book("itm_1"))
+        NextBookmarkServer.reset { shelf.answer($0) }
+        let store = NextBookmarkStore(itemID: "itm_1", client: NextBookmarkServer.client())
+        await store.load()
+        store.openedToRead()
+        await store.waitForPendingChanges()
+        XCTAssertEqual(store.readingState, .reading)
+
+        // Opened again while reading, or once read, it stays where it is.
+        let changes = shelf.changes.count
+        store.openedToRead()
+        await store.waitForPendingChanges()
+        XCTAssertEqual(shelf.changes.count, changes)
+        store.tapReading(.read)
+        await store.waitForPendingChanges()
+        store.openedToRead()
+        await store.waitForPendingChanges()
+        XCTAssertEqual(store.readingState, .read)
+    }
+
+    @MainActor
     func testAFailedMoveGoesBackAndSaysWhy() async throws {
         let shelf = FakeShelf(book("itm_1"))
         NextBookmarkServer.reset { shelf.answer($0) }
