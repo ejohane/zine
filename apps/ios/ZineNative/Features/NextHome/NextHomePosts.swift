@@ -19,7 +19,11 @@ struct NextHomePosts: View {
         ForEach(sections) { section in
             heading(section)
             if let columns = layout.columns {
-                ForEach(Array(NextPostsPage.groups(section.posts).enumerated()), id: \.offset) { index, group in
+                // Named by its first post: a bare index repeats in every section, and the lazy stack then
+                // draws only the first section's group.
+                ForEach(
+                    Array(NextPostsPage.groups(section.posts).enumerated()), id: \.element.first?.id
+                ) { index, group in
                     spread(group, section: section, from: index * NextPostsPage.groupSize, columns: columns)
                         .padding(.top, index > 0 ? NextPostsLayout.columnPostGap : 0)
                 }
@@ -161,27 +165,12 @@ struct NextHomePosts: View {
         return HStack(alignment: .top, spacing: 9) {
             NextHomePostAvatar(creator: post.card.creator, side: 32)
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 4) {
-                    Text(post.card.creator.name)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Ember.ink)
-                        .lineLimit(1)
-                        .layoutPriority(1)
-                    if let handle = post.card.creator.handle {
-                        // A handle with no room for itself goes, rather than standing as "@h…".
-                        ViewThatFits(in: .horizontal) {
-                            Text(handle).lineLimit(1).fixedSize()
-                            Color.clear.frame(width: 0, height: 1)
-                        }
-                    }
-                    if let day = post.day {
-                        Text("· \(day)").lineLimit(1).fixedSize()
-                    }
-                    state(post)
+                // A handle with no room for itself goes, rather than standing as "@h…".
+                ViewThatFits(in: .horizontal) {
+                    tweetByline(post, showsHandle: true)
+                    tweetByline(post, showsHandle: false)
                 }
-                .font(.system(size: 12.5))
-                .foregroundStyle(Ember.muted)
-                .frame(minHeight: 16)
+                .frame(maxWidth: .infinity, minHeight: 16, alignment: .leading)
                 if let headline = post.headline {
                     self.words(headline, size: 13, line: 17, weight: .semibold, tracking: -0.1)
                         .padding(.top, 1)
@@ -199,6 +188,25 @@ struct NextHomePosts: View {
             }
             .frame(width: max(0, words), alignment: .topLeading)
         }
+    }
+
+    private func tweetByline(_ post: NextHomePost, showsHandle: Bool) -> some View {
+        HStack(spacing: 4) {
+            Text(post.card.creator.name)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Ember.ink)
+                .lineLimit(1)
+                .layoutPriority(1)
+            if showsHandle, let handle = post.card.creator.handle {
+                Text(handle).lineLimit(1).fixedSize()
+            }
+            if let day = post.day {
+                Text("· \(day)").lineLimit(1).fixedSize()
+            }
+            state(post)
+        }
+        .font(.system(size: 12.5))
+        .foregroundStyle(Ember.muted)
     }
 
     // MARK: Parts
