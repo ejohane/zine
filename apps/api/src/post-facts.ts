@@ -72,7 +72,9 @@ function writtenOut(text: string, links: Link[], ownArticle: boolean) {
   for (const link of links) {
     if (!link.url) continue;
     const target = link.unwound_url ?? link.expanded_url;
-    const own = link.media_key || (ownArticle && target && ARTICLE.test(target));
+    // X can unwind an article's address to its own front page, so either address may name it.
+    const isArticle = [link.expanded_url, link.unwound_url].some((to) => to && ARTICLE.test(to));
+    const own = link.media_key || (ownArticle && isArticle);
     out = out.replaceAll(
       link.url,
       own ? '' : (link.display_url ?? target?.replace(/^https?:\/\/(www\.)?/, '') ?? link.url)

@@ -39,6 +39,28 @@ describe('postFacts', () => {
     ).toEqual({ handle: 'ndrezn', headline: 'Coordinating agents' });
   });
 
+  it('knows its article’s link when X unwinds it to the front page', () => {
+    expect(
+      postFacts({
+        url,
+        thread: post({
+          text: 'https://t.co/a',
+          article: { title: 'What is a harness?' },
+          entities: {
+            urls: [
+              {
+                url: 'https://t.co/a',
+                display_url: 'x.com/i/article/2113…',
+                expanded_url: 'https://x.com/i/article/2113',
+                unwound_url: 'https://x.com/',
+              },
+            ],
+          },
+        }),
+      })
+    ).toEqual({ handle: 'ndrezn', headline: 'What is a harness?' });
+  });
+
   it('says what the picture is, and only when it is the post’s own', () => {
     const video = post(
       {
