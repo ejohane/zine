@@ -53,6 +53,9 @@ struct NextCardView: View {
     var page: NextContentFilter = .all
     /// A tile's height in designed units: its rail's (`NextTileDesign.railHeight`).
     var tileHeight: CGFloat = NextCardDesign.tileHeight
+    /// A large card without a picture is only as tall as its text, for a card that stands alone
+    /// (Pick for me); in a Home block it keeps the block's height.
+    var hugsText = false
     let open: (NextCardItem, NextCardSourceID) -> Void
 
     /// Unique per card on screen: the same item can be both in a block and on the inbox rail, and on
@@ -77,7 +80,7 @@ struct NextCardView: View {
             open(item, source)
         } label: {
             content
-                .frame(width: width, height: height, alignment: .topLeading)
+                .frame(width: width, height: isHugging ? nil : height, alignment: .topLeading)
                 .contentShape(.rect)
         }
         .buttonStyle(NextCardButtonStyle())
@@ -116,6 +119,7 @@ struct NextCardView: View {
         }
     }
 
+    private var isHugging: Bool { hugsText && !item.hasPicture }
     private var isPost: Bool { item.kind == .post }
     private var hasStage: Bool {
         switch size {
@@ -357,13 +361,15 @@ struct NextCardView: View {
         }
     }
 
-    /// Text that takes whatever height is left, showing only the whole lines that fit.
+    /// Text that takes whatever height is left, showing only the whole lines that fit. In a hugging
+    /// card it takes its own height, up to about what a full-height card has room for.
     private func fill(_ text: String, style: CardFont, muted: Bool, top: CGFloat) -> some View {
         Text(text)
             .card(style, scale)
             .foregroundStyle(muted ? Ember.muted : Ember.ink)
             .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .lineLimit(isHugging ? Int((NextCardDesign.large - 110) / style.line) : nil)
+            .frame(maxWidth: .infinity, maxHeight: isHugging ? nil : .infinity, alignment: .topLeading)
             .padding(.top, top * scale)
             .clipped()
     }

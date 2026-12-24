@@ -842,4 +842,55 @@ describe('personal Home editorial', () => {
     expect((await call(read.body.token, '/home/candidates')).status).toBe(200);
     expect((await call(token, '/home/candidates?days=1')).status).toBe(422);
   });
+
+  it('picks one open save at random, of the types asked for, and never a finished one', async () => {
+    const token = await runtime.token('pick-owner');
+    const pick = async (query = '') => {
+      const response = await call(token, `/home/pick${query}`);
+      expect(response.status).toBe(200);
+      expect(responseContract('GET', '/v1/home/pick', 200)?.safeParse(response.body).success).toBe(
+        true
+      );
+      return response.body as unknown as { card: { id: string } | null; total: number };
+    };
+    expect(await pick()).toEqual({ card: null, total: 0 });
+
+    const saved = await saveItems(token, 'pick', 7);
+    const [a, b, video, book, finished, archived, repository] = saved;
+    await saveItems(await runtime.token('pick-other'), 'pick-foreign', 3);
+    const typed = async (itemId: string, type: string) =>
+      runtime.db
+        .prepare('UPDATE personal_items SET content_type=? WHERE id=?')
+        .bind(type, itemId)
+        .run();
+    for (const itemId of [a, b, finished, archived]) await typed(itemId, 'article');
+    await typed(video, 'video');
+    await typed(book, 'book');
+    await typed(repository, 'repository');
+    await progress(token, finished, { completed: true });
+    // Started but not finished is still unfinished.
+    await progress(token, a, { position: 0.4, unit: 'fraction' });
+    expect((await call(token, `/items/${archived}`, 'PATCH', { archived: true })).status).toBe(200);
+
+    // Drawing on with what was shown goes through every open save once, whatever its type.
+    const seen: string[] = [];
+    for (let draw = 0; draw < 4; draw++) {
+      const { card, total } = await pick(seen.length ? `?seen=${seen.join(',')}` : '');
+      expect(total).toBe(4);
+      seen.push(card!.id);
+    }
+    expect(new Set(seen)).toEqual(new Set([a, b, video, book]));
+    // Then round again, starting with the one shown longest ago.
+    expect((await pick(`?seen=${seen.join(',')}`)).card!.id).toBe(seen[0]);
+
+    // One category.
+    expect(await pick('?type=video')).toMatchObject({ card: { id: video }, total: 1 });
+    expect((await pick(`?type=article&seen=${a}`)).card!.id).toBe(b);
+    expect((await pick(`?type=article&seen=${b}`)).card!.id).toBe(a);
+    expect(await pick('?type=podcast_episode')).toEqual({ card: null, total: 0 });
+
+    expect((await call(token, '/home/pick?seen=nope')).status).toBe(422);
+    const read = await call(token, '/tokens', 'POST', { name: 'Pick read' });
+    expect((await call(read.body.token, '/home/pick')).status).toBe(200);
+  });
 });

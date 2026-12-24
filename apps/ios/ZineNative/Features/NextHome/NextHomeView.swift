@@ -45,6 +45,9 @@ struct NextHomeView: View {
     /// One store per filter, made once (on first use) and loaded lazily.
     @State private var stores: NextHomeStores
     @State private var pager = NextHomePager()
+    @State private var picks: NextHomePicks
+    /// The Pick for me sheet, for the filter it was opened on.
+    @State private var picking: NextHomePick?
     @State private var haptic = NextHomeSelectionHaptic()
     /// The tab bar's frame in the window, read only on an opened Duo (see `NextHomeTabBarReader`).
     @State private var tabBarFrame: CGRect?
@@ -74,6 +77,7 @@ struct NextHomeView: View {
     ) {
         // Cheap: the stores themselves are made on first use, once per `@State`.
         _stores = State(initialValue: NextHomeStores(client: client, cache: cache))
+        _picks = State(initialValue: NextHomePicks(client: client))
         self.transition = transition
         self.openBookmark = openBookmark
         self.openSettings = openSettings
@@ -114,7 +118,7 @@ struct NextHomeView: View {
                 NextHomeFilterRow(
                     pager: pager, stores: stores.byFilter, layout: layout, motion: motion,
                     openSettings: stripSettings == nil ? openSettings : nil,
-                    showsListOptions: stripFilter == nil, select: show)
+                    showsListOptions: stripFilter == nil, pick: { picking = picks[pager.selected] }, select: show)
                     .padding(.top, NextHomeLayout.tabsTop(safeAreaTop: proxy.safeAreaInsets.top))
                     .background { NextHomeTopFade() }
             })
@@ -134,6 +138,12 @@ struct NextHomeView: View {
         }
         .background(Ember.canvas)
         .nextScreen("home")
+        .sheet(item: $picking) { pick in
+            NextHomePickSheet(pick: pick) { item, source in
+                picking = nil
+                NextHomeOpen(bookmark: openBookmark, url: openURL)(item, source)
+            }
+        }
         .onAppear {
             pager.onChange = { [haptic, stores] filter in
                 haptic.play()
@@ -287,8 +297,8 @@ final class NextHomeSelectionHaptic {
 
 // MARK: Filters
 
-/// The pills, scrolling sideways when they do not fit (centred when they do, as on the web), and
-/// Settings pinned after them (unless a Duo has it in the side strip). Each is its own
+/// The pills, scrolling sideways when they do not fit (centred when they do, as on the web), then
+/// Pick for me and Settings pinned after them (Settings unless a Duo has it in the side strip). Each is its own
 /// piece of glass floating over the pages, with no bar behind them. The only part of Home that
 /// reads the selection.
 private struct NextHomeFilterRow: View {
@@ -300,13 +310,15 @@ private struct NextHomeFilterRow: View {
     /// Whether the format pages' filter button sits in this row (before Settings), rather than
     /// under Settings in a Duo's side strip.
     let showsListOptions: Bool
+    /// Opens Pick for me on the selected filter.
+    let pick: () -> Void
     let select: (NextContentFilter) -> Void
 
     var body: some View {
         let listOptions = showsListOptions ? NextHomeListOptionsMenu.store(for: pager.selected, in: stores) : nil
-        let trailing = (openSettings == nil ? 0 : 1) + (listOptions == nil ? 0 : 1)
-        let settingsWidth = trailing == 0 ? 0
-            : CGFloat(trailing) * NextHomeLayout.tabHeight + CGFloat(trailing - 1) * layout.tabGap + layout.margin
+        // Pick for me is always there.
+        let trailing = 1 + (openSettings == nil ? 0 : 1) + (listOptions == nil ? 0 : 1)
+        let trailingWidth = CGFloat(trailing) * NextHomeLayout.tabHeight + CGFloat(trailing - 1) * layout.tabGap + layout.margin
         HStack(spacing: 0) {
             ScrollViewReader { reader in
                 ScrollView(.horizontal) {
@@ -318,8 +330,8 @@ private struct NextHomeFilterRow: View {
                         }
                     }
                     .padding(.leading, layout.margin)
-                    .padding(.trailing, trailing == 0 ? layout.margin : layout.tabGap)
-                    .frame(minWidth: max(0, layout.pageWidth - settingsWidth))
+                    .padding(.trailing, layout.tabGap)
+                    .frame(minWidth: max(0, layout.pageWidth - trailingWidth))
                 }
                 // Clipped at its sides only (a pill scrolled past must not show beside Settings),
                 // so above and below the glass keeps its shadow and its press bounce.
@@ -341,6 +353,8 @@ private struct NextHomeFilterRow: View {
                     withAnimation(motion) { reader.scrollTo(pager.selected, anchor: .center) }
                 }
             }
+            NextHomePickButton(action: pick)
+                .padding(.trailing, trailing == 1 ? layout.margin : layout.tabGap)
             if let listOptions {
                 NextHomeListOptionsMenu(store: listOptions)
                     .padding(.trailing, openSettings == nil ? layout.margin : layout.tabGap)
