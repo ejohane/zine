@@ -1,6 +1,7 @@
 import { creatorImageReference, identify } from '../identity';
 import { providerJson, ProviderError } from '../remote';
 import type { Env } from '../types';
+import { sameBook } from './book-catalogue';
 import type { FeedEntry } from './feed';
 import type { Extraction } from './web';
 import type { ContributionInput } from '../enrichment';
@@ -87,6 +88,37 @@ export async function spotifyRequest<T>(
     }
     throw error;
   }
+}
+interface Audiobook {
+  name?: string;
+  authors?: { name?: string }[];
+  languages?: string[];
+  external_urls?: { spotify?: string };
+}
+/** Spotify's page for a book's audiobook in the US, by title and author, or nothing without one. */
+export async function findAudiobook(env: Env, book: { title: string; author: string }) {
+  const found = await spotifyRequest<{ audiobooks?: { items?: (Audiobook | null)[] } }>(
+    env,
+    'search',
+    {
+      q: `${book.title.replace(/\s*[:(].*$/s, '') || book.title} ${book.author.split(',')[0]}`,
+      type: 'audiobook',
+      limit: '10',
+    }
+  );
+  const matches = (found.audiobooks?.items ?? []).filter((entry) => {
+    const author = entry?.authors?.map(({ name }) => name ?? '').join(', ');
+    return (
+      !!entry?.name &&
+      !!author &&
+      /^https:\/\/open\.spotify\.com\/(?:show|audiobook)\/[A-Za-z0-9]{22}$/.test(
+        entry.external_urls?.spotify ?? ''
+      ) &&
+      sameBook(book, { title: entry.name, author })
+    );
+  });
+  const english = matches.find((entry) => entry?.languages?.some((code) => /^en/i.test(code)));
+  return (english ?? matches[0])?.external_urls?.spotify;
 }
 function releaseDate(item: SpotifyItem) {
   const value = item.release_date;

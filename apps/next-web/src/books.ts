@@ -27,7 +27,13 @@ export type BookSource = {
   type: string;
   platform: string | null;
 };
-export type ItemBooks = { status: string; books: Book[]; from: BookSource[] };
+export type ItemBooks = {
+  status: string;
+  books: Book[];
+  from: BookSource[];
+  /** A book's audiobook on Spotify, when there is one. */
+  audiobook?: string | null;
+};
 
 type Progress = RemoteItem['progress'];
 export const isStarted = (progress: Progress) =>

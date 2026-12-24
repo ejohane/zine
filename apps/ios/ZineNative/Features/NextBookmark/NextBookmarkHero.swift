@@ -210,19 +210,38 @@ struct NextBookmarkHero: View {
 
     // MARK: Buttons
 
-    /// A book's three states, then quieter ways out: the Kindle app for a book with a Kindle edition,
-    /// and the shop it came from, which is also where a book not bought yet is found.
+    /// A book's three states, then the apps it opens in, each its mark on a round button (Erik,
+    /// 24 Dec 2026): the Kindle app for a Kindle edition, Spotify for an audiobook. Under them, as
+    /// quiet words, the shop it came from, which is also where a book not bought yet is found.
     private var bookActions: some View {
-        VStack(spacing: 12) {
+        let kindle = NextKindle.url(link: item.content.url)
+        let audiobook = store.books.audiobook
+        return VStack(spacing: 12) {
             NextReadingControl(state: store.readingState, startedBefore: item.progress.startedAt != nil, palette: palette) {
                 store.tapReading($0)
             }
             if let url = URL(string: item.content.url) {
+                if kindle != nil || audiobook != nil {
+                    HStack(spacing: 12) {
+                        if let kindle {
+                            bookApp { openKindle(kindle, otherwise: url) } mark: { NextKindleMark() }
+                                .accessibilityLabel("Open in Kindle")
+                                .accessibilityIdentifier("next-bookmark-open-kindle")
+                        }
+                        if let audiobook {
+                            bookApp {
+                                recordOpen(item, origin.to(.platform))
+                                openURL(audiobook)
+                            } mark: {
+                                ProviderLogoView(logo: .asset("SpotifyLogo")).frame(width: 21, height: 21)
+                            }
+                            .accessibilityLabel("Listen on Spotify")
+                            .accessibilityIdentifier("next-bookmark-open-audiobook")
+                        }
+                    }
+                }
                 HStack(spacing: 4) {
-                    if let kindle = NextKindle.url(link: item.content.url) {
-                        bookLink("Open in Kindle", color: palette.ink) { openKindle(kindle, otherwise: url) }
-                            .accessibilityIdentifier("next-bookmark-open-kindle")
-                    } else if let search = NextKindle.search(title: page.title, author: page.creator) {
+                    if kindle == nil, let search = NextKindle.search(title: page.title, author: page.creator) {
                         bookLink("Find on Kindle", color: palette.ink) {
                             recordOpen(item, origin.to(.safari))
                             openURL(search)
@@ -240,6 +259,17 @@ struct NextBookmarkHero: View {
         .frame(maxWidth: .infinity)
     }
 
+    private func bookApp(action: @escaping () -> Void, @ViewBuilder mark: () -> some View) -> some View {
+        Button(action: action) {
+            mark()
+                .foregroundStyle(palette.ink)
+                .frame(width: 48, height: 48)
+                .background(palette.bubble, in: .circle)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.nextBookmark)
+    }
+
     private func bookLink(_ title: String, color: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
@@ -254,11 +284,12 @@ struct NextBookmarkHero: View {
         .buttonStyle(.nextBookmark)
     }
 
-    /// The Kindle app, or the shop's page on a phone without it.
+    /// The Kindle app, or the shop's page on a phone without it. Opening a book there is reading it,
+    /// so one that was waiting moves to Reading.
     private func openKindle(_ kindle: URL, otherwise shop: URL) {
         UIApplication.shared.open(kindle) { opened in
             recordOpen(item, opened ? origin.to(.platform) : origin.toLink(platform: item.content.platform))
-            if !opened { openURL(shop) }
+            if opened { store.openedToRead() } else { openURL(shop) }
         }
     }
 

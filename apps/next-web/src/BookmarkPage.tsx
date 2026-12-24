@@ -413,6 +413,7 @@ export function BookmarkPage({
     id: string;
     books: Book[];
     from: BookSource[];
+    audiobook?: string | null;
     beside: Book[];
   }>();
   const [scrolled, setScrolled] = useState(false);
@@ -485,7 +486,13 @@ export function BookmarkPage({
     void (async () => {
       const found = await itemBooks(api, itemId);
       if (!active) return;
-      const own = { id: itemId, books: found.books, from: found.from, beside: [] as Book[] };
+      const own = {
+        id: itemId,
+        books: found.books,
+        from: found.from,
+        audiobook: found.audiobook,
+        beside: [] as Book[],
+      };
       setNamed(own);
       const source = isBook ? found.from[0] : undefined;
       if (!source) return;
@@ -1099,14 +1106,26 @@ export function BookmarkPage({
                 disabled={offline}
                 move={(next) => change('reading', next, () => setReading(item.id, next))}
               />
-              <a
-                className="bm-book-open"
-                href={content.url}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {label} ↗
-              </a>
+              <div className="bm-book-links">
+                {ownNamed?.audiobook?.startsWith('https://open.spotify.com/') && (
+                  <a
+                    className="bm-book-open bm-book-open--app"
+                    href={ownNamed.audiobook}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Listen on Spotify ↗
+                  </a>
+                )}
+                <a
+                  className="bm-book-open"
+                  href={content.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {label} ↗
+                </a>
+              </div>
             </div>
           ) : (
             <div className="bm-actions" ref={lead}>

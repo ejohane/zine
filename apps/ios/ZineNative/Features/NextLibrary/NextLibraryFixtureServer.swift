@@ -616,9 +616,12 @@ enum NextLibraryFixtureBooks {
     /// Ada Moreno's essays name books; every book came from the first of them.
     static func named(by id: String, books: [NextItem]) -> NextItemBooks {
         if id.hasPrefix("book-") {
-            return NextItemBooks(from: [
-                NextBookSource(itemId: "adamoreno-0", title: "Favourite books I read this year", creator: "Ada Moreno", type: "article", platform: "substack"),
-            ])
+            return NextItemBooks(
+                from: [
+                    NextBookSource(itemId: "adamoreno-0", title: "Favourite books I read this year", creator: "Ada Moreno", type: "article", platform: "substack"),
+                ],
+                audiobook: id == "book-billion-dollar-whale"
+                    ? URL(string: "https://open.spotify.com/show/0000000000000000000000") : nil)
         }
         guard id.hasPrefix("adamoreno") else { return NextItemBooks() }
         let keys = ["when-the-heavens-went-on-sale", "everything-is-predictable", "my-inventions", "wasteland", "diamond-age", "invention-of-morel", "world-of-yesterday", "how-the-mind-works"]

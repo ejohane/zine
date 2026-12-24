@@ -128,18 +128,23 @@ struct NextBookSource: Codable, Hashable, Identifiable, Sendable {
 struct NextItemBooks: Codable, Hashable, Sendable {
     var books: [NextBook] = []
     var from: [NextBookSource] = []
+    /// A book's audiobook on Spotify, when there is one.
+    var audiobook: URL?
 
-    init(books: [NextBook] = [], from: [NextBookSource] = []) {
+    init(books: [NextBook] = [], from: [NextBookSource] = [], audiobook: URL? = nil) {
         self.books = books
         self.from = from
+        self.audiobook = audiobook
     }
 
-    private enum CodingKeys: String, CodingKey { case books, from }
+    private enum CodingKeys: String, CodingKey { case books, from, audiobook }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         books = (try? c.decodeIfPresent(NextLossyArray<NextBook>.self, forKey: .books))?.values ?? []
         from = (try? c.decodeIfPresent(NextLossyArray<NextBookSource>.self, forKey: .from))?.values ?? []
+        let link = (try? c.decodeIfPresent(String.self, forKey: .audiobook)).flatMap { URL(string: $0) }
+        audiobook = link?.scheme == "https" && link?.host() == "open.spotify.com" ? link : nil
     }
 }
 

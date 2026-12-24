@@ -286,3 +286,25 @@ struct NextBookRow: View {
         add(state)
     }
 }
+
+/// An e-reader, for opening a book in Kindle: the open book is already the Reading stop's. A solid
+/// body around a page of text, deeper under the screen, as heavy as the Spotify mark beside it.
+struct NextKindleMark: View {
+    var body: some View {
+        ZStack(alignment: .top) {
+            Path { path in
+                path.addRoundedRect(in: CGRect(x: 0, y: 0, width: 16, height: 21), cornerSize: CGSize(width: 3, height: 3), style: .continuous)
+                path.addRoundedRect(in: CGRect(x: 2, y: 2, width: 12, height: 14), cornerSize: CGSize(width: 1, height: 1))
+            }
+            .fill(style: FillStyle(eoFill: true))
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(0..<3, id: \.self) { line in
+                    Capsule().frame(width: line == 2 ? 5 : 8, height: 1.5)
+                }
+            }
+            .padding(.top, 4.75)
+        }
+        .frame(width: 16, height: 21)
+        .accessibilityHidden(true)
+    }
+}
