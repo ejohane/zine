@@ -68,10 +68,8 @@ struct JumpBackInWidgetView: View {
                     let rowHeight = max(44, (geometry.size.height - CGFloat(rowCount - 1) * 8) / CGFloat(rowCount))
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columnCount), spacing: 8) {
                         ForEach(items) { item in
-                            Link(destination: JumpBackInWidgetLink(scope: snapshot.scope, bookmarkID: item.id).url) {
-                                tile(item, height: rowHeight)
-                            }
-                            .accessibilityLabel("\(item.title), \(item.creator)")
+                            opener(item, scope: snapshot.scope) { tile(item, height: rowHeight) }
+                                .accessibilityLabel("\(item.title), \(item.creator)")
                         }
                     }
                 }
@@ -89,6 +87,21 @@ struct JumpBackInWidgetView: View {
         }
         .widgetURL(homeURL)
         .containerBackground(background, for: .widget)
+    }
+
+    /// Opens the item's own app straight from the widget when it has an https link, through Zine
+    /// when it has only a custom scheme (Kindle), and its bookmark page otherwise.
+    @ViewBuilder
+    private func opener(
+        _ item: JumpBackInWidgetItem, scope: JumpBackInWidgetScope, @ViewBuilder label: () -> some View
+    ) -> some View {
+        if let link = item.link, link.scheme?.lowercased() == "https" {
+            Button(intent: OpenInAppIntent(bookmarkID: item.id, url: link), label: label)
+                .buttonStyle(.plain)
+        } else {
+            Link(destination: JumpBackInWidgetLink(scope: scope, bookmarkID: item.id, opensLink: item.link != nil).url,
+                 label: label)
+        }
     }
 
     private func tile(_ item: JumpBackInWidgetItem, height: CGFloat) -> some View {

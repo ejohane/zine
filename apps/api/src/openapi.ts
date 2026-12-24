@@ -2228,7 +2228,7 @@ Object.assign(
   op(
     'post',
     `${p}/items/{itemId}/opened`,
-    'Record that the owner opened the item where it lives; the latest open is kept. An optional body says where it was opened from (surface, section, position, edition, destination) for usage history',
+    'Record that the owner opened the item where it lives; the latest open is kept. An optional body says where it was opened from (surface, section, position, edition, destination) for usage history. An open sent late carries `openedAt`, and `openId` so a retry counts once',
     'OpenContext',
     'OpenRecorded'
   ),

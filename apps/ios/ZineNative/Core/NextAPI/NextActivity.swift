@@ -123,6 +123,10 @@ struct NextOpenContext: Codable, Hashable, Sendable {
     var editionId: String?
     /// `reader`, `player`, `platform` or `safari`.
     var destination: String?
+    /// For an open sent after it happened (a widget tap): when it was, and an id that makes
+    /// sending it twice count once.
+    var openedAt: String?
+    var openId: String?
 
     init(surface: String? = nil, section: String? = nil, position: Int? = nil, editionId: String? = nil, destination: String? = nil) {
         self.surface = surface.flatMap(NextActivity.label)
@@ -131,6 +135,13 @@ struct NextOpenContext: Codable, Hashable, Sendable {
         self.position = position.map { min(max($0, 0), 10_000) }
         self.editionId = editionId.flatMap { $0.isEmpty ? nil : String($0.prefix(100)) }
         self.destination = destination.flatMap(NextActivity.label)
+    }
+
+    /// A widget tap that opened the item in its own app.
+    init(_ open: WidgetOpen) {
+        self.init(surface: "widget", destination: Destination.platform.rawValue)
+        openedAt = NextActivityEvent.timestamp(open.at)
+        openId = open.id
     }
 
     var isEmpty: Bool { self == NextOpenContext() }

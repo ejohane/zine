@@ -120,6 +120,43 @@ describe('usage history (activity)', () => {
       expect((await request('/v1/activity', 'POST', { events }, owner)).status).toBe(422);
   });
 
+  it('counts an open sent late once, at the time it happened', async () => {
+    const owner = 'activity-late-open';
+    const saved = await request('/v1/saves', 'POST', { url: 'https://example.com/late' }, owner);
+    const item = saved.body.item.id;
+    const body = {
+      surface: 'widget',
+      destination: 'platform',
+      openedAt: '2026-12-13T10:00:00+01:00',
+      openId: 'late-open-0001',
+    };
+    for (let sent = 0; sent < 2; sent++) {
+      const opened = await request(`/v1/items/${item}/opened`, 'POST', body, owner);
+      expect(opened.status).toBe(200);
+      expect(opened.body.openedAt).toBe('2026-12-13T09:00:00.000Z');
+    }
+    const recorded = await rows(owner, 'item_opened');
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({
+      surface: 'widget',
+      occurred_at: '2026-12-13T09:00:00.000Z',
+    });
+    expect(JSON.parse(recorded[0].props_json)).toEqual({ destination: 'platform' });
+
+    // A later open stays the latest when an older one arrives after it.
+    const latest = await request(`/v1/items/${item}/opened`, 'POST', undefined, owner);
+    const late = await request(
+      `/v1/items/${item}/opened`,
+      'POST',
+      { ...body, openId: 'late-open-0002' },
+      owner
+    );
+    expect(late.body.openedAt).toBe(latest.body.openedAt);
+    expect(
+      (await request(`/v1/items/${item}/opened`, 'POST', { openedAt: 'yesterday' }, owner)).status
+    ).toBe(422);
+  });
+
   it('does not believe a clock far in the future', async () => {
     const owner = 'activity-clock';
     await request(

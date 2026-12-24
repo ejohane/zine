@@ -13,6 +13,9 @@ struct JumpBackInWidgetItem: Codable, Equatable, Identifiable {
     let symbol: String
     let artworkURL: URL?
     var artwork: Data? = nil
+    /// Where a tap goes when the item opens in its own app (Kindle, YouTube, Spotify, Substack)
+    /// instead of Zine; nil opens its bookmark page. Optional, so older snapshots still decode.
+    var link: URL? = nil
 }
 
 struct JumpBackInWidgetSnapshot: Codable, Equatable {
@@ -20,17 +23,25 @@ struct JumpBackInWidgetSnapshot: Codable, Equatable {
     static let appGroup = "group.app.zine.native"
     let scope: JumpBackInWidgetScope
     var items: [JumpBackInWidgetItem]
+
+    /// Moves an item just opened to the front.
+    mutating func promote(_ id: String) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        items.insert(items.remove(at: index), at: 0)
+    }
 }
 
 struct JumpBackInWidgetLink: Equatable {
     let scope: JumpBackInWidgetScope
     let bookmarkID: String
+    /// Zine passes the tap on to the item's own app (Kindle) instead of showing its page.
+    let opensLink: Bool
 
     var url: URL {
         var components = URLComponents()
         components.scheme = "zine"
         components.host = "widget"
-        components.path = "/bookmark"
+        components.path = opensLink ? "/open" : "/bookmark"
         components.queryItems = [
             URLQueryItem(name: "id", value: bookmarkID),
             URLQueryItem(name: "user", value: scope.userID),
@@ -39,15 +50,16 @@ struct JumpBackInWidgetLink: Equatable {
         return components.url!
     }
 
-    init(scope: JumpBackInWidgetScope, bookmarkID: String) {
+    init(scope: JumpBackInWidgetScope, bookmarkID: String, opensLink: Bool = false) {
         self.scope = scope
         self.bookmarkID = bookmarkID
+        self.opensLink = opensLink
     }
 
     init?(url: URL) {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               components.scheme == "zine", components.host == "widget",
-              components.path == "/bookmark", components.fragment == nil,
+              ["/bookmark", "/open"].contains(components.path), components.fragment == nil,
               components.user == nil, components.password == nil, components.port == nil
         else { return nil }
         let queries = components.queryItems ?? []
@@ -61,6 +73,7 @@ struct JumpBackInWidgetLink: Equatable {
         else { return nil }
         scope = JumpBackInWidgetScope(userID: user, apiBaseURL: apiURL)
         bookmarkID = id
+        opensLink = components.path == "/open"
     }
 }
 
@@ -99,6 +112,62 @@ struct JumpBackInWidgetStorage {
         guard let directory else { return }
         try? FileManager.default.removeItem(at: directory.appendingPathComponent("jump-back-in.json"))
     }
+}
+
+/// A widget tap that opened an item in its own app, waiting for Zine to send it.
+struct WidgetOpen: Codable, Equatable, Identifiable {
+    /// Sent along, so an open sent twice counts once.
+    var id = UUID().uuidString
+    var at = Date()
+    let scope: JumpBackInWidgetScope
+    let bookmarkID: String
+    let link: URL
+}
+
+/// Widget taps not sent yet, one file each: the widget extension adds while the app removes, and
+/// neither can overwrite the other's.
+struct WidgetOpenOutbox {
+    static let maxAge: TimeInterval = 60 * 24 * 60 * 60
+    private let folder: URL?
+
+    init(directory: URL? = JumpBackInWidgetStorage.sharedDirectory) {
+        folder = directory?.appendingPathComponent("widget-opens", isDirectory: true)
+    }
+
+    func add(_ open: WidgetOpen) {
+        guard let folder, let data = try? JSONEncoder().encode(open) else { return }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+#if os(iOS)
+        try? data.write(to: file(open.id, in: folder), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+#else
+        try? data.write(to: file(open.id, in: folder), options: .atomic)
+#endif
+    }
+
+    /// This account's waiting opens, oldest first. Another account's stay for when it is back,
+    /// up to `maxAge`; files that can't be read are removed.
+    func pending(for scope: JumpBackInWidgetScope, now: Date = Date()) -> [WidgetOpen] {
+        guard let folder, let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        else { return [] }
+        return files.compactMap { file -> WidgetOpen? in
+            guard let data = try? Data(contentsOf: file) else { return nil }
+            guard let open = try? JSONDecoder().decode(WidgetOpen.self, from: data),
+                  now.timeIntervalSince(open.at) < Self.maxAge
+            else {
+                try? FileManager.default.removeItem(at: file)
+                return nil
+            }
+            return open.scope == scope ? open : nil
+        }
+        .sorted { $0.at < $1.at }
+    }
+
+    func remove(_ open: WidgetOpen) {
+        guard let folder else { return }
+        try? FileManager.default.removeItem(at: file(open.id, in: folder))
+    }
+
+    private func file(_ id: String, in folder: URL) -> URL { folder.appendingPathComponent("\(id).json") }
 }
 
 /// Opaque user-selected sRGB colors. This is a widget preference, not account data.
