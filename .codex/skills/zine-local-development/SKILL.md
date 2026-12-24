@@ -40,8 +40,9 @@ assertions, remote command results, and observed UI behavior separate.
    worker, web, API proxy, and native build/install/launch lifecycle. It opens the
    selected device in Apple Simulator. The device is borrowed from the
    shared pool of three iPhone Duos; read `docs/simulators.md` first.
-4. For a change that Debug fixtures can show, drive it with a UI test and film it
-   with `scripts/sim-film`, then go to step 7; that needs no approval from Erik.
+4. Drive the change with a UI test and film it with `scripts/sim-film`, run through
+   `scripts/sim-real-data` so it shows Erik's real content, then go to step 7; that needs
+   no approval from Erik. Use Debug fixtures only for empty, first-run or error states.
    When it needs a real account, use the test account that the pool simulators stay
    signed in to: launch with no fixture argument, and see "Sign in" in
    `docs/simulators.md` if a session has ended. Only when it

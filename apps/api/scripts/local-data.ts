@@ -18,7 +18,8 @@ import { environments } from './cloudflare-control';
 import { quietCommand } from './quiet-command';
 
 const CONFIG = 'wrangler.local.jsonc';
-const ROOT = '.local-data/dev';
+// `scripts/sim-real-data` keeps one copy per Mac outside any checkout.
+const ROOT = process.env.ZINE_LOCAL_DATA_DIR || '.local-data/dev';
 const STATE = `${ROOT}/state`;
 const PRISTINE = `${ROOT}/pristine`;
 const SNAPSHOT = `${ROOT}/snapshot`;
@@ -131,7 +132,7 @@ async function load(archive: string) {
         backupStartedAt: manifest.startedAt,
         items: items?.n,
         artifacts: manifest.artifacts.length,
-        tokenFile: `apps/api/${TOKEN}`,
+        tokenFile: TOKEN.startsWith('/') ? TOKEN : `apps/api/${TOKEN}`,
       })
     );
   } finally {

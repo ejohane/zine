@@ -36,6 +36,8 @@ exists only in the dev server and `import.meta.env.DEV` branches, never in a bui
   (`NEXT_API_PORT`, from 8900), pulls this copy first if it is missing and `CLOUDFLARE_API_TOKEN`
   is set, and builds the Debug app with that address and the local token. The app accepts the
   token only in Debug builds and only for a loopback `http` address.
+- `scripts/sim-real-data` runs the native app on a throwaway clone of one copy shared by the whole
+  Mac (`~/.zine/real-data`, set through `ZINE_LOCAL_DATA_DIR`); see `docs/simulators.md`.
 - `wrangler.local.jsonc` has no production database, bucket, AI, vector index, routes, schedules or
   provider secrets. Semantic search and provider ingestion don't work locally; keyword search does.
 - The local token belongs to the account with the most saves in the backup (Erik's).

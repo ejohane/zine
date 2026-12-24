@@ -64,8 +64,8 @@ command to run in Terminal and carry on with a simulator that is still signed in
 
 - An ordinary build talks to production, so what you save there is real data in the test
   account. Never use this account to change anything shared with other people.
-- `bun run dev:worktree` serves a copy of Erik's library, which belongs to his account, so
-  the test account sees an empty library there.
+- The account itself is empty. To see the app with real content, use the copy of Erik's
+  library below; the account is then only what gets the app past the sign-in screen.
 - The account is a random `+clerk_test` address in `~/.zine/sim-test-account`. The script
   makes it up on first use, and the app creates the account. There is no password to keep.
 - Anyone who knows the address can sign in to the account, so never print, commit or film
@@ -74,7 +74,33 @@ command to run in Terminal and carry on with a simulator that is still signed in
   instance on Dec 24, 2026. If sign-in starts failing with a wrong code, check that first:
   `auth_config.test_mode` in `https://clerk.myzine.app/v1/environment?_is_native=1`.
 
+## Show real content
+
+Erik wants to judge changes in the full app with his real library, not a demo. Unless a
+change is about an empty or first-run state, film and check it this way:
+
+```sh
+scripts/sim-real-data sh -c 'scripts/sim-film "$ZINE_APP" .local-data/MyFilm.swift .local-data/my-film.mp4'
+```
+
+`scripts/sim-real-data` serves a cleaned copy of last night's production backup from the
+Mac, builds the app against it as `$ZINE_APP`, runs the command, and stops the copy. Leave
+fixture arguments out of the UI test.
+
+- Everything the app saves, finishes or deletes goes to that copy, which starts clean on
+  every run. Production is only read, through the nightly backup.
+- The Search tab still uses the older API, so it shows the test account's own (empty)
+  production library. Do not save or delete anything from there.
+- The copy is shared by every checkout, in `~/.zine/real-data`. It refreshes when it is
+  about a day old and `CLOUDFLARE_API_TOKEN` is set; without the token the last copy is used.
+- Nothing connects to outside services from the copy: no new posts or episodes arrive,
+  AI features do not answer, and search is by keyword only.
+- Films and screenshots now show Erik's own saves. Send them to him only, and never commit
+  them or put them in a pull request: this repository is public.
+
 ## Film a change
+
+For real content use `scripts/sim-real-data` above, which also does step 1.
 
 1. Build the app. No simulator is needed yet:
 
@@ -96,8 +122,8 @@ command to run in Terminal and carry on with a simulator that is still signed in
 4. Look at frames from the video before sending it or calling the change verified.
 
 To film the test account instead of a fixture, leave the fixture argument out of the test.
-`ZINE_FILM_SIGNED_IN=1` in front of step 3 runs `scripts/sim-sign-in` first. The account
-starts empty. On the Search tab the keyboard covers the tab bar, so tap Done before
+`ZINE_FILM_SIGNED_IN=1` in front of step 3 runs `scripts/sim-sign-in` first. On the
+Search tab the keyboard covers the tab bar, so tap Done before
 changing tabs.
 
 ### Film the opened Duo
