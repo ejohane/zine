@@ -173,7 +173,8 @@ export async function refreshPeople(env: Env) {
     lookupStamps(env),
     all<{ owner_id: string; library_digest: string }>(
       env.DB,
-      'SELECT owner_id,library_digest FROM people_builds ORDER BY built_at LIMIT ?',
+      // Random order: past the limit, every account still gets its turn.
+      'SELECT owner_id,library_digest FROM people_builds ORDER BY RANDOM() LIMIT ?',
       REFRESH_CHECKS
     ),
   ]);
