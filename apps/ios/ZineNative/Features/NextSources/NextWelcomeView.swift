@@ -190,19 +190,21 @@ struct NextWelcomeView: View {
         }
     }
 
+    /// Every tile has a video thumbnail's shape, so words drawn into the pictures are not cut off.
     private func cover(_ zine: NextFirstRunZine) -> some View {
         GeometryReader { proxy in
-            let width = proxy.size.width, gap: CGFloat = 2
-            let big = (width - gap) * 2 / 3, small = width - gap - big
+            let gap: CGFloat = 2
+            let big = (proxy.size.width - gap) * 2 / 3, small = proxy.size.width - gap - big
+            let height = proxy.size.height
             HStack(spacing: gap) {
-                picture(zine.pictures, 0, .orange, 11, CGSize(width: big, height: 196))
+                picture(zine.pictures, 0, .orange, 11, CGSize(width: big, height: height))
                 VStack(spacing: gap) {
-                    picture(zine.pictures, 1, .purple, 5, CGSize(width: small, height: 97))
-                    picture(zine.pictures, 2, .teal, 3, CGSize(width: small, height: 97))
+                    picture(zine.pictures, 1, .purple, 5, CGSize(width: small, height: (height - gap) / 2))
+                    picture(zine.pictures, 2, .teal, 3, CGSize(width: small, height: (height - gap) / 2))
                 }
             }
         }
-        .frame(height: 196)
+        .aspectRatio(8 / 3, contentMode: .fit)
         .clipShape(.rect(cornerRadius: ZineNextTokens.Radius.media))
     }
 
@@ -504,6 +506,14 @@ struct NextWelcomeView: View {
         .padding(.top, 10)
         .padding(.bottom, 8)
         .background(Ember.canvas.ignoresSafeArea())
+        // A page taller than the screen fades out above the buttons instead of being cut mid-line.
+        .overlay(alignment: .top) {
+            LinearGradient(colors: [Ember.canvas.opacity(0), Ember.canvas], startPoint: .top, endPoint: .bottom)
+                .frame(height: 24)
+                .offset(y: -24)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 
     private enum Leaving: String { case completed, skipped }
