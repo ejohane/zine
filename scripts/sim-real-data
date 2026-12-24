@@ -23,6 +23,9 @@ if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode-27.2.app ]]; then
 fi
 mkdir -p "$work"
 mkdir -p -m 700 "$shared"
+# bunx keeps wrangler in the temporary folder, where macOS deletes parts of it; keep our own.
+mkdir -p "$shared/tmp"
+own_tmp=(env "TMPDIR=$shared/tmp" "BUN_TMPDIR=$shared/tmp")
 [[ -d "$repo_root/node_modules" ]] || (cd "$repo_root" && bun install --frozen-lockfile >&2)
 
 # One run at a time in a checkout; one refresh of the shared copy at a time on the Mac.
@@ -32,7 +35,7 @@ exec 8>"$shared/lock"
 lockf -s -t 900 8
 if [[ -z "$(find "$shared/loaded" -mmin -1200 2>/dev/null)" ]]; then
   if [[ -n "${CLOUDFLARE_API_TOKEN:-}" ]] &&
-    ZINE_LOCAL_DATA_DIR="$shared" bun run --cwd "$repo_root/apps/api" local:pull >&2; then
+    "${own_tmp[@]}" ZINE_LOCAL_DATA_DIR="$shared" bun run --cwd "$repo_root/apps/api" local:pull >&2; then
     rm -rf "$shared/state" "$shared/snapshot"
     touch "$shared/loaded"
   elif [[ -f "$shared/loaded" ]]; then
@@ -48,7 +51,7 @@ token="$(tr -d '[:space:]' <"$shared/token")"
 exec 8>&-
 
 # This checkout may have newer migrations than the copy.
-(cd "$repo_root/apps/api" && bunx wrangler@4.158.0 d1 migrations apply DB --local \
+(cd "$repo_root/apps/api" && "${own_tmp[@]}" bunx wrangler@4.158.0 d1 migrations apply DB --local \
   --config "$config" --persist-to "$work/state") >"$work/migrations.log" 2>&1 ||
   { tail -20 "$work/migrations.log" >&2; exit 1; }
 
@@ -59,7 +62,7 @@ while lsof -i ":$port" >/dev/null 2>&1; do port=$((port + 1)); done
 NEXT_API_PID=""
 # shellcheck source=scripts/dev-processes.sh
 source "$repo_root/scripts/dev-processes.sh"
-(cd "$repo_root/apps/api" && exec bunx wrangler@4.158.0 dev --config "$config" \
+(cd "$repo_root/apps/api" && exec "${own_tmp[@]}" bunx wrangler@4.158.0 dev --config "$config" \
   --persist-to "$work/state" --port "$port" --inspector-port $((port + 500))) \
   >"$work/api.log" 2>&1 7>&- &
 NEXT_API_PID=$!

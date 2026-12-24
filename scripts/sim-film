@@ -85,8 +85,18 @@ if [[ -n "${ZINE_FILM_SIGNED_IN:-}" ]]; then
 fi
 xcrun simctl io "$udid" recordVideo --display="$display" --codec h264 --force "$out" 2>"$work/record.log" &
 recorder=$!
-trap 'kill -INT "$recorder" 2>/dev/null || true; wait "$recorder" 2>/dev/null || true' EXIT
-for _ in {1..50}; do
+# Interrupting the recorder makes it finish the file; one that never started can ignore that.
+stop_recorder() {
+  kill -INT "$recorder" 2>/dev/null || return 0
+  for _ in {1..100}; do
+    kill -0 "$recorder" 2>/dev/null || break
+    sleep 0.2
+  done
+  kill -KILL "$recorder" 2>/dev/null || true
+  wait "$recorder" 2>/dev/null || true
+}
+trap stop_recorder EXIT
+for _ in {1..150}; do
   grep -q "Recording started" "$work/record.log" && break
   sleep 0.2
 done
@@ -99,8 +109,7 @@ result=0
 xcodebuild test-without-building -project "$work/Film.xcodeproj" -scheme Film \
   -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO \
   -derivedDataPath "$work/DerivedData" >"$work/test.log" 2>&1 || result=$?
-kill -INT "$recorder" 2>/dev/null || true
-wait "$recorder" 2>/dev/null || true
+stop_recorder
 trap - EXIT
 if ((result != 0)); then
   echo "The UI test failed; see $work/test.log" >&2

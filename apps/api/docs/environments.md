@@ -13,7 +13,9 @@ scripts, tests or agents at production resources to get realistic data.
 
 What cleaning removes (`scripts/restore-sql.py` skip list, reused by both copies): API tokens,
 provider connections, webhooks and deliveries, semantic index state, understanding runs,
-operational state. Queued work is cancelled and subscriptions are paused. Previews additionally
+operational state. Queued work is cancelled. Subscriptions are
+unsubscribed in previews and restores; local copies keep them followed, so the app looks real, but
+never due to be polled (there is no schedule locally either). Previews additionally
 drop event history, job history, legacy import records and idempotency keys
 (`scripts/preview-sql.py`). `test/local-restore.test.ts` proves both.
 

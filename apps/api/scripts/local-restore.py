@@ -4,7 +4,8 @@ Usage: local-restore.py <snapshot database.sqlite> <local D1 sqlite file>
 
 The local database must already have the current migrations applied and no rows. Rows are copied
 directly between SQLite files, so retained text of any size fits. Cleaning follows the isolated
-restore rules in restore-sql.py (same skip list, subscriptions paused, queued work cancelled).
+restore rules in restore-sql.py (same skip list, queued work cancelled), except that subscriptions
+stay followed, so the app looks as it does in production, and are never due to be polled.
 Prints only counts, never row data.
 """
 import ast, json, re, sqlite3, sys
@@ -46,7 +47,7 @@ for table in tables('snap'):
     db.execute(f'INSERT INTO main.{quote_id(table)}({names}) SELECT {names} FROM snap.{quote_id(table)}')
     counts[table] = db.execute(f'SELECT COUNT(*) FROM main.{quote_id(table)}').fetchone()[0]
 # Preserve content while preventing automatic external work.
-db.execute("UPDATE subscriptions SET status='unsubscribed', sync_lease_token=NULL, sync_lease_until=NULL")
+db.execute("UPDATE subscriptions SET next_poll_at='9999-01-01T00:00:00.000Z', sync_lease_token=NULL, sync_lease_until=NULL")
 db.execute("UPDATE jobs SET status='cancelled' WHERE status IN ('pending','running')")
 db.execute('UPDATE jobs SET lease_token=NULL, lease_until=NULL')
 db.execute("INSERT INTO search_fts(search_fts) VALUES('rebuild')")

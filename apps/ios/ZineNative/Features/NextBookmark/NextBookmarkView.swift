@@ -422,6 +422,10 @@ struct NextBookmarkView: View {
     }
 
     static func https(_ value: String?) -> URL? {
+#if DEBUG
+        // A copy of the API on this Mac serves people's photos itself, over plain HTTP.
+        if let value, value.hasPrefix("http://localhost:") { return URL(string: value) }
+#endif
         guard let value, value.hasPrefix("https://") else { return nil }
         return URL(string: value)
     }

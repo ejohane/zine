@@ -93,8 +93,10 @@ fixture arguments out of the UI test.
   production library. Do not save or delete anything from there.
 - The copy is shared by every checkout, in `~/.zine/real-data`. It refreshes when it is
   about a day old and `CLOUDFLARE_API_TOKEN` is set; without the token the last copy is used.
-- Nothing connects to outside services from the copy: no new posts or episodes arrive,
-  AI features do not answer, and search is by keyword only.
+- The copy stands still: it shows who Erik follows, but no new posts or episodes arrive and
+  AI features do not answer.
+- What the app keeps on the simulator from the copy stays apart from the test account's own,
+  and no usage events are sent.
 - Films and screenshots now show Erik's own saves. Send them to him only, and never commit
   them or put them in a pull request: this repository is public.
 
