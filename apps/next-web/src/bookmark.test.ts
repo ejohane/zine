@@ -418,6 +418,37 @@ describe('the page after the iOS page (2026-12-04)', () => {
     expect(mentionsHeading(1, 1)).toBe('People & Mentions');
     expect(mentionsHeading(2, 0, 'podcast')).toBe('Hosts & Guests');
   });
+  test('several authors are several people, before and after they are known', () => {
+    const entities = [
+      { name: 'Jho Low', kind: 'person' },
+      { name: 'Tom Wright', kind: 'person' },
+    ];
+    const line = 'Bradley Hope, Tom Wright';
+    const authors = ['Bradley Hope', 'Tom Wright'];
+    const brief = (known: Parameters<typeof mentions>[3]) =>
+      mentions(entities, line, 'book', known, authors).map((mention) => [
+        mention.name,
+        mention.role,
+        mention.personId,
+        mention.isCreator,
+      ]);
+    expect(brief([])).toEqual([
+      ['Bradley Hope', 'Author', undefined, false],
+      ['Tom Wright', 'Author', undefined, false],
+      ['Jho Low', 'Mentioned', undefined, false],
+    ]);
+    const makes = [{ creator: line, role: 'maker' }];
+    expect(
+      brief([
+        { id: 'p_tom', name: 'Tom Wright', makes },
+        { id: 'p_brad', name: 'Bradley Hope', makes },
+      ])
+    ).toEqual([
+      ['Bradley Hope', 'Author', 'p_brad', false],
+      ['Tom Wright', 'Author', 'p_tom', false],
+      ['Jho Low', 'Mentioned', undefined, false],
+    ]);
+  });
   test('people known from the People tab lead with their photo and open what they make', () => {
     const known = [
       {

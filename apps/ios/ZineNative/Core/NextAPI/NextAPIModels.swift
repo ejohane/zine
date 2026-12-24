@@ -89,13 +89,15 @@ struct NextContent: Decodable, Hashable, Sendable {
     var entities: [NextEntity]? = nil
     var topics: [String]? = nil
     var publishedAt: String? = nil
+    /// The people `creator` names, when it names two or more ("Bradley Hope, Tom Wright").
+    var authors: [String]? = nil
 }
 
 extension NextContent {
     private enum CodingKeys: String, CodingKey {
         case url, platform, type, title, creator, creatorImageUrl, thumbnail, description, summary
         case durationSeconds, preview, readMinutes, threadPosts
-        case id, source, chapters, entities, topics, publishedAt
+        case id, source, chapters, entities, topics, publishedAt, authors
     }
 
     init(from decoder: Decoder) throws {
@@ -119,6 +121,7 @@ extension NextContent {
         entities = (try? c.decodeIfPresent(NextLossyArray<NextEntity>.self, forKey: .entities))?.values
         topics = (try? c.decodeIfPresent(NextLossyArray<String>.self, forKey: .topics))?.values
         publishedAt = try? c.decodeIfPresent(String.self, forKey: .publishedAt)
+        authors = (try? c.decodeIfPresent(NextLossyArray<String>.self, forKey: .authors))?.values
     }
 }
 
@@ -145,6 +148,7 @@ extension NextContent: Encodable {
         try c.encodeIfPresent(entities, forKey: .entities)
         try c.encodeIfPresent(topics, forKey: .topics)
         try c.encodeIfPresent(publishedAt, forKey: .publishedAt)
+        try c.encodeIfPresent(authors, forKey: .authors)
     }
 }
 

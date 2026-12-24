@@ -132,13 +132,54 @@ struct NextBookmarkHero: View {
     /// The creator's name under the title, regular weight, with their picture to its left when
     /// there is one; the pair is centred under the title. It opens the creator page.
     @ViewBuilder private func creatorLine(_ creator: String) -> some View {
-        if let name = item.creatorName {
+        if page.authors.contains(where: { page.knownPerson(named: $0) != nil }) {
+            authorsLine
+        } else if let name = item.creatorName {
             NextCreatorLink(name: name, imageURL: item.content.creatorImageUrl, client: client) {
                 creatorLabel(creator)
             }
             .accessibilityIdentifier("next-bookmark-creator")
         } else {
             creatorLabel(creator)
+        }
+    }
+
+    /// Several authors: each name opens that person's page. On one line when they fit, else one
+    /// under the other.
+    private var authorsLine: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) {
+                ForEach(Array(page.authors.enumerated()), id: \.offset) { index, name in
+                    authorName(name, separator: index < page.authors.count - 1 ? ", " : "")
+                }
+            }
+            VStack(spacing: 4) {
+                ForEach(Array(page.authors.enumerated()), id: \.offset) { _, name in
+                    authorName(name, separator: "")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private func authorName(_ name: String, separator: String) -> some View {
+        let label = Text(name + separator)
+            .font(.system(size: NextBookmarkTitleScale.creatorSize, weight: .regular))
+            .foregroundStyle(palette.ink)
+            .lineLimit(1)
+        if let client, let person = page.knownPerson(named: name) {
+            NavigationLink {
+                NextPersonView(id: person.id, name: person.name, client: client, cache: store.itemCache)
+                    .zinePushedDestinationChrome()
+            } label: {
+                label
+            }
+            .buttonStyle(.nextBookmark)
+            .accessibilityLabel(name)
+            .accessibilityHint("Opens \(name)'s page")
+            .accessibilityIdentifier("next-bookmark-author")
+        } else {
+            label
         }
     }
 

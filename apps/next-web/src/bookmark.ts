@@ -322,7 +322,9 @@ export function mentions(
   entities: { name: string; kind?: string }[],
   creator: string | undefined,
   kind: BookmarkKind,
-  known: KnownPerson[] = []
+  known: KnownPerson[] = [],
+  /** The people the creator line names, when it names several. */
+  authors: string[] = []
 ): Mention[] {
   const isPerson = (entity: { kind?: string }) => entity.kind?.trim().toLowerCase() === 'person';
   const ordered = [...entities.filter(isPerson), ...entities.filter((entity) => !isPerson(entity))];
@@ -344,13 +346,44 @@ export function mentions(
           name: person.name,
           initials: initials(person.name),
           role: make.role === 'host' ? 'Host' : creatorRole(kind),
-          isCreator: make.role !== 'host',
+          // The item's one picture is none of several authors' in particular.
+          isCreator: make.role !== 'host' && !authors.length,
           personId: person.id,
           imageUrl: https(person.imageUrl),
           opens: make.creator,
         },
       };
     });
+  // Several authors have a circle each, also before the People tab answers, in the line's order.
+  const authorAt = (name: string) => {
+    const at = authors.findIndex((author) => !!joinKey(name) && joinKey(author) === joinKey(name));
+    return at < 0 ? authors.length : at;
+  };
+  const shown = new Set(
+    [...leading.map(({ mention }) => mention.name), ...ordered.filter(isPerson).map((e) => e.name)]
+      .map(joinKey)
+      .filter(Boolean)
+  );
+  const unnamed = authors
+    .filter((name) => !shown.has(joinKey(name)))
+    .map((name) => {
+      const person = knownPerson(known, name);
+      return {
+        key: person?.id ?? `person:${nameKey(name)}`,
+        mention: {
+          name,
+          initials: initials(name),
+          role: creatorRole(kind),
+          isCreator: false,
+          personId: person?.id,
+          imageUrl: https(person?.imageUrl),
+          opens: person?.makes[0]?.creator,
+        },
+      };
+    });
+  const makers = [...leading, ...unnamed].sort(
+    (a, b) => authorAt(a.mention.name) - authorAt(b.mention.name)
+  );
   const first: { key: string; mention: Mention }[] = [];
   const rest: { key: string; mention: Mention }[] = [];
   for (const entity of ordered) {
@@ -366,7 +399,9 @@ export function mentions(
         ? words[0]!.toUpperCase() + words.slice(1)
         : 'Mentioned';
     const make = !isCreator && person ? makes(person) : undefined;
+    const isAuthor = isPerson(entity) && authorAt(entity.name) < authors.length;
     if (make) role = make.role === 'host' ? 'Host' : creatorRole(kind);
+    else if (isAuthor) role = creatorRole(kind);
     const mention: Mention = {
       name: entity.name,
       initials: initials(entity.name),
@@ -379,10 +414,10 @@ export function mentions(
     const key =
       person?.id ??
       `${isPerson(entity) ? 'person' : role}:${nameKey(entity.name) || entity.name.toLowerCase()}`;
-    (isCreator || make ? first : rest).push({ key, mention });
+    (isCreator || make || isAuthor ? first : rest).push({ key, mention });
   }
   const seen = new Set<string>();
-  return [...leading, ...first, ...rest]
+  return [...makers, ...first, ...rest]
     .filter((entry) => !seen.has(entry.key) && !!seen.add(entry.key))
     .map((entry) => entry.mention);
 }

@@ -672,12 +672,20 @@ export function BookmarkPage({
   const glance = description && !description.isSummary ? summary : undefined;
   const topics = content.topics ?? [];
   const entities = content.entities ?? [];
-  const mentioned = mentions(entities, creator, kind, known?.id === item.id ? known.people : []);
-  const personEntities = new Set(
-    entities
-      .filter((entity) => entity.kind?.trim().toLowerCase() === 'person')
-      .map((entity) => entity.name)
+  const authors = (content.authors ?? []).length > 1 ? content.authors! : [];
+  const mentioned = mentions(
+    entities,
+    creator,
+    kind,
+    known?.id === item.id ? known.people : [],
+    authors
   );
+  const personEntities = new Set([
+    ...authors,
+    ...entities
+      .filter((entity) => entity.kind?.trim().toLowerCase() === 'person')
+      .map((entity) => entity.name),
+  ]);
   const people = mentioned.filter(
     (mention) => mention.personId || personEntities.has(mention.name)
   ).length;

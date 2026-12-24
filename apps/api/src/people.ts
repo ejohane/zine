@@ -14,6 +14,7 @@ import {
   normName,
   sameNameSuggestions,
   socialProfile,
+  withJointAuthors,
   type CreatorFacts,
   type Mention,
   type Person,
@@ -62,7 +63,7 @@ import type { AppEnv, Env } from './types';
 /** `mentions`: missing from builds cached before people named on saves. */
 type Build = { creators: CreatorFacts[]; mentions?: Mention[] };
 /** Bumped when what a build holds changes, so cached builds are made again. */
-const BUILD_VERSION = 3;
+const BUILD_VERSION = 4;
 
 async function build(env: Env, owner: string): Promise<Build> {
   // Rebuilt when the library changes, any source is newly resolved or anyone's socials are found.
@@ -84,7 +85,7 @@ async function build(env: Env, owner: string): Promise<Build> {
   ]);
   const resolved = await noteSources(env, inputs.map(sourceFacts));
   const resolutionOf = (input: (typeof inputs)[number]) =>
-    resolved.get(sourceKey(input.platform, input.name)) ?? null;
+    withJointAuthors(input, resolved.get(sourceKey(input.platform, input.name)) ?? null);
   // The real people resolved sources name, so their socials get looked up (once, for everyone).
   const socials = await noteProfiles(
     env,

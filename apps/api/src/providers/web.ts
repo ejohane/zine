@@ -2,6 +2,7 @@ import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
 import { handleMatches } from '../people-derive';
 import { creatorImageReference, publicUrl, strongRedirect, unrelatedRedirect } from '../identity';
+import { authorLine, creatorNameOf, jointAuthors, uninverted } from '../authors';
 import { fetchPublic, ProviderError } from '../remote';
 import { amazonProduct } from '../amazon';
 import { catalogueLink } from '../book-links';
@@ -211,7 +212,17 @@ export function extractWebDocument(response: {
     meta('og:title', 'twitter:title') || document.querySelector('title')?.textContent?.trim()
   );
   add('description', meta('og:description', 'description', 'twitter:description'));
-  add('creator', meta('author', 'article:author'));
+  // A page may state each author in a tag of its own; papers do, family name first.
+  const authors = (name: string) =>
+    [...document.querySelectorAll(`meta[property="${name}"],meta[name="${name}"]`)].map(
+      (node) => node.getAttribute('content') ?? undefined
+    );
+  add(
+    'creator',
+    authorLine(authors('author')) ??
+      authorLine(authors('citation_author').map((name) => name && uninverted(name))) ??
+      authorLine(authors('article:author'))
+  );
   // Exactly one thumbnail contribution: social-card metadata first, structured data and
   // in-article fallbacks further down once the rest of the document has been read.
   const socialImage = resolve(meta('og:image', 'twitter:image'));
@@ -243,12 +254,12 @@ export function extractWebDocument(response: {
     ['Article', 'NewsArticle', 'BlogPosting'].includes(String(value['@type']))
   );
   if (articleData) {
-    if (!contributions.some((value) => value.field === 'creator')) {
-      const author = Array.isArray(articleData.author) ? articleData.author[0] : articleData.author;
-      if (typeof author === 'string') add('creator', author);
-      else if (author && typeof author === 'object' && 'name' in author)
-        add('creator', String(author.name));
-    }
+    const stated = Array.isArray(articleData.author) ? articleData.author : [articleData.author];
+    const line = authorLine(stated.map(creatorNameOf));
+    const creator = contributions.find((value) => value.field === 'creator');
+    if (!creator) add('creator', line);
+    // The author tag often names only the first of the authors the article states.
+    else if (!castro && jointAuthors(line).includes(String(creator.value))) creator.value = line;
     if (
       !contributions.some((value) => value.field === 'publishedAt') &&
       typeof articleData.datePublished === 'string' &&

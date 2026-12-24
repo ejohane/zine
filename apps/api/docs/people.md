@@ -157,6 +157,16 @@ the result.
 - **Unresolved source** (no key yet, or not reached): every creator is a part `c:<name>`, unless
   its items name the same people in at least 60% (and at least 3) of its 6 most recent items; those
   are its hosts, `h:<name>`. First-name-only hosts are dropped.
+- **Several authors** (`src/authors.ts`, Erik, 24 Dec 2026): a creator line that names several
+  people ("Bradley Hope, Tom Wright", "Ben Gilbert and David Rosenthal") is each of them, a part
+  `h:<name>` of their own, so each joins what they make elsewhere and gets the same photo and
+  socials lookup as anyone a source names (`withJointAuthors`). It holds for books, articles,
+  feeds and shows, resolved or not; only a resolver answer of `company` overrules it. The line
+  itself stays the item's `creator`, which lists and filters group by; items also carry `authors`
+  when there are two or more (at most 6). A line is taken apart only when every part reads as a
+  full name, so "Simon & Schuster" and "Smith, John" stay whole. X accounts are never taken
+  apart. A person entity that names several people is given as one each. Pages (JSON-LD, repeated
+  author tags, `citation_author`) and feeds keep every author they state, not just the first.
 - A web page that states no author takes one from its site's name when that is a possessive full
   name ("Boris Cherny's Blog", `blogOwner` in `providers/web.ts`), and a page's `twitter:creator` or
   `twitter:site` account joins its links when the handle matches its creator's name.

@@ -14,6 +14,8 @@
  * keys of the parts a person is made of (`c:<creator>` or `h:<host name>`), never by person id.
  */
 
+import { jointAuthors } from './authors';
+
 export type CreatorKind = 'channel' | 'show' | 'publication' | 'account' | null;
 export type SocialPlatform =
   | 'x'
@@ -72,6 +74,25 @@ export interface SourceResolution {
     /** A photo of them found on the web, as an image reference (`person:<key>:<hash>`). */
     photo?: string | null;
   }[];
+}
+/**
+ * Who is behind a creator whose own name lists several people ("Bradley Hope, Tom Wright"): each
+ * of them, whether or not the source is resolved yet, and beside anyone its resolution names. The
+ * resolver has the last word only when it says the name is a company's.
+ */
+export function withJointAuthors<T extends SourceResolution>(
+  creator: Pick<CreatorInput, 'name' | 'platform' | 'kind'>,
+  resolution: T | null
+): T | SourceResolution | null {
+  const authors = jointAuthors(creator.name, creator.platform);
+  if (!authors.length || resolution?.kind === 'company') return resolution;
+  const people: SourceResolution['people'] = [...(resolution?.people ?? [])];
+  const role = creator.kind === 'show' || creator.kind === 'channel' ? 'host' : 'author';
+  for (const name of authors)
+    if (!people.some((person) => joinKey(person.name) === joinKey(name)))
+      people.push({ name, role });
+  // Never `person`: that kind is one person's own account, and keeps only its owner.
+  return { kind: !resolution || resolution.kind === 'person' ? 'other' : resolution.kind, people };
 }
 /** A full name: at least two words, so a bare first name never names or joins anyone. */
 export const fullName = (name: string) => tokens(name).length >= 2;

@@ -44,6 +44,8 @@ struct NextBookmarkPage: Sendable {
     var topics: [String]
     var chapters: [NextChapter]
     var people: [NextEntity]
+    /// The people the creator line names, when it names several; empty for a single creator.
+    var authors: [String]
     var mentioned: [NextEntity]
     var links: [NextEpisodeLink]
     /// Whether "More from {creator}" has, or may still get, rows.
@@ -79,6 +81,7 @@ struct NextBookmarkPage: Sendable {
         topics = content.topics ?? []
         let named = (content.chapters ?? []).filter { !$0.title.isEmpty }
         chapters = named.count > 1 ? named : []
+        authors = (content.authors ?? []).count > 1 ? content.authors ?? [] : []
         people = (content.entities ?? []).filter { $0.kind == "person" }
         mentioned = (content.entities ?? []).filter { $0.kind != "person" }
         let found = NextBookmarkText.episodeLinks(content.description)
@@ -159,7 +162,7 @@ struct NextBookmarkPage: Sendable {
     /// - post: more from the account as cards, people, the glance, topics.
     var bandSections: [NextBookmarkSection] {
         let side = sideSections
-        let mentions: NextBookmarkSection? = !people.isEmpty || !mentioned.isEmpty || !makers.isEmpty ? .people : nil
+        let mentions: NextBookmarkSection? = !people.isEmpty || !mentioned.isEmpty || !makers.isEmpty || !authors.isEmpty ? .people : nil
         let cards: NextBookmarkSection? = expectSiblings && !side.contains(.siblings) ? .siblingCards : nil
         let glanceBelow: NextBookmarkSection? = glance != nil && !side.contains(.glance) ? .glance : nil
         let topicsBelow: NextBookmarkSection? = !topics.isEmpty && !side.contains(.topics) ? .topics : nil
@@ -198,7 +201,10 @@ struct NextBookmarkPage: Sendable {
         let readTime = kind == .article ? length.map { $0.replacingOccurrences(of: " read", with: "") } : length
         return [
             source.map { NextBookmarkFact(label: "Source", value: $0) },
-            creator.map { NextBookmarkFact(label: Self.creatorWord(kind), value: $0) },
+            creator.map {
+                let word = Self.creatorWord(kind)
+                return NextBookmarkFact(label: word == "Author" && !authors.isEmpty ? "Authors" : word, value: $0)
+            },
             published.map { NextBookmarkFact(label: "Published", value: $0) },
             readTime.map { NextBookmarkFact(label: lengthName, value: $0) },
         ].compactMap { $0 }
@@ -240,13 +246,28 @@ struct NextBookmarkPage: Sendable {
     /// otherwise; everyone else keeps initials. One person shows once, however many spellings the
     /// item gives them.
     var mentions: [NextBookmarkMention] {
-        let leading = makers.map { person in
+        // Several authors have a circle each, also while the People tab has not answered. The
+        // item's one picture is none of theirs in particular, so they go without it.
+        let joint = !authors.isEmpty
+        var leading = makers.map { person in
             let make = person.makes.first { $0.creator == creator }
             return (key: person.id, mention: NextBookmarkMention(
                 name: person.name, initials: NextBookmarkText.initials(person.name),
                 role: make?.role == "host" ? "Host" : Self.creatorRole(kind),
-                isCreator: make?.role != "host", personID: person.id, imageURL: person.imageUrl))
+                isCreator: make?.role != "host" && !joint, personID: person.id, imageURL: person.imageUrl))
         }
+        let shown = Set((makers.map(\.name) + people.map(\.name)).map(Self.joinKey))
+        for name in authors where !shown.contains(Self.joinKey(name)) {
+            let person = knownPerson(named: name)
+            leading.append((key: person?.id ?? "person:\(Self.nameKey(name))", mention: NextBookmarkMention(
+                name: name, initials: NextBookmarkText.initials(name), role: Self.creatorRole(kind),
+                personID: person?.id, imageURL: person?.imageUrl)))
+        }
+        // In the order the creator line gives them.
+        leading = leading.enumerated().sorted {
+            let left = authorIndex($0.element.mention.name), right = authorIndex($1.element.mention.name)
+            return left == right ? $0.offset < $1.offset : left < right
+        }.map(\.element)
         var named: [(key: String, mention: NextBookmarkMention)] = []
         var others: [(key: String, mention: NextBookmarkMention)] = []
         for entity in people + mentioned {
@@ -255,16 +276,23 @@ struct NextBookmarkPage: Sendable {
             let isCreator = Self.isCreator(entity, creator: creator)
             var role = Self.role(entity, creator: creator, kind: kind)
             let make = isCreator ? nil : person?.makes.first(where: { $0.creator == creator })
-            if let make { role = make.role == "host" ? "Host" : Self.creatorRole(kind) }
+            let isAuthor = isPerson && authorIndex(entity.name) < authors.count
+            if let make { role = make.role == "host" ? "Host" : Self.creatorRole(kind) } else if isAuthor { role = Self.creatorRole(kind) }
             let mention = NextBookmarkMention(
                 name: entity.name, initials: NextBookmarkText.initials(entity.name), role: role,
                 isCreator: isCreator, personID: person?.id, imageURL: person?.imageUrl)
             let nameKey = Self.nameKey(entity.name)
             let key = person?.id ?? "\(isPerson ? "person" : role):\(nameKey.isEmpty ? entity.name.lowercased() : nameKey)"
-            if isCreator || make != nil { named.append((key, mention)) } else { others.append((key, mention)) }
+            if isCreator || make != nil || isAuthor { named.append((key, mention)) } else { others.append((key, mention)) }
         }
         var seen = Set<String>()
         return (leading + named + others).filter { seen.insert($0.key).inserted }.map(\.mention)
+    }
+
+    /// Where the creator line names someone, or past its end.
+    private func authorIndex(_ name: String) -> Int {
+        let key = Self.joinKey(name)
+        return key.isEmpty ? authors.count : authors.firstIndex { Self.joinKey($0) == key } ?? authors.count
     }
 
     /// The known people who make the creator and whom the item does not name itself.
@@ -332,7 +360,7 @@ struct NextBookmarkPage: Sendable {
     }
 
     var mentionsHeading: String {
-        switch (people.isEmpty && makers.isEmpty, mentioned.isEmpty) {
+        switch (people.isEmpty && makers.isEmpty && authors.isEmpty, mentioned.isEmpty) {
         case (false, true): kind == .podcast ? "Hosts & Guests" : "People"
         case (true, false): "Mentioned"
         default: "People & Mentions"
