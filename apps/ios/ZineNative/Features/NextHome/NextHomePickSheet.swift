@@ -97,7 +97,12 @@ struct NextHomePickSheet: View {
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
             }
-            if case let .picked(item) = pick.phase { buttons(item) }
+            switch pick.phase {
+            case let .picked(item): buttons(item)
+            // Holds the buttons' place, so a type's first pick does not move the card's space.
+            case .loading: Color.clear.frame(height: Self.buttonHeight)
+            case .empty, .failed: EmptyView()
+            }
         }
         .padding(.horizontal, Self.margin)
         .padding(.top, 30)
