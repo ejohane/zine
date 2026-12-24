@@ -46,6 +46,11 @@ describe('several authors in one creator line', () => {
     );
     expect(authorLine(['Smith, John'])).toBe('Smith, John');
     expect(authorLine([undefined, ' '])).toBeUndefined();
+    expect(authorLine(['Bradley Hope, Tom Wright', 'Jane Doe'])).toBe(
+      'Bradley Hope, Tom Wright, Jane Doe'
+    );
+    expect(authorLine(['Bradley Hope, Tom Wright', 'Tom Wright'])).toBe('Bradley Hope, Tom Wright');
+    expect(authorLine(['Amp, Inc.', 'Jane Doe'])).toBe('Amp, Inc., Jane Doe');
   });
 
   it('gives a person entity that names two people as two', () =>

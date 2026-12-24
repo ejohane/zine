@@ -75,7 +75,13 @@ export function jointAuthors(creator: unknown, platform?: string | null): string
 /** "Hope, Bradley" as a citation writes it, given as one author's own value: "Bradley Hope". */
 export const uninverted = (name: string) => {
   const [family, given, ...rest] = name.split(/\s*,\s*/);
-  return family && given && !rest.length && !AFTER_NAME.test(given) ? `${given} ${family}` : name;
+  return family &&
+    given &&
+    !rest.length &&
+    !AFTER_NAME.test(given) &&
+    !/^(?:inc|llc|ltd|corp|co)\.?$/i.test(given)
+    ? `${given} ${family}`
+    : name;
 };
 
 /**
@@ -83,12 +89,20 @@ export const uninverted = (name: string) => {
  * first is lost. A single author is kept exactly as stated.
  */
 export function authorLine(names: (string | undefined)[]): string | undefined {
-  const stated = names.flatMap((name) => name?.replace(/\s+/g, ' ').trim() || []);
+  const given = names.flatMap((name) => name?.replace(/\s+/g, ' ').trim() || []);
+  // One of several values may be a joint line itself: its people, never a name to turn round.
+  const stated =
+    given.length < 2
+      ? given
+      : given.flatMap((name) => {
+          const joint = jointAuthors(name);
+          return joint.length ? joint : [uninverted(name)];
+        });
   const distinct = stated.filter(
     (name, at) => stated.findIndex((other) => plain(other) === plain(name)) === at
   );
   if (distinct.length < 2) return distinct[0];
-  return distinct.slice(0, MAX_AUTHORS).map(uninverted).join(', ');
+  return distinct.slice(0, MAX_AUTHORS).join(', ');
 }
 
 /**
