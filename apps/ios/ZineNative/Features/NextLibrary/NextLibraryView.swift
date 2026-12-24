@@ -30,6 +30,8 @@ struct NextLibraryView: View {
     @State private var newCollectionName = ""
     @State private var newCollectionFailed = false
     @State private var zines: [NextZineSummary] = []
+    /// Zines friends sent, after your own in the same shelf.
+    @State private var receivedZines: [NextReceivedZine] = []
     @State private var showsNewZine = false
     @State private var newZineName = ""
     @State private var newZineFailed = false
@@ -63,7 +65,7 @@ struct NextLibraryView: View {
                 NextLibraryPageContent(
                     store: store, grid: grid, filter: filter, client: client, cache: cache,
                     showsActions: strip == nil,
-                    zines: zines, books: books, openBooks: { showsBooks = true },
+                    zines: zines, receivedZines: receivedZines, books: books, openBooks: { showsBooks = true },
                     open: { openShelf = $0 }, select: select,
                     search: { showsSearch = true }, newCollection: askForCollection,
                     newZine: askForZine, zinesChanged: { Task { await loadZines() } })
@@ -73,8 +75,9 @@ struct NextLibraryView: View {
             .scrollIndicators(.hidden)
             .refreshable {
                 async let shelf: Void = books.load()
+                async let zineShelf: Void = loadZines()
                 await store.load()
-                await shelf
+                _ = await (shelf, zineShelf)
             }
 #if DEBUG
             .scrollPosition($debugPosition)
@@ -170,7 +173,9 @@ struct NextLibraryView: View {
     }
 
     private func loadZines() async {
+        async let received = try? client.receivedZines()
         if let list = try? await client.zines() { zines = list.zines }
+        if let list = await received { receivedZines = list }
     }
 
     /// Creates the draft and opens it in the editor.
@@ -291,6 +296,7 @@ private struct NextLibraryPageContent: View {
     /// Search and New collection beside the title (false when they are in a Duo's side strip).
     let showsActions: Bool
     let zines: [NextZineSummary]
+    let receivedZines: [NextReceivedZine]
     let books: NextBooksStore
     let openBooks: () -> Void
     let open: (NextLibraryShelf) -> Void
@@ -308,7 +314,7 @@ private struct NextLibraryPageContent: View {
                 failureNote(failure).padding(.top, 24)
             }
             NextZineShelf(
-                zines: zines, columns: artColumns, side: grid.artWidth, client: client, cache: cache,
+                zines: zines, received: receivedZines, columns: artColumns, side: grid.artWidth, client: client, cache: cache,
                 newZine: newZine, changed: zinesChanged)
                 .padding(.top, 34)
             if filter == .all || filter == .books {

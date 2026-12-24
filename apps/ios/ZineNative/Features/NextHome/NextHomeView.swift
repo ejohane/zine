@@ -878,17 +878,15 @@ private struct NextHomePage: View, Equatable {
             // Laid out by the store when its data changed; reading it costs nothing.
             let elements = store.elements
             if store.filter == .all {
-                // Zines friends sent, and, while Home is thin, the ways to fill it.
+                // While Home is thin, the ways to fill it. Zines friends sent are in the Library:
+                // Erik did not want them on Home (24 Dec 2026).
                 let thin = store.nextCursor == nil && store.saves.count < NextHomeStarter.threshold
-                VStack(alignment: .leading, spacing: 0) {
-                    NextReceivedZinesRail(layout: layout)
-                    VStack(alignment: .leading, spacing: layout.blockGap) {
-                        if !elements.isEmpty { feed(elements, layout: layout) }
-                        if thin {
-                            NextHomeStarter(
-                                saves: store.saves.count, hasEdition: store.home?.editionId != nil,
-                                reload: { await store.load() })
-                        }
+                VStack(alignment: .leading, spacing: layout.blockGap) {
+                    if !elements.isEmpty { feed(elements, layout: layout) }
+                    if thin {
+                        NextHomeStarter(
+                            saves: store.saves.count, hasEdition: store.home?.editionId != nil,
+                            reload: { await store.load() })
                     }
                 }
             } else if elements.isEmpty {

@@ -683,6 +683,7 @@ const schemaSources: Record<string, z.ZodType> = {
         openedAt: z.string(),
         items: z.number().int(),
         coverItemId: nullableString,
+        coverItemIds: z.array(z.string()),
       })
     ),
   }),

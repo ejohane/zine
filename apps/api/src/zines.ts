@@ -564,7 +564,7 @@ async function linkTarget(env: Env, code: string) {
 }
 
 /**
- * Notes that a reader opened someone else's zine, so it shows under "Sent to you" on their Home.
+ * Notes that a reader opened someone else's zine, so it shows under Zines in their Library.
  * The first open's time stays as when it was received; every open moves `opened_at`.
  */
 export async function noteReceipt(env: Env, reader: string, code: string) {
@@ -612,6 +612,7 @@ export async function receivedZines(env: Env, reader: string) {
         openedAt: row.opened_at,
         items: cards.length,
         coverItemId: cards[0]?.id ?? null,
+        coverItemIds: cards.slice(0, 4).map((card) => card.id),
       };
     }),
   };
@@ -676,7 +677,7 @@ circleRoutes.post('/zine-links/:code/follow', async (c) =>
     )
   )
 );
-/** Zines others sent you that are still published ("Sent to you" on Home). */
+/** Zines others sent you that are still published (under Zines in the Library). */
 circleRoutes.get('/zines-received', async (c) =>
   c.json(await receivedZines(c.env, c.get('principal').userId))
 );

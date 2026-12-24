@@ -46,8 +46,18 @@ struct NextReceivedZine: Decodable, Hashable, Sendable, Identifiable {
     var openedAt: String
     var items: Int
     var coverItemId: String?
+    /// The first four pictures, for the Library's cover. Missing from an older server.
+    var coverItemIds: [String]?
 
     var id: String { code }
+
+    var coverPictures: [String] { coverItemIds ?? coverItemId.map { [$0] } ?? [] }
+
+    /// "From Erik · 24 items", or "Sent to you · 1 item" when the zine is not signed.
+    var sender: String {
+        let name = author.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return (name.isEmpty ? "Sent to you" : "From \(name)") + " · " + (items == 1 ? "1 item" : "\(items) items")
+    }
 }
 
 /// A channel the reader subscribes to on YouTube.

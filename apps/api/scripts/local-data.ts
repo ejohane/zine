@@ -7,7 +7,7 @@
  *
  * Production is only ever read, through the private backup bucket. The copy is cleaned with the
  * same rules as an isolated restore (scripts/restore-sql.py): no API tokens, provider connections,
- * webhooks or queued work, and subscriptions paused. Everything lives under ignored .local-data/dev.
+ * webhooks or queued work. Subscriptions stay followed but are never due. Everything lives under ignored .local-data/dev.
  */
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -18,7 +18,8 @@ import { environments } from './cloudflare-control';
 import { quietCommand } from './quiet-command';
 
 const CONFIG = 'wrangler.local.jsonc';
-const ROOT = '.local-data/dev';
+// `scripts/sim-real-data` keeps one copy per Mac outside any checkout.
+const ROOT = process.env.ZINE_LOCAL_DATA_DIR || '.local-data/dev';
 const STATE = `${ROOT}/state`;
 const PRISTINE = `${ROOT}/pristine`;
 const SNAPSHOT = `${ROOT}/snapshot`;
@@ -94,10 +95,10 @@ async function load(archive: string) {
       const row = await DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>();
       assert.equal(row?.n, 0, `Unsafe local state: ${table}`);
     }
-    const active = await DB.prepare(
-      "SELECT COUNT(*) AS n FROM subscriptions WHERE status='active'"
+    const due = await DB.prepare(
+      "SELECT COUNT(*) AS n FROM subscriptions WHERE status='active' AND next_poll_at<'9999'"
     ).first<{ n: number }>();
-    assert.equal(active?.n, 0, 'Unsafe local state: active subscriptions');
+    assert.equal(due?.n, 0, 'Unsafe local state: subscriptions due to be polled');
     const items = await DB.prepare('SELECT COUNT(*) AS n FROM personal_items').first<{
       n: number;
     }>();
@@ -131,7 +132,7 @@ async function load(archive: string) {
         backupStartedAt: manifest.startedAt,
         items: items?.n,
         artifacts: manifest.artifacts.length,
-        tokenFile: `apps/api/${TOKEN}`,
+        tokenFile: TOKEN.startsWith('/') ? TOKEN : `apps/api/${TOKEN}`,
       })
     );
   } finally {

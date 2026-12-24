@@ -81,4 +81,14 @@ final class NextFirstRunTests: XCTestCase {
         XCTAssertEqual(result.next, 150)
         XCTAssertEqual(result.total, 320)
     }
+
+    func testReceivedZineSaysWhoSentItAndFindsItsPictures() throws {
+        let json = #"""
+        [{"code":"b4qby88hvw","title":"Evening","author":{"name":"Erik"},"publishedAt":"","receivedAt":"","openedAt":"","items":24,"coverItemId":"a","coverItemIds":["a","b","c","d"]},
+         {"code":"nickszine1","title":"Nick's Zine","author":{"name":null},"publishedAt":"","receivedAt":"","openedAt":"","items":1,"coverItemId":"e"}]
+        """#
+        let zines = try JSONDecoder().decode([NextReceivedZine].self, from: Data(json.utf8))
+        XCTAssertEqual(zines.map(\.sender), ["From Erik · 24 items", "Sent to you · 1 item"])
+        XCTAssertEqual(zines.map(\.coverPictures), [["a", "b", "c", "d"], ["e"]])
+    }
 }

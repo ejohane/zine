@@ -43,7 +43,7 @@ struct NextWelcomeView: View {
     enum ZineState: Equatable {
         /// No zine link yet: "Got a zine from a friend?" with a paste button.
         case none
-        /// The zine is on Home.
+        /// The zine is in the Library.
         case opened(NextFirstRunZine)
         /// A link was tried and the zine did not open.
         case failed
@@ -156,14 +156,14 @@ struct NextWelcomeView: View {
                     .foregroundStyle(Ember.onAccent)
                     .frame(width: 20, height: 20)
                     .background(Ember.accent, in: .circle)
-                FirstRunKicker(text: "Saved to your Home", color: Ember.accent)
+                FirstRunKicker(text: "Saved to your Library", color: Ember.accent)
             }
             FirstRunHeadline(text: "\(zine.possessive) is waiting for you")
                 .padding(.top, 14)
           }
           if part != .lead {
             cover(zine)
-                .padding(.top, part == .detail ? 0 : 24)
+                .padding(.top, part == .detail ? 0 : 16)
             Text(zine.title ?? "Your zine")
                 .font(.system(size: 21, weight: .bold))
                 .tracking(-0.6)
@@ -181,11 +181,11 @@ struct NextWelcomeView: View {
                 leadRow(lead, author: zine.author)
                     .padding(.top, 18)
             }
-            Text("Open it any time from Home, under Sent to you. Follow \(zine.author.map { "\($0)'s" } ?? "its") sources from the zine with one tap.")
+            Text("Open it any time from Library, under Zines.")
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Ember.muted)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 20)
+                .padding(.top, 12)
           }
         }
     }
@@ -246,7 +246,7 @@ struct NextWelcomeView: View {
                 .padding(.top, 14)
             Text(failed
                 ? "The link may be cut off, used by someone else, or you were offline. Copy it from Messages again and paste it here."
-                : "Copy the zine link from your messages and paste it here. It opens, then stays on your Home.")
+                : "Copy the zine link from your messages and paste it here. It opens, then stays in your Library.")
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(Ember.muted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -282,8 +282,8 @@ struct NextWelcomeView: View {
             }
             .padding(.top, part == .detail ? 0 : 28)
             Text(failed
-                ? "No link handy? Carry on. Once it opens, it will be on Home."
-                : "No zine? Carry on. Anything a friend sends later lands on Home.")
+                ? "No link handy? Carry on. Once it opens, it will be in your Library."
+                : "No zine? Carry on. A zine you open later stays in your Library.")
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Ember.muted)
                 .fixedSize(horizontal: false, vertical: true)

@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Run a command with the full app showing a copy of Erik's real library.
+#
+#   scripts/sim-real-data COMMAND...
+#   scripts/sim-real-data sh -c 'scripts/sim-film "$ZINE_APP" MyFilm.swift my-film.mp4'
+#
+# It serves a cleaned copy of last night's production backup from this Mac, builds the
+# Debug app against it, sets ZINE_APP to that app for COMMAND, and stops the copy when
+# COMMAND exits. Production is never touched, and every run starts from the same clean
+# copy. Borrow the simulator inside COMMAND, as sim-film does. See docs/simulators.md.
+set -euo pipefail
+
+if (($# == 0)); then
+  sed -n '2,10s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2
+  exit 64
+fi
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+shared="${ZINE_REAL_DATA_DIR:-$HOME/.zine/real-data}"
+work="$repo_root/.local-data/sim-real-data"
+config="$repo_root/apps/api/wrangler.local.jsonc"
+if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode-27.2.app ]]; then
+  export DEVELOPER_DIR=/Applications/Xcode-27.2.app/Contents/Developer
+fi
+mkdir -p "$work"
+mkdir -p -m 700 "$shared"
+# bunx keeps wrangler in /private/tmp whatever TMPDIR says, and that shared copy can lose files.
+# Keep our own, and put a bunx in front that uses it; local-data.ts calls bunx too.
+tools="$shared/tools"
+wrangler="$tools/node_modules/wrangler/bin/wrangler.js"
+exec 9>"$shared/tools.lock"
+lockf -s -t 300 9
+if [[ ! -f "$wrangler" || ! -x "$tools/bin/bunx" ]]; then
+  mkdir -p "$tools/bin"
+  echo '{"private":true}' >"$tools/package.json"
+  (cd "$tools" && bun add --exact wrangler@4.158.0 >&2)
+  cat >"$tools/bin/bunx" <<'SH'
+#!/bin/sh
+[ "$1" = wrangler@4.158.0 ] || exec bun x "$@"
+shift
+exec node "$(dirname "$0")/../node_modules/wrangler/bin/wrangler.js" "$@"
+SH
+  chmod +x "$tools/bin/bunx"
+fi
+exec 9>&-
+export PATH="$tools/bin:$PATH"
+[[ -d "$repo_root/node_modules" ]] || (cd "$repo_root" && bun install --frozen-lockfile >&2)
+
+# One run at a time in a checkout; one refresh of the shared copy at a time on the Mac.
+exec 7>"$work/lock"
+lockf -s -t 0 7 || { echo "sim-real-data is already running in this checkout." >&2; exit 75; }
+exec 8>"$shared/lock"
+lockf -s -t 900 8
+if [[ -z "$(find "$shared/loaded" -mmin -1200 2>/dev/null)" ]]; then
+  if [[ -n "${CLOUDFLARE_API_TOKEN:-}" ]] &&
+    ZINE_LOCAL_DATA_DIR="$shared" bun run --cwd "$repo_root/apps/api" local:pull >&2; then
+    rm -rf "$shared/state" "$shared/snapshot"
+    touch "$shared/loaded"
+  elif [[ -f "$shared/loaded" ]]; then
+    echo "Could not refresh the copy; using the one from $(date -r "$shared/loaded" '+%b %e, %H:%M')." >&2
+  else
+    echo "No copy of the library yet. Run once with CLOUDFLARE_API_TOKEN set (it only reads the backup)." >&2
+    exit 1
+  fi
+fi
+rm -rf "$work/state"
+cp -cR "$shared/pristine" "$work/state" # an APFS clone: instant, and takes no space until changed
+token="$(tr -d '[:space:]' <"$shared/token")"
+exec 8>&-
+
+# This checkout may have newer migrations than the copy.
+(cd "$repo_root/apps/api" && bunx wrangler@4.158.0 d1 migrations apply DB --local \
+  --config "$config" --persist-to "$work/state") >"$work/migrations.log" 2>&1 ||
+  { tail -20 "$work/migrations.log" >&2; exit 1; }
+
+port=$((8900 + $(printf %s "$repo_root" | cksum | cut -d' ' -f1) % 100))
+while lsof -i ":$port" >/dev/null 2>&1; do port=$((port + 1)); done
+
+# Stops what is started below when this script ends, however it ends.
+NEXT_API_PID=""
+# shellcheck source=scripts/dev-processes.sh
+source "$repo_root/scripts/dev-processes.sh"
+(cd "$repo_root/apps/api" && exec bunx wrangler@4.158.0 dev --config "$config" \
+  --persist-to "$work/state" --port "$port" --inspector-port $((port + 500))) \
+  >"$work/api.log" 2>&1 7>&- &
+NEXT_API_PID=$!
+ready=0
+for _ in {1..120}; do
+  if curl -fsS -m 5 -H "Authorization: Bearer $token" "http://localhost:$port/v1/library?limit=1" >/dev/null 2>&1; then
+    ready=1
+    break
+  fi
+  kill -0 "$NEXT_API_PID" 2>/dev/null || break
+  sleep 1
+done
+if ((ready == 0)); then
+  echo "The local copy did not start; see $work/api.log" >&2
+  tail -20 "$work/api.log" >&2
+  exit 1
+fi
+
+xcodebuild build -quiet -project "$repo_root/apps/ios/ZineNative.xcodeproj" -scheme ZineNative \
+  -configuration Debug -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath "$repo_root/.local-data/ios-film" \
+  "ZINE_NEXT_API_BASE_URL=http://localhost:$port" "ZINE_NEXT_API_LOCAL_TOKEN=$token" >&2
+export ZINE_APP="$repo_root/.local-data/ios-film/Build/Products/Debug-iphonesimulator/Zine Native.app"
+echo "Serving the copy on http://localhost:$port" >&2
+result=0
+"$@" || result=$?
+exit "$result"
