@@ -26,6 +26,13 @@ struct NextPeopleView: View {
     @State private var showsSources = false
     @State private var latelyReload = 0
 
+    /// Opens on what People showed last; `load` refreshes behind it.
+    init(client: NextAPIClient, cache: NextItemCache?) {
+        self.client = client
+        self.cache = cache
+        _overview = State(initialValue: client.keptPeople())
+    }
+
     var body: some View {
         GeometryReader { proxy in
             let width = proxy.size.width
@@ -73,7 +80,8 @@ struct NextPeopleView: View {
             .scrollIndicators(.hidden)
             .refreshable {
                 latelyReload += 1
-                await load()
+                // In its own task: the redraw `latelyReload` causes cancels this one, and its requests.
+                await Task { await load() }.value
             }
             .modifier(NextHomeNoTopEdgeEffect())
             .safeAreaInset(edge: .top, spacing: 0) {

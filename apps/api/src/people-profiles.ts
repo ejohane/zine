@@ -98,15 +98,29 @@ export async function noteProfiles(
   }
   const keys = [...byKey.keys()];
   const existing = new Map<string, ProfileContext>();
+  // What is on record already, so only a change is written, and being seen or followed once a day.
+  const onRecord = new Map<string, { json: string; seen: string; followed: string }>();
   for (let start = 0; start < keys.length; start += 400)
-    for (const row of await all<{ key: string; context_json: string }>(
+    for (const row of await all<{
+      key: string;
+      context_json: string;
+      seen_at: string;
+      followed_at: string | null;
+    }>(
       env.DB,
-      'SELECT p.key,p.context_json FROM json_each(?) j JOIN people_profiles p ON p.key=j.value',
+      'SELECT p.key,p.context_json,p.seen_at,p.followed_at FROM json_each(?) j JOIN people_profiles p ON p.key=j.value',
       JSON.stringify(keys.slice(start, start + 400))
-    ))
+    )) {
       existing.set(row.key, JSON.parse(row.context_json) as ProfileContext);
+      onRecord.set(row.key, {
+        json: row.context_json,
+        seen: row.seen_at,
+        followed: row.followed_at ?? '',
+      });
+    }
   const at = now();
-  const writes = keys.map((key) => {
+  const recent = new Date(Date.now() - 86_400_000).toISOString();
+  const writes = keys.flatMap((key) => {
     const fresh = byKey.get(key)!;
     const before = existing.get(key);
     // Sources already known stay first, so the context (and what was looked up) stays put.
@@ -117,6 +131,14 @@ export async function noteProfiles(
       name: before?.name ?? fresh.name,
       sources: sources.slice(0, MAX_SOURCES),
     };
+    const json = JSON.stringify(context);
+    const record = onRecord.get(key);
+    if (
+      record?.json === json &&
+      record.seen >= recent &&
+      (!followed.has(key) || record.followed >= recent)
+    )
+      return [];
     return stmt(
       env.DB,
       `INSERT INTO people_profiles(key,name,context_json,seen_at,created_at,followed_at) VALUES(?,?,?,?,?,?)
@@ -124,7 +146,7 @@ export async function noteProfiles(
           followed_at=COALESCE(excluded.followed_at,people_profiles.followed_at)`,
       key,
       context.name,
-      JSON.stringify(context),
+      json,
       at,
       at,
       followed.has(key) ? at : null

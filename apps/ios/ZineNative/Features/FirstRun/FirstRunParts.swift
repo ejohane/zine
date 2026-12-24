@@ -84,7 +84,8 @@ struct FirstRunZineFan: View {
     var body: some View {
         GeometryReader { proxy in
             let front = min(proxy.size.width - 100, 320)
-            let frontSize = CGSize(width: front, height: front * 2 / 3)
+            // The shape of a video thumbnail, so words drawn into the picture are not cut off.
+            let frontSize = CGSize(width: front, height: front * 9 / 16)
             let backSize = CGSize(width: front * 0.7, height: front * 0.5)
             ZStack {
                 card(1, palette: .teal, seed: 3, size: backSize)

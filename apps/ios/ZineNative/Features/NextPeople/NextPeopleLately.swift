@@ -253,6 +253,16 @@ struct NextPeopleLatelySection: View {
 
     private static let shown = 6
 
+    init(client: NextAPIClient, cache: NextItemCache?, reload: Int = 0) {
+        self.client = client
+        self.cache = cache
+        self.reload = reload
+        let kept = client.keptLately()
+        _entries = State(initialValue: kept?.entries)
+        _rounds = State(initialValue: kept?.rounds ?? [])
+        _more = State(initialValue: kept?.nextCursor != nil)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let entries, !(entries.isEmpty && rounds.isEmpty && filter == .all) {
@@ -304,7 +314,10 @@ struct NextPeopleLatelySection: View {
     }
 
     private func load() async {
-        guard let page = try? await client.peopleLately(filter: filter, limit: Self.shown) else { return }
+        let page = filter == .all
+            ? try? await client.peopleLatelyFirst(limit: Self.shown)
+            : try? await client.peopleLately(filter: filter, limit: Self.shown)
+        guard let page else { return }
         entries = page.entries
         rounds = page.rounds ?? []
         more = page.nextCursor != nil

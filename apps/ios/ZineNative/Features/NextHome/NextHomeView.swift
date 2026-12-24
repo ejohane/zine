@@ -861,13 +861,15 @@ private struct NextHomePage: View, Equatable {
             if store.filter == .all {
                 // Zines friends sent, and, while Home is thin, the ways to fill it.
                 let thin = store.nextCursor == nil && store.saves.count < NextHomeStarter.threshold
-                VStack(alignment: .leading, spacing: layout.blockGap) {
+                VStack(alignment: .leading, spacing: 0) {
                     NextReceivedZinesRail(layout: layout)
-                    if !elements.isEmpty { feed(elements, layout: layout) }
-                    if thin {
-                        NextHomeStarter(
-                            saves: store.saves.count, hasEdition: store.home?.editionId != nil,
-                            reload: { await store.load() })
+                    VStack(alignment: .leading, spacing: layout.blockGap) {
+                        if !elements.isEmpty { feed(elements, layout: layout) }
+                        if thin {
+                            NextHomeStarter(
+                                saves: store.saves.count, hasEdition: store.home?.editionId != nil,
+                                reload: { await store.load() })
+                        }
                     }
                 }
             } else if elements.isEmpty {

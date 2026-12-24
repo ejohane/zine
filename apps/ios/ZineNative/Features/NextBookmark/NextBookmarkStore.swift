@@ -207,6 +207,11 @@ final class NextBookmarkStore {
         let key = ([creator ?? ""] + names).joined(separator: "\u{1F}")
         guard key != peopleKey, creator != nil || !names.isEmpty else { return }
         peopleKey = key
+        // The row as last seen, until the answer.
+        if let kept = client.keptPeople(making: creator, named: names) {
+            people = kept
+            layoutVersion += 1
+        }
         guard let found = try? await client.people(making: creator, named: names), peopleKey == key else {
             if peopleKey == key { peopleKey = nil }
             return

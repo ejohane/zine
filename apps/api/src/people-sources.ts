@@ -100,9 +100,24 @@ export async function noteSources(env: Env, facts: SourceFacts[]) {
       digest: await digest(fact),
     }))
   );
-  for (let start = 0; start < keyed.length; start += 50)
+  // Only new or changed facts are written, and a source seen again once a day (its age decides
+  // when it is forgotten).
+  const known = new Map<string, { facts_digest: string; seen_at: string }>();
+  for (let start = 0; start < keyed.length; start += 400)
+    for (const row of await all<{ key: string; facts_digest: string; seen_at: string }>(
+      env.DB,
+      'SELECT s.key,s.facts_digest,s.seen_at FROM json_each(?) j JOIN people_sources s ON s.key=j.value',
+      JSON.stringify(keyed.slice(start, start + 400).map((entry) => entry.key))
+    ))
+      known.set(row.key, row);
+  const recent = new Date(Date.now() - 86_400_000).toISOString();
+  const changed = keyed.filter((entry) => {
+    const before = known.get(entry.key);
+    return !before || before.facts_digest !== entry.digest || before.seen_at < recent;
+  });
+  for (let start = 0; start < changed.length; start += 50)
     await env.DB.batch(
-      keyed.slice(start, start + 50).map(({ key, fact, digest: hash }) =>
+      changed.slice(start, start + 50).map(({ key, fact, digest: hash }) =>
         stmt(
           env.DB,
           `INSERT INTO people_sources(key,platform,name,facts_json,facts_digest,seen_at,created_at)

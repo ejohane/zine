@@ -59,7 +59,7 @@ extension NextAPIClient {
 
     /// At most ten, across everyone you follow.
     func peopleSuggestions() async throws -> [NextPersonSuggestion] {
-        let answer: NextPeopleSuggestions = try await get("/v1/people/suggestions")
+        let answer: NextPeopleSuggestions = try await fetchKeeping(.suggestions, "/v1/people/suggestions")
         return answer.suggestions ?? []
     }
 }
