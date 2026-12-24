@@ -38,8 +38,8 @@ struct NextReceivedZinesRail: View {
                 }
             }
         }
-        // Empty, it takes back the gap Home's stack puts after it.
-        .padding(.bottom, zines.isEmpty ? -layout.blockGap : 0)
+        // Its own gap to what follows, so there is none while it is empty.
+        .padding(.bottom, zines.isEmpty ? 0 : layout.blockGap)
         .task { await load() }
         .accessibilityIdentifier("home-sent-to-you")
     }
