@@ -51,8 +51,9 @@ seen and imports nothing.
 ## Cost and rate controls
 
 - X: the first page is 5 posts with no expansions. New bookmarks are looked up once with
-  the author expansion (`/2/tweets?ids=…`); the posts were already returned that UTC day,
-  so only authors are billed. Enrichment for X imports is `metadataOnly`, so no second
+  the author and media expansions (`/2/tweets?ids=…`); the posts were already returned that
+  UTC day, so only authors and media are billed. The post is kept as its item's `thread`, with
+  its article title, links and media; parents and quoted posts are not read. Enrichment for X imports is `metadataOnly`, so no second
   paid post lookup. Budget lane `provider:x:user:<owner>`.
 - Spotify: one app-wide lane `provider:spotify:library`.
 - YouTube: lane `provider:youtube:imports`; spends the project's 10,000 daily units.

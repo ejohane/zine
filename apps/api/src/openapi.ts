@@ -85,6 +85,20 @@ const book = z.object({
   itemId: nullableString,
   state: z.enum(readingStates).nullable(),
 });
+const postFacts = z.object({
+  handle: z.string().optional(),
+  text: z.string().optional(),
+  headline: z.string().optional(),
+  article: z.string().optional(),
+  media: z
+    .object({
+      kind: z.enum(['video', 'photo']),
+      durationSeconds: z.number().optional(),
+      width: z.number().optional(),
+      height: z.number().optional(),
+    })
+    .optional(),
+});
 const item = z.object({
   id: z.string(),
   status: z.enum(['saved', 'received', 'dismissed']),
@@ -111,6 +125,8 @@ const item = z.object({
       preview: z.string().optional(),
       /** Single-item read only: minutes to read a fully retained article. */
       readMinutes: z.number().int().positive().optional(),
+      /** Home cards, and lists read with `include=post`: what a post is drawn from. */
+      post: postFacts.optional(),
     })
     .passthrough(),
   context: z.array(context),
@@ -2851,6 +2867,12 @@ browse.query = [
     schema: { type: 'string', format: 'date-time' },
   })),
   { name: 'url', schema: { type: 'string', format: 'uri' } },
+  {
+    name: 'include',
+    schema: { type: 'string', enum: ['post'] },
+    description:
+      'post: adds content.post to posts, with the handle, the words, an article headline and what the picture is.',
+  },
 ];
 for (const operation of operations) {
   if (

@@ -21,6 +21,8 @@ export interface FeedEntry {
   creatorImageUrl?: string;
   /** The publishing channel, when the feed names one (YouTube `yt:channelId`). */
   source?: { id: string; name?: string; url: string; kind: 'channel' };
+  /** The retained conversation of an X post that came in with its import. */
+  thread?: unknown;
   enclosures: { url: string; type?: string }[];
   transcripts: { url: string; type?: string; language?: string }[];
 }

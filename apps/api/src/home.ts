@@ -3,6 +3,7 @@ import { z } from 'zod4';
 import { ApiError, all, id, now, operationGeneration, stmt } from './lib';
 import { shownFieldsFor, type ContributionRow, type Item } from './items';
 import { filterSchema, filterSql } from './query';
+import { isPost, postFacts } from './post-facts';
 import type { Env } from './types';
 
 export const homeFilters = filterSchema.parse({
@@ -230,6 +231,7 @@ export function homeCard(item: CardSource) {
       ...(preview ? { preview } : {}),
       ...(readMinutes ? { readMinutes } : {}),
       ...(thread.count && thread.count > 1 ? { threadPosts: thread.count } : {}),
+      ...(isPost(type) ? { post: postFacts(content) } : {}),
     },
     enrichment: { fields: threadField ? { thread: threadField } : {} },
   };

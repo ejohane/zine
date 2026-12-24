@@ -15,7 +15,11 @@ export interface XPost {
   note_tweet?: { text: string; entities?: unknown };
   referenced_tweets?: { id: string; type: string }[];
   attachments?: { media_keys?: string[] };
-  entities?: { urls?: { expanded_url: string; title?: string; description?: string }[] };
+  entities?: {
+    urls?: { url?: string; expanded_url: string; title?: string; description?: string }[];
+  };
+  /** X names a long-form article on the post that carries it, without being asked. */
+  article?: { title?: string };
   public_metrics?: Record<string, number>;
 }
 export interface XUser {
@@ -65,6 +69,12 @@ export const xPostParams = {
   'media.fields': 'type,url,preview_image_url,duration_ms,variants,width,height',
 };
 export const xPostText = (post: XPost) => post.note_tweet?.text ?? post.text;
+/** A post's title: its first words, or its article's headline when a link is all it says. */
+export const xPostTitle = (post: XPost) => {
+  const text = xPostText(post);
+  const words = text.replace(/https?:\/\/t\.co\/\w+/g, '').trim();
+  return (!words && post.article?.title?.trim()) || text.slice(0, 200);
+};
 export async function extractX(env: Env, url: string): Promise<Extraction> {
   const identity = identify(url);
   if (identity.kind === 'video' || identity.kind === 'article') return extractWeb(identity.url);
@@ -172,7 +182,7 @@ export async function extractX(env: Env, url: string): Promise<Extraction> {
   }
   const author = selected.author_id ? users.get(selected.author_id) : undefined;
   const text = xPostText(selected);
-  add('title', text.slice(0, 200));
+  add('title', xPostTitle(selected));
   add('description', text);
   if (author) {
     add('creatorImageUrl', creatorImageReference(author.profile_image_url));

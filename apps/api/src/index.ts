@@ -370,10 +370,15 @@ app.get('/v1/items', async (c) => {
   });
   const limit = z.coerce.number().int().min(1).max(100).default(50).parse(q.limit);
   const order = z.enum(['newest', 'oldest']).default('newest').parse(q.order);
+  const include = list('include') ?? [];
+  if (include.some((value) => value !== 'post'))
+    throw new ApiError(422, 'invalid_include', 'Unsupported include field');
   return c.json(
     await clientImages(
       c,
-      await listItems(c.env, c.get('principal').userId, filters, limit, q.cursor, order)
+      await listItems(c.env, c.get('principal').userId, filters, limit, q.cursor, order, {
+        postFacts: include.includes('post'),
+      })
     )
   );
 });

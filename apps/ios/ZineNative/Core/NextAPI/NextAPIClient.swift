@@ -82,7 +82,10 @@ struct NextAPIClient: Sendable {
     ) async throws -> NextResponse<NextItemPage> {
         // The Books page is grouped by reading state, so it needs them all (`NextHomeStore.fetch`).
         let limit = filter == .books ? Self.maxPageSize : Self.pageSize
-        return try await fetch("/v1/items", query: options.queryItems(types: filter.types, limit: limit, cursor: cursor))
+        var query = options.queryItems(types: filter.types, limit: limit, cursor: cursor)
+        // Posts are drawn from more than a card's fields (`NextPostFacts`).
+        if filter == .posts { query.append(URLQueryItem(name: "include", value: "post")) }
+        return try await fetch("/v1/items", query: query)
     }
 
     /// The first page of what waits in the inbox, with its bytes.
