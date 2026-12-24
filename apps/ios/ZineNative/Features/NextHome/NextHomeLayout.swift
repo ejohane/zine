@@ -78,6 +78,8 @@ struct NextHomeLayout: Equatable {
     let rowBottom: CGFloat = 6
     /// Under the filter row, before a page's first card at rest.
     var tabsBottom: CGFloat { pageWidth <= 900 ? 28 : 40 }
+    /// Above and below the Pick for me line, between the filter row and a page's first card.
+    var pickLineGap: CGFloat { pageWidth <= 520 ? 16 : 20 }
     /// Between the filter pills. They float apart as separate pieces of glass, as the system
     /// apps' do (Erik, 4 Dec 2026, after Health on the opened Duo); a phone's row scrolls
     /// sideways and keeps a little less.
@@ -273,6 +275,25 @@ extension NextHomeLayout {
         let centers = (0..<count).map { CGPoint(x: first.x, y: first.y + CGFloat($0) * step) }
         guard let last = centers.last, last.y + tabHeight / 2 + settingsAboveTabBar <= tabBar.minY else { return nil }
         return centers
+    }
+
+    /// Home's buttons in a Duo's side strip; nil for one that does not go there.
+    struct HomeStrip: Equatable {
+        var pick: CGPoint?
+        var settings: CGPoint?
+        var filter: CGPoint?
+    }
+
+    /// Pick for me over Settings over the format pages' filter button. With room for two the
+    /// filter button stays in the filter row; with room for one only Settings is here.
+    static func homeStrip(home: CGRect, trailingInset: CGFloat, tabBar: CGRect?) -> HomeStrip {
+        for count in [3, 2, 1] {
+            guard let centers = stripButtonCenters(
+                home: home, trailingInset: trailingInset, tabBar: tabBar, count: count) else { continue }
+            return count == 1 ? HomeStrip(settings: centers[0])
+                : HomeStrip(pick: centers[0], settings: centers[1], filter: count == 3 ? centers[2] : nil)
+        }
+        return HomeStrip()
     }
 }
 

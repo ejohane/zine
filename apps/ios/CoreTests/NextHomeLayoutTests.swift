@@ -76,6 +76,19 @@ final class NextHomeLayoutTests: XCTestCase {
         XCTAssertNil(NextHomeLayout.stripButtonCenters(home: home, trailingInset: 84, tabBar: capsule, count: 0))
     }
 
+    func testHomeStripTakesAsManyButtonsAsFit() {
+        let home = CGRect(x: 0, y: 0, width: 382, height: 644)
+        func strip(tabBarTop: CGFloat, inset: CGFloat = 84) -> NextHomeLayout.HomeStrip {
+            NextHomeLayout.homeStrip(
+                home: home, trailingInset: inset, tabBar: CGRect(x: 394, y: tabBarTop, width: 48, height: 262))
+        }
+        let (first, second, third) = (CGPoint(x: 418, y: 268), CGPoint(x: 418, y: 328), CGPoint(x: 418, y: 388))
+        XCTAssertEqual(strip(tabBarTop: 424), .init(pick: first, settings: second, filter: third))
+        XCTAssertEqual(strip(tabBarTop: 392), .init(pick: first, settings: second), "The Duo's own capsule")
+        XCTAssertEqual(strip(tabBarTop: 350), .init(settings: first))
+        XCTAssertEqual(strip(tabBarTop: 392, inset: 0), .init())
+    }
+
     func testTabletWidthsKeepTwoColumnsAndSwapSides() {
         for width: CGFloat in [600, 676, 1000, 1366] {
             let layout = NextHomeLayout(pageWidth: width)

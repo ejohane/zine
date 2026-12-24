@@ -93,13 +93,10 @@ struct NextHomeView: View {
             let sideStrip = proxy.safeAreaInsets.trailing >= NextHomeLayout.tabHeight
             let home = proxy.frame(in: .global)
             let tabBar = Self.fixtureTabBar(proxy) ?? tabBarFrame
-            // Settings, and under it the format pages' filter button when both fit above the tab
-            // bar; otherwise the filter button stays in the filter row.
-            let stripPair = !sideStrip ? nil : NextHomeLayout.stripButtonCenters(
-                home: home, trailingInset: proxy.safeAreaInsets.trailing, tabBar: tabBar, count: 2)
-            let stripSettings = stripPair?.first ?? (!sideStrip ? nil : NextHomeLayout.stripSettingsCenter(
-                home: home, trailingInset: proxy.safeAreaInsets.trailing, tabBar: tabBar))
-            let stripFilter = stripPair?.last
+            // Pick for me, Settings, and the format pages' filter button, as many as fit above the
+            // tab bar. Pick for me otherwise leads each page, and the other two stay in the row.
+            let strip = !sideStrip ? .init() : NextHomeLayout.homeStrip(
+                home: home, trailingInset: proxy.safeAreaInsets.trailing, tabBar: tabBar)
             NextHomePagerView(
                 pager: pager, stores: stores.byFilter, layout: layout,
                 // Pages are as wide as the safe area: with a bar at the side (the opened Duo's
@@ -107,6 +104,7 @@ struct NextHomeView: View {
                 clipsSides: proxy.safeAreaInsets.leading > 0 || proxy.safeAreaInsets.trailing > 0,
                 motion: motion, transition: transition,
                 open: NextHomeOpen(bookmark: openBookmark, url: openURL),
+                pick: strip.pick == nil ? { picking = picks[$0] } : nil,
                 dragBegan: { haptic.prepare() },
                 settled: {
                     NextPerf.endAfterFrame("home.filter.settled")
@@ -117,16 +115,21 @@ struct NextHomeView: View {
             .modifier(NextHomeTopBar {
                 NextHomeFilterRow(
                     pager: pager, stores: stores.byFilter, layout: layout, motion: motion,
-                    openSettings: stripSettings == nil ? openSettings : nil,
-                    showsListOptions: stripFilter == nil, pick: { picking = picks[pager.selected] }, select: show)
+                    openSettings: strip.settings == nil ? openSettings : nil,
+                    showsListOptions: strip.filter == nil, select: show)
                     .padding(.top, NextHomeLayout.tabsTop(safeAreaTop: proxy.safeAreaInsets.top))
                     .background { NextHomeTopFade() }
             })
             .overlay {
-                if let openSettings, let stripSettings {
-                    NextHomeStripSettings(center: stripSettings, action: openSettings)
+                if let pick = strip.pick {
+                    NextHomeStripButton(center: pick) {
+                        NextHomePickButton { picking = picks[pager.selected] }
+                    }
                 }
-                if let stripFilter {
+                if let openSettings, let settings = strip.settings {
+                    NextHomeStripButton(center: settings) { NextHomeSettingsButton(action: openSettings) }
+                }
+                if let stripFilter = strip.filter {
                     NextHomeStripListOptions(
                         center: stripFilter, pager: pager, stores: stores.byFilter, motion: motion)
                 }
@@ -298,8 +301,7 @@ final class NextHomeSelectionHaptic {
 // MARK: Filters
 
 /// The pills, scrolling sideways when they do not fit (centred when they do, as on the web), then
-/// Pick for me and Settings pinned after them (Settings unless a Duo has it in the side strip). Each is its own
-/// piece of glass floating over the pages, with no bar behind them. The only part of Home that
+/// Settings pinned after them, unless a Duo has it in the side strip. Each is its own piece of glass floating over the pages, with no bar behind them. The only part of Home that
 /// reads the selection.
 private struct NextHomeFilterRow: View {
     let pager: NextHomePager
@@ -310,15 +312,12 @@ private struct NextHomeFilterRow: View {
     /// Whether the format pages' filter button sits in this row (before Settings), rather than
     /// under Settings in a Duo's side strip.
     let showsListOptions: Bool
-    /// Opens Pick for me on the selected filter.
-    let pick: () -> Void
     let select: (NextContentFilter) -> Void
 
     var body: some View {
         let listOptions = showsListOptions ? NextHomeListOptionsMenu.store(for: pager.selected, in: stores) : nil
-        // Pick for me is always there.
-        let trailing = 1 + (openSettings == nil ? 0 : 1) + (listOptions == nil ? 0 : 1)
-        let trailingWidth = CGFloat(trailing) * NextHomeLayout.tabHeight + CGFloat(trailing - 1) * layout.tabGap + layout.margin
+        let trailing = (openSettings == nil ? 0 : 1) + (listOptions == nil ? 0 : 1)
+        let trailingWidth = CGFloat(trailing) * NextHomeLayout.tabHeight + CGFloat(max(0, trailing - 1)) * layout.tabGap + layout.margin
         HStack(spacing: 0) {
             ScrollViewReader { reader in
                 ScrollView(.horizontal) {
@@ -353,8 +352,6 @@ private struct NextHomeFilterRow: View {
                     withAnimation(motion) { reader.scrollTo(pager.selected, anchor: .center) }
                 }
             }
-            NextHomePickButton(action: pick)
-                .padding(.trailing, trailing == 1 ? layout.margin : layout.tabGap)
             if let listOptions {
                 NextHomeListOptionsMenu(store: listOptions)
                     .padding(.trailing, openSettings == nil ? layout.margin : layout.tabGap)
@@ -386,16 +383,16 @@ private struct NextHomeSettingsButton: View {
     }
 }
 
-/// Settings on a Duo: in the side strip under the status items, over the tab bar's capsule.
+/// A button in a Duo's side strip, under the status items and over the tab bar's capsule.
 /// `center` is in window coordinates, past Home's own trailing edge.
-private struct NextHomeStripSettings: View {
+private struct NextHomeStripButton<Label: View>: View {
     let center: CGPoint
-    let action: () -> Void
+    @ViewBuilder let button: () -> Label
 
     var body: some View {
         GeometryReader { proxy in
             let origin = proxy.frame(in: .global).origin
-            NextHomeSettingsButton(action: action)
+            button()
                 .position(x: center.x - origin.x, y: center.y - origin.y)
         }
         .ignoresSafeArea()
@@ -734,6 +731,8 @@ private struct NextHomePagerView: View {
     let motion: Animation?
     let transition: Namespace.ID?
     let open: NextHomeOpen
+    /// Opens Pick for me on a page's type, from the line that leads it; nil without that line.
+    let pick: ((NextContentFilter) -> Void)?
     let dragBegan: () -> Void
     let settled: () -> Void
 
@@ -743,7 +742,7 @@ private struct NextHomePagerView: View {
                 HStack(spacing: 0) {
                     ForEach(pager.pages, id: \.self) { filter in
                         if let store = stores[filter] {
-                            NextHomePage(store: store, layout: layout, transition: transition, open: open)
+                            NextHomePage(store: store, layout: layout, transition: transition, open: open, pick: pick)
                                 .equatable()
                                 .frame(width: layout.pageWidth)
                                 .id(filter)
@@ -828,11 +827,12 @@ private struct NextHomePage: View, Equatable {
     let layout: NextHomeLayout
     let transition: Namespace.ID?
     let open: NextHomeOpen
+    let pick: ((NextContentFilter) -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.store === rhs.store && lhs.layout == rhs.layout && lhs.transition == rhs.transition
-            && lhs.open == rhs.open
+            && lhs.open == rhs.open && (lhs.pick == nil) == (rhs.pick == nil)
     }
 
     var body: some View {
@@ -841,9 +841,14 @@ private struct NextHomePage: View, Equatable {
                 VStack(spacing: 0) {
                     // Where a second tap on the Home tab scrolls back to.
                     Color.clear.frame(height: 0).id(NextHomePageTop.id)
-                    page(layout)
+                    VStack(spacing: layout.pickLineGap) {
+                        if let pick, store.phase == .loaded, !store.elements.isEmpty {
+                            NextHomePickLine(filter: store.filter) { pick(store.filter) }
+                        }
+                        page(layout)
+                    }
                         .padding(.horizontal, store.filter == .posts ? NextPostsLayout(layout).margin : layout.margin)
-                        .padding(.top, layout.tabsBottom)
+                        .padding(.top, pick == nil ? layout.tabsBottom : layout.pickLineGap)
                         .padding(.bottom, 44)
                 }
             }
