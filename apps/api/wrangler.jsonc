@@ -39,6 +39,9 @@
     "ADMIN_ITEM_TITLES": "on",
     // Erik's edition is built by his scheduled agent over MCP; the server builds everyone else's.
     "HOME_DAILY_EXCLUDE": "user_31ejjz59G6mTX1SIyErOi0fwu4A",
+    // People lookups started in any 24 hours, across everyone (src/people-profiles.ts; 60 when unset).
+    // Erik raised it on Dec 24, 2026; the Claude Console's monthly spend limit is the backstop.
+    "PEOPLE_LOOKUPS_PER_DAY": "200",
   },
   "d1_databases": [
     {
