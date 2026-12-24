@@ -7,7 +7,10 @@ import { setTimeout } from 'node:timers/promises';
 // isolation while running the same complete test selection.
 const args = process.argv.slice(2);
 const hasShard = args.some((arg) => arg === '--shard' || arg.startsWith('--shard='));
-const shardCount = process.platform === 'darwin' && !hasShard ? 10 : 1;
+// ZINE_WORKER_TEST_SHARDS does the same for other small machines, where every file starting at once
+// makes slow first imports time out.
+const defaultShards = process.platform === 'darwin' ? 10 : 1;
+const shardCount = hasShard ? 1 : Number(process.env.ZINE_WORKER_TEST_SHARDS) || defaultShards;
 const root = fileURLToPath(new URL('../', import.meta.url));
 
 for (let shard = 1; shard <= shardCount; shard += 1) {
@@ -22,5 +25,5 @@ for (let shard = 1; shard <= shardCount; shard += 1) {
   }
   if (result.status !== 0) process.exit(result.status ?? 1);
   // Allow macOS TIME_WAIT sockets to drain before opening the next batch.
-  if (shard < shardCount) await setTimeout(20_000);
+  if (shard < shardCount && process.platform === 'darwin') await setTimeout(20_000);
 }
