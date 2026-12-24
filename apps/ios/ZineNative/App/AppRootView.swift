@@ -292,6 +292,7 @@ struct AuthenticatedAppView: View {
             ? .replay
             : (shouldPresentFirstUse ? .firstUse : nil))
         let localToken = configuration.nextAPILocalToken
+        let cacheID = Self.cacheID(userID: userID, configuration: configuration)
         // The token is kept in memory until shortly before it expires, so a request only goes to
         // the main actor (where Clerk hands tokens out) about once a minute, not every time.
         let tokens = NextTokenCache.shared(for: userID) { @MainActor in
@@ -307,16 +308,16 @@ struct AuthenticatedAppView: View {
                 return try await tokens.token()
             },
             tokenRejected: { tokens.invalidate() },
-            peopleCache: ZineAppDelegate.isFixture ? nil : NextPeopleCache.shared(for: userID)
+            peopleCache: ZineAppDelegate.isFixture ? nil : NextPeopleCache.shared(for: cacheID)
         )
         let activityClient = nextClient
-        activityRecorder = ZineAppDelegate.isFixture ? nil : NextActivityRecorder(
+        activityRecorder = ZineAppDelegate.isFixture || localToken != nil ? nil : NextActivityRecorder(
             fileURL: NextActivityRecorder.fileURL(userID: userID),
             send: { try await activityClient.sendActivity($0) })
         // Start reading new Home's cached answers now, off the main thread, so they are ready by
         // Home's first frame.
         if UserDefaults.standard.bool(forKey: NextHomePreference.key) {
-            _ = NextHomeCache.shared(for: userID)
+            _ = NextHomeCache.shared(for: cacheID)
         }
         _session = State(initialValue: initialSession ?? AuthenticatedAppSession(
             baseURL: configuration.apiBaseURL, userID: userID,
@@ -349,6 +350,12 @@ struct AuthenticatedAppView: View {
         } else {
             appShell
         }
+    }
+
+    /// A Debug build on a local copy of the API shows that copy's owner, not the signed-in user, so
+    /// what it saves on the device stays apart from the user's own.
+    private static func cacheID(userID: String, configuration: AppConfiguration) -> String {
+        configuration.nextAPILocalToken == nil ? userID : "local-copy-\(userID)"
     }
 
     private func finishSourcesPresentation(_ presentation: SourcesPresentation) {
@@ -893,7 +900,7 @@ struct AuthenticatedAppView: View {
         NavigationStack(path: $nextHomePath) {
             NextHomeView(
                 client: nextClient,
-                cache: NextHomeCache.shared(for: userID),
+                cache: NextHomeCache.shared(for: Self.cacheID(userID: userID, configuration: configuration)),
                 transition: navigationTransition,
                 openBookmark: usesNextBookmark ? openNextBookmark : nil,
                 openSettings: openSettings,
@@ -976,9 +983,9 @@ struct AuthenticatedAppView: View {
                         NextHomeCache.signOut()
                         NextPeopleCache.signOut()
                         NextTokenCache.reset()
-                        let userID = userID
+                        let cacheID = Self.cacheID(userID: userID, configuration: configuration)
                         await MainActor.run {
-                            NextItemCache.signOut(userID: userID)
+                            NextItemCache.signOut(userID: cacheID)
                             NextBookmarkThreadCache.removeAll()
                         }
                         NextBookmarkTintReader.removeAll()
@@ -1099,7 +1106,9 @@ struct AuthenticatedAppView: View {
     }
 
     /// Item details and "More from" lists kept between bookmark page visits, per user.
-    private var nextItemCache: NextItemCache { NextItemCache.forUser(userID) }
+    private var nextItemCache: NextItemCache {
+        NextItemCache.forUser(Self.cacheID(userID: userID, configuration: configuration))
+    }
 
     private var selectedRootTitle: String {
         switch selectedTab {
@@ -1454,7 +1463,9 @@ struct AuthenticatedAppView: View {
                     try? await Task.sleep(for: .milliseconds(500))
                 }
             }
-            guard !urls.isEmpty else { return }
+            // The previous app's API is still production in a build on a local copy, so that open
+            // stays out of it.
+            guard !urls.isEmpty, configuration.nextAPILocalToken == nil else { return }
             for attempt in 0..<2 {
                 do {
                     let bookmark = try await client.markOpened(urls: urls, interactionID: interactionID)
