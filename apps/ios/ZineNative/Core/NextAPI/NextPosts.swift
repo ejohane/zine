@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreText
 import Foundation
 
 // Home's Posts page (Erik, 24 Dec 2026: "it should feel like a tweet but not a card", like
@@ -148,8 +149,8 @@ enum NextPostsPage {
     static let longReadsLimit = 8
     /// About how many lines of a post's words are drawn.
     static let textLines = 12
-    /// Posts laid out together in two columns.
-    static let groupSize = 10
+    /// How many posts are laid out together in two columns.
+    static let groupSizes = 8...16
 
     /// The saves as the page's sections, each post once and in the order the API sent them.
     static func sections(
@@ -180,8 +181,24 @@ enum NextPostsPage {
     }
 
     /// Posts split into groups laid out on their own, so a long list is drawn as it is reached.
-    static func groups(_ posts: [NextHomePost], size: Int = groupSize) -> [[NextHomePost]] {
-        stride(from: 0, to: posts.count, by: size).map { Array(posts[$0..<min($0 + size, posts.count)]) }
+    /// Each group starts below both columns of the one before, so a group ends where its columns
+    /// are most nearly level: anywhere else leaves a hole under the shorter one.
+    static func groups(_ posts: [NextHomePost], width: CGFloat) -> [[NextHomePost]] {
+        var groups: [[NextHomePost]] = []
+        var rest = posts[...]
+        while rest.count > groupSizes.upperBound {
+            var heights: [CGFloat] = [0, 0]
+            var best = (count: groupSizes.lowerBound, slack: CGFloat.infinity)
+            for (index, post) in rest.prefix(groupSizes.upperBound).enumerated() {
+                heights[heights[1] < heights[0] ? 1 : 0] += height(of: post, width: width) + NextPostsLayout.columnPostGap
+                let slack = abs(heights[0] - heights[1])
+                if groupSizes.contains(index + 1), slack < best.slack { best = (index + 1, slack) }
+            }
+            groups.append(Array(rest.prefix(best.count)))
+            rest = rest.dropFirst(best.count)
+        }
+        if !rest.isEmpty { groups.append(Array(rest)) }
+        return groups
     }
 
     /// Two columns filled in order, each post going under the shorter one, so the newest stay at
@@ -197,26 +214,46 @@ enum NextPostsPage {
         return columns
     }
 
-    /// About how tall a post is in one of the two columns.
+    /// How tall a post is in one of the two columns, its words wrapped as they are drawn.
     static func height(of post: NextHomePost, width: CGFloat) -> CGFloat {
         let text = width - NextPostsLayout.gutter
-        let characters = NextPostsLayout.characters(width: text, size: 13)
         var height: CGFloat = 17
         if let headline = post.headline {
-            height += CGFloat(NextHomePost.drawnLines(headline, width: characters)) * 17
+            height += CGFloat(wrappedLines(headline, width: text, size: 13, bold: true)) * 17
         } else {
             let limit = post.media?.isVideo == true ? 3 : textLines
-            let shown = NextHomePost.excerpt(post.paragraphs, lines: limit, width: characters)
-            height += shown.reduce(0) { $0 + CGFloat(min($1.lines, NextHomePost.drawnLines($1.text, width: characters))) * 17.5 }
+            let shown = NextHomePost.excerpt(
+                post.paragraphs, lines: limit, width: NextPostsLayout.characters(width: text, size: 13))
+            height += shown.reduce(0) {
+                $0 + CGFloat(min($1.lines, wrappedLines($1.text, width: text, size: 13))) * 17.5
+            }
             height += CGFloat(max(0, shown.count - 1)) * 6
+            if shown.isEmpty, post.media == nil { height += 16 }
             if let article = post.article {
-                height += 5 + CGFloat(NextHomePost.drawnLines(article, width: characters)) * 16
+                // Beside its document mark.
+                height += 5 + CGFloat(min(2, wrappedLines(article, width: text - 17, size: 12, bold: true))) * 16
             }
         }
         if let media = post.media {
             height += 7 + text / NextPostsLayout.aspect(media)
         }
         return max(height, 32)
+    }
+
+    /// The lines `text` wraps to in the system font.
+    static func wrappedLines(_ text: String, width: CGFloat, size: CGFloat, bold: Bool = false) -> Int {
+        guard width > 0, !text.isEmpty,
+              let font = CTFontCreateUIFontForLanguage(bold ? .emphasizedSystem : .system, size, nil)
+        else { return 1 }
+        let words = NSAttributedString(
+            string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
+        let typesetter = CTTypesetterCreateWithAttributedString(words)
+        var start = 0, lines = 0
+        while start < words.length {
+            start += max(1, CTTypesetterSuggestLineBreak(typesetter, start, width))
+            lines += 1
+        }
+        return lines
     }
 }
 

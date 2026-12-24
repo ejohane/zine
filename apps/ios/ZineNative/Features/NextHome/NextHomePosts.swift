@@ -21,10 +21,10 @@ struct NextHomePosts: View {
             if let columns = layout.columns {
                 // Named by its first post: a bare index repeats in every section, and the lazy stack then
                 // draws only the first section's group.
-                ForEach(
-                    Array(NextPostsPage.groups(section.posts).enumerated()), id: \.element.first?.id
-                ) { index, group in
-                    spread(group, section: section, from: index * NextPostsPage.groupSize, columns: columns)
+                let places = Dictionary(uniqueKeysWithValues: section.posts.enumerated().map { ($0.element.id, $0.offset) })
+                let groups = NextPostsPage.groups(section.posts, width: min(columns.left, columns.right))
+                ForEach(Array(groups.enumerated()), id: \.element.first?.id) { index, group in
+                    spread(group, section: section, places: places, columns: columns)
                         .padding(.top, index > 0 ? NextPostsLayout.columnPostGap : 0)
                 }
             } else if section.kind == .watch {
@@ -144,10 +144,9 @@ struct NextHomePosts: View {
     // MARK: Two columns
 
     private func spread(
-        _ posts: [NextHomePost], section: NextPostsSection, from start: Int,
+        _ posts: [NextHomePost], section: NextPostsSection, places: [String: Int],
         columns: (left: CGFloat, right: CGFloat, gap: CGFloat)
     ) -> some View {
-        let places = Dictionary(uniqueKeysWithValues: posts.enumerated().map { ($0.element.id, start + $0.offset) })
         let filled = NextPostsPage.columns(posts, width: min(columns.left, columns.right))
         return HStack(alignment: .top, spacing: columns.gap) {
             ForEach(0..<2, id: \.self) { side in

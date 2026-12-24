@@ -98,6 +98,22 @@ final class NextPostsTests: XCTestCase {
         XCTAssertEqual(Array(columns[0].prefix(3)), fewer[0])
     }
 
+    func testAGroupEndsWhereItsColumnsAreNearlyLevel() {
+        let posts = (0..<60).compactMap { n in
+            NextHomePost(item("p\(n)", .init(text: String(repeating: "some words ", count: 1 + (n * 7) % 23))))
+        }
+        let groups = NextPostsPage.groups(posts, width: 260)
+        XCTAssertEqual(groups.flatMap { $0 }, posts, "Every post once, in order")
+        for group in groups.dropLast() {
+            XCTAssertTrue(NextPostsPage.groupSizes.contains(group.count))
+            let heights = NextPostsPage.columns(group, width: 260).map { column in
+                column.reduce(0) { $0 + NextPostsPage.height(of: $1, width: 260) + NextPostsLayout.columnPostGap }
+            }
+            XCTAssertLessThan(abs(heights[0] - heights[1]), 36, "No hole wider than about two lines")
+        }
+        XCTAssertEqual(NextPostsPage.wrappedLines("one\ntwo", width: 200, size: 13), 2)
+    }
+
     func testOneColumnOnAPhoneAndOneOnEachSideOfAnOpenedDuosFold() throws {
         let phone = NextPostsLayout(NextHomeLayout(pageWidth: 402))
         XCTAssertNil(phone.columns)
