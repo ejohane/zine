@@ -56,6 +56,9 @@ const HANDLE = /^[A-Za-z0-9_]{1,15}$/;
 const ARTICLE = /^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/(?:i|[A-Za-z0-9_]{1,15})\/article\//;
 const str = (value: unknown) =>
   typeof value === 'string' && value.trim() ? value.trim() : undefined;
+/** Contributed threads are any JSON, so a list may be anything; one bad save must not fail Home. */
+const objects = <T extends object>(value: T[] | undefined): T[] =>
+  Array.isArray(value) ? value.filter((entry) => entry && typeof entry === 'object') : [];
 const positive = (value: unknown) => (typeof value === 'number' && value > 0 ? value : undefined);
 
 /** The handle in an X address; `i` is X's own placeholder, not a person. */
@@ -70,14 +73,14 @@ function handleIn(url: unknown) {
 function writtenOut(text: string, links: Link[], ownArticle: boolean) {
   let out = text;
   for (const link of links) {
-    if (!link.url) continue;
-    const target = link.unwound_url ?? link.expanded_url;
+    if (!str(link.url)) continue;
+    const target = str(link.unwound_url) ?? str(link.expanded_url);
     // X can unwind an article's address to its own front page, so either address may name it.
     const isArticle = [link.expanded_url, link.unwound_url].some((to) => to && ARTICLE.test(to));
     const own = link.media_key || (ownArticle && isArticle);
     out = out.replaceAll(
-      link.url,
-      own ? '' : (link.display_url ?? target?.replace(/^https?:\/\/(www\.)?/, '') ?? link.url)
+      link.url!,
+      own ? '' : (str(link.display_url) ?? target?.replace(/^https?:\/\/(www\.)?/, '') ?? link.url!)
     );
   }
   // Short links nothing explains say nothing to a reader; X puts them last.
@@ -101,10 +104,11 @@ export function postFacts(content: Record<string, unknown>): PostFacts {
   const entry = (content.structuredData as { feedEntry?: Record<string, unknown> } | undefined)
     ?.feedEntry;
   const creator = content.creator as string | { name?: string; url?: string } | undefined;
-  const creatorName = typeof creator === 'string' ? creator : creator?.name;
-  const posts = Array.isArray(thread?.posts) ? thread.posts : [];
-  const post = posts.find((candidate) => candidate.id === thread?.selectedId);
-  const username = thread?.users?.find((user) => user.id && user.id === post?.author_id)?.username;
+  const creatorName = str(typeof creator === 'string' ? creator : creator?.name);
+  const post = objects(thread?.posts).find((candidate) => candidate.id === thread?.selectedId);
+  const username = str(
+    objects(thread?.users).find((user) => user.id && user.id === post?.author_id)?.username
+  );
   const handle =
     (username && HANDLE.test(username) ? username : undefined) ??
     (typeof creator === 'object' ? handleIn(creator?.url) : undefined) ??
@@ -114,10 +118,11 @@ export function postFacts(content: Record<string, unknown>): PostFacts {
 
   const title = str(content.title);
   const articleTitle = str(post?.article?.title);
-  const text = post?.text
+  const words = str(post?.text);
+  const text = words
     ? writtenOut(
-        post.text,
-        [...(post.entities?.urls ?? []), ...(post.note_tweet?.entities?.urls ?? [])],
+        words,
+        [...objects(post?.entities?.urls), ...objects(post?.note_tweet?.entities?.urls)],
         !!articleTitle
       )
     : writtenOut(str(entry?.text) ?? str(content.description) ?? title ?? '', [], false);
@@ -134,8 +139,10 @@ export function postFacts(content: Record<string, unknown>): PostFacts {
   const thumbnail = str(content.thumbnail);
   const pictured =
     thumbnail && thumbnail !== content.creatorImageUrl && !thumbnail.includes('/profile_images/');
-  const keys = post?.attachments?.media_keys ?? [];
-  const media = thread?.media?.find((value) => value.media_key && keys.includes(value.media_key));
+  const keys = post?.attachments?.media_keys;
+  const media = objects(thread?.media).find(
+    (value) => value.media_key && Array.isArray(keys) && keys.includes(value.media_key)
+  );
   const seconds = positive(content.durationSeconds);
   const shown: PostFacts['media'] = !pictured
     ? undefined
