@@ -94,7 +94,7 @@ struct NextHomePosts: View {
         }
     }
 
-    /// The posts to watch, side by side and running off the page's right edge.
+    /// The posts to watch, side by side and running off the page's edges.
     private func rail(_ section: NextPostsSection) -> some View {
         let width = min(300, layout.content)
         return ScrollView(.horizontal) {
@@ -116,11 +116,13 @@ struct NextHomePosts: View {
                 }
             }
             .scrollTargetLayout()
-            .padding(.trailing, layout.margin)
         }
+        // From one edge of the page to the other, resting on the page's margin, so a tile that has
+        // been swiped past leaves at the edge rather than being cut at the margin.
+        .contentMargins(.horizontal, layout.margin, for: .scrollContent)
         .scrollIndicators(.hidden)
         .scrollTargetBehavior(.viewAligned)
-        .padding(.trailing, -layout.margin)
+        .padding(.horizontal, -layout.margin)
     }
 
     private func byline(_ post: NextHomePost) -> some View {

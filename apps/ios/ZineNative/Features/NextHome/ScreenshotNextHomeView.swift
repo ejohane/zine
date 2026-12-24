@@ -135,7 +135,7 @@ final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
             // The bookmark page's item; its extra materials are not served.
             let id = String(url.path.dropFirst("/v1/items/".count))
             let all = Self.saves + Self.inbox
-            body = Self.book(id) ?? all.firstIndex { $0.id == id }.map { Self.json(all[$0], index: $0) } ?? "{}"
+            body = NextHomePostFixtures.item(id) ?? Self.book(id) ?? all.firstIndex { $0.id == id }.map { Self.json(all[$0], index: $0) } ?? "{}"
         } else if url.path == NextHomePostFixtures.picturePath {
             let picture = NextHomePostFixtures.picture(value("n").flatMap(Int.init) ?? 0)
             let response = HTTPURLResponse(
@@ -351,20 +351,26 @@ private enum NextHomePostFixtures {
         }
     }
 
-    static let page: String = {
+    static let page = #"{"items":["# + items.map(\.json).joined(separator: ",") + #"],"nextCursor":null}"#
+
+    static func item(_ id: String) -> String? { items.first { $0.id == id }?.json }
+
+    /// The posts three times over, so there are enough for the page's last section.
+    private static let items: [(id: String, json: String)] = {
         let encoder = JSONEncoder()
-        let items = posts.enumerated().compactMap { index, post -> String? in
+        return (0..<posts.count * 3).compactMap { index in
+            let post = posts[index % posts.count]
+            let id = "fixture-post-\(index)"
             let item = NextItem(
-                id: "fixture-post-\(index)", status: "saved", archived: false, savedAt: "2026-12-20T09:00:00Z",
+                id: id, status: "saved", archived: false, savedAt: "2026-12-20T09:00:00Z",
                 progress: NextProgress(),
                 content: NextContent(
                     url: "https://x.com/i/status/\(9000 + index)", platform: "x", type: "post",
                     title: post.facts.headline ?? post.facts.text, creator: NextCreator(name: post.name),
                     creatorImageUrl: address(index + 20), thumbnail: post.facts.media == nil ? nil : address(index),
-                    publishedAt: post.day, post: post.facts))
-            return (try? encoder.encode(item)).map { String(decoding: $0, as: UTF8.self) }
+                    description: post.facts.text, publishedAt: post.day, post: post.facts))
+            return (try? encoder.encode(item)).map { (id, String(decoding: $0, as: UTF8.self)) }
         }
-        return #"{"items":["# + items.joined(separator: ",") + #"],"nextCursor":null}"#
     }()
 
     private struct Post {
