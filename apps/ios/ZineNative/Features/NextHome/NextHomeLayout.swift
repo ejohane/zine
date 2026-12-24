@@ -78,8 +78,6 @@ struct NextHomeLayout: Equatable {
     let rowBottom: CGFloat = 6
     /// Under the filter row, before a page's first card at rest.
     var tabsBottom: CGFloat { pageWidth <= 900 ? 28 : 40 }
-    /// Above and below the Pick for me line, between the filter row and a page's first card.
-    var pickLineGap: CGFloat { pageWidth <= 520 ? 16 : 20 }
     /// Between the filter pills. They float apart as separate pieces of glass, as the system
     /// apps' do (Erik, 4 Dec 2026, after Health on the opened Duo); a phone's row scrolls
     /// sideways and keeps a little less.

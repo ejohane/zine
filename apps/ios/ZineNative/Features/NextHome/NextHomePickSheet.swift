@@ -2,48 +2,13 @@ import SwiftUI
 
 private typealias Ember = ZineNextTokens.Colors
 
-/// "Pick for me" in a Duo's side strip, over Settings.
+/// "Pick for me" in a Duo's side strip, over Settings: its only way in.
 struct NextHomePickButton: View {
     let action: () -> Void
 
     var body: some View {
         NextGlassCircleButton(symbol: "dice", label: "Pick for me", action: action)
             .accessibilityIdentifier("home-pick-button")
-    }
-}
-
-/// "Pick for me" where there is no side strip: one slim line leading each of Home's pages, which
-/// scrolls away with it (Erik, 24 Dec 2026: the button crowded the filter row).
-struct NextHomePickLine: View {
-    let filter: NextContentFilter
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: "dice")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Ember.accentText)
-                Text("Pick for me")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Ember.ink)
-                Text("An unfinished \(NextHomePick.noun(filter, count: 1))")
-                    .font(.system(size: 14))
-                    .foregroundStyle(Ember.muted)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Ember.muted)
-            }
-            .lineLimit(1)
-            .padding(.horizontal, 16)
-            .frame(height: 44)
-            .background(Ember.bubble, in: .rect(cornerRadius: 14))
-            .contentShape(.rect)
-        }
-        .buttonStyle(.zineHaptic)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("home-pick-button")
     }
 }
 
