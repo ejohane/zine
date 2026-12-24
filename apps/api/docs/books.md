@@ -16,6 +16,13 @@ What is different is its reading state, how books are found, and where they came
 matches items with a position. Starting a finished book again gives it a
 new start date, unless it was finished within the day (then the finish was a slip).
 
+## Audiobooks
+
+For a book, `GET /v1/items/{id}/books` also answers with `audiobook`, its page on Spotify, found with
+Spotify's own search (US market) and shown only when title and author match (`findAudiobook`). The
+answer is kept in `book_searches` under `spotify1:`: 30 days, or 7 for "none". When Spotify does not
+answer, there is no link and nothing is remembered.
+
 ## On the iPhone
 
 Home's last tab is Books (`NextHomeBooks`). A book saved from a Kindle edition's Amazon link has

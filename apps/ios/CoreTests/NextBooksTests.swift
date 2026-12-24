@@ -65,6 +65,17 @@ final class NextBooksTests: XCTestCase {
         XCTAssertEqual(NextHomeBookSection.sections([], options: .standard), [])
     }
 
+    func testAnAudiobookLinksToSpotifyAndNowhereElse() throws {
+        func audiobook(_ json: String) throws -> URL? {
+            try JSONDecoder().decode(NextItemBooks.self, from: Data(json.utf8)).audiobook
+        }
+        let link = "https://open.spotify.com/show/0123456789abcdefghijkl"
+        XCTAssertEqual(try audiobook(#"{"books":[],"from":[],"audiobook":"\#(link)"}"#)?.absoluteString, link)
+        XCTAssertNil(try audiobook(#"{"books":[],"from":[],"audiobook":null}"#))
+        XCTAssertNil(try audiobook(#"{"books":[],"from":[]}"#))
+        XCTAssertNil(try audiobook(#"{"audiobook":"https://spotify.example/show/1"}"#))
+    }
+
     func testOnlyAKindleEditionOpensInKindle() {
         let open = "kindle://book?action=open&asin=B079WVJZCH"
         for link in [

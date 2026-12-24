@@ -170,33 +170,56 @@ struct NextBookmarkHero: View {
     // MARK: Buttons
 
     /// A book's three states, then quieter ways out: the Kindle app for a book with a Kindle edition,
-    /// and the shop it came from, which is also where a book not bought yet is found.
+    /// Spotify for one with an audiobook there, and the shop it came from, which is also where a
+    /// book not bought yet is found.
     private var bookActions: some View {
         VStack(spacing: 12) {
             NextReadingControl(state: store.readingState, startedBefore: item.progress.startedAt != nil, palette: palette) {
                 store.tapReading($0)
             }
             if let url = URL(string: item.content.url) {
-                HStack(spacing: 4) {
-                    if let kindle = NextKindle.url(link: item.content.url) {
-                        bookLink("Open in Kindle", color: palette.ink) { openKindle(kindle, otherwise: url) }
-                            .accessibilityIdentifier("next-bookmark-open-kindle")
-                    } else if let search = NextKindle.search(title: page.title, author: page.creator) {
-                        bookLink("Find on Kindle", color: palette.ink) {
-                            recordOpen(item, origin.to(.safari))
-                            openURL(search)
-                        }
-                        .accessibilityIdentifier("next-bookmark-find-kindle")
+                // One row where the links fit, otherwise the shop goes under the others.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 4) {
+                        bookApps(shop: url)
+                        shopLink(url)
                     }
-                    bookLink(page.actionLabel, color: palette.muted) {
-                        recordOpen(item, origin.toLink(platform: item.content.platform))
-                        openURL(url)
+                    VStack(spacing: 0) {
+                        HStack(spacing: 4) { bookApps(shop: url) }
+                        shopLink(url)
                     }
-                    .accessibilityIdentifier("next-bookmark-open")
                 }
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private func bookApps(shop url: URL) -> some View {
+        if let kindle = NextKindle.url(link: item.content.url) {
+            bookLink("Open in Kindle", color: palette.ink) { openKindle(kindle, otherwise: url) }
+                .accessibilityIdentifier("next-bookmark-open-kindle")
+        } else if let search = NextKindle.search(title: page.title, author: page.creator) {
+            bookLink("Find on Kindle", color: palette.ink) {
+                recordOpen(item, origin.to(.safari))
+                openURL(search)
+            }
+            .accessibilityIdentifier("next-bookmark-find-kindle")
+        }
+        if let audiobook = store.books.audiobook {
+            bookLink("Listen on Spotify", color: palette.ink) {
+                recordOpen(item, origin.to(.platform))
+                openURL(audiobook)
+            }
+            .accessibilityIdentifier("next-bookmark-open-audiobook")
+        }
+    }
+
+    private func shopLink(_ url: URL) -> some View {
+        bookLink(page.actionLabel, color: palette.muted) {
+            recordOpen(item, origin.toLink(platform: item.content.platform))
+            openURL(url)
+        }
+        .accessibilityIdentifier("next-bookmark-open")
     }
 
     private func bookLink(_ title: String, color: Color, action: @escaping () -> Void) -> some View {

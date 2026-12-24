@@ -1022,6 +1022,9 @@ const schemaSources: Record<string, z.ZodType> = {
         platform: nullableString,
       })
     ),
+    audiobook: nullableString
+      .optional()
+      .describe("For a book, its audiobook's page on Spotify, when Spotify has one in the US"),
   }),
   Progress: progress,
   AnnotationInput: annotationSchema,
@@ -2341,7 +2344,7 @@ op(
 op(
   'get',
   `${p}/items/{itemId}/books`,
-  'The books a save names, matched to a catalogue, or for a book the saves it came from',
+  'The books a save names, matched to a catalogue, or for a book the saves it came from and its audiobook',
   undefined,
   'ItemBooks'
 );
