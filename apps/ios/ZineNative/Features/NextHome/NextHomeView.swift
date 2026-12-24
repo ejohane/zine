@@ -46,7 +46,7 @@ struct NextHomeView: View {
     @State private var stores: NextHomeStores
     @State private var pager = NextHomePager()
     @State private var picks: NextHomePicks
-    /// The Pick for me sheet, for the filter it was opened on.
+    /// The Pick for me sheet, by the filter it was opened on (the type can be changed in it).
     @State private var picking: NextHomePick?
     @State private var haptic = NextHomeSelectionHaptic()
     /// The tab bar's frame in the window, read only on an opened Duo (see `NextHomeTabBarReader`).
@@ -93,13 +93,11 @@ struct NextHomeView: View {
             let sideStrip = proxy.safeAreaInsets.trailing >= NextHomeLayout.tabHeight
             let home = proxy.frame(in: .global)
             let tabBar = Self.fixtureTabBar(proxy) ?? tabBarFrame
-            // Settings, and under it the format pages' filter button when both fit above the tab
-            // bar; otherwise the filter button stays in the filter row.
-            let stripPair = !sideStrip ? nil : NextHomeLayout.stripButtonCenters(
-                home: home, trailingInset: proxy.safeAreaInsets.trailing, tabBar: tabBar, count: 2)
-            let stripSettings = stripPair?.first ?? (!sideStrip ? nil : NextHomeLayout.stripSettingsCenter(
-                home: home, trailingInset: proxy.safeAreaInsets.trailing, tabBar: tabBar))
-            let stripFilter = stripPair?.last
+            // Pick for me, Settings, and the format pages' filter button, as many as fit above the
+            // tab bar. The last two otherwise stay in the row; Pick for me is only ever here
+            // (Erik, 24 Dec 2026: "keep it on the right for now of the duo, and that's it").
+            let strip = !sideStrip ? .init() : NextHomeLayout.homeStrip(
+                home: home, trailingInset: proxy.safeAreaInsets.trailing, tabBar: tabBar)
             NextHomePagerView(
                 pager: pager, stores: stores.byFilter, layout: layout,
                 // Pages are as wide as the safe area: with a bar at the side (the opened Duo's
@@ -117,16 +115,21 @@ struct NextHomeView: View {
             .modifier(NextHomeTopBar {
                 NextHomeFilterRow(
                     pager: pager, stores: stores.byFilter, layout: layout, motion: motion,
-                    openSettings: stripSettings == nil ? openSettings : nil,
-                    showsListOptions: stripFilter == nil, pick: { picking = picks[pager.selected] }, select: show)
+                    openSettings: strip.settings == nil ? openSettings : nil,
+                    showsListOptions: strip.filter == nil, select: show)
                     .padding(.top, NextHomeLayout.tabsTop(safeAreaTop: proxy.safeAreaInsets.top))
                     .background { NextHomeTopFade() }
             })
             .overlay {
-                if let openSettings, let stripSettings {
-                    NextHomeStripSettings(center: stripSettings, action: openSettings)
+                if let pick = strip.pick {
+                    NextHomeStripButton(center: pick) {
+                        NextHomePickButton { picking = picks[pager.selected] }
+                    }
                 }
-                if let stripFilter {
+                if let openSettings, let settings = strip.settings {
+                    NextHomeStripButton(center: settings) { NextHomeSettingsButton(action: openSettings) }
+                }
+                if let stripFilter = strip.filter {
                     NextHomeStripListOptions(
                         center: stripFilter, pager: pager, stores: stores.byFilter, motion: motion)
                 }
@@ -139,7 +142,7 @@ struct NextHomeView: View {
         .background(Ember.canvas)
         .nextScreen("home")
         .sheet(item: $picking) { pick in
-            NextHomePickSheet(pick: pick) { item, source in
+            NextHomePickSheet(picks: picks, start: pick.filter) { item, source in
                 picking = nil
                 NextHomeOpen(bookmark: openBookmark, url: openURL)(item, source)
             }
@@ -298,9 +301,9 @@ final class NextHomeSelectionHaptic {
 // MARK: Filters
 
 /// The pills, scrolling sideways when they do not fit (centred when they do, as on the web), then
-/// Pick for me and Settings pinned after them (Settings unless a Duo has it in the side strip). Each is its own
-/// piece of glass floating over the pages, with no bar behind them. The only part of Home that
-/// reads the selection.
+/// Settings pinned after them, unless a Duo has it in the side strip. Each is its own piece of
+/// glass floating over the pages, with no bar behind them. The only part of Home that reads the
+/// selection.
 private struct NextHomeFilterRow: View {
     let pager: NextHomePager
     let stores: [NextContentFilter: NextHomeStore]
@@ -310,15 +313,12 @@ private struct NextHomeFilterRow: View {
     /// Whether the format pages' filter button sits in this row (before Settings), rather than
     /// under Settings in a Duo's side strip.
     let showsListOptions: Bool
-    /// Opens Pick for me on the selected filter.
-    let pick: () -> Void
     let select: (NextContentFilter) -> Void
 
     var body: some View {
         let listOptions = showsListOptions ? NextHomeListOptionsMenu.store(for: pager.selected, in: stores) : nil
-        // Pick for me is always there.
-        let trailing = 1 + (openSettings == nil ? 0 : 1) + (listOptions == nil ? 0 : 1)
-        let trailingWidth = CGFloat(trailing) * NextHomeLayout.tabHeight + CGFloat(trailing - 1) * layout.tabGap + layout.margin
+        let trailing = (openSettings == nil ? 0 : 1) + (listOptions == nil ? 0 : 1)
+        let trailingWidth = CGFloat(trailing) * NextHomeLayout.tabHeight + CGFloat(max(0, trailing - 1)) * layout.tabGap + layout.margin
         HStack(spacing: 0) {
             ScrollViewReader { reader in
                 ScrollView(.horizontal) {
@@ -353,8 +353,6 @@ private struct NextHomeFilterRow: View {
                     withAnimation(motion) { reader.scrollTo(pager.selected, anchor: .center) }
                 }
             }
-            NextHomePickButton(action: pick)
-                .padding(.trailing, trailing == 1 ? layout.margin : layout.tabGap)
             if let listOptions {
                 NextHomeListOptionsMenu(store: listOptions)
                     .padding(.trailing, openSettings == nil ? layout.margin : layout.tabGap)
@@ -386,16 +384,16 @@ private struct NextHomeSettingsButton: View {
     }
 }
 
-/// Settings on a Duo: in the side strip under the status items, over the tab bar's capsule.
+/// A button in a Duo's side strip, under the status items and over the tab bar's capsule.
 /// `center` is in window coordinates, past Home's own trailing edge.
-private struct NextHomeStripSettings: View {
+private struct NextHomeStripButton<Label: View>: View {
     let center: CGPoint
-    let action: () -> Void
+    @ViewBuilder let button: () -> Label
 
     var body: some View {
         GeometryReader { proxy in
             let origin = proxy.frame(in: .global).origin
-            NextHomeSettingsButton(action: action)
+            button()
                 .position(x: center.x - origin.x, y: center.y - origin.y)
         }
         .ignoresSafeArea()

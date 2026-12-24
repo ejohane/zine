@@ -49,6 +49,18 @@ final class NextHomePickTests: XCTestCase {
         XCTAssertFalse(pick.canPickAgain)
     }
 
+    func testEachTypeKeepsItsOwnPickAndHistory() async {
+        PickStub.answers = [Self.answer(Self.card("itm_a"), total: 2), Self.answer(Self.card("itm_v", type: "video"), total: 3),
+                            Self.answer(Self.card("itm_b"), total: 2)]
+        let picks = NextHomePicks(client: PickStub.client)
+        await picks[.articles].pick()
+        await picks[.videos].pick()
+        XCTAssertEqual(pickedID(picks[.articles]), "itm_a", "Still there after another type's pick")
+        XCTAssertEqual(pickedID(picks[.videos]), "itm_v")
+        await picks[.articles].pick()
+        XCTAssertEqual(PickStub.queries, ["type=article", "type=video", "type=article&seen=itm_a"])
+    }
+
     func testNothingUnfinishedAndFailures() async {
         PickStub.answers = [Self.answer(nil, total: 0), (500, "{}"), Self.answer(Self.card("itm_a"), total: 1)]
         let pick = NextHomePick(client: PickStub.client, filter: .videos)

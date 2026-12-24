@@ -274,6 +274,25 @@ extension NextHomeLayout {
         guard let last = centers.last, last.y + tabHeight / 2 + settingsAboveTabBar <= tabBar.minY else { return nil }
         return centers
     }
+
+    /// Home's buttons in a Duo's side strip; nil for one that does not go there.
+    struct HomeStrip: Equatable {
+        var pick: CGPoint?
+        var settings: CGPoint?
+        var filter: CGPoint?
+    }
+
+    /// Pick for me over Settings over the format pages' filter button. With room for two the
+    /// filter button stays in the filter row; with room for one only Settings is here.
+    static func homeStrip(home: CGRect, trailingInset: CGFloat, tabBar: CGRect?) -> HomeStrip {
+        for count in [3, 2, 1] {
+            guard let centers = stripButtonCenters(
+                home: home, trailingInset: trailingInset, tabBar: tabBar, count: count) else { continue }
+            return count == 1 ? HomeStrip(settings: centers[0])
+                : HomeStrip(pick: centers[0], settings: centers[1], filter: count == 3 ? centers[2] : nil)
+        }
+        return HomeStrip()
+    }
 }
 
 /// Where a card sits on Home. The same item can show twice (in a block and on the inbox rail),
