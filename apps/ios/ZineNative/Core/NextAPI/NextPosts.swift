@@ -150,7 +150,9 @@ enum NextPostsPage {
     /// About how many lines of a post's words are drawn.
     static let textLines = 12
     /// How many posts are laid out together in two columns.
-    static let groupSizes = 8...16
+    static let groupSizes = 8...30
+    /// How uneven a group's columns may be where it ends.
+    static let groupSlack: CGFloat = 20
 
     /// The saves as the page's sections, each post once and in the order the API sent them.
     static func sections(
@@ -182,22 +184,23 @@ enum NextPostsPage {
 
     /// Posts split into groups laid out on their own, so a long list is drawn as it is reached.
     /// Each group starts below both columns of the one before, so a group ends where its columns
-    /// are most nearly level: anywhere else leaves a hole under the shorter one.
+    /// are nearly level: anywhere else leaves a hole under the shorter one. Whether it ends at a
+    /// post depends only on the posts before it, so loading more never moves one already shown.
     static func groups(_ posts: [NextHomePost], width: CGFloat) -> [[NextHomePost]] {
         var groups: [[NextHomePost]] = []
-        var rest = posts[...]
-        while rest.count > groupSizes.upperBound {
-            var heights: [CGFloat] = [0, 0]
-            var best = (count: groupSizes.lowerBound, slack: CGFloat.infinity)
-            for (index, post) in rest.prefix(groupSizes.upperBound).enumerated() {
-                heights[heights[1] < heights[0] ? 1 : 0] += height(of: post, width: width) + NextPostsLayout.columnPostGap
-                let slack = abs(heights[0] - heights[1])
-                if groupSizes.contains(index + 1), slack < best.slack { best = (index + 1, slack) }
+        var group: [NextHomePost] = []
+        var heights: [CGFloat] = [0, 0]
+        for post in posts {
+            group.append(post)
+            heights[heights[1] < heights[0] ? 1 : 0] += height(of: post, width: width) + NextPostsLayout.columnPostGap
+            let isLevel = abs(heights[0] - heights[1]) <= groupSlack
+            if group.count >= groupSizes.lowerBound && isLevel || group.count == groupSizes.upperBound {
+                groups.append(group)
+                group = []
+                heights = [0, 0]
             }
-            groups.append(Array(rest.prefix(best.count)))
-            rest = rest.dropFirst(best.count)
         }
-        if !rest.isEmpty { groups.append(Array(rest)) }
+        if !group.isEmpty { groups.append(group) }
         return groups
     }
 

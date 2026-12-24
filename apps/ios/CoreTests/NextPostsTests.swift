@@ -109,7 +109,13 @@ final class NextPostsTests: XCTestCase {
             let heights = NextPostsPage.columns(group, width: 260).map { column in
                 column.reduce(0) { $0 + NextPostsPage.height(of: $1, width: 260) + NextPostsLayout.columnPostGap }
             }
-            XCTAssertLessThan(abs(heights[0] - heights[1]), 36, "No hole wider than about two lines")
+            XCTAssertLessThanOrEqual(abs(heights[0] - heights[1]), NextPostsPage.groupSlack, "No hole wider than about a line")
+        }
+        // More posts arriving at the end never move one already shown.
+        for count in 1..<posts.count {
+            let before = NextPostsPage.groups(Array(posts.prefix(count)), width: 260)
+            XCTAssertEqual(before.dropLast(), groups.prefix(before.count - 1))
+            XCTAssertEqual(before.last, groups[before.count - 1].prefix(before.last!.count).map { $0 })
         }
         XCTAssertEqual(NextPostsPage.wrappedLines("one\ntwo", width: 200, size: 13), 2)
     }
