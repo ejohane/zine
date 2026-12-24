@@ -13,7 +13,9 @@ struct NextReceivedZinesRail: View {
     @State private var open: NextZineLinkRequest?
 
     var body: some View {
-        Group {
+        // A stack, not a Group: on a Group with nothing in it `.task` never runs, so the zines
+        // were never asked for and this row never showed.
+        VStack(alignment: .leading, spacing: 0) {
             if !zines.isEmpty, let client {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Sent to you")
@@ -36,6 +38,8 @@ struct NextReceivedZinesRail: View {
                 }
             }
         }
+        // Empty, it takes back the gap Home's stack puts after it.
+        .padding(.bottom, zines.isEmpty ? -layout.blockGap : 0)
         .task { await load() }
         .accessibilityIdentifier("home-sent-to-you")
     }
