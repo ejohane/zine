@@ -192,8 +192,16 @@ the result.
 - The owner's corrections win: merge, "not them" (split), rename, hide, add or remove a creator,
   add or remove a link. They are kept per part in `person_edits`, so they survive rebuilds.
 - A person's id is `per_` + base64url of their lead part, stable while that part exists.
-- The result is cached per owner in `people_builds`, rebuilt when the library changes (item count,
-  latest update, active subscriptions), any source is newly resolved, or the owner edits a person.
+- The result is cached per owner in `people_builds`, out of date when the library changes (item
+  count, latest update, active subscriptions) or any source or person is newly looked up. An out of
+  date build is still shown at once and the new one is made after the response, for the next look.
+  Zine waits for the new one only when there is no build yet, the number of follows changed, or the
+  request names a creator or person the old build does not have. The owner's edits are applied on
+  top of any build, so they always show at once.
+- Every cron run (5 minutes) makes People again for accounts that have opened it and whose library
+  changed since (`refreshPeople`, at most 5 accounts a run), so the next look is usually current.
+- The finished list (the build with the owner's edits applied) is kept in `people_lists`, keyed by
+  the build, the edits and the release, so a request reads it instead of working it out.
 
 ## API
 

@@ -13,6 +13,7 @@ import {
 import { ProviderError } from '../src/remote';
 import { lookUpPendingProfiles, type ProfileContext } from '../src/people-profiles';
 import { resolvePendingSources, type SourceFacts } from '../src/people-sources';
+import { refreshPeople } from '../src/people';
 import { makeQuote } from '../src/people-quotes';
 import type { Env } from '../src/types';
 
@@ -50,6 +51,8 @@ describe('people', () => {
       .bind(...params)
       .run();
   }
+  /** Forgets the kept builds, so the next look is worked out from the library as it is now. */
+  const forgetBuilds = () => sql('DELETE FROM people_builds');
   async function item(url: string, fields: Record<string, unknown>) {
     const saved = await save(env, OWNER, saveSchema.parse({ url }));
     for (const [field, value] of Object.entries(fields)) {
@@ -690,6 +693,7 @@ describe('people', () => {
       .first<{ attempts: number; error: string }>();
     expect(failed).toEqual({ attempts: 1, error: 'overloaded' });
 
+    await forgetBuilds();
     const overview = await call('/people');
     const following = overview.body.following.people.map((p: Json) => p.name);
     expect(following).toContain('Zed Quinn');
@@ -729,6 +733,7 @@ describe('people', () => {
   });
 
   it("finds resolved people's socials on the web, once for everyone, within the daily cap", async () => {
+    await forgetBuilds();
     await call('/people');
     const rows = await runtime.db
       .prepare('SELECT key,name,context_json,looked_up_at FROM people_profiles ORDER BY key')
@@ -806,6 +811,7 @@ describe('people', () => {
       }),
       new Date().toISOString()
     );
+    await forgetBuilds();
     const list = await call('/people?section=following');
     const person = list.body.people.find((p: Json) => p.name === 'Anna Lee');
     expect(person.links).toContainEqual({
@@ -830,6 +836,7 @@ describe('people', () => {
   });
 
   it('shows progress, looks again on request and redoes answers from older prompts', async () => {
+    await forgetBuilds();
     const overview = await call('/people');
     contract('GET', '/v1/people', 200, overview.body);
     const { status } = overview.body;
@@ -918,6 +925,7 @@ describe('people', () => {
       ...(await call('/people?section=following')).body.people,
       ...(await call('/people?section=network')).body.people,
     ];
+    await forgetBuilds();
     const before = { body: { people: await everyone() } };
     const handles = await runtime.db
       .prepare('SELECT handle FROM people_x_avatars ORDER BY handle')
@@ -1067,5 +1075,83 @@ describe('people', () => {
         .bind(all[0])
         .first()
     ).toEqual({ attempts: 1, error: 'rate_limited' });
+  });
+
+  it('shows the last build at once when the library changed, and works out the new one after', async () => {
+    const owner = 'people-stale';
+    const bearer = await runtime.token(owner);
+    const own = async (n: number, creator: string) => {
+      const saved = await save(
+        env,
+        { userId: owner, contributor: 'fixture' },
+        saveSchema.parse({ url: `https://example.com/stale-${n}` })
+      );
+      const at = new Date().toISOString();
+      await sql(
+        "INSERT INTO contributions(id,content_id,owner_id,field,value_json,artifact_key,provenance_json,contributor,category,priority,created_at,updated_at) VALUES(?,?,NULL,'creator',?,NULL,'{}','fixture','source',0,?,?)",
+        `enr_stale${n}`,
+        saved.body.item.contentId,
+        JSON.stringify(creator),
+        at,
+        at
+      );
+    };
+    const network = async () =>
+      ((await call('/people?section=network', 'GET', undefined, bearer)).body.people as Json[]).map(
+        (p) => p.name
+      );
+    await own(1, 'Nora First');
+    expect(await network()).toEqual(['Nora First']);
+    await own(2, 'Omar Second');
+    expect(await network()).toEqual(['Nora First']);
+    await expect.poll(network, { timeout: 5000 }).toContain('Omar Second');
+
+    // Someone asked for by a creator the last build has never seen is worth the wait.
+    await own(3, 'Pia Third');
+    const asked = await call(
+      `/people?creator=${encodeURIComponent('Pia Third')}`,
+      'GET',
+      undefined,
+      bearer
+    );
+    expect(asked.body.people.map((p: Json) => p.name)).toEqual(['Pia Third']);
+
+    // So is a follow: People shows it at once.
+    const at = new Date().toISOString();
+    await sql(
+      "INSERT INTO sources(id,owner_id,identity_key,platform,url,name,created_at) VALUES('src_stale',?,'url:stale','web','https://stale.example','Nora First',?)",
+      owner,
+      at
+    );
+    await own(4, 'Quinn Fourth');
+    await sql(
+      "INSERT INTO subscriptions(id,owner_id,source_id,route_id,auto_save,filters_json,status,next_poll_at,created_at,updated_at) VALUES('sub_stale',?,'src_stale','route_ppl',0,'{}','active',?,?,?)",
+      owner,
+      at,
+      at,
+      at
+    );
+    expect(await network()).toContain('Quinn Fourth');
+
+    // The cron makes it again once the library changed, so the next look has it, and then rests.
+    await own(5, 'Rosa Fifth');
+    await refreshPeople(env);
+    expect(await refreshPeople(env)).toBe(0);
+    const kept = () =>
+      runtime.db
+        .prepare('SELECT list_key,data_json FROM people_lists WHERE owner_id=?')
+        .bind(owner)
+        .first<{ list_key: string; data_json: string }>();
+    const list = await kept();
+    expect(list!.data_json).toContain('Rosa Fifth');
+    expect(await network()).toContain('Rosa Fifth');
+    expect((await kept())!.list_key).toBe(list!.list_key);
+
+    // The owner's edits show at once, over the kept list.
+    const [rosa] = (
+      await call(`/people?creator=${encodeURIComponent('Rosa Fifth')}`, 'GET', undefined, bearer)
+    ).body.people as Json[];
+    await call(`/people/${rosa.id}`, 'PATCH', { hidden: true }, bearer);
+    expect(await network()).not.toContain('Rosa Fifth');
   });
 });

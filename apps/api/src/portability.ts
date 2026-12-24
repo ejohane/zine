@@ -190,6 +190,7 @@ export async function eraseAccountData(env: Env, owner: string) {
       'circle_members',
       'person_edits',
       'people_builds',
+      'people_lists',
       'people_quotes',
       'item_books',
       'person_follows',

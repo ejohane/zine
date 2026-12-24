@@ -306,7 +306,8 @@ struct AuthenticatedAppView: View {
                 if let localToken { return localToken }
                 return try await tokens.token()
             },
-            tokenRejected: { tokens.invalidate() }
+            tokenRejected: { tokens.invalidate() },
+            peopleCache: ZineAppDelegate.isFixture ? nil : NextPeopleCache.shared(for: userID)
         )
         let activityClient = nextClient
         activityRecorder = ZineAppDelegate.isFixture ? nil : NextActivityRecorder(
@@ -973,6 +974,7 @@ struct AuthenticatedAppView: View {
                         await client.removeOfflineArticleData()
                         await libraryCache.removeAll()
                         NextHomeCache.signOut()
+                        NextPeopleCache.signOut()
                         NextTokenCache.reset()
                         let userID = userID
                         await MainActor.run {

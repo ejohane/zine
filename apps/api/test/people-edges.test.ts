@@ -593,6 +593,8 @@ describe('who they talk to', () => {
         creator: `Blog ${n}`,
         entities: [{ name: 'Dana Wu', kind: 'person' }],
       });
+    // Worked out from the library as it is now, not the build kept from before these saves.
+    await runtime.db.prepare('DELETE FROM people_builds').run();
     const overview = await call('/people?section=network&limit=200');
     const dana = (overview.body.people as Json[]).find((p) => p.name === 'Dana Wu')!;
     expect(dana).toBeTruthy();
