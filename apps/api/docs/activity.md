@@ -24,6 +24,9 @@ belongs to is the observability and analytics plan (Dec 13, 2026).
 | `item_finished`                    | API, first completion through `PATCH /v1/items/{id}/progress` | `daysFromSave`                                                      |
 | `edition_published`                | API, `PUT /v1/home/edition`                                   | `editionId`, `collections`, `items`                                 |
 
+An open an app reports late (a Home Screen widget tap, sent when the app next runs) carries
+`openedAt`, used for the row and for "Recently opened", and `openId`, so a retry counts once.
+
 History from the previous app (`user_item_consumption_events` in the legacy database) is copied
 by the legacy sync, 400 events per cron run, as `source` `legacy`: `OPENED` becomes
 `item_opened`, `SAVED` `item_saved`, `FINISHED` `item_finished`, `DISMISSED` `inbox_triaged`

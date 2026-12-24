@@ -34,7 +34,7 @@ export async function recordOpen(
     const [result] = await env.DB.batch<{ itemId: string; openedAt: string }>([
       open,
       ...(usage
-        ? [openActivityStatement(env, owner, canonical, usage.source, usage.context, at)]
+        ? [await openActivityStatement(env, owner, canonical, usage.source, usage.context, at)]
         : []),
     ]);
     const row = result.results[0];
