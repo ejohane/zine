@@ -200,6 +200,8 @@ the result.
   top of any build, so they always show at once.
 - Every cron run (5 minutes) makes People again for accounts that have opened it and whose library
   changed since (`refreshPeople`, at most 5 accounts a run), so the next look is usually current.
+  Lookups are shared by everyone and arrive most runs, so on their own they make an account's People
+  again at most hourly; opening People still picks them up right after.
 - The finished list (the build with the owner's edits applied) is kept in `people_lists`, keyed by
   the build, the edits and the release, so a request reads it instead of working it out.
 

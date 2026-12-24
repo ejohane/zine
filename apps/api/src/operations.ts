@@ -57,18 +57,17 @@ export async function operationalStatus(env: Env, owner: string) {
   const [jobs, subscriptions, heartbeat, usage, indexing, edition, external] = await Promise.all([
     stmt(
       env.DB,
-      `SELECT COUNT(*) AS total,
-      COALESCE(SUM(status='failed'),0) AS failed,
+      // The status list is written as in the jobs_unfinished index, so finished jobs are never read.
+      `SELECT COALESCE(SUM(status='failed'),0) AS failed,
       COALESCE(SUM(status='pending' AND available_at<=?),0) AS ready,
       COALESCE(SUM(status='running' AND lease_until<?),0) AS expiredLeases,
       MIN(CASE WHEN status='pending' AND available_at<=? THEN available_at END) AS oldestReadyAt
-      FROM jobs WHERE owner_id=?`,
+      FROM jobs INDEXED BY jobs_unfinished WHERE owner_id=? AND status IN ('pending','running','failed')`,
       timestamp,
       timestamp,
       timestamp,
       owner
     ).first<{
-      total: number;
       failed: number;
       ready: number;
       expiredLeases: number;
