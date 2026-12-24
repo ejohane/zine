@@ -283,6 +283,8 @@ enum NextCardPlacement: String, Hashable, Sendable {
     case row
     case inbox
     case grid
+    /// The one card of Pick for me.
+    case pick
 }
 
 /// The matched-transition source of one card on Home. Each filter is its own page and an item can

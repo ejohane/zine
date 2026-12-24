@@ -24,6 +24,7 @@ export function requiredScope(method: string, path: string): TokenScope | null |
   // Existing interactive-only guards retain authority over credential/account operations.
   if (/^\/v1\/(?:tokens|account)(?:\/|$)/.test(path)) return null;
   if (path === '/v1/home' && read) return 'library:read';
+  if (path === '/v1/home/pick' && read) return 'library:read';
   if (path === '/v1/home/preview' && method === 'POST') return 'library:read';
   if (path === '/v1/home/candidates' && read) return 'library:read';
   if (path === '/v1/home/edition' && method === 'PUT') return 'library:write';

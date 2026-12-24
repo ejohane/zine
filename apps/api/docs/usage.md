@@ -295,6 +295,12 @@ Home saves. No article or thread text is read. Add `include=about` for a
 short summary per row; it is off by default to keep the read small. The MCP
 tool returns the same read as one compact row per save (`columns`, `rows`).
 
+`GET /v1/home/pick?type=article&seen=itm_a,itm_b` (`library:read`) is Home's
+"Pick for me": one open save at random (`card`, or null) and how many it was
+picked from (`total`). Finished and archived saves are never picked; started
+ones are. `type` narrows it to a category. `seen` lists the ids already shown,
+oldest first: they come round again only once everything has been shown.
+
 Agents use the MCP tools `zine_home_candidates` and `zine_home_edition`
 (`mode` `preview`, the default, or `publish` with `expectedEditionId`) and
 the `daily_home_edition` prompt. The editorial guidance they follow, written

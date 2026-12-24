@@ -95,7 +95,7 @@ describe('owner operations and durable alert lifecycle', () => {
     });
     expect((await call(read.body.token, '/ops/check', 'POST')).status).toBe(403);
     const otherSession = await runtime.token('ops-unrelated');
-    expect((await call(otherSession, '/ops/status')).body.jobs.total).toBe(0);
+    expect((await call(otherSession, '/ops/status')).body.jobs.failed).toBe(0);
     const manager = await call(session, '/tokens', 'POST', {
       name: 'Ops check',
       scopes: ['ops:manage'],
@@ -183,5 +183,11 @@ describe('owner operations and durable alert lifecycle', () => {
         'SELECT r.item_id FROM understanding_requests r JOIN personal_items p ON p.id=r.item_id WHERE r.requested_revision>r.processed_revision LIMIT 30'
       )
     ).toContain('understanding_requests_dirty');
+    // The status check reads only unfinished jobs, from the index alone.
+    expect(
+      await plan(
+        "SELECT SUM(status='failed'),MIN(CASE WHEN status='pending' THEN available_at END),SUM(lease_until<'2026') FROM jobs INDEXED BY jobs_unfinished WHERE owner_id='o' AND status IN ('pending','running','failed')"
+      )
+    ).toContain('SEARCH jobs USING COVERING INDEX jobs_unfinished (owner_id=? AND status=?)');
   });
 });
