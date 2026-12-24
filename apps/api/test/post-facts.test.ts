@@ -39,6 +39,50 @@ describe('postFacts', () => {
     ).toEqual({ handle: 'ndrezn', headline: 'Coordinating agents' });
   });
 
+  it('knows its article’s link when X unwinds it to the front page', () => {
+    expect(
+      postFacts({
+        url,
+        thread: post({
+          text: 'https://t.co/a',
+          article: { title: 'What is a harness?' },
+          entities: {
+            urls: [
+              {
+                url: 'https://t.co/a',
+                display_url: 'x.com/i/article/2113…',
+                expanded_url: 'https://x.com/i/article/2113',
+                unwound_url: 'https://x.com/',
+              },
+            ],
+          },
+        }),
+      })
+    ).toEqual({ handle: 'ndrezn', headline: 'What is a harness?' });
+  });
+
+  it('falls back to what the save says when a contributed thread is malformed', () => {
+    const save = { url: 'https://x.com/ndrezn/status/1', title: 'Hello' };
+    const saved = { handle: 'ndrezn', text: 'Hello' };
+    expect(postFacts({ ...save, thread: { posts: [], users: {}, media: {} } })).toEqual(saved);
+    expect(postFacts({ ...save, thread: { posts: [null, 3], users: [null] } })).toEqual(saved);
+    expect(
+      postFacts({
+        ...save,
+        thumbnail: 'https://pbs.twimg.com/media/a.jpg',
+        thread: post(
+          {
+            text: 'Hello https://t.co/a',
+            entities: { urls: {} },
+            note_tweet: { entities: { urls: [null, { url: 4 }, { url: 'https://t.co/a' }] } },
+            attachments: { media_keys: 7 },
+          },
+          { users: {}, media: [null, { media_key: 'm' }] }
+        ),
+      })
+    ).toEqual(saved);
+  });
+
   it('says what the picture is, and only when it is the post’s own', () => {
     const video = post(
       {
