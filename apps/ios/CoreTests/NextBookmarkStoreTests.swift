@@ -104,6 +104,38 @@ private final class FakeLibrary: @unchecked Sendable {
     }
 }
 
+/// A `/v1` that knows one blog and whether it is followed.
+private final class FakeFollows: @unchecked Sendable {
+    private let lock = NSLock()
+    private var following = false
+    private var failing = false
+    var fails: Bool {
+        get { lock.withLock { failing } }
+        set { lock.withLock { failing = newValue } }
+    }
+
+    func answer(_ request: NextBookmarkServer.Request) -> NextBookmarkServer.Response {
+        lock.withLock {
+            if failing { return .error(500) }
+            switch (request.method, request.path) {
+            case ("GET", "/v1/following/site"):
+                let follow = following
+                    ? #"{"id":"sub_1","sourceId":"src_1","createdAt":"2026-12-24T00:00:00.000Z"}"# : "null"
+                return .json(#"{"subscription":\#(follow)}"#)
+            case ("POST", "/v1/sources/follow"):
+                following = true
+                return .json(
+                    #"{"followed":1,"already":0,"failed":0,"results":[{"url":"u","status":"followed","sourceId":"src_1","subscriptionId":"sub_1"}]}"#)
+            case ("DELETE", "/v1/subscriptions/sub_1"):
+                following = false
+                return .json("", status: 204)
+            default:
+                return .error(404)
+            }
+        }
+    }
+}
+
 @MainActor
 final class NextBookmarkStoreTests: XCTestCase {
     private var library: FakeLibrary!
@@ -129,6 +161,42 @@ final class NextBookmarkStoreTests: XCTestCase {
 
     private var requests: [String] {
         NextBookmarkServer.log.map { "\($0.method) \($0.path)\($0.body.map { " \($0)" } ?? "")" }
+    }
+
+    // MARK: Following the blog
+
+    func testTheMenuKnowsAndTogglesTheBlogsFollow() async throws {
+        let article = NextBookmarkFixture.item(
+            id: "itm_1", status: "saved", archived: false, completed: false, title: "Post", creator: "Maker",
+            platform: "web"
+        ).replacingOccurrences(of: #""type":"video""#, with: #""type":"article""#)
+        let item = try JSONDecoder().decode(NextItem.self, from: Data(article.utf8))
+        let server = FakeFollows()
+        NextBookmarkServer.reset { server.answer($0) }
+        let store = store(preloaded: item)
+        XCTAssertNotNil(store.followableSite)
+
+        await store.loadSiteFollow()
+        XCTAssertNil(store.siteFollow)
+        await store.toggleSiteFollow()
+        XCTAssertEqual(store.siteFollow?.id, "sub_1")
+        XCTAssertNil(store.failure)
+
+        // Opened again, it still says so.
+        let again = self.store(preloaded: item)
+        await again.loadSiteFollow()
+        XCTAssertEqual(again.siteFollow?.id, "sub_1")
+
+        server.fails = true
+        await again.toggleSiteFollow()
+        XCTAssertEqual(again.siteFollow?.id, "sub_1")
+        XCTAssertNotNil(again.failure)
+        server.fails = false
+        await again.toggleSiteFollow()
+        XCTAssertNil(again.siteFollow)
+        XCTAssertNotNil(again.notice)
+        await store.loadSiteFollow()
+        XCTAssertNil(store.siteFollow)
     }
 
     // MARK: Loading

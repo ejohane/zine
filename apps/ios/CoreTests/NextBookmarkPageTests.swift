@@ -308,6 +308,8 @@ final class NextBookmarkPageTests: XCTestCase {
         XCTAssertEqual(
             NextBookmarkPage.followSiteMessage(.init(followed: 0, already: 0, failed: 1), site: "lethain.com"),
             "Zine couldn’t find a feed for lethain.com.")
+        XCTAssertEqual(NextBookmarkPage.followSiteLabel("lethain.com", following: false), "Follow lethain.com")
+        XCTAssertEqual(NextBookmarkPage.followSiteLabel("lethain.com", following: true), "Following lethain.com")
     }
 
     func testChaptersAndLinksShowOnlyWhenThereIsMoreThanOne() {

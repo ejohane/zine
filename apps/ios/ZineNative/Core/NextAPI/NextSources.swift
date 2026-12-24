@@ -15,6 +15,13 @@ struct NextFollowResult: Decodable, Hashable, Sendable {
     var next: Int?
     /// The zine's creators (`/v1/zine-links/{code}/follow` only).
     var creators: Int?
+    /// What became of each address, in the order asked.
+    var results: [Outcome]?
+
+    struct Outcome: Decodable, Hashable, Sendable {
+        var subscriptionId: String?
+        var sourceId: String?
+    }
 
     /// One plain sentence for a caption under the button that ran it.
     var summary: String {
@@ -134,6 +141,13 @@ extension NextAPIClient {
         let result: NextFollowResult = try await send("POST", "/v1/sources/follow", body: Body(urls: urls))
         NextSourcesFollowed.post(result.followed)
         return result
+    }
+
+    /// `GET /v1/following/site`: the follow that brings what `url` (a post, a site) comes from.
+    func siteFollow(url: String) async throws -> NextCreatorSubscription? {
+        struct Answer: Decodable { var subscription: NextCreatorSubscription? }
+        let answer: Answer = try await get("/v1/following/site", query: [URLQueryItem(name: "url", value: url)])
+        return answer.subscription
     }
 
     /// `POST /v1/sources/opml`: follows every feed in an OPML export (Overcast's Export OPML,

@@ -85,9 +85,9 @@ YouTube, `show` for Spotify and podcast episodes, `account` for X, `publication`
 source, else the shared creator record; `imageUrl` is the item's creator image through the image
 proxy. Counts: `saved` open saves (not archived, not finished), `inProgress` open saves with a
 position, `finished` saves with a completion (archived or not), `archived`, `inbox` and `total`
-(all of them). `subscription` is an active subscription that delivered one of their items;
-`followable` is true for YouTube, Spotify and Substack and for creators a feed route delivered,
-never for X.
+(all of them). `subscription` is an active subscription that delivered one of their items or whose source is at their
+address (see [following.md](following.md)); `followable` is true for YouTube, Spotify and Substack and
+for creators with a feed subscription, past or present, never for X.
 
 `GET /v1/library` returns the Library page counts with the same rules, `{ "counts": { "saved",
 "inProgress", "finished", "archived", "inbox", "creators", "tags", "collections" }, "byType": {

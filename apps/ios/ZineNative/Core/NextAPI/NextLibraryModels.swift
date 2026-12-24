@@ -42,7 +42,7 @@ struct NextCreatorCounts: Codable, Hashable, Sendable {
     }
 }
 
-/// The active subscription that delivered a creator's items.
+/// The active subscription behind a creator: it delivered their items, or its source is their site.
 struct NextCreatorSubscription: Codable, Hashable, Sendable {
     var id: String
     var sourceId: String?

@@ -127,6 +127,8 @@ struct NextReaderView: View {
                 dismiss()
             }
         }
+        // The reader can open without its bookmark page having asked (restored after a relaunch).
+        .task(id: page.followableSite) { await page.loadSiteFollow() }
         .onChange(of: speech.currentBlock) { _, block in
             guard let block, !visibleBlocks.contains(block) else { return }
             withAnimation(reduceMotion ? nil : .easeInOut) { position.scrollTo(id: block, anchor: .top) }
@@ -456,10 +458,14 @@ struct NextReaderView: View {
             }
             if let site = page.followableSite {
                 Button {
-                    Task { followNote = await page.followSite() }
+                    Task { followNote = await page.toggleSiteFollow() }
                 } label: {
-                    Label(NextBookmarkPage.followSiteLabel(site), systemImage: "dot.radiowaves.up.forward")
+                    let following = page.siteFollow != nil
+                    Label(
+                        NextBookmarkPage.followSiteLabel(site, following: following),
+                        systemImage: NextBookmarkPage.followSiteSymbol(following: following))
                 }
+                .accessibilityHint(page.siteFollow != nil ? "Unfollows it" : "")
                 .disabled(page.isWorking)
                 .accessibilityIdentifier("next-reader-follow-site")
             }

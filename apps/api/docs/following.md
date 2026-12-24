@@ -23,6 +23,17 @@ new episode, video or post from it arrives in Inbox. Code: `src/follow.ts`.
   last success or error, how many arrivals still wait in Inbox, and `podcast` (something that
   arrived from it was an audio episode; tells a podcast feed from a blog, both platform `rss`). The app's "Your sources";
   unfollowing is `DELETE /v1/subscriptions/{id}`.
+- `GET /v1/following/site?url=` answers `{subscription}`: the active subscription that brings what a
+  post or site address belongs to, or null. The article page's More menu shows Follow or Following
+  from it.
+- Following is one subscription per route. `POST /v1/subscriptions` on a route already followed
+  returns the one there is; `DELETE` ends every active one on the same route.
+- A creator counts as followed (`subscription` in `GET /v1/creators`) when a follow delivered one
+  of their items or when a followed source's address is theirs (`followsOf`). The address matters:
+  randsinrepose.com's feed credits posts to "rands" while its pages say "Rands in Repose", so by
+  deliveries alone that page said "Not following" however often it was followed (Erik, 24 Dec 2026). New arrivals
+  signed with a login that is a word of the feed's title now take the title as creator
+  (`namedCreators` in `src/providers/feed.ts`), so they sit on the site's page.
 - `POST /v1/zine-links/{code}/follow`: see [zines.md](zines.md).
 
 ## Overcast episodes

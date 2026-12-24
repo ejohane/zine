@@ -620,6 +620,11 @@ const schemaSources: Record<string, z.ZodType> = {
       })
     ),
   }),
+  FollowingSite: z.object({
+    subscription: z
+      .object({ id: z.string(), sourceId: z.string(), createdAt: z.string() })
+      .nullable(),
+  }),
   Following: z.object({
     sources: z.array(
       z.object({
@@ -1827,6 +1832,25 @@ op(
   undefined,
   'Following'
 );
+Object.assign(
+  op(
+    'get',
+    `${p}/following/site`,
+    'Whether you follow the site or channel an address belongs to: the active subscription, or null',
+    undefined,
+    'FollowingSite'
+  ),
+  {
+    query: [
+      {
+        name: 'url',
+        schema: { type: 'string', format: 'uri', maxLength: 8192 },
+        required: true,
+        description: 'A post, or the page of a site or channel',
+      },
+    ],
+  }
+);
 op(
   'get',
   `${p}/youtube/subscriptions`,
@@ -2609,7 +2633,7 @@ op(
 op(
   'post',
   `${p}/subscriptions`,
-  'Subscribe: latest matching item, then future intake',
+  'Subscribe: latest matching item, then future intake. A route already subscribed to keeps its one subscription and settings',
   'SubscriptionInput',
   'SubscriptionCreated',
   201

@@ -109,7 +109,7 @@ export function parseFeed(body: string, url: string): Feed {
   if (/^\s*(?:<!doctype\s+html\b|<html\b)/i.test(body))
     throw new ProviderError('unsupported_feed', false);
   if (/<!DOCTYPE|<!ENTITY/i.test(body)) throw new ProviderError('feed_entities_forbidden', false);
-  if (body.trimStart().startsWith('{')) return jsonFeed(JSON.parse(body), url);
+  if (body.trimStart().startsWith('{')) return namedCreators(jsonFeed(JSON.parse(body), url));
   const parsed = new XMLParser({
     ignoreAttributes: false,
     attributeNamePrefix: '@_',
@@ -119,10 +119,26 @@ export function parseFeed(body: string, url: string): Feed {
   }).parse(body) as Obj;
   const rss = object(parsed.rss);
   const channel = object(rss.channel);
-  if (Object.keys(channel).length) return rssFeed(channel, url);
+  if (Object.keys(channel).length) return namedCreators(rssFeed(channel, url));
   const feed = object(parsed.feed);
-  if (Object.keys(feed).length) return atomFeed(feed, url);
+  if (Object.keys(feed).length) return namedCreators(atomFeed(feed, url));
   throw new ProviderError('unsupported_feed', false);
+}
+/**
+ * WordPress signs a feed's posts with the author's login ("rands") where the site's own pages say
+ * "Rands in Repose". A lowercase login that is one word of the feed's title is that blog, so its
+ * posts keep the title's name and sit with the posts saved from the site.
+ */
+function namedCreators(feed: Feed): Feed {
+  const words = new Set(feed.title.toLowerCase().split(/[^\p{L}\p{N}_.-]+/u));
+  return {
+    ...feed,
+    entries: feed.entries.map((entry) =>
+      entry.creator && /^[a-z][a-z0-9_-]+$/.test(entry.creator) && words.has(entry.creator)
+        ? { ...entry, creator: feed.title }
+        : entry
+    ),
+  };
 }
 function rssFeed(channel: Obj, url: string): Feed {
   const feedImage =

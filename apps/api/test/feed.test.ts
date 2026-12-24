@@ -32,6 +32,27 @@ describe('feed and source identity contracts', () => {
       creator: 'Author',
     });
   });
+  it("names a blog's posts after the blog when they are signed with its author's login", () => {
+    const creators = (title: string, ...logins: string[]) =>
+      parseFeed(
+        `<?xml version="1.0"?><rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>${title}</title><link>https://blog.example/</link>${logins
+          .map(
+            (login, index) =>
+              `<item><title>Post</title><link>https://blog.example/${index}</link><dc:creator>${login}</dc:creator></item>`
+          )
+          .join('')}</channel></rss>`,
+        'https://blog.example/feed'
+      ).entries.map((entry) => entry.creator);
+    expect(creators('Rands in Repose', 'rands', 'Rands', 'Guest Writer', 'guest')).toEqual([
+      'Rands in Repose',
+      'Rands',
+      'Guest Writer',
+      'guest',
+    ]);
+    // Part of a word, such as a domain, is not the blog's name.
+    expect(creators('seangoedecke.com RSS feed', 'sean')).toEqual(['sean']);
+  });
+
   it('never treats a blank image or link as the feed URL', () => {
     // YouTube channel feeds publish no icon or logo; `new URL('', base)` is the base itself.
     const youtube = parseFeed(
