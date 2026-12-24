@@ -42,6 +42,38 @@ scripts/sim-pool run -- sh -c 'xcodebuild test \
 
 `bun run dev:worktree` borrows one by itself and keeps it until you stop the stack.
 
+## Sign in
+
+Debug fixtures need no account; use one when it can show the change. When the change
+needs a real account, the three pool simulators are already signed in to Zine's test
+account. Install a Debug build over the old one, launch it with no fixture argument, and
+it opens on Home. The sign-in survives a shutdown and a reinstall; uninstalling is
+untested, so do not uninstall the app.
+
+If the app shows the sign-in screen, the session has ended. This signs it in again, with a
+Debug build that includes `SimulatorTestSignIn.swift`:
+
+```sh
+scripts/sim-pool run --only N -- scripts/sim-sign-in "PATH/TO/Zine Native.app"
+```
+
+It fails with Clerk's reason if that did not work, and leaves a simulator that is already
+signed in as it is. It creates the account on first use and submits Clerk's test code to
+the live sign-in service. If your own rules do not let you do that, give Erik the exact
+command to run in Terminal and carry on with a simulator that is still signed in.
+
+- An ordinary build talks to production, so what you save there is real data in the test
+  account. Never use this account to change anything shared with other people.
+- `bun run dev:worktree` serves a copy of Erik's library, which belongs to his account, so
+  the test account sees an empty library there.
+- The account is a random `+clerk_test` address in `~/.zine/sim-test-account`. The script
+  makes it up on first use, and the app creates the account. There is no password to keep.
+- Anyone who knows the address can sign in to the account, so never print, commit or film
+  it, and keep nothing private in the account.
+- This depends on Clerk's test mode, which Erik chose to leave on for the production
+  instance on Dec 24, 2026. If sign-in starts failing with a wrong code, check that first:
+  `auth_config.test_mode` in `https://clerk.myzine.app/v1/environment?_is_native=1`.
+
 ## Film a change
 
 1. Build the app. No simulator is needed yet:
@@ -62,6 +94,11 @@ scripts/sim-pool run -- sh -c 'xcodebuild test \
    ```
 
 4. Look at frames from the video before sending it or calling the change verified.
+
+To film the test account instead of a fixture, leave the fixture argument out of the test.
+`ZINE_FILM_SIGNED_IN=1` in front of step 3 runs `scripts/sim-sign-in` first. The account
+starts empty. On the Search tab the keyboard covers the tab bar, so tap Done before
+changing tabs.
 
 ### Film the opened Duo
 

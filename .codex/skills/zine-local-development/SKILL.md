@@ -42,7 +42,10 @@ assertions, remote command results, and observed UI behavior separate.
    shared pool of three iPhone Duos; read `docs/simulators.md` first.
 4. For a change that Debug fixtures can show, drive it with a UI test and film it
    with `scripts/sim-film`, then go to step 7; that needs no approval from Erik.
-   When it needs a real account, use the native computer-use tool, which asks Erik
+   When it needs a real account, use the test account that the pool simulators stay
+   signed in to: launch with no fixture argument, and see "Sign in" in
+   `docs/simulators.md` if a session has ended. Only when it
+   needs Erik's own library, use the native computer-use tool, which asks Erik
    for access, to select the Apple Simulator app and read
    its returned documentation before interacting. Confirm the selected device
    is the pool simulator that startup printed, and the foreground

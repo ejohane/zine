@@ -5,12 +5,13 @@
 #
 # APP is a built simulator "Zine Native.app". TEST.swift holds an XCTestCase that
 # launches app.zine.native; scripts/fixtures/FilmExample.swift is a starting point.
+# ZINE_FILM_SIGNED_IN=1 signs the app in to the test account before filming.
 # ZINE_FILM_OPEN=1 films the opened Duo; it prints the one step you do meanwhile.
 # The harness is built before a simulator is borrowed. See docs/simulators.md.
 set -euo pipefail
 
 if (($# != 3)); then
-  sed -n '2,9s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2
+  sed -n '2,10s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2
   exit 64
 fi
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -79,6 +80,9 @@ if [[ -n "${ZINE_FILM_OPEN:-}" ]]; then
   fi
 fi
 xcrun simctl install "$udid" "$app"
+if [[ -n "${ZINE_FILM_SIGNED_IN:-}" ]]; then
+  "$repo_root/scripts/sim-sign-in"
+fi
 xcrun simctl io "$udid" recordVideo --display="$display" --codec h264 --force "$out" 2>"$work/record.log" &
 recorder=$!
 trap 'kill -INT "$recorder" 2>/dev/null || true; wait "$recorder" 2>/dev/null || true' EXIT

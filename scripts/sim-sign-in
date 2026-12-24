@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Sign the native app in to Zine's test account on a borrowed pool simulator.
+#
+#   scripts/sim-pool run -- sh -c 'scripts/sim-sign-in APP && COMMAND...'
+#
+# APP is a built Debug simulator "Zine Native.app"; leave it out if it is installed.
+# The account is a Clerk test address made up on first use and kept in
+# ~/.zine/sim-test-account on this Mac, never in the public repository. A simulator that
+# is already signed in to it stays as it is. See docs/simulators.md.
+set -euo pipefail
+
+bundle_id="app.zine.native"
+udid="${ZINE_SIMULATOR_UDID:?Borrow a simulator first: scripts/sim-pool run -- scripts/sim-sign-in APP}"
+account="${ZINE_TEST_ACCOUNT_FILE:-$HOME/.zine/sim-test-account}"
+
+# Anyone who knows the address can sign in with Clerk's public test code, so it is random and private.
+if [[ ! -s "$account" ]]; then
+  mkdir -p "$(dirname "$account")"
+  new="$(mktemp "$account.XXXXXX")"
+  echo "zine-sim-$(openssl rand -hex 12)+clerk_test@example.com" >"$new"
+  # Two agents may get here at once: the first one's address wins.
+  ln "$new" "$account" 2>/dev/null || true
+  rm -f "$new"
+fi
+email="$(cat "$account")"
+if [[ "$email" != *"+clerk_test@"* ]]; then
+  echo "$account does not hold a +clerk_test address." >&2
+  exit 1
+fi
+
+if (($# > 0)); then
+  [[ -d "$1" ]] || { echo "No app at $1" >&2; exit 1; }
+  xcrun simctl install "$udid" "$1"
+fi
+outcome_file="$(xcrun simctl get_app_container "$udid" "$bundle_id" data)/tmp/sim-sign-in.txt"
+rm -f "$outcome_file"
+
+# simctl hands SIMCTL_CHILD_ variables to the app, so the address is in no argument list or log.
+SIMCTL_CHILD_ZINE_TEST_EMAIL="$email" \
+  xcrun simctl launch --terminate-running-process "$udid" "$bundle_id" >/dev/null
+
+outcome=""
+for _ in {1..120}; do
+  if [[ -s "$outcome_file" ]]; then
+    outcome="$(cat "$outcome_file")"
+    break
+  fi
+  sleep 0.5
+done
+xcrun simctl terminate "$udid" "$bundle_id" >/dev/null 2>&1 || true
+rm -f "$outcome_file"
+
+if [[ "$outcome" != "ok" ]]; then
+  echo "Test account sign-in ${outcome:-gave no answer in 60s. Is this a Debug build with SimulatorTestSignIn?}" >&2
+  exit 1
+fi
+echo "Signed in to the test account." >&2
