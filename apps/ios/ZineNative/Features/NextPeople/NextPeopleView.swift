@@ -26,6 +26,13 @@ struct NextPeopleView: View {
     @State private var showsSources = false
     @State private var latelyReload = 0
 
+    /// Opens on what People showed last; `load` refreshes behind it.
+    init(client: NextAPIClient, cache: NextItemCache?) {
+        self.client = client
+        self.cache = cache
+        _overview = State(initialValue: client.keptPeople())
+    }
+
     var body: some View {
         GeometryReader { proxy in
             let width = proxy.size.width

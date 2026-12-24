@@ -13,6 +13,7 @@ import {
 import { ProviderError } from '../src/remote';
 import { lookUpPendingProfiles, type ProfileContext } from '../src/people-profiles';
 import { resolvePendingSources, type SourceFacts } from '../src/people-sources';
+import { refreshPeople } from '../src/people';
 import { makeQuote } from '../src/people-quotes';
 import type { Env } from '../src/types';
 
@@ -1131,5 +1132,26 @@ describe('people', () => {
       at
     );
     expect(await network()).toContain('Quinn Fourth');
+
+    // The cron makes it again once the library changed, so the next look has it, and then rests.
+    await own(5, 'Rosa Fifth');
+    await refreshPeople(env);
+    expect(await refreshPeople(env)).toBe(0);
+    const kept = () =>
+      runtime.db
+        .prepare('SELECT list_key,data_json FROM people_lists WHERE owner_id=?')
+        .bind(owner)
+        .first<{ list_key: string; data_json: string }>();
+    const list = await kept();
+    expect(list!.data_json).toContain('Rosa Fifth');
+    expect(await network()).toContain('Rosa Fifth');
+    expect((await kept())!.list_key).toBe(list!.list_key);
+
+    // The owner's edits show at once, over the kept list.
+    const [rosa] = (
+      await call(`/people?creator=${encodeURIComponent('Rosa Fifth')}`, 'GET', undefined, bearer)
+    ).body.people as Json[];
+    await call(`/people/${rosa.id}`, 'PATCH', { hidden: true }, bearer);
+    expect(await network()).not.toContain('Rosa Fifth');
   });
 });

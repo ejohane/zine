@@ -18,6 +18,8 @@ struct NextPersonView: View {
     @State private var items: [NextItem] = []
     /// The saves that name them, newest first.
     @State private var namedIn: [NextItem] = []
+    /// What `items` and `namedIn` were last read for.
+    @State private var itemsFor: ItemsKey?
     @State private var failure: String?
     @State private var editing = false
     @State private var hidden = false
@@ -30,7 +32,10 @@ struct NextPersonView: View {
         self.name = name
         self.client = client
         self.cache = cache
-        _currentID = State(initialValue: id)
+        // Opens on their page as last seen; `load` refreshes behind it.
+        let kept = client.keptPerson(id: id)
+        _currentID = State(initialValue: kept?.person?.id ?? id)
+        _detail = State(initialValue: kept?.person == nil ? nil : kept)
     }
 
     private let palette = NextLibraryStyle.palette
@@ -135,16 +140,30 @@ struct NextPersonView: View {
     // MARK: Loading
 
     private func load() async {
+        // Their items start from the page as last seen, and are read again only if it changed.
+        // Coming back to the page reads them again.
+        if itemsFor != nil { itemsFor = nil } else if let kept = detail?.person { readItems(kept) }
         do {
-            apply(try await client.person(id: currentID))
+            show(try await client.person(id: currentID))
             failure = nil
         } catch {
+            if case let NextAPIError.service(status, _, _, _) = error, status == 404 {
+                client.peopleCache?.remove(.person(currentID))
+                detail = nil
+            }
             if detail == nil { failure = NextAPIClient.describe(error) }
         }
     }
 
-    /// Shows a new answer (after a load or an edit) and reads their latest items again.
+    /// Shows the answer to an edit. The page as last seen is out of date: the next opening reads it.
     private func apply(_ answer: NextPersonDetail) {
+        client.peopleCache?.remove(.person(currentID))
+        itemsFor = nil
+        show(answer)
+    }
+
+    /// Shows a new answer and reads their latest items, unless they were read for the same ones.
+    private func show(_ answer: NextPersonDetail) {
         guard let person = answer.person else {
             hidden = true
             dismiss()
@@ -152,11 +171,28 @@ struct NextPersonView: View {
         }
         detail = answer
         currentID = person.id
-        Task { await loadItems(person) }
+        readItems(person)
+    }
+
+    private func readItems(_ person: NextPersonDetail.Person) {
+        let wanted = ItemsKey(
+            makes: person.makes.map(\.creator), named: person.mentionedIn ?? [], total: person.total,
+            latestAt: person.latestAt)
+        guard wanted != itemsFor else { return }
+        itemsFor = wanted
+        Task { await loadItems(person, for: wanted) }
+    }
+
+    /// What a person's items depend on.
+    private struct ItemsKey: Equatable {
+        var makes: [String]
+        var named: [String]
+        var total: Int
+        var latestAt: String?
     }
 
     /// Their newest saves across everything they make, newest first.
-    private func loadItems(_ person: NextPersonDetail.Person) async {
+    private func loadItems(_ person: NextPersonDetail.Person, for wanted: ItemsKey) async {
         var found: [NextItem] = []
         await withTaskGroup(of: [NextItem].self) { group in
             for make in person.makes.prefix(6) {
@@ -166,6 +202,8 @@ struct NextPersonView: View {
             }
             for await page in group { found += page }
         }
+        // A newer answer asked for other items meanwhile.
+        guard itemsFor == nil || itemsFor == wanted else { return }
         var seen = Set<String>()
         items = found
             .filter { seen.insert($0.id).inserted }
@@ -204,6 +242,7 @@ struct NextPersonView: View {
     private func hide() {
         Task {
             try? await client.hidePerson(id: currentID)
+            client.peopleCache?.remove(.person(currentID))
             dismiss()
         }
     }

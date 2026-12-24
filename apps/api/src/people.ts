@@ -6,6 +6,7 @@ import {
   ApiError,
   all,
   atomicOwnerWrite,
+  digest as hash,
   id,
   now,
   operationGeneration,
@@ -101,44 +102,93 @@ const showable = (cached: string, wanted: string) => {
 const rebuilding = new Map<string, number>();
 const REBUILD_GIVE_UP_MS = 60_000;
 
+/** Changes whenever any source or person is newly looked up, for everyone. */
+const lookupStamps = async (env: Env) =>
+  (await Promise.all([resolutionStamp(env), profileStamp(env)])).join('|');
+/** What the owner's build should be made from now: rebuilt when any part changes. */
+const wantedDigest = async (env: Env, owner: string, stamps: Promise<string>) => {
+  const [library, looked] = await Promise.all([libraryDigest(env, owner), stamps]);
+  return `v${BUILD_VERSION}|${library}|${looked}`;
+};
+
 /**
  * The owner's build. When it is out of date the last one is returned at once (`stale`) and a new
  * one is made after the response; without `after`, or a build worth showing, the new one is
- * waited for.
+ * waited for. `digest` is the returned build's own.
  */
 async function build(
   env: Env,
   owner: string,
   after?: Later
-): Promise<{ data: Build; stale: boolean }> {
-  // Rebuilt when the library changes, any source is newly resolved or anyone's socials are found.
-  const [library, stamp, profiles] = await Promise.all([
-    libraryDigest(env, owner),
-    resolutionStamp(env),
-    profileStamp(env),
+): Promise<{ data: Build; digest: string; stale: boolean }> {
+  const [digest, cached] = await Promise.all([
+    wantedDigest(env, owner, lookupStamps(env)),
+    stmt(
+      env.DB,
+      'SELECT library_digest,data_json FROM people_builds WHERE owner_id=?',
+      owner
+    ).first<{ library_digest: string; data_json: string }>(),
   ]);
-  const digest = `v${BUILD_VERSION}|${library}|${stamp}|${profiles}`;
-  const cached = await stmt(
-    env.DB,
-    'SELECT library_digest,data_json FROM people_builds WHERE owner_id=?',
-    owner
-  ).first<{ library_digest: string; data_json: string }>();
-  if (cached?.library_digest === digest)
-    return { data: JSON.parse(cached.data_json) as Build, stale: false };
-  if (!after || !cached || !showable(cached.library_digest, digest))
-    return { data: await rebuild(env, owner, digest), stale: false };
+  if (
+    !cached ||
+    (cached.library_digest !== digest && !(after && showable(cached.library_digest, digest)))
+  )
+    return { data: await rebuild(env, owner, digest), digest, stale: false };
+  const stale = cached.library_digest !== digest;
   const key = `${owner}|${digest}`;
-  if ((rebuilding.get(key) ?? 0) < Date.now() - REBUILD_GIVE_UP_MS) {
+  if (stale && after && (rebuilding.get(key) ?? 0) < Date.now() - REBUILD_GIVE_UP_MS) {
     rebuilding.set(key, Date.now());
     after(
-      rebuild(env, owner, digest)
+      refresh(env, owner, digest)
         .catch((error) =>
           console.warn(JSON.stringify({ event: 'people_rebuild_failed', ...diagnostic(error) }))
         )
         .finally(() => rebuilding.delete(key))
     );
   }
-  return { data: JSON.parse(cached.data_json) as Build, stale: true };
+  return { data: JSON.parse(cached.data_json) as Build, digest: cached.library_digest, stale };
+}
+
+/** Makes the owner's build and their finished list, ready for the next look. */
+async function refresh(env: Env, owner: string, digest: string) {
+  const [generation, data, corrections] = await Promise.all([
+    operationGeneration(env, owner),
+    rebuild(env, owner, digest),
+    editRows(env, owner),
+  ]);
+  await keepList(env, owner, generation, await listKey(env, digest, corrections), {
+    ...derivePeopleAndHidden(data.creators, editsOf(corrections), data.mentions ?? []),
+  });
+}
+
+/** Accounts whose People is checked per cron run, and how many are made again. */
+const REFRESH_CHECKS = 50;
+const REFRESHES_PER_RUN = 5;
+/**
+ * Every cron run: makes People again for accounts whose library changed since (or whose people
+ * were looked up), so the next look finds it ready. Only accounts that have opened People.
+ */
+export async function refreshPeople(env: Env) {
+  const [stamps, builds] = await Promise.all([
+    lookupStamps(env),
+    all<{ owner_id: string; library_digest: string }>(
+      env.DB,
+      'SELECT owner_id,library_digest FROM people_builds ORDER BY built_at LIMIT ?',
+      REFRESH_CHECKS
+    ),
+  ]);
+  let refreshed = 0;
+  for (const { owner_id: owner, library_digest: made } of builds) {
+    if (refreshed >= REFRESHES_PER_RUN) break;
+    const digest = await wantedDigest(env, owner, Promise.resolve(stamps));
+    if (digest === made) continue;
+    refreshed++;
+    // One account's failure leaves the others.
+    await refresh(env, owner, digest).catch((error) =>
+      console.warn(JSON.stringify({ event: 'people_rebuild_failed', ...diagnostic(error) }))
+    );
+  }
+  return refreshed;
 }
 
 async function rebuild(env: Env, owner: string, digest: string): Promise<Build> {
@@ -198,12 +248,13 @@ type EditRow = {
   action: 'add' | 'remove' | null;
   value_json: string | null;
 };
-async function edits(env: Env, owner: string): Promise<PersonEdits> {
-  const rows = await all<EditRow>(
+const editRows = (env: Env, owner: string) =>
+  all<EditRow>(
     env.DB,
     'SELECT kind,part_key,other_key,action,value_json FROM person_edits WHERE owner_id=? ORDER BY created_at,id',
     owner
   );
+function editsOf(rows: EditRow[]): PersonEdits {
   const result = emptyEdits();
   for (const row of rows) {
     const value = row.value_json ? (JSON.parse(row.value_json) as Record<string, unknown>) : {};
@@ -246,16 +297,53 @@ const xHandleOf = (person: Person) => {
   )?.handle.toLowerCase();
 };
 
-async function people(env: Env, owner: string, after?: Later) {
-  const [{ data, stale }, corrections] = await Promise.all([
-    build(env, owner, after),
-    edits(env, owner),
-  ]);
-  const { people: list, hidden } = derivePeopleAndHidden(
-    data.creators,
-    corrections,
-    data.mentions ?? []
+type List = ReturnType<typeof derivePeopleAndHidden>;
+/** Names what a kept list was made from; a new release works lists out again. */
+const listKey = (env: Env, digest: string, corrections: EditRow[]) =>
+  hash(JSON.stringify([env.RELEASE_SHA ?? '', digest, corrections]));
+async function keepList(env: Env, owner: string, generation: number, key: string, list: List) {
+  await atomicOwnerWrite(
+    env,
+    owner,
+    [
+      stmt(
+        env.DB,
+        `INSERT INTO people_lists(owner_id,list_key,data_json) VALUES(?,?,?)
+          ON CONFLICT(owner_id) DO UPDATE SET list_key=excluded.list_key,data_json=excluded.data_json`,
+        owner,
+        key,
+        JSON.stringify(list)
+      ),
+    ],
+    generation
   );
+}
+
+async function people(env: Env, owner: string, after?: Later) {
+  const [generation, { data, digest, stale }, rows, kept] = await Promise.all([
+    operationGeneration(env, owner),
+    build(env, owner, after),
+    editRows(env, owner),
+    stmt(env.DB, 'SELECT list_key,data_json FROM people_lists WHERE owner_id=?', owner).first<{
+      list_key: string;
+      data_json: string;
+    }>(),
+  ]);
+  const corrections = editsOf(rows);
+  const key = await listKey(env, digest, rows);
+  let worked: List;
+  if (kept?.list_key === key) worked = JSON.parse(kept.data_json) as List;
+  else {
+    worked = derivePeopleAndHidden(data.creators, corrections, data.mentions ?? []);
+    // Written out before pictures are added below. A stale build's list is about to be replaced.
+    if (after && !stale)
+      after(
+        keepList(env, owner, generation, key, structuredClone(worked)).catch((error) =>
+          console.warn(JSON.stringify({ event: 'people_list_failed', ...diagnostic(error) }))
+        )
+      );
+  }
+  const { people: list, hidden } = worked;
   // Pictures: their X avatar first, then their own channel or account picture, then the web.
   const avatars = await xAvatars(
     env,
@@ -623,11 +711,17 @@ peopleRoutes.get('/people', async (c) => {
       nextCursor: end < chosen.length ? String(end) : null,
     });
   }
+  const [inner, followingShown, networkShown, status] = await Promise.all([
+    circle(c.env, owner),
+    pick(following.slice(0, 8)),
+    pick(network.slice(0, 12)),
+    progress(c.env, creators, list),
+  ]);
   return c.json({
-    circle: await circle(c.env, owner),
-    following: { total: following.length, people: await pick(following.slice(0, 8)) },
-    network: { total: network.length, people: await pick(network.slice(0, 12)) },
-    status: await progress(c.env, creators, list),
+    circle: inner,
+    following: { total: following.length, people: followingShown },
+    network: { total: network.length, people: networkShown },
+    status,
   });
 });
 

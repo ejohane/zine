@@ -5,6 +5,7 @@ import { runStarterEditions } from './starter';
 import { collectPeopleProfiles, lookUpPendingProfiles } from './people-profiles';
 import { findAppearances } from './people-appearances';
 import { checkFollowAppearances, withdrawFollowDeliveries } from './people-follow';
+import { refreshPeople } from './people';
 import { fetchPeoplePosts } from './people-posts';
 import { collectPeopleSources, resolvePendingSources } from './people-sources';
 import { recordPeopleEdges } from './people-edges';
@@ -874,6 +875,10 @@ async function maintenance(env: Env) {
     console.warn(JSON.stringify({ event: 'people_profiles_failed', ...diagnostic(error) }))
   );
   await collectPeopleProfiles(env);
+  // People made again where the library changed, so opening it finds the list ready.
+  await refreshPeople(env).catch((error) =>
+    console.warn(JSON.stringify({ event: 'people_refresh_failed', ...diagnostic(error) }))
+  );
   // Follow a person everywhere: search for followed names (daily each) and check them, for the
   // person page and Lately.
   await findAppearances(env).catch((error) =>

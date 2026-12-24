@@ -53,6 +53,8 @@ struct NextAPIClient: Sendable {
     /// Called when the service answers 401: the token is forgotten (`NextTokenCache.invalidate`)
     /// and the request is sent once more with a new one.
     var tokenRejected: (@Sendable () -> Void)?
+    /// Where People's answers are kept for its next first frame; nil keeps nothing.
+    var peopleCache: NextPeopleCache?
 
     /// `GET /v1/home`: the composed edition, including what you have started.
     func home() async throws -> NextHome {

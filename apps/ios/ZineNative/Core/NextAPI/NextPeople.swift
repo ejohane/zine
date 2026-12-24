@@ -203,7 +203,7 @@ enum NextPeopleSection: String, Hashable, Sendable {
 extension NextAPIClient {
     /// `GET /v1/people`: the tab's three sections.
     func people() async throws -> NextPeopleOverview {
-        try await get("/v1/people")
+        try await fetchKeeping(.overview, "/v1/people")
     }
 
     /// One page of Following or Network.
@@ -225,12 +225,13 @@ extension NextAPIClient {
         var query: [URLQueryItem] = creator.map { [URLQueryItem(name: "creator", value: $0)] } ?? []
         query += names.prefix(40).map { URLQueryItem(name: "name", value: $0) }
         guard !query.isEmpty else { return [] }
-        let page: NextPeoplePage = try await get("/v1/people", query: query)
+        let page: NextPeoplePage = try await fetchKeeping(
+            .row(Self.peopleRowKey(creator, names)), "/v1/people", query: query)
         return page.people
     }
 
     func person(id: String) async throws -> NextPersonDetail {
-        try await get("/v1/people/" + Self.pathSegment(id))
+        try await fetchKeeping(.person(id), "/v1/people/" + Self.pathSegment(id))
     }
 
     func renamePerson(id: String, name: String?) async throws -> NextPersonDetail {
@@ -446,6 +447,13 @@ extension NextAPIClient {
         // Where the rounds cards show, their guest spots leave the timeline.
         if foldsRounds { query.append(URLQueryItem(name: "rounds", value: "1")) }
         return try await get("/v1/people/lately", query: query)
+    }
+
+    /// The People tab's own Lately rows, unfiltered, kept for its next first frame.
+    func peopleLatelyFirst(limit: Int) async throws -> NextLatelyPage {
+        try await fetchKeeping(.lately, "/v1/people/lately", query: [
+            URLQueryItem(name: "limit", value: String(limit)), URLQueryItem(name: "rounds", value: "1"),
+        ])
     }
 
     /// `GET /v1/people/lately/picks`: at most three for Home.

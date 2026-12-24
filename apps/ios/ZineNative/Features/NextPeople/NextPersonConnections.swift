@@ -289,7 +289,14 @@ struct NextPeopleSuggestionsSection: View {
     let cache: NextItemCache?
     var reload = 0
 
-    @State private var suggestions: [NextPersonSuggestion] = []
+    @State private var suggestions: [NextPersonSuggestion]
+
+    init(client: NextAPIClient, cache: NextItemCache?, reload: Int = 0) {
+        self.client = client
+        self.cache = cache
+        self.reload = reload
+        _suggestions = State(initialValue: client.keptPeopleSuggestions())
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -315,7 +322,7 @@ struct NextPeopleSuggestionsSection: View {
             }
         }
         .task(id: reload) {
-            suggestions = (try? await client.peopleSuggestions()) ?? []
+            if let fresh = try? await client.peopleSuggestions() { suggestions = fresh }
         }
     }
 
