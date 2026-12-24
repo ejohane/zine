@@ -274,7 +274,8 @@ tests cover contrast across a sampled sRGB cube and stable saved-color identitie
 ## Adaptive reading and browsing
 
 Library and Search use system split navigation inside the shared tab shell,
-retaining the selected bookmark when a window collapses. The tab bar spans the
+retaining the selected bookmark when a window collapses. Both columns start open,
+and tapping Search reopens its sidebar, where the search field is. The tab bar spans the
 whole window; Library’s Add Bookmark action lives in the shared top trailing
 toolbar, matching Home’s Settings position. Home uses one continuous vertical feed at every size. Wide landscape windows
 place the featured Jump Back In item beside its two-column tile grid within the
