@@ -249,7 +249,8 @@ describe('creators and library counts', () => {
       imageUrl: null,
       types: { article: 1 },
       counts: { total: 1, saved: 1, inProgress: 0, finished: 0, inbox: 0, archived: 0 },
-      followable: false,
+      // Its site's feed was followed once, so it can be again.
+      followable: true,
       subscription: null,
     });
     // Delivered by a feed route, now unsubscribed: followable, but not followed.
@@ -373,5 +374,60 @@ describe('creators and library counts', () => {
     expect(requiredScope('GET', '/v1/creators')).toBe('library:read');
     expect(requiredScope('GET', '/v1/library')).toBe('library:read');
     expect(requiredScope('POST', '/v1/library')).toBe('unsupported');
+  });
+
+  it('shows a blog as followed by its address, once, until unfollowed', async () => {
+    // The feed credits its posts to another name, so nothing it delivers is by "Writer".
+    await sql(
+      "INSERT INTO sources(id,owner_id,identity_key,platform,url,name,created_at) VALUES('src_crt_blog',?,'https://writer.example/','web','https://writer.example/','Writer','2026-01-07T00:00:00.000Z')",
+      A.userId
+    );
+    await sql(
+      "INSERT INTO source_routes(id,source_id,url,kind) VALUES('route_crt_blog','src_crt_blog','https://writer.example/rss','feed')"
+    );
+    const call = async (method: string, path: string, body?: unknown) => {
+      const response = await runtime.mf.dispatchFetch(`${ORIGIN}/v1${path}`, {
+        method,
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      return { status: response.status, text: await response.text() };
+    };
+    const writer = async () => (await creators('?name=Writer')).creators[0];
+    const site = async (url: string) => {
+      const { status, body } = await get(`/following/site?url=${encodeURIComponent(url)}`);
+      expect(status).toBe(200);
+      expect(responseContract('GET', '/v1/following/site', 200)!.safeParse(body).success).toBe(
+        true
+      );
+      return body.subscription;
+    };
+    expect((await writer()).subscription).toBeNull();
+    expect(await site('https://writer.example/one')).toBeNull();
+
+    const follow = { sourceId: 'src_crt_blog', routeId: 'route_crt_blog' };
+    const answers = await Promise.all([
+      call('POST', '/subscriptions', follow),
+      call('POST', '/subscriptions', follow),
+    ]);
+    answers.push(await call('POST', '/subscriptions', { ...follow, autoSave: true }));
+    expect(answers.map((answer) => answer.status)).toEqual([201, 201, 201]);
+    const bodies = answers.map((answer) => JSON.parse(answer.text) as Json);
+    expect(new Set(bodies.map((body) => body.id)).size).toBe(1);
+    expect(bodies[2].autoSave).toBe(false);
+    const id = bodies[0].id;
+
+    expect(await writer()).toMatchObject({ followable: true, subscription: { id } });
+    expect(await site('https://writer.example/one')).toMatchObject({ id });
+    expect(await site('https://elsewhere.example/one')).toBeNull();
+
+    // A second subscription from before follows were kept to one ends with the first.
+    await sql(
+      "INSERT INTO subscriptions(id,owner_id,source_id,route_id,auto_save,filters_json,status,next_poll_at,created_at,updated_at) SELECT 'sub_crt_twice',owner_id,source_id,route_id,0,'{}','active',next_poll_at,created_at,updated_at FROM subscriptions WHERE id=?",
+      id
+    );
+    expect((await call('DELETE', `/subscriptions/${id}`)).status).toBe(204);
+    expect(await writer()).toMatchObject({ followable: true, subscription: null });
+    expect(await site('https://writer.example/one')).toBeNull();
   });
 });

@@ -381,7 +381,16 @@ struct NextBookmarkPage: Sendable {
         return host.isEmpty ? nil : host
     }
 
-    static func followSiteLabel(_ site: String) -> String { "Follow \(site)" }
+    /// The menu's line for the blog: what a tap does, or once followed that it is (a tap unfollows).
+    static func followSiteLabel(_ site: String, following: Bool) -> String {
+        following ? "Following \(site)" : "Follow \(site)"
+    }
+
+    static func followSiteSymbol(following: Bool) -> String {
+        following ? "checkmark" : "dot.radiowaves.up.forward"
+    }
+
+    static func unfollowSiteMessage(_ site: String) -> String { "You no longer follow \(site)." }
 
     /// What following the blog came to, in one line under the hero.
     static func followSiteMessage(_ result: NextFollowResult, site: String) -> String {

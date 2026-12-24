@@ -456,10 +456,14 @@ struct NextReaderView: View {
             }
             if let site = page.followableSite {
                 Button {
-                    Task { followNote = await page.followSite() }
+                    Task { followNote = await page.toggleSiteFollow() }
                 } label: {
-                    Label(NextBookmarkPage.followSiteLabel(site), systemImage: "dot.radiowaves.up.forward")
+                    let following = page.siteFollow != nil
+                    Label(
+                        NextBookmarkPage.followSiteLabel(site, following: following),
+                        systemImage: NextBookmarkPage.followSiteSymbol(following: following))
                 }
+                .accessibilityHint(page.siteFollow != nil ? "Unfollows it" : "")
                 .disabled(page.isWorking)
                 .accessibilityIdentifier("next-reader-follow-site")
             }

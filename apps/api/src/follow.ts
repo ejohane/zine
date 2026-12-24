@@ -3,6 +3,7 @@ import { z } from 'zod4';
 import { ApiError, all, atomicOwnerWrite, id, now, parseBody, stmt } from './lib';
 import { ProviderError } from './remote';
 import { ownerJson } from './imports';
+import { identify } from './identity';
 import { resolveSource } from './subscriptions';
 import type { AppEnv, Env } from './types';
 
@@ -27,8 +28,10 @@ export type FollowOutcome = {
 };
 
 /**
- * Subscribes the owner to a resolved source's route and queues its first poll. The same writes
- * as `POST /v1/subscriptions`; `send` delivers the job (waitUntil in a request).
+ * Subscribes the owner to a resolved source's route and queues a poll. A route already followed
+ * keeps its one active subscription (and its settings): following twice, from two screens or a
+ * double tap, never makes a second one (Erik, 24 Dec 2026). `send` delivers the job (waitUntil
+ * in a request).
  */
 export async function createSubscription(
   env: Env,
@@ -36,40 +39,103 @@ export async function createSubscription(
   input: { sourceId: string; routeId: string; autoSave?: boolean; filters?: unknown },
   send: (work: Promise<unknown>) => void
 ) {
-  const subscriptionId = id('sub');
   const jobId = id('job');
   const timestamp = now();
+  const active =
+    "FROM subscriptions WHERE owner_id=? AND source_id=? AND route_id=? AND status='active'";
+  const key = [owner, input.sourceId, input.routeId];
   await atomicOwnerWrite(env, owner, [
     stmt(
       env.DB,
-      "INSERT INTO subscriptions(id,owner_id,source_id,route_id,auto_save,filters_json,status,next_poll_at,created_at,updated_at) VALUES(?,?,?,?,?,?,'active',?,?,?)",
-      subscriptionId,
-      owner,
-      input.sourceId,
-      input.routeId,
+      `INSERT INTO subscriptions(id,owner_id,source_id,route_id,auto_save,filters_json,status,next_poll_at,created_at,updated_at)
+        SELECT ?,?,?,?,?,?,'active',?,?,? WHERE NOT EXISTS(SELECT 1 ${active})`,
+      id('sub'),
+      ...key,
       input.autoSave ? 1 : 0,
       JSON.stringify(input.filters ?? {}),
       timestamp,
       timestamp,
-      timestamp
+      timestamp,
+      ...key
     ),
     stmt(
       env.DB,
-      "INSERT INTO jobs(id,owner_id,kind,payload_json,status,available_at,created_at,updated_at) VALUES(?,?,'sync',?,'pending',?,?,?)",
+      `INSERT INTO jobs(id,owner_id,kind,payload_json,status,available_at,created_at,updated_at)
+        SELECT ?,?,'sync',json_object('subscriptionId',id),'pending',?,?,? ${active} ORDER BY created_at,id LIMIT 1`,
       jobId,
       owner,
-      JSON.stringify({ subscriptionId }),
       timestamp,
       timestamp,
-      timestamp
+      timestamp,
+      ...key
     ),
   ]);
+  const subscription = await stmt(
+    env.DB,
+    `SELECT id,auto_save,filters_json ${active} ORDER BY created_at,id LIMIT 1`,
+    ...key
+  ).first<{ id: string; auto_save: number; filters_json: string }>();
+  if (!subscription) throw new ApiError(409, 'subscription_changed', 'The subscription ended');
   send(
     env.JOBS.send({ jobId }).catch(() =>
       console.warn(JSON.stringify({ event: 'outbox_delivery_failed', jobId }))
     )
   );
-  return { subscriptionId, jobId };
+  return {
+    subscriptionId: subscription.id,
+    jobId,
+    autoSave: !!subscription.auto_save,
+    filters: JSON.parse(subscription.filters_json) as Record<string, unknown>,
+  };
+}
+
+const OPEN_WEB = new Set(['web', 'rss', 'substack']);
+/** An address without its scheme, "www.", query and trailing slash, or a feed file's name. */
+function place(input: string) {
+  try {
+    const url = new URL(input);
+    const host = url.hostname.toLowerCase().replace(/^www\./, '');
+    const path = url.pathname
+      .replace(/\/+$/, '')
+      .replace(/\/(?:feed|rss|atom|index)(?:\.xml|\.json)?$/i, '');
+    return { host, key: host + path };
+  } catch {
+    return null;
+  }
+}
+
+type Followed = { url: string; platform: string; feedUrl?: string | null };
+/** Whether following `source` follows what is at `url`: the same address, or on the open web a
+ * page under it (a blog's post, its author page). The feed's own address counts too, for a feed
+ * that names a home page on another host. */
+export function sourceCovers(source: Followed, url: string, platform: string) {
+  const page = place(url);
+  if (!page) return false;
+  const openWeb = OPEN_WEB.has(source.platform) && OPEN_WEB.has(platform);
+  return [source.url, source.feedUrl].some((address) => {
+    const from = address ? place(address) : null;
+    return !!from && (from.key === page.key || (openWeb && page.key.startsWith(`${from.key}/`)));
+  });
+}
+
+/**
+ * The follow behind a creator, by address: `url` is their page, `posts` their items' addresses on
+ * the open web. A feed often credits its posts to another name than the site does ("rands" and
+ * "Rands in Repose"), so what a subscription delivered cannot say by itself whether the site is
+ * followed. Posts count only on the creator's own site: a guest post elsewhere is not theirs.
+ */
+export function followsOf<T extends Followed>(
+  follows: readonly T[],
+  creator: { url: string | null; platform: string | null; posts: readonly string[] }
+) {
+  const home = creator.url ?? creator.posts[0];
+  const host = home ? place(home)?.host : undefined;
+  if (!home || !host) return [];
+  const platform = creator.platform ?? 'web';
+  const addresses = OPEN_WEB.has(platform)
+    ? [home, ...creator.posts.filter((post) => place(post)?.host === host)]
+    : [home];
+  return follows.filter((follow) => addresses.some((at) => sourceCovers(follow, at, platform)));
 }
 
 /** Resolves one address and follows it unless the owner already follows that source. */
@@ -328,6 +394,32 @@ export async function following(env: Env, owner: string) {
   // from a blog's feed (both are platform `rss`). False until its first arrival.
   return { sources: rows.map((row) => ({ ...row, podcast: Boolean(row.podcast) })) };
 }
+
+/** The active subscription that brings what `url` (a post or a site) comes from, or null. */
+export async function followFor(env: Env, owner: string, url: string) {
+  const { platform } = identify(url);
+  const rows = await all<{
+    id: string;
+    sourceId: string;
+    createdAt: string;
+    url: string;
+    platform: string;
+    feedUrl: string | null;
+  }>(
+    env.DB,
+    `SELECT u.id,u.source_id AS sourceId,u.created_at AS createdAt,s.url,s.platform,r.url AS feedUrl
+      FROM subscriptions u JOIN sources s ON s.id=u.source_id LEFT JOIN source_routes r ON r.id=u.route_id
+      WHERE u.owner_id=? AND u.status='active' ORDER BY u.created_at,u.id`,
+    owner
+  );
+  const found = rows.find((row) => sourceCovers(row, url, platform));
+  return found ? { id: found.id, sourceId: found.sourceId, createdAt: found.createdAt } : null;
+}
+
+followRoutes.get('/following/site', async (c) => {
+  const url = z.string().url().max(8192).parse(c.req.query('url'));
+  return c.json({ subscription: await followFor(c.env, c.get('principal').userId, url) });
+});
 
 followRoutes.get('/following', async (c) =>
   c.json(await following(c.env, c.get('principal').userId))

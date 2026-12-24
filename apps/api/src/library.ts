@@ -3,6 +3,7 @@ import { all, ApiError, canonicalJson, digest } from './lib';
 import { SHOWN_CREATOR_NAME } from './query';
 import { creatorRecords, shownCreatorImageFrom, shownCreatorImageLookup } from './creators';
 import type { CreatorLookup } from './creators';
+import { followsOf } from './follow';
 import type { Env, SqlValue } from './types';
 
 /**
@@ -181,6 +182,11 @@ type Delivery = {
   status: string;
   route_kind: string | null;
 };
+type Follow = Omit<Delivery, 'item_id'> & {
+  url: string;
+  platform: string;
+  feedUrl: string | null;
+};
 
 function parse(value: string | null): unknown {
   if (!value) return undefined;
@@ -267,7 +273,7 @@ async function describe(
   for (const group of groups)
     group.items.sort((a, b) => (a.at === b.at ? byName(b.id, a.id) : a.at < b.at ? 1 : -1));
   const ids = JSON.stringify(groups.flatMap((group) => group.items.map((item) => item.id)));
-  const [shown, deliveries] = await Promise.all([
+  const [shown, deliveries, follows] = await Promise.all([
     // The first visible contribution per field, in item JSON order (`visibleContributions`).
     all<Shown & { n: number }>(
       env.DB,
@@ -290,6 +296,13 @@ async function describe(
       LEFT JOIN source_routes r ON r.id=s.route_id
       WHERE o.item_id=j.value AND o.owner_id=?`,
       ids,
+      owner
+    ),
+    all<Follow>(
+      env.DB,
+      `SELECT s.id,s.source_id,s.created_at,s.status,r.kind AS route_kind,so.url,so.platform,r.url AS feedUrl
+      FROM subscriptions s JOIN sources so ON so.id=s.source_id
+      LEFT JOIN source_routes r ON r.id=s.route_id WHERE s.owner_id=?`,
       owner
     ),
   ]);
@@ -324,7 +337,18 @@ async function describe(
         }
         if (url && imageUrl) break;
       }
-      const subscriptions = group.items.flatMap((item) => delivered.get(item.id) ?? []);
+      // By what a follow delivered, and by the creator's address: a new follow may have brought
+      // nothing yet, and a feed may credit its posts to another name.
+      const subscriptions = [
+        ...group.items.flatMap((item) => delivered.get(item.id) ?? []),
+        ...followsOf(follows, {
+          url,
+          platform,
+          posts: group.items
+            .filter((item) => item.platform === platform)
+            .map((item) => item.canonical_url),
+        }),
+      ];
       const active = subscriptions
         .filter((row) => row.status === 'active')
         .sort((a, b) => byName(a.created_at, b.created_at) || byName(a.id, b.id))[0];

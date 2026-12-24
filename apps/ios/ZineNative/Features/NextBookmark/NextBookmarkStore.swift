@@ -71,6 +71,10 @@ final class NextBookmarkStore {
     private(set) var isSavingNote = false
     /// A sibling action or note is on its way; others wait (the web's `busy` lock).
     private(set) var isWorking = false
+    /// The follow of the blog the item is from; nil while it is not followed, or not known yet.
+    private(set) var siteFollow: NextCreatorSubscription?
+    /// Bumped by each read or change of `siteFollow`, so an answer older than a tap is dropped.
+    @ObservationIgnored private var siteFollowTicket = 0
 
     private let client: NextAPIClient
     /// Where items and lists are kept between visits; nil keeps nothing.
@@ -555,17 +559,49 @@ final class NextBookmarkStore {
         return NextBookmarkPage.followableSite(platform: content.platform, type: content.type, url: content.url)
     }
 
+    /// Reads whether the blog is followed, for the More menu. A failure or an older server leaves
+    /// what is known.
+    func loadSiteFollow() async {
+        guard followableSite != nil, let url = item?.content.url, !isWorking else { return }
+        siteFollowTicket += 1
+        let ticket = siteFollowTicket
+        do {
+            let found = try await client.siteFollow(url: url)
+            if ticket == siteFollowTicket { siteFollow = found }
+        } catch {}
+    }
+
+    /// The More menu's tap: follows the blog, or unfollows it. Returns the line shown for it.
+    @discardableResult
+    func toggleSiteFollow() async -> String? {
+        siteFollow == nil ? await followSite() : await unfollowSite()
+    }
+
+    private func unfollowSite() async -> String? {
+        guard let follow = siteFollow, let site = followableSite, phase != .gone, !isWorking else { return nil }
+        siteFollowTicket += 1
+        let client = client
+        if await act({ try await client.unsubscribe(id: follow.id) }, success: NextBookmarkPage.unfollowSiteMessage(site)) {
+            siteFollow = nil
+        }
+        return notice ?? failure
+    }
+
     /// Follows the blog the post is from: the server finds its feed from the post's page
     /// (`POST /v1/sources/follow`). Returns the line shown for it, in `notice` or `failure`.
     @discardableResult
     func followSite() async -> String? {
         guard let url = item?.content.url, let site = followableSite, phase != .gone, !isWorking else { return nil }
+        siteFollowTicket += 1
         isWorking = true
         defer { isWorking = false }
         failure = nil
         notice = nil
         do {
             let result = try await client.followSources(urls: [url])
+            if let outcome = result.results?.first, let id = outcome.subscriptionId {
+                siteFollow = NextCreatorSubscription(id: id, sourceId: outcome.sourceId, createdAt: nil)
+            }
             let message = NextBookmarkPage.followSiteMessage(result, site: site)
             if result.followed == 0 && result.already == 0 { failure = message } else { notice = message }
             return message

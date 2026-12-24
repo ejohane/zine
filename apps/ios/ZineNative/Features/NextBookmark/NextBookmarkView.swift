@@ -159,6 +159,8 @@ struct NextBookmarkView: View {
         }
         .onDisappear { NextPerf.endAfterFrame("back.transition") }
         .task(id: tintSource) { await loadTint(tintSource) }
+        // Again on every return, so a follow changed on the blog's own page shows here.
+        .task(id: store.followableSite) { await store.loadSiteFollow() }
         .task(id: threadKey) { await loadThread(threadKey) }
         .onChange(of: store.itemID) { expanded = NextBookmarkExpanded() }
 #if DEBUG
@@ -301,10 +303,14 @@ struct NextBookmarkView: View {
                     if let site = store.followableSite {
                         Button {
                             ActionRowHaptics.play()
-                            Task { await store.followSite() }
+                            Task { await store.toggleSiteFollow() }
                         } label: {
-                            Label(NextBookmarkPage.followSiteLabel(site), systemImage: "dot.radiowaves.up.forward")
+                            let following = store.siteFollow != nil
+                            Label(
+                                NextBookmarkPage.followSiteLabel(site, following: following),
+                                systemImage: NextBookmarkPage.followSiteSymbol(following: following))
                         }
+                        .accessibilityHint(store.siteFollow != nil ? "Unfollows it" : "")
                         .disabled(store.isWorking)
                         .accessibilityIdentifier("next-bookmark-follow-site")
                     }

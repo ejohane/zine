@@ -1080,10 +1080,13 @@ subscriptionRoutes.post('/subscriptions', async (c) => {
     ).first())
   )
     throw new ApiError(404, 'not_found', 'Source route not found');
-  const { subscriptionId, jobId } = await createSubscription(c.env, owner, input, (work) =>
-    c.executionCtx.waitUntil(work)
+  const { subscriptionId, jobId, autoSave, filters } = await createSubscription(
+    c.env,
+    owner,
+    input,
+    (work) => c.executionCtx.waitUntil(work)
   );
-  return c.json({ id: subscriptionId, ...input, status: 'active', jobId }, 201);
+  return c.json({ id: subscriptionId, ...input, autoSave, filters, status: 'active', jobId }, 201);
 });
 subscriptionRoutes.get('/subscriptions', async (c) => {
   const limit = z.coerce.number().int().min(1).max(100).default(50).parse(c.req.query('limit'));
@@ -1139,13 +1142,17 @@ subscriptionRoutes.patch('/subscriptions/:subscriptionId', async (c) => {
 subscriptionRoutes.delete('/subscriptions/:subscriptionId', async (c) => {
   const owner = c.get('principal').userId;
   const subscriptionId = c.req.param('subscriptionId');
-  await subscriptionOwned(c.env, owner, subscriptionId);
+  const { source_id, route_id } = await subscriptionOwned(c.env, owner, subscriptionId);
+  // With any second one to the same route (possible before 24 Dec 2026), or unfollowing would
+  // leave the source followed.
   await stmt(
     c.env.DB,
-    "UPDATE subscriptions SET status='unsubscribed',revision=revision+1,cursor_json=NULL,updated_at=? WHERE id=? AND owner_id=?",
+    "UPDATE subscriptions SET status='unsubscribed',revision=revision+1,cursor_json=NULL,updated_at=? WHERE owner_id=? AND (id=? OR (source_id=? AND route_id=? AND status='active'))",
     now(),
+    owner,
     subscriptionId,
-    owner
+    source_id,
+    route_id
   ).run();
   return c.body(null, 204);
 });
