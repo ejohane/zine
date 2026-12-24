@@ -39,6 +39,20 @@ final class NextHomeFeedTests: XCTestCase {
         XCTAssertEqual(cards[1].creator.handle, "@someone")
     }
 
+    func testAPostsHandleIsItsAuthorsNeverXsPlaceholder() {
+        func creator(_ name: String, url: String? = nil, handle: String? = nil) -> NextCardItem.Creator? {
+            var item = card("a", type: "post", url: "https://x.com/i/status/1")
+            item.content.creator = NextCreator(name: name, url: url)
+            item.content.post = handle.map { NextPostFacts(handle: $0) }
+            return NextCardItem(item.asHomeCard)?.creator
+        }
+        XCTAssertEqual(creator("Ray Dalio (@RayDalio)")?.handle, "@RayDalio")
+        XCTAssertEqual(creator("Ray Dalio (@RayDalio)")?.name, "Ray Dalio")
+        XCTAssertEqual(creator("joel", url: "https://x.com/joelhooks")?.handle, "@joelhooks")
+        XCTAssertEqual(creator("Bilgin", handle: "bibryam")?.handle, "@bibryam")
+        XCTAssertNil(creator("Bilgin")?.handle)
+    }
+
     func testUnsupportedTypesAndInsecurePicturesAreDropped() {
         XCTAssertNil(NextCardItem(card("a", type: "recipe").asHomeCard))
         let item = NextCardItem(card("b", thumbnail: "http://img.example/b.jpg").asHomeCard)
@@ -120,6 +134,7 @@ final class NextHomeFeedTests: XCTestCase {
         let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
         XCTAssertEqual(query.first { $0.name == "type" }?.value, "post,thread")
         XCTAssertEqual(query.first { $0.name == "archived" }?.value, "false")
+        XCTAssertEqual(query.first { $0.name == "include" }?.value, "post", "The Posts page asks for what it draws")
         do {
             _ = try await client.home()
             XCTFail("Expected an error")

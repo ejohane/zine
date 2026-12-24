@@ -135,7 +135,17 @@ final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
             // The bookmark page's item; its extra materials are not served.
             let id = String(url.path.dropFirst("/v1/items/".count))
             let all = Self.saves + Self.inbox
-            body = Self.book(id) ?? all.firstIndex { $0.id == id }.map { Self.json(all[$0], index: $0) } ?? "{}"
+            body = NextHomePostFixtures.item(id) ?? Self.book(id) ?? all.firstIndex { $0.id == id }.map { Self.json(all[$0], index: $0) } ?? "{}"
+        } else if url.path == NextHomePostFixtures.picturePath {
+            let picture = NextHomePostFixtures.picture(value("n").flatMap(Int.init) ?? 0)
+            let response = HTTPURLResponse(
+                url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "image/jpeg"])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: picture)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        } else if value("include") == "post" {
+            body = NextHomePostFixtures.page
         } else if value("type") == "book" {
             body = Self.books(completed: value("completed") != "false")
         } else if value("completed") == "true" {
@@ -316,6 +326,98 @@ final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
         "preview":"\(item.title)"\(minutes)}}
         """
     }
+}
+
+/// The Posts page's saves: every shape a post comes in (words, an article with and without words,
+/// a video, a photo, a bare link, long and short names).
+private enum NextHomePostFixtures {
+    static let picturePath = "/post-picture.jpg"
+
+    private static func address(_ n: Int) -> String {
+        "https://next-home-fixture.invalid\(picturePath)?n=\(n)"
+    }
+
+    /// A plain drawn picture: a sky, a hill and a sun.
+    static func picture(_ n: Int) -> Data {
+        let size = CGSize(width: 960, height: 540)
+        return UIGraphicsImageRenderer(size: size).jpegData(withCompressionQuality: 0.8) { context in
+            let hue = CGFloat((n * 37) % 100) / 100
+            UIColor(hue: hue, saturation: 0.35, brightness: 0.85, alpha: 1).setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            UIColor(hue: hue, saturation: 0.15, brightness: 1, alpha: 1).setFill()
+            context.cgContext.fillEllipse(in: CGRect(x: 640, y: 90, width: 150, height: 150))
+            UIColor(hue: hue, saturation: 0.5, brightness: 0.45, alpha: 1).setFill()
+            context.cgContext.fillEllipse(in: CGRect(x: -200, y: 340, width: 1400, height: 600))
+        }
+    }
+
+    static let page = #"{"items":["# + items.map(\.json).joined(separator: ",") + #"],"nextCursor":null}"#
+
+    static func item(_ id: String) -> String? { items.first { $0.id == id }?.json }
+
+    /// The posts three times over, so there are enough for the page's last section.
+    private static let items: [(id: String, json: String)] = {
+        let encoder = JSONEncoder()
+        return (0..<posts.count * 3).compactMap { index in
+            let post = posts[index % posts.count]
+            let id = "fixture-post-\(index)"
+            let item = NextItem(
+                id: id, status: "saved", archived: false, savedAt: "2026-12-20T09:00:00Z",
+                progress: NextProgress(),
+                content: NextContent(
+                    url: "https://x.com/i/status/\(9000 + index)", platform: "x", type: "post",
+                    title: post.facts.headline ?? post.facts.text, creator: NextCreator(name: post.name),
+                    creatorImageUrl: address(index + 20), thumbnail: post.facts.media == nil ? nil : address(index),
+                    description: post.facts.text, publishedAt: post.day, post: post.facts))
+            return (try? encoder.encode(item)).map { (id, String(decoding: $0, as: UTF8.self)) }
+        }
+    }()
+
+    private struct Post {
+        var name: String
+        var day: String
+        var facts: NextPostFacts
+    }
+
+    private static let posts: [Post] = [
+        Post(name: "Dr. Josephine M. Fairweather, Ph.D.", day: "2026-12-20T09:00:00Z", facts: .init(
+            handle: "drfairweather", text: "Thank you for the kind mention @oldmapsweekly ! … of Routes: An Operating Manual for Paper Maps")),
+        Post(name: "nora finch", day: "2026-12-19T09:00:00Z", facts: .init(
+            handle: "norafinch",
+            text: "persistent tools need delightful edges.\n\nthose edges can be built in as patterns.\n\nhere are a few we've found particularly useful: add them to something you're building or use them to kick off your next project ⬇️",
+            article: "Patterns for building persistent tools")),
+        Post(name: "Ada Brook", day: "2026-12-14T09:00:00Z", facts: .init(
+            handle: "adabrook",
+            text: "I've been showing this to a lot of smart people in the last 24 hours and just getting a bunch of head nods, I think I might be on to something")),
+        Post(name: "Tomás 🦊", day: "2026-12-11T09:00:00Z", facts: .init(
+            handle: "tomasbuilds",
+            text: "part 2 of the series is live:\n\nThe \"maps are dead\" debate is over!\n\n@paperco adopted it, and it hit 5B folds in a single week",
+            article: "Maps Won! Now What? Designing Atlases in 2026")),
+        Post(name: "wren ⛈️", day: "2026-11-05T09:00:00Z", facts: .init(
+            handle: "wrenhooks",
+            text: "got to chat with @jlong, who gave us the good formatter and is knee deep in exploring the latent space of building in 2026",
+            media: .init(kind: "video", durationSeconds: 4116, width: 2560, height: 1440))),
+        Post(name: "Harbor Engineering", day: "2026-11-23T09:00:00Z", facts: .init(
+            handle: "harboreng", headline: "How Harbor Checks 1 Million Buoys a Month")),
+        Post(name: "Mina Okafor", day: "2026-10-27T09:00:00Z", facts: .init(
+            handle: "minaok",
+            text: "every team ships changes all the time. a new model, a new tool, a prompt edit\n\neach one can fix one bug and quietly break another\n\nthe harness makes your tools useful. the tests tell you what broke before a customer does",
+            article: "Build Your Test Harness")),
+        Post(name: "Rae Dalton", day: "2026-11-09T09:00:00Z", facts: .init(
+            handle: "raedalton", headline: "What I Think of the Results of the Harbor Vote")),
+        Post(name: "lauren", day: "2026-09-21T09:00:00Z", facts: .init(
+            handle: "lp", text: "here's how i shipped 2,500 patches last month to production",
+            media: .init(kind: "video", durationSeconds: 2282, width: 1920, height: 1080))),
+        Post(name: "Katya N.", day: "2026-06-15T09:00:00Z", facts: .init(
+            handle: "ktn", text: "quick tip from a designer: please check your icon at every size before you ship",
+            media: .init(kind: "photo", width: 1200, height: 900))),
+        Post(name: "Bo Ibryam", day: "2026-12-19T09:00:00Z", facts: .init(handle: "boib")),
+        Post(name: "Addy Moss", day: "2025-11-08T09:00:00Z", facts: .init(
+            handle: "addymoss", headline: "Your coding tools made you a manager")),
+        Post(name: "Matt Peacock", day: "2026-06-24T09:00:00Z", facts: .init(
+            handle: "mattpeacock",
+            text: "Take a look at your favourite checklist.\n\nGo on, take a look.\n\nCheck for lines like:\n\n- \"Make the message very detailed\"\n- \"Be thorough\"\n- \"Make it easy to read\"\n\nWhat do these lines have in common?\n\nThey're no-ops.\n\nCut them and see what changes. Nothing will.")),
+    ]
 }
 
 /// Drives new Home from launch arguments in Debug builds, so a shell-only Simulator run can check

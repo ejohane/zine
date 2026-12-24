@@ -6,6 +6,7 @@ import {
   nextPollAt,
   scheduleImports,
   syncImport,
+  xDetails,
   type ImportEntry,
   type ImportPageLoader,
   type ImportProvider,
@@ -423,6 +424,43 @@ describe('library imports land saves at their platform date', () => {
     expect(urls[0].searchParams.get('expansions')).toBeNull();
     expect(page.entries[0].key).toBe('x:post:1867');
     expect(page.next).toBe('next');
+  });
+
+  it('keeps a new bookmark with its author, article title and media from one lookup', async () => {
+    await connect('owner-details', 'x', '12346');
+    const urls: URL[] = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      urls.push(url);
+      return Response.json({
+        data: [
+          {
+            id: '1',
+            text: 'https://t.co/abc',
+            author_id: '9',
+            article: { title: 'Coordinating agents' },
+          },
+          { id: '2', text: 'Watch https://t.co/v', attachments: { media_keys: ['m1'] } },
+        ],
+        includes: {
+          users: [{ id: '9', name: 'Bilgin', username: 'bibryam' }],
+          media: [{ media_key: 'm1', type: 'video', preview_image_url: 'https://pbs.test/p.jpg' }],
+        },
+      });
+    });
+    const entry = (id: string) =>
+      ({ key: `x:post:${id}`, url: '', savedAt: '', feedEntry: {} }) as ImportEntry;
+    const entries = [entry('1'), entry('2')];
+    await xDetails(env, { owner_id: 'owner-details', provider: 'x' } as never, entries);
+    expect(urls).toHaveLength(1);
+    expect(urls[0].searchParams.get('expansions')).toBe('author_id,attachments.media_keys');
+    expect(entries[0].feedEntry).toMatchObject({
+      url: 'https://x.com/bibryam/status/1',
+      title: 'Coordinating agents',
+      thread: { selectedId: '1', users: [{ username: 'bibryam' }] },
+    });
+    expect(entries[1].feedEntry).toMatchObject({ thumbnail: 'https://pbs.test/p.jpg' });
+    expect(entries[1].feedEntry.thread).toBeUndefined();
   });
 });
 

@@ -64,8 +64,13 @@ extension NextCardItem {
             else { return nil }
             return value
         }
-        let name = trimmed(content.creator?.name) ?? host
-        let handle = kind == .post ? Self.handle(of: content.url).map { "@" + $0 } : nil
+        // A post's creator can be stored as "Ray Dalio (@RayDalio)".
+        let parts = kind == .post
+            ? NextBookmarkText.splitCreator(content.creator?.name, profileURL: content.creator?.url) : nil
+        let name = parts?.name ?? trimmed(content.creator?.name) ?? host
+        let handle = kind == .post
+            ? content.post?.handle.map { "@" + $0 } ?? parts?.handle ?? Self.handle(of: content.url).map { "@" + $0 }
+            : nil
         let title = trimmed(content.title)
         let seconds = content.durationSeconds.flatMap { $0 > 0 ? $0 : nil }
         let summary = trimmed(content.summary) ?? trimmed(content.description)
@@ -107,7 +112,8 @@ extension NextCardItem {
         let pattern = #"^https://(?:www\.)?(?:x|twitter)\.com/([A-Za-z0-9_]{1,15})/status/"#
         guard let match = url.range(of: pattern, options: .regularExpression) else { return nil }
         let path = url[match].split(separator: "/")
-        return path.count >= 3 ? String(path[2]) : nil
+        // `x.com/i/status/…` is X's address for a post whoever wrote it, not someone called "i".
+        return path.count >= 3 && path[2] != "i" ? String(path[2]) : nil
     }
 
     private static func fraction(_ progress: NextProgress, seconds: Double?) -> Double? {

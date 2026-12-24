@@ -27,7 +27,14 @@ import {
 import { ProviderError, providerJson } from './remote';
 import { spotifyFeedEntry, type SpotifyItem } from './providers/spotify';
 import { youtubePlaylistEntry } from './providers/youtube-api';
-import { xPostText, type XPost, type XResult, type XUser } from './providers/x';
+import {
+  xPostParams,
+  xPostText,
+  xPostTitle,
+  type XPost,
+  type XResult,
+  type XUser,
+} from './providers/x';
 import { creatorImageReference } from './identity';
 import type { FeedEntry } from './providers/feed';
 import type { AppEnv, Env } from './types';
@@ -192,13 +199,30 @@ const xPage: ImportPageLoader = async (env, row, page, { probe }) => {
   }));
   return { entries, next: result.meta?.next_token ?? null };
 };
-function xFeedEntry(post: XPost, author?: XUser): FeedEntry {
+function xFeedEntry(post: XPost, author?: XUser, media: Record<string, unknown>[] = []): FeedEntry {
   const text = xPostText(post);
+  const keys = post.attachments?.media_keys ?? [];
+  const own = media.filter((value) => keys.includes(String(value.media_key)));
+  const picture = own.find((value) => value.preview_image_url ?? value.url);
   return {
     id: `x:post:${post.id}`,
     url: `https://x.com/i/status/${post.id}`,
-    title: text.slice(0, 200),
+    title: xPostTitle(post),
     text,
+    ...(picture ? { thumbnail: String(picture.preview_image_url ?? picture.url) } : {}),
+    ...(author
+      ? {
+          thread: {
+            selectedId: post.id,
+            conversationId: post.conversation_id,
+            posts: [{ ...post, text }],
+            users: [author],
+            media: own,
+            // Each parent or quoted post would be another billed read.
+            coverage: { parentsAndQuotes: 'not_requested', authoredReplies: 'not_requested' },
+          },
+        }
+      : {}),
     publishedAt: post.created_at,
     creator: author?.name,
     creatorImageUrl: creatorImageReference(author?.profile_image_url),
@@ -208,17 +232,19 @@ function xFeedEntry(post: XPost, author?: XUser): FeedEntry {
   };
 }
 /**
- * Full post and author for new bookmarks only, so enrichment needs no second paid lookup. The
- * posts were already returned today, so X's same-day dedupe leaves only the authors billed.
+ * Full post, author and media for new bookmarks only, so enrichment needs no second paid
+ * lookup. The posts were already returned today, so X's same-day dedupe leaves only the authors
+ * and media billed.
  */
-async function xDetails(env: Env, row: ImportRow, entries: ImportEntry[]) {
+export async function xDetails(env: Env, row: ImportRow, entries: ImportEntry[]) {
   for (let start = 0; start < entries.length; start += 100) {
     const batch = entries.slice(start, start + 100);
     const url = new URL('https://api.x.com/2/tweets');
     url.searchParams.set('ids', batch.map((entry) => entry.key.slice('x:post:'.length)).join(','));
-    url.searchParams.set('tweet.fields', 'created_at,author_id,note_tweet,entities,lang');
-    url.searchParams.set('expansions', 'author_id');
-    url.searchParams.set('user.fields', 'name,username,profile_image_url');
+    url.searchParams.set('tweet.fields', xPostParams['tweet.fields']);
+    url.searchParams.set('expansions', 'author_id,attachments.media_keys');
+    url.searchParams.set('user.fields', xPostParams['user.fields']);
+    url.searchParams.set('media.fields', xPostParams['media.fields']);
     try {
       const result = await ownerJson<XResult>(env, row, url);
       const users = new Map((result.includes?.users ?? []).map((user) => [user.id, user]));
@@ -229,7 +255,7 @@ async function xDetails(env: Env, row: ImportRow, entries: ImportEntry[]) {
         const post = posts.get(entry.key.slice('x:post:'.length));
         if (!post) continue;
         const author = post.author_id ? users.get(post.author_id) : undefined;
-        entry.feedEntry = xFeedEntry(post, author);
+        entry.feedEntry = xFeedEntry(post, author, result.includes?.media);
         if (author?.username)
           entry.feedEntry.url = `https://x.com/${author.username}/status/${post.id}`;
       }

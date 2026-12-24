@@ -828,7 +828,7 @@ private struct NextHomePage: View, Equatable {
                     // Where a second tap on the Home tab scrolls back to.
                     Color.clear.frame(height: 0).id(NextHomePageTop.id)
                     page(layout)
-                        .padding(.horizontal, layout.margin)
+                        .padding(.horizontal, store.filter == .posts ? NextPostsLayout(layout).margin : layout.margin)
                         .padding(.top, layout.tabsBottom)
                         .padding(.bottom, 44)
                 }
@@ -883,7 +883,8 @@ private struct NextHomePage: View, Equatable {
     /// The page's elements, read only from what the store has loaded: with an edition, Home's
     /// sections and then the rest of the saves; without one, blocks with the rails between them.
     private func feed(_ elements: [NextHomeElement], layout: NextHomeLayout) -> some View {
-        LazyVStack(alignment: .leading, spacing: layout.blockGap) {
+        // The Posts page sets its own gaps.
+        LazyVStack(alignment: .leading, spacing: store.filter == .posts ? 0 : layout.blockGap) {
             if store.filter == .all {
                 // People lately sits a little way down the page, after Home's first two elements
                 // (Erik, 19 Dec 2026: a few standouts sprinkled into Home).
@@ -899,6 +900,10 @@ private struct NextHomePage: View, Equatable {
                 NextHomeBooks(
                     sections: NextHomeBookSection.sections(store.saves, options: store.options),
                     grid: NextBookGrid(width: layout.pageWidth), transition: transition, open: open.callAsFunction)
+            } else if store.filter == .posts {
+                NextHomePosts(
+                    sections: NextPostsPage.sections(store.saves, options: store.options),
+                    layout: NextPostsLayout(layout), transition: transition, open: open.callAsFunction)
             } else {
                 NextHomeElementsView(
                     elements: elements, layout: layout, transition: transition, page: store.filter,
@@ -912,8 +917,9 @@ private struct NextHomePage: View, Equatable {
         .environment(\.nextHomeShownScope, NextHomeShownScope(
             surface: "home", editionId: store.filter == .all ? store.home?.editionId : nil,
             fallbackSection: store.filter == .all ? "Saves" : store.filter.title))
-        // Books are drawn as covers, not cards, which load their own pictures.
-        .nextHomePicturePrefetch(store.filter, elements: store.filter == .books ? [] : elements, layout: layout)
+        // Books and posts are not drawn as cards; they load their own pictures.
+        .nextHomePicturePrefetch(
+            store.filter, elements: [.books, .posts].contains(store.filter) ? [] : elements, layout: layout)
         .onAppear {
             // `-next-perf-log`: this page's first cards are drawn.
             let filter = store.filter

@@ -82,6 +82,14 @@ final class NextBookmarkThreadTests: XCTestCase {
         XCTAssertNil(posts[0].avatarURL)
     }
 
+    func testAPostThatIsOnlyItsArticlesLinkShowsTheArticlesHeadline() throws {
+        let json = #"{"selectedId":"1","posts":[{"id":"1","text":"https://t.co/a","article":{"title":"Coordinating agents"}}]}"#
+        let post = try XCTUnwrap(NextBookmarkThread.threadPosts(
+            try JSONDecoder().decode(NextRawThread.self, from: Data(json.utf8))).first)
+        XCTAssertEqual(post.headline, "Coordinating agents")
+        XCTAssertEqual(post.text, "")
+    }
+
     func testAConversationWithoutTheSavedPostGivesNothing() throws {
         var other = try thread()
         other.selectedId = "9"

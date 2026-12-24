@@ -2,6 +2,7 @@ import { z } from 'zod4';
 import { all, ApiError, canonicalJson, digest } from './lib';
 import { identify } from './identity';
 import { getItem, getItems, loadItems } from './items';
+import { POST_FIELDS, withPostFacts } from './post-facts';
 import type { Env, SqlValue } from './types';
 import {
   semanticCandidates,
@@ -163,7 +164,9 @@ export async function listItems(
   filters: Filters,
   limit = 50,
   cursor?: string,
-  order: 'newest' | 'oldest' = 'newest'
+  order: 'newest' | 'oldest' = 'newest',
+  /** Adds `content.post` to posts (`post-facts.ts`): up to two stored objects read per item. */
+  options: { postFacts?: boolean } = {}
 ) {
   const { where, params } = filterSql(owner, filters);
   // The default order stays out of the signature, so cursors handed out before `order` existed
@@ -196,11 +199,12 @@ export async function listItems(
   const items = await getItems(
     env,
     owner,
-    page.map((row) => row.id)
+    page.map((row) => row.id),
+    options.postFacts ? POST_FIELDS : []
   );
   const last = page.at(-1);
   return {
-    items,
+    items: options.postFacts ? items.map(withPostFacts) : items,
     nextCursor:
       rows.length > limit && last
         ? encode({ signature, id: last.id, sort: last.sort, tie: last.tie })

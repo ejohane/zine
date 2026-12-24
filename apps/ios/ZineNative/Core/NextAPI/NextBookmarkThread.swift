@@ -60,8 +60,12 @@ struct NextRawThread: Decodable, Hashable, Sendable {
             }
         }
 
+        /// The long-form article the post carries.
+        struct Article: Decodable, Hashable, Sendable { var title: String? }
+
         var id: String?
         var text: String?
+        var article: Article?
         var authorID: String?
         var createdAt: String?
         var attachments: Attachments?
@@ -69,7 +73,7 @@ struct NextRawThread: Decodable, Hashable, Sendable {
         var referencedTweets: [Reference]?
 
         enum CodingKeys: String, CodingKey {
-            case id, text, attachments, entities
+            case id, text, article, attachments, entities
             case authorID = "author_id", createdAt = "created_at", referencedTweets = "referenced_tweets"
         }
 
@@ -90,6 +94,7 @@ struct NextRawThread: Decodable, Hashable, Sendable {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             id = try? c.decodeIfPresent(String.self, forKey: .id)
             text = try? c.decodeIfPresent(String.self, forKey: .text)
+            article = try? c.decodeIfPresent(Article.self, forKey: .article)
             authorID = try? c.decodeIfPresent(String.self, forKey: .authorID)
             createdAt = try? c.decodeIfPresent(String.self, forKey: .createdAt)
             attachments = try? c.decodeIfPresent(Attachments.self, forKey: .attachments)
@@ -237,6 +242,7 @@ enum NextBookmarkThread {
             pictures: picture.map { [NextPost.Picture(url: $0)] } ?? [])
     }
 
+    private static let shortLink = NextBookmarkText.regex(#"https?://t\.co/\w+"#)
     private static let whitespace = NextBookmarkText.regex(#"\s+"#)
     private static let trailingEllipsis = NextBookmarkText.regex(#"[….]+\z"#)
 
@@ -264,6 +270,10 @@ enum NextBookmarkThread {
         return chain.map { post in
             let user = post.authorID.flatMap { users[$0] }
             var text = post.text ?? ""
+            // A post that is only the link to its author's article is that article's headline.
+            let title = post.article?.title.map(NextBookmarkText.trim) ?? ""
+            let isArticle = !title.isEmpty && NextBookmarkText.trim(NextBookmarkText.replace(shortLink, in: text, with: "")).isEmpty
+            if isArticle { text = "" }
             for link in post.entities?.urls ?? [] {
                 guard let short = link.url, !short.isEmpty else { continue }
                 text = text.replacingOccurrences(
@@ -288,7 +298,7 @@ enum NextBookmarkThread {
                 handle: user?.username.flatMap { $0.isEmpty ? nil : "@" + $0 },
                 avatarURL: avatar,
                 date: post.createdAt,
-                headline: nil,
+                headline: isArticle ? title : nil,
                 text: NextBookmarkText.postText(text),
                 pictures: pictures)
         }

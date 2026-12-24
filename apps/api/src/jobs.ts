@@ -60,6 +60,8 @@ interface JobRow {
 
 function feedContributions(entry: FeedEntry, sourceUrl = entry.url): ContributionInput[] {
   const provenance = { sourceUrl, method: 'feed-ingestion', inputContributionIds: [] };
+  // Kept as its own field, not twice.
+  const { thread, ...stored } = entry;
   const values: [ContributionInput['field'], unknown][] = [
     ['type', entry.kind],
     ['title', entry.title],
@@ -71,7 +73,8 @@ function feedContributions(entry: FeedEntry, sourceUrl = entry.url): Contributio
     ['creatorImageUrl', entry.creatorImageUrl],
     ['source', entry.source],
     ['links', entry.enclosures],
-    ['structuredData', { feedEntry: entry }],
+    ['thread', thread],
+    ['structuredData', { feedEntry: stored }],
   ];
   if (entry.text) values.push(['article', { text: entry.text }]);
   return values
