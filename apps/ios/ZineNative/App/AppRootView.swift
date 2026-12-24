@@ -983,9 +983,9 @@ struct AuthenticatedAppView: View {
                         NextHomeCache.signOut()
                         NextPeopleCache.signOut()
                         NextTokenCache.reset()
-                        let userID = userID
+                        let cacheID = Self.cacheID(userID: userID, configuration: configuration)
                         await MainActor.run {
-                            NextItemCache.signOut(userID: userID)
+                            NextItemCache.signOut(userID: cacheID)
                             NextBookmarkThreadCache.removeAll()
                         }
                         NextBookmarkTintReader.removeAll()
@@ -1106,7 +1106,9 @@ struct AuthenticatedAppView: View {
     }
 
     /// Item details and "More from" lists kept between bookmark page visits, per user.
-    private var nextItemCache: NextItemCache { NextItemCache.forUser(userID) }
+    private var nextItemCache: NextItemCache {
+        NextItemCache.forUser(Self.cacheID(userID: userID, configuration: configuration))
+    }
 
     private var selectedRootTitle: String {
         switch selectedTab {
@@ -1461,7 +1463,9 @@ struct AuthenticatedAppView: View {
                     try? await Task.sleep(for: .milliseconds(500))
                 }
             }
-            guard !urls.isEmpty else { return }
+            // The previous app's API is still production in a build on a local copy, so that open
+            // stays out of it.
+            guard !urls.isEmpty, configuration.nextAPILocalToken == nil else { return }
             for attempt in 0..<2 {
                 do {
                     let bookmark = try await client.markOpened(urls: urls, interactionID: interactionID)

@@ -87,8 +87,8 @@ scripts/sim-real-data sh -c 'scripts/sim-film "$ZINE_APP" .local-data/MyFilm.swi
 Mac, builds the app against it as `$ZINE_APP`, runs the command, and stops the copy. Leave
 fixture arguments out of the UI test.
 
-- Everything the app saves, finishes or deletes goes to that copy, which starts clean on
-  every run. Production is only read, through the nightly backup.
+- Everything the app opens, saves, finishes or deletes outside Search goes to that copy,
+  which starts clean on every run. Production is only read, through the nightly backup.
 - The Search tab still uses the older API, so it shows the test account's own (empty)
   production library. Do not save or delete anything from there.
 - The copy is shared by every checkout, in `~/.zine/real-data`. It refreshes when it is
