@@ -167,7 +167,7 @@ struct NextBookmarkHero: View {
             .font(.system(size: NextBookmarkTitleScale.creatorSize, weight: .regular))
             .foregroundStyle(palette.ink)
             .lineLimit(1)
-        if let person = page.knownPerson(named: name) {
+        if let client, let person = page.knownPerson(named: name) {
             NavigationLink {
                 NextPersonView(id: person.id, name: person.name, client: client, cache: store.itemCache)
                     .zinePushedDestinationChrome()
