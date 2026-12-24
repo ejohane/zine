@@ -65,6 +65,17 @@ final class NextBooksTests: XCTestCase {
         XCTAssertEqual(NextHomeBookSection.sections([], options: .standard), [])
     }
 
+    func testAnAudiobookLinksToSpotifyAndNowhereElse() throws {
+        func audiobook(_ json: String) throws -> URL? {
+            try JSONDecoder().decode(NextItemBooks.self, from: Data(json.utf8)).audiobook
+        }
+        let link = "https://open.spotify.com/show/0123456789abcdefghijkl"
+        XCTAssertEqual(try audiobook(#"{"books":[],"from":[],"audiobook":"\#(link)"}"#)?.absoluteString, link)
+        XCTAssertNil(try audiobook(#"{"books":[],"from":[],"audiobook":null}"#))
+        XCTAssertNil(try audiobook(#"{"books":[],"from":[]}"#))
+        XCTAssertNil(try audiobook(#"{"audiobook":"https://spotify.example/show/1"}"#))
+    }
+
     func testOnlyAKindleEditionOpensInKindle() {
         let open = "kindle://book?action=open&asin=B079WVJZCH"
         for link in [
@@ -179,6 +190,28 @@ final class NextBooksTests: XCTestCase {
         await store.waitForPendingChanges()
         XCTAssertNil(store.readingState)
         XCTAssertTrue(shelf.item.archived)
+    }
+
+    @MainActor
+    func testOpeningAWaitingBookToReadStartsIt() async throws {
+        let shelf = FakeShelf(book("itm_1"))
+        NextBookmarkServer.reset { shelf.answer($0) }
+        let store = NextBookmarkStore(itemID: "itm_1", client: NextBookmarkServer.client())
+        await store.load()
+        store.openedToRead()
+        await store.waitForPendingChanges()
+        XCTAssertEqual(store.readingState, .reading)
+
+        // Opened again while reading, or once read, it stays where it is.
+        let changes = shelf.changes.count
+        store.openedToRead()
+        await store.waitForPendingChanges()
+        XCTAssertEqual(shelf.changes.count, changes)
+        store.tapReading(.read)
+        await store.waitForPendingChanges()
+        store.openedToRead()
+        await store.waitForPendingChanges()
+        XCTAssertEqual(store.readingState, .read)
     }
 
     @MainActor

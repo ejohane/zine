@@ -11,6 +11,7 @@ import {
   searchCatalogue,
   type CatalogueBook,
 } from './providers/book-catalogue';
+import { findAudiobook } from './providers/spotify';
 import { SHOWN_CREATOR_NAME } from './query';
 import { addRelationship } from './relationships';
 import { reserveAIUsage } from './usage';
@@ -336,16 +337,64 @@ async function cameFrom(env: Env, owner: string, contentId: string) {
   );
 }
 
-/** `GET /v1/items/{itemId}/books`: the books a save names, or for a book, where it came up. */
+/**
+ * Spotify's audiobook of one of the owner's books. What was found is remembered as the catalogue's
+ * searches are; "none" for a week, since audiobooks come out later than their books.
+ */
+async function audiobookOf(env: Env, owner: string, itemId: string) {
+  const { content } = await getItem(env, owner, itemId);
+  const { title: name, creator } = content as Record<string, unknown>;
+  const title = words(name);
+  const author = words(
+    creator && typeof creator === 'object' ? (creator as { name?: unknown }).name : creator
+  );
+  if (!title || !author) return null;
+  const query = `spotify1:${bookWords(title)}|${bookWords(author)}`;
+  const known = await stmt(
+    env.DB,
+    'SELECT ids_json,checked_at FROM book_searches WHERE query=?',
+    query
+  ).first<{ ids_json: string; checked_at: string }>();
+  if (known) {
+    const [url] = JSON.parse(known.ids_json) as string[];
+    if (Date.now() - Date.parse(known.checked_at) < (url ? SEARCH_AGE : 7 * DAY))
+      return url ?? null;
+  }
+  try {
+    const url = await findAudiobook(env, { title, author });
+    await stmt(
+      env.DB,
+      'INSERT INTO book_searches(query,ids_json,checked_at) VALUES(?,?,?) ON CONFLICT(query) DO UPDATE SET ids_json=excluded.ids_json,checked_at=excluded.checked_at',
+      query,
+      JSON.stringify(url ? [url] : []),
+      now()
+    ).run();
+    return url ?? null;
+  } catch (error) {
+    console.warn(
+      JSON.stringify({
+        event: 'audiobook_failed',
+        message: error instanceof Error ? error.message.slice(0, 200) : 'unknown',
+      })
+    );
+    return null;
+  }
+}
+
+/**
+ * `GET /v1/items/{itemId}/books`: the books a save names, or for a book, where it came up and its
+ * audiobook.
+ */
 export async function itemBooks(env: Env, owner: string, itemId: string) {
   itemId = await canonicalItemId(env, owner, itemId);
   const row = await ownedItem(env, owner, itemId);
-  if (row.content_type === 'book')
-    return {
-      status: 'ready' as const,
-      books: [],
-      from: await cameFrom(env, owner, row.content_id),
-    };
+  if (row.content_type === 'book') {
+    const [from, audiobook] = await Promise.all([
+      cameFrom(env, owner, row.content_id),
+      audiobookOf(env, owner, itemId),
+    ]);
+    return { status: 'ready' as const, books: [], from, audiobook };
+  }
   let books: CatalogueBook[] | null = null;
   try {
     books = await booksNamedBy(env, owner, itemId);
