@@ -127,6 +127,8 @@ struct NextReaderView: View {
                 dismiss()
             }
         }
+        // The reader can open without its bookmark page having asked (restored after a relaunch).
+        .task(id: page.followableSite) { await page.loadSiteFollow() }
         .onChange(of: speech.currentBlock) { _, block in
             guard let block, !visibleBlocks.contains(block) else { return }
             withAnimation(reduceMotion ? nil : .easeInOut) { position.scrollTo(id: block, anchor: .top) }
