@@ -90,6 +90,8 @@ struct NextHomePickSheet: View {
                 withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { reader.scrollTo(type, anchor: .center) }
             }
         }
+        // Short of a closed Duo's clock and battery: chips under them could be neither read nor tapped.
+        .clipped()
         .padding(.horizontal, -Self.margin)
         // The chips are drawn shorter than the 44 points they can be tapped on.
         .padding(.vertical, -4)
