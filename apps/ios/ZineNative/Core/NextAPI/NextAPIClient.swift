@@ -80,7 +80,9 @@ struct NextAPIClient: Sendable {
     func openSavesResponse(
         filter: NextContentFilter = .all, options: NextHomeListOptions = .standard, cursor: String? = nil
     ) async throws -> NextResponse<NextItemPage> {
-        try await fetch("/v1/items", query: options.queryItems(types: filter.types, limit: Self.pageSize, cursor: cursor))
+        // The Books page is grouped by reading state, so it needs them all (`NextHomeStore.fetch`).
+        let limit = filter == .books ? Self.maxPageSize : Self.pageSize
+        return try await fetch("/v1/items", query: options.queryItems(types: filter.types, limit: limit, cursor: cursor))
     }
 
     /// The first page of what waits in the inbox, with its bytes.

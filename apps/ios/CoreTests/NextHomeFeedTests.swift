@@ -210,6 +210,19 @@ final class NextHomeStoreTests: XCTestCase {
         XCTAssertEqual(query?.first { $0.name == "type" }?.value, "post,thread")
     }
 
+    /// Books are grouped by reading state, so one being read shows whatever page it is on.
+    @MainActor
+    func testTheBooksPageReadsEveryBook() async {
+        NextAPIStub.urls = []
+        let books = NextHomeStore(client: Self.stubClient(), filter: .books)
+        await books.load()
+        XCTAssertEqual(books.saves.map(\.id), ["new", "old"])
+        XCTAssertNil(books.nextCursor)
+        XCTAssertEqual(NextAPIStub.urls.count, 2)
+        XCTAssertEqual(
+            NextHomeBookSection.sections(books.saves, options: books.options).map(\.title), ["Reading", "Want to read"])
+    }
+
     private static func stubClient() -> NextAPIClient {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [NextAPIStub.self]
@@ -231,7 +244,9 @@ private final class NextAPIStub: URLProtocol, @unchecked Sendable {
         Self.urls.append(request.url?.absoluteString ?? "")
         let isHome = request.url?.path == "/v1/home"
         let failsHome = isHome && Self.homeBody == nil
-        let body = isHome
+        let isBooks = request.url?.query()?.contains("type=book") == true
+        let isSecondPage = request.url?.query()?.contains("cursor=two") == true
+        let body = isBooks ? Self.books(second: isSecondPage) : isHome
             ? Self.homeBody ?? #"{"error":{"code":"invalid_token","message":"Nope"}}"#
             : #"{"items":[{"id":"p","status":"saved","archived":false,"savedAt":null,"progress":{"position":null,"unit":null,"completedAt":null},"content":{"url":"https://x.com/a/status/1","type":"post"}}],"nextCursor":null}"#
         let response = HTTPURLResponse(
@@ -242,4 +257,10 @@ private final class NextAPIStub: URLProtocol, @unchecked Sendable {
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
+
+    /// Two pages of one book each; the one being read is on the second.
+    private static func books(second: Bool) -> String {
+        let started = second ? #""2026-12-01T00:00:00Z""# : "null"
+        return #"{"items":[{"id":"\#(second ? "old" : "new")","status":"saved","archived":false,"savedAt":null,"progress":{"position":null,"unit":null,"completedAt":null,"startedAt":\#(started)},"content":{"url":"https://books.example/1","type":"book","title":"A Book"}}],"nextCursor":\#(second ? "null" : #""two""#)}"#
+    }
 }
