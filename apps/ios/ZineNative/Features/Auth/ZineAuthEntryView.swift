@@ -342,7 +342,7 @@ struct FirstRunSignInLayout<Buttons: View>: View {
                         .foregroundStyle(Ember.muted)
                         .padding(.top, 10)
                 }
-                Text("Make an account to open it. It stays on your Home, and anything in it saves with one tap.")
+                Text("Make an account to open it. It stays in your Library, and anything in it saves with one tap.")
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(Ember.muted)
                     .fixedSize(horizontal: false, vertical: true)

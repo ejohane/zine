@@ -34,7 +34,7 @@ extension NextAPIClient {
     }
 }
 
-/// A zine's cover: its first four pictures as a 2x2 mosaic, rounded as one.
+/// A zine's cover: its first four pictures as a 2x2 mosaic, rounded as one. A lone picture fills it.
 struct NextZineCover: View {
     let itemIDs: [String]
     let side: CGFloat
@@ -43,22 +43,22 @@ struct NextZineCover: View {
     var body: some View {
         let gap: CGFloat = 2
         let cell = max(0, (side - gap) / 2)
-        VStack(spacing: gap) {
-            ForEach(0..<2, id: \.self) { row in
-                HStack(spacing: gap) {
-                    ForEach(0..<2, id: \.self) { column in
-                        let index = row * 2 + column
-                        Group {
-                            if itemIDs.indices.contains(index) {
-                                CachedRemoteImage(
-                                    url: client.itemPicture(itemIDs[index]),
-                                    targetSize: CGSize(width: cell, height: cell)) { Ember.bubble }
-                            } else {
-                                Ember.bubble
+        Group {
+            if itemIDs.count == 1 {
+                picture(itemIDs[0], side: side)
+            } else {
+                VStack(spacing: gap) {
+                    ForEach(0..<2, id: \.self) { row in
+                        HStack(spacing: gap) {
+                            ForEach(0..<2, id: \.self) { column in
+                                let index = row * 2 + column
+                                if itemIDs.indices.contains(index) {
+                                    picture(itemIDs[index], side: cell)
+                                } else {
+                                    Ember.bubble.frame(width: cell, height: cell)
+                                }
                             }
                         }
-                        .frame(width: cell, height: cell)
-                        .clipped()
                     }
                 }
             }
@@ -73,6 +73,13 @@ struct NextZineCover: View {
             }
         }
         .accessibilityHidden(true)
+    }
+
+    private func picture(_ itemID: String, side: CGFloat) -> some View {
+        CachedRemoteImage(
+            url: client.itemPicture(itemID), targetSize: CGSize(width: side, height: side)) { Ember.bubble }
+            .frame(width: side, height: side)
+            .clipped()
     }
 }
 
@@ -137,15 +144,50 @@ struct NextZineTile: View {
     }
 }
 
-/// The Library's Zines: each zine's tile, or a line on what a zine is with a way to start one.
+/// A zine a friend sent, beside your own on the Library page: the cover, its title and who it is
+/// from. Opens the zine to read.
+private struct NextReceivedZineTile: View {
+    let zine: NextReceivedZine
+    let side: CGFloat
+    let client: NextAPIClient
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 8) {
+                NextZineCover(itemIDs: zine.coverPictures, side: side, client: client)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(zine.title)
+                        .font(.system(size: 16))
+                        .foregroundStyle(Ember.ink)
+                        .lineLimit(1)
+                    Text(zine.sender)
+                        .font(.system(size: 14))
+                        .foregroundStyle(Ember.muted)
+                        .lineLimit(1)
+                }
+            }
+            .frame(width: side, alignment: .leading)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.nextBookmark)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("library-received-zine-\(zine.code)")
+    }
+}
+
+/// The Library's Zines: a tile for each of yours, then for each one a friend sent, or a line on
+/// what a zine is with a way to start one.
 struct NextZineShelf: View {
     let zines: [NextZineSummary]
+    let received: [NextReceivedZine]
     let columns: [GridItem]
     let side: CGFloat
     let client: NextAPIClient
     let cache: NextItemCache?
     let newZine: () -> Void
     let changed: () -> Void
+    @State private var reading: NextZineLinkRequest?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -156,7 +198,7 @@ struct NextZineShelf: View {
                 .buttonStyle(.nextBookmark)
                 .accessibilityIdentifier("library-new-zine-inline")
             }
-            if zines.isEmpty {
+            if zines.isEmpty && received.isEmpty {
                 Button(action: newZine) {
                     HStack(spacing: 14) {
                         Image(systemName: "newspaper")
@@ -186,8 +228,16 @@ struct NextZineShelf: View {
                     ForEach(zines) { zine in
                         NextZineTile(zine: zine, side: side, client: client, cache: cache, changed: changed)
                     }
+                    ForEach(received) { zine in
+                        NextReceivedZineTile(zine: zine, side: side, client: client) {
+                            reading = NextZineLinkRequest(code: zine.code)
+                        }
+                    }
                 }
             }
+        }
+        .fullScreenCover(item: $reading) { request in
+            NextZineReaderView(code: request.code, client: client, saved: {})
         }
     }
 }
