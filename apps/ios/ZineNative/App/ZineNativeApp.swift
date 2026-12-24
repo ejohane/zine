@@ -145,7 +145,9 @@ struct ZineNativeApp: App {
         if configuration.isClerkConfigured {
             AppRootView(configuration: configuration)
                 .environment(Clerk.shared)
-
+#if DEBUG && targetEnvironment(simulator)
+                .task { await SimulatorTestSignIn.runIfRequested(Clerk.shared) }
+#endif
         } else {
             ConfigurationRequiredView()
         }
