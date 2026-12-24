@@ -205,8 +205,10 @@ struct AuthenticatedAppView: View {
     @State private var isShowingAddBookmark = false
     @State private var librarySelection: Bookmark?
     @State private var libraryColumn = NavigationSplitViewColumn.sidebar
-    @State private var libraryVisibility = NavigationSplitViewVisibility.automatic
-    @State private var libraryVisibilityBeforeReading = NavigationSplitViewVisibility.automatic
+    /// Both columns from the start: `.automatic` closes the sidebar on an opened Duo, which hides
+    /// Search's field and results behind an empty detail pane.
+    @State private var libraryVisibility = NavigationSplitViewVisibility.doubleColumn
+    @State private var libraryVisibilityBeforeReading = NavigationSplitViewVisibility.doubleColumn
     @State private var immersiveReaders: Set<UUID> = []
     @State private var search = ""
     @State private var searchTabReselection = 0
@@ -834,6 +836,8 @@ struct AuthenticatedAppView: View {
             set: { newTab in
                 // Only the tab bar writes through this binding, so every tab tap is felt.
                 ActionRowHaptics.play()
+                // The search field is in the sidebar, so a tap on Search always shows it.
+                if newTab == .search { libraryVisibility = .doubleColumn }
                 if newTab == selectedTab {
                     handleTabReselection(newTab)
                 } else {
