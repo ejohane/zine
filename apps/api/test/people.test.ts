@@ -896,6 +896,10 @@ describe('people', () => {
       1
     );
     expect(looked).toEqual(['Anna Lee']);
+    // It found nothing this time; what was confirmed before is kept.
+    const kept = await call(`/people/${anna.id}`);
+    expect(kept.body.person.links).toEqual(refreshed.body.person.links);
+    expect(kept.body.person.imageUrl).toBe(refreshed.body.person.imageUrl);
     expect(
       await runtime.db
         .prepare('SELECT COUNT(*) AS n FROM people_profiles WHERE requested_at IS NOT NULL')

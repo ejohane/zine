@@ -85,7 +85,8 @@ publication or account. `src/people-sources.ts` keeps one record per source for 
 `src/people-profiles.ts` looks up the personal socials of every real person a resolved source
 names (full names only), once for every account, in `people_profiles` (migration `0036`), keyed by
 normalised name. Context is public only: the name and up to 5 sources that name them (name,
-platform, URL, role).
+platform, URL, role, and for a publication up to 3 titles, so an author is searched for by what they
+wrote).
 
 - **Lookup:** Claude (`claude-sonnet-5-5`, `PEOPLE_MODEL` overrides; effort low; server-side
   fallback) with Anthropic's server-side web search (at most 4 searches) and web fetch (at most 3),
@@ -97,6 +98,9 @@ platform, URL, role).
   the confirming page, or the profile itself, actually came back from that lookup's searches or
   fetches. One per platform. Everything else is dropped and counted. Kept socials show on the person
   with `source: "web"` and join people like any other social.
+- **Looking again adds, never takes away:** lookups do not find the same profiles every time, so
+  what an earlier one confirmed stays until a later one confirms another on that platform, or
+  another photo (`keepFinds`). A wrong one is removed by the owner ("not them", unlink).
 - **Photo:** the same lookup asks for one clear photo of the person (a portrait or their avatar)
   and the page that shows it. It is kept only when that page came back from the lookup, the image
   is https on that page's own site or a known avatar host (Wikimedia, X, YouTube, Substack,

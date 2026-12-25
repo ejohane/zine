@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   claudeProfileFinder,
   comparableUrl,
+  keepFinds,
   plausiblePhoto,
   verifiedSocials,
+  worksOf,
   type ProfileContext,
 } from '../src/people-profiles';
 import type { Env } from '../src/types';
@@ -124,6 +126,49 @@ describe("finding people's socials", () => {
       ],
       dropped: 3,
     });
+  });
+
+  it('adds to what an earlier lookup confirmed, and never empties it', () => {
+    const social = (platform: 'x' | 'linkedin' | 'blog', handle: string) => ({
+      platform,
+      handle,
+      url: `https://example.com/${handle}`,
+      evidence: 'https://example.com/about',
+    });
+    const photo = { url: 'https://example.com/a.jpg', page: 'https://example.com/about' };
+    const before = JSON.stringify({
+      socials: [social('x', 'old'), social('linkedin', 'anna')],
+      photo,
+      dropped: 0,
+    });
+    const found = { socials: [social('blog', 'anna.dev'), social('x', 'new')], dropped: 2 };
+    expect(keepFinds(before, found)).toEqual({
+      socials: [social('blog', 'anna.dev'), social('x', 'new'), social('linkedin', 'anna')],
+      photo,
+      dropped: 2,
+    });
+    const other = { url: 'https://example.com/b.jpg', page: 'https://example.com/b' };
+    expect(keepFinds(before, { ...found, photo: other }).photo).toEqual(other);
+    expect(keepFinds(null, found)).toBe(found);
+    expect(keepFinds('{}', found)).toBe(found);
+  });
+
+  it("names an author's works, and only a publication's", () => {
+    const samples = [
+      { title: 'Billion Dollar Whale' },
+      { title: null },
+      { title: 'Billion Dollar Whale' },
+      { title: 'Blood and Oil' },
+      { title: 'c' },
+      { title: 'd' },
+    ];
+    expect(worksOf({ kind: 'publication', samples })).toEqual([
+      'Billion Dollar Whale',
+      'Blood and Oil',
+      'c',
+    ]);
+    expect(worksOf({ kind: 'channel', samples })).toBeUndefined();
+    expect(worksOf({ kind: 'publication', samples: [{ title: null }] })).toBeUndefined();
   });
 
   it('keeps a photo only from a retrieved page, on its site or a known avatar host', () => {
