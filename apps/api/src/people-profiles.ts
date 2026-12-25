@@ -31,6 +31,8 @@ export interface ProfileSource {
   platform: string | null;
   url: string | null;
   role: string;
+  /** Titles of theirs, for a publication: an author's name alone says little about which one. */
+  works?: string[];
 }
 export interface ProfileContext {
   name: string;
@@ -70,8 +72,22 @@ const RETRY_AFTER_MS = 7 * 86_400_000;
 /** A lookup that runs longer than this is assumed lost and may be claimed again. */
 const CLAIM_MS = 15 * 60_000;
 const MAX_SOURCES = 5;
+const MAX_WORKS = 3;
+const WORK_CHARS = 200;
 /** Lookups started in any 24 hours, across everyone, unless `PEOPLE_LOOKUPS_PER_DAY` says otherwise. */
 export const DEFAULT_LOOKUPS_PER_DAY = 60;
+
+/** The titles a lookup is given for a publication; none for shows and accounts, known by name. */
+export function worksOf(creator: {
+  kind: string | null;
+  samples: { title?: string | null }[];
+}): string[] | undefined {
+  if (creator.kind !== 'publication') return undefined;
+  const titles = creator.samples.flatMap(
+    (sample) => sample.title?.trim().slice(0, WORK_CHARS) || []
+  );
+  return titles.length ? [...new Set(titles)].slice(0, MAX_WORKS) : undefined;
+}
 
 /** People are one per full name, as the People tab already joins them. */
 export const profileKey = (name: string) => normName(name);
@@ -123,8 +139,12 @@ export async function noteProfiles(
   const writes = keys.flatMap((key) => {
     const fresh = byKey.get(key)!;
     const before = existing.get(key);
-    // Sources already known stay first, so the context (and what was looked up) stays put.
-    const sources = [...(before?.sources ?? [])];
+    // Sources already known stay first, so the context (and what was looked up) stays put; one
+    // recorded before works were is given them once.
+    const sources = (before?.sources ?? []).map((known) => {
+      const works = known.works ?? fresh.sources.find(({ name }) => name === known.name)?.works;
+      return works ? { ...known, works } : known;
+    });
     for (const source of fresh.sources)
       if (!sources.some((known) => known.name === source.name)) sources.push(source);
     const context: ProfileContext = {
@@ -268,6 +288,26 @@ export function verifiedSocials(candidates: Candidate[], retrieved: Set<string>)
   return { socials, dropped };
 }
 
+/**
+ * What a repeated lookup leaves on record. A lookup uses few searches and does not find the same
+ * profiles every time, so one it misses is not one that is gone: what an earlier lookup confirmed
+ * stays until a later one confirms another on that platform (or another photo).
+ */
+export function keepFinds(before: string | null, found: Profile): Profile {
+  if (!before) return found;
+  const earlier = StoredProfile.safeParse(JSON.parse(before));
+  if (!earlier.success) return found;
+  const again = new Set(found.socials.map((social) => social.platform));
+  return {
+    ...found,
+    socials: [
+      ...found.socials,
+      ...earlier.data.socials.filter((social) => !again.has(social.platform)),
+    ],
+    photo: found.photo ?? earlier.data.photo ?? null,
+  };
+}
+
 /** Hosts that serve people's avatars and portraits. */
 const PHOTO_HOSTS = [
   'upload.wikimedia.org',
@@ -329,9 +369,9 @@ export async function lookUpPendingProfiles(env: Env, finder?: ProfileFinder, li
     )?.n ?? 0;
   const take = Math.min(limit, cap - used);
   if (take <= 0) return { found: 0, failed: 0 };
-  const rows = await all<{ key: string; context_json: string }>(
+  const rows = await all<{ key: string; context_json: string; profile_json: string | null }>(
     env.DB,
-    `SELECT key,context_json FROM people_profiles
+    `SELECT key,context_json,profile_json FROM people_profiles
       WHERE (requested_at IS NOT NULL
           OR ((looked_up_at IS NULL OR looked_up_at<? OR prompt_version<?) AND (attempts<? OR failed_at<?)))
         AND (claimed_at IS NULL OR claimed_at<?)
@@ -367,7 +407,7 @@ export async function lookUpPendingProfiles(env: Env, finder?: ProfileFinder, li
             env.DB,
             `UPDATE people_profiles SET profile_json=?,model=?,searches=?,looked_up_at=?,attempts=0,error=NULL,
               prompt_version=?,requested_at=NULL WHERE key=?`,
-            JSON.stringify(result.profile),
+            JSON.stringify(keepFinds(row.profile_json, result.profile)),
             result.model,
             result.searches,
             now(),
@@ -400,7 +440,7 @@ export async function collectPeopleProfiles(env: Env) {
 
 const SYSTEM = `You find the personal social media profiles of one real person, using web search and web fetch.
 
-You get the person's full name and the podcasts, channels or publications they are known for. Find their own personal profiles on these platforms only: X (x.com), Instagram, Threads, LinkedIn (a personal /in/ profile), TikTok, Bluesky (https://bsky.app/profile/<handle>, where the handle may be their own domain), Mastodon (https://<instance>/@<user>) and blog (the home page of their own personal website, blog or newsletter, such as a Substack, that they write themselves).
+You get the person's full name and the podcasts, channels or publications they are known for (with titles they wrote, under works, when known). Find their own personal profiles on these platforms only: X (x.com), Instagram, Threads, LinkedIn (a personal /in/ profile), TikTok, Bluesky (https://bsky.app/profile/<handle>, where the handle may be their own domain), Mastodon (https://<instance>/@<user>) and blog (the home page of their own personal website, blog or newsletter, such as a Substack, that they write themselves).
 
 Rules:
 - Only the person's own account. Not their show's, company's or publication's account, not a fan or parody account, and not someone else with the same name.

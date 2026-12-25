@@ -31,7 +31,13 @@ import {
   type PersonEdits,
   type SocialPlatform,
 } from './people-derive';
-import { DEFAULT_LOOKUPS_PER_DAY, noteProfiles, profileKey, profileStamp } from './people-profiles';
+import {
+  DEFAULT_LOOKUPS_PER_DAY,
+  noteProfiles,
+  profileKey,
+  profileStamp,
+  worksOf,
+} from './people-profiles';
 import { xAvatarNow, xAvatars } from './people-avatars';
 import { noteSources, resolutionStamp, sourceFacts, sourceKey } from './people-sources';
 import {
@@ -218,7 +224,13 @@ async function rebuild(env: Env, owner: string, digest: string): Promise<Build> 
         .filter((person) => fullName(person.name))
         .map((person) => ({
           name: person.name,
-          source: { name: input.name, platform: input.platform, url: input.url, role: person.role },
+          source: {
+            name: input.name,
+            platform: input.platform,
+            url: input.url,
+            role: person.role,
+            works: worksOf(input),
+          },
           following: input.following,
         }))
     )
