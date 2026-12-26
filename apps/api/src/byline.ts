@@ -15,6 +15,7 @@ export type Byline<P = Person> =
 type Author = Pick<Person, 'name' | 'names' | 'links' | 'makes'>;
 
 const WRITTEN = new Set(['article', 'newsletter_issue']);
+export const isWritten = (type: unknown) => WRITTEN.has(String(type));
 /**
  * Hosts where the address says nothing about who publishes a piece: anyone has a page there. A
  * person's own page is still theirs, but the host is never shown as a publication.
@@ -85,44 +86,63 @@ function namedAfter(siteName: string, name: string) {
   );
 }
 
+type Owner = Pick<Author, 'name' | 'names' | 'links'>;
+/** What says a site is someone's. `sure` leaves out what is only telling of someone already named. */
+type Marks = { sites: { host: string; path: string }[]; sure: Set<string>; likely: Set<string> };
+function marksOf(person: Owner): Marks {
+  // Their own blog, or the domain they go by on Bluesky.
+  const sites = person.links
+    .filter((link) => link.platform === 'blog' || link.platform === 'bluesky')
+    .map((link) => address(link.platform === 'blog' ? link.url : `https://${link.handle}`))
+    .filter((own) => own !== undefined)
+    .filter((own) => !SHARED_HOSTS.includes(own.host));
+  const sure = new Set<string>();
+  const likely = new Set<string>();
+  for (const name of [person.name, ...(person.names ?? [])]) {
+    if (!fullName(name)) continue;
+    sure.add(normName(name)).add(joinKey(name));
+    const words = name.split(/\s+/).map(normName).filter(Boolean);
+    const last = words[words.length - 1];
+    // "ronacher.eu"; and "ghuntley.com", an initial and the surname.
+    if (last.length >= 5) likely.add(last);
+    if (last.length >= 4) likely.add(words[0][0] + last);
+  }
+  for (const link of person.links) {
+    const handle = squash(link.handle);
+    if (link.platform !== 'blog' && handle.length >= 5) likely.add(handle);
+  }
+  return { sites, sure, likely };
+}
+/** Kept per person, since a page of cards asks about everyone for each. */
+const marks = new WeakMap<Owner, Marks>();
+
 /**
  * Whether the page at `url` is on this person's own site. `strict` leaves out what is only telling
  * of someone the page already names: a surname, an initial or a handle in the address.
  */
-export function ownsSite(
-  person: Pick<Author, 'name' | 'names' | 'links'>,
-  url: string,
-  siteName?: string,
-  strict = false
-) {
+export const ownsSite = (person: Owner, url: string, siteName?: string, strict = false) =>
+  ownersOf([person], url, siteName, strict).length > 0;
+
+/** Those of these people whose own site the page at `url` is on. */
+function ownersOf<P extends Owner>(people: P[], url: string, siteName?: string, strict = false) {
   const page = address(url);
-  if (!page) return false;
-  const names = [person.name, ...(person.names ?? [])];
-  // Their own blog, or the domain they go by on Bluesky.
-  for (const link of person.links) {
-    if (link.platform !== 'blog' && link.platform !== 'bluesky') continue;
-    const own = address(link.platform === 'blog' ? link.url : `https://${link.handle}`);
-    if (!own || SHARED_HOSTS.includes(own.host) || !under(page.host, own.host)) continue;
-    if (!own.path || page.path === own.path || page.path.startsWith(`${own.path}/`)) return true;
-  }
-  if (siteName && names.some((name) => namedAfter(siteName, name))) return true;
+  if (!page) return [];
   const labels = labelsOf(page);
-  const forms = new Set<string>();
-  for (const name of names) {
-    if (!fullName(name)) continue;
-    forms.add(normName(name)).add(joinKey(name));
-    if (strict) continue;
-    const words = name.split(/\s+/).map(normName).filter(Boolean);
-    const last = words[words.length - 1];
-    // "ronacher.eu"; and "ghuntley.com", an initial and the surname.
-    if (last.length >= 5) forms.add(last);
-    if (last.length >= 4) forms.add(words[0][0] + last);
-  }
-  for (const link of strict ? [] : person.links) {
-    const handle = squash(link.handle);
-    if (link.platform !== 'blog' && handle.length >= 5) forms.add(handle);
-  }
-  return labels.some((label) => forms.has(label));
+  return people.filter((person) => {
+    let own = marks.get(person);
+    if (!own) marks.set(person, (own = marksOf(person)));
+    const { sites, sure, likely } = own;
+    return (
+      sites.some(
+        ({ host, path }) =>
+          under(page.host, host) &&
+          (!path || page.path === path || page.path.startsWith(`${path}/`))
+      ) ||
+      labels.some((label) => sure.has(label) || (!strict && likely.has(label))) ||
+      (!!siteName &&
+        [person.name, ...(person.names ?? [])].some((name) => namedAfter(siteName, name)))
+    );
+  });
 }
 
 type Json = Record<string, unknown>;
@@ -150,45 +170,71 @@ function articleOf(structuredData: unknown) {
     );
 }
 
-/** What a site calls itself: as stored with the item, else as its page's JSON-LD says. */
-export function siteNameOf(source: unknown, structuredData: unknown): string | undefined {
+/** What a page's JSON-LD says of its site: what it calls itself, and its authors' photos. */
+export type PageFacts = { siteName?: string; authorImages: string[] };
+export function pageFactsOf(structuredData: unknown): PageFacts {
+  const article = articleOf(structuredData);
+  return {
+    siteName: nameOf(article?.publisher) ?? nameOf(article?.isPartOf),
+    authorImages: list(article?.author)
+      .flatMap((author) => list(objectOf(author)?.image))
+      .flatMap((value) => [value, objectOf(value)?.url, objectOf(value)?.contentUrl])
+      .filter((value) => typeof value === 'string'),
+  };
+}
+
+/** What a site calls itself: as stored with the item, else as its page says. */
+export function siteNameOf(source: unknown, page: PageFacts): string | undefined {
   const stored = nameOf(objectOf(source)?.name);
   // A source stored without a name of its own has its host for one.
-  if (stored && !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(stored)) return stored;
-  const article = articleOf(structuredData);
-  return nameOf(article?.publisher) ?? nameOf(article?.isPartOf);
+  return stored && !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(stored) ? stored : page.siteName;
 }
 
-/** Whether the item's creator picture is the author's photo, as the page states it, not an icon. */
-function isAuthorPhoto(image: string, structuredData: unknown) {
-  return list(articleOf(structuredData)?.author).some((author) =>
-    list(objectOf(author)?.image).some((value) => {
-      const picture = objectOf(value);
-      return [value, picture?.url, picture?.contentUrl].includes(image);
-    })
-  );
+/** A person's names as people are joined; kept, since a page of cards asks for everyone's each time. */
+const joinKeys = new WeakMap<Author, string[]>();
+function joinKeysOf(person: Author) {
+  const kept = joinKeys.get(person);
+  if (kept) return kept;
+  const keys = [person.name, ...(person.names ?? [])].map(joinKey);
+  joinKeys.set(person, keys);
+  return keys;
 }
 
-/** The byline of an item, from the people an owner's library knows. */
-export function bylineOf<P extends Author>(content: Json, people: P[]): Byline<P> | null {
-  if (typeof content.url !== 'string' || !WRITTEN.has(String(content.type))) return null;
-  const url = content.url;
-  const page = address(url);
-  if (!page) return null;
-  const siteName = siteNameOf(content.source, content.structuredData);
-  const creator = creatorNameOf(content.creator);
-  if (!creator) {
-    // The page names nobody: someone whose own site it is wrote it.
-    const owners = people.filter((person) => ownsSite(person, url, siteName, true));
-    return owners.length === 1 ? { kind: 'person', person: owners[0] } : null;
-  }
+/** The known people behind a creator line, and whether the line itself names one of them. */
+function authorsOf<P extends Author>(creator: string, people: P[]) {
   const named = new Set([creator, ...jointAuthors(creator)].map(joinKey));
-  const names = (person: P) => [person.name, ...(person.names ?? [])].map(joinKey);
-  const isNamed = (person: P) => names(person).some((name) => named.has(name));
+  const isNamed = (person: P) => joinKeysOf(person).some((key) => named.has(key));
   const authors = people.filter(
     (person) => person.makes.some((make) => make.creator === creator) || isNamed(person)
   );
-  const owners = authors.filter((person) => ownsSite(person, url, siteName));
+  return { authors, isNamed };
+}
+
+/** Whether an item without a byline could get one once its page says what its site is called. */
+export function mayAsk(content: Json, people: Author[]) {
+  const creator = creatorNameOf(content.creator);
+  return !creator || authorsOf(creator, people).authors.length > 0;
+}
+
+/** The byline of an item, from the people an owner's library knows. */
+export function bylineOf<P extends Author>(
+  content: Json,
+  people: P[],
+  facts: PageFacts = pageFactsOf(content.structuredData)
+): Byline<P> | null {
+  if (typeof content.url !== 'string' || !isWritten(content.type)) return null;
+  const url = content.url;
+  const page = address(url);
+  if (!page) return null;
+  const siteName = siteNameOf(content.source, facts);
+  const creator = creatorNameOf(content.creator);
+  if (!creator) {
+    // The page names nobody: someone whose own site it is wrote it.
+    const owners = ownersOf(people, url, siteName, true);
+    return owners.length === 1 ? { kind: 'person', person: owners[0] } : null;
+  }
+  const { authors, isNamed } = authorsOf(creator, people);
+  const owners = ownersOf(authors, url, siteName);
   if (owners.length) {
     // One of several authors on their own site: the line names them all, and stands.
     return owners.length === 1 && jointAuthors(creator).length === 0
@@ -207,6 +253,6 @@ export function bylineOf<P extends Author>(content: Json, people: P[]): Byline<P
   return {
     kind: 'site',
     name,
-    image: image && !isAuthorPhoto(image, content.structuredData) ? image : null,
+    image: image && !facts.authorImages.includes(image) ? image : null,
   };
 }

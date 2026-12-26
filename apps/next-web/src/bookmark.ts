@@ -241,16 +241,20 @@ export type KnownPerson = {
   makes: { creator: string; role: string }[];
   links?: { handle: string }[];
 };
-/** Who an item is shown as being by, as `GET /v1/people?item=` answers. */
+/** Who an item is shown as being by, when that is not its creator line (`content.byline`). */
 export type Byline = { kind: 'person' | 'site'; name: string; imageUrl?: string | null };
 /** The name and picture under the title: the byline, else the item's own creator. */
 export function shownByline(
   byline: Byline | null | undefined,
   creator: string | undefined,
   avatar: string | undefined
-): { name: string; imageUrl?: string } | undefined {
+): { name: string; imageUrl?: string; isIcon?: boolean } | undefined {
   if (!byline) return creator ? { name: creator, imageUrl: avatar } : undefined;
-  return { name: byline.name, imageUrl: byline.imageUrl ?? undefined };
+  return {
+    name: byline.name,
+    imageUrl: byline.imageUrl ?? undefined,
+    isIcon: byline.kind === 'site',
+  };
 }
 export type Mention = {
   name: string;

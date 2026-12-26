@@ -517,6 +517,7 @@ test('the name under the title is the byline, else the item’s own creator', ()
   ).toEqual({
     name: 'Quillette',
     imageUrl: undefined,
+    isIcon: true,
   });
   expect(shownByline(null, undefined, undefined)).toBeUndefined();
 });

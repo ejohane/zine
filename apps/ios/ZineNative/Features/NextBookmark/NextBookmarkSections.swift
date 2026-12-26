@@ -923,12 +923,15 @@ struct NextBookmarkAvatar: View {
     let palette: NextBookmarkPalette
     /// Times the picture under `-next-perf-log` (`CachedRemoteImage.perfName`).
     var perfName: String? = nil
+    /// A site's icon: often a dark mark on nothing, drawn for a white page, so it stands on white.
+    var isIcon = false
 
     var body: some View {
         CachedRemoteImage(url: url, targetSize: CGSize(width: size, height: size), perfName: perfName) {
             palette.bubble
         }
         .frame(width: size, height: size)
+        .background(isIcon ? Color.white : .clear)
         .clipShape(.circle)
         .overlay { Circle().strokeBorder(palette.line, lineWidth: 1) }
         .accessibilityHidden(true)

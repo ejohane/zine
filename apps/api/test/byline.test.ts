@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runtimeHarness } from '../scripts/runtime-harness';
-import { bylineOf, ownsSite, siteNameOf } from '../src/byline';
-import { save, saveSchema } from '../src/items';
+import { bylineOf, ownsSite, pageFactsOf, siteNameOf } from '../src/byline';
+import { deleteItem, save, saveSchema } from '../src/items';
 import { responseContract } from '../src/openapi';
 import type { Social } from '../src/people-derive';
 import { extractWebDocument } from '../src/providers/web';
@@ -112,7 +112,9 @@ describe('who an article is shown as being by', () => {
     expect(shown(article('https://www.newyorker.com/x', 'Steven Pinker'), pinker)).toBe(
       'site: newyorker.com'
     );
-    expect(siteNameOf({ name: 'www.newyorker.com' }, structuredData)).toBe('The New Yorker');
+    expect(siteNameOf({ name: 'www.newyorker.com' }, pageFactsOf(structuredData))).toBe(
+      'The New Yorker'
+    );
   });
   it("never shows an author's photo as the site's icon", () => {
     const photo = 'https://quillette.com/pinker.jpg';
@@ -179,7 +181,7 @@ describe('what the byline is worked out from', () => {
   });
 });
 
-describe('GET /v1/people?item=', () => {
+describe('content.byline', () => {
   let runtime: Awaited<ReturnType<typeof runtimeHarness>>;
   let env: Env;
   const tokens: Record<string, string> = {};
@@ -203,17 +205,19 @@ describe('GET /v1/people?item=', () => {
         .run();
     return saved.body.item.id as string;
   }
-  async function ask(query: string, owner = OWNER.userId) {
-    const response = await runtime.mf.dispatchFetch(`https://api.test/v1/people?${query}`, {
-      headers: { authorization: `Bearer ${tokens[owner]}` },
+  async function get(path: string, owner = OWNER.userId, headers: Record<string, string> = {}) {
+    const response = await runtime.mf.dispatchFetch(`https://api.test${path}`, {
+      headers: { authorization: `Bearer ${tokens[owner]}`, ...headers },
     });
     expect(response.status).toBe(200);
     const body = await response.json();
-    expect(responseContract('GET', '/v1/people', 200)!.safeParse(body).error?.issues ?? []).toEqual(
-      []
-    );
-    return (body as { byline?: Record<string, unknown> | null }).byline;
+    const route = path.replace(/\?.*/, '').replace(/itm_\w+/, '{itemId}');
+    expect(responseContract('GET', route, 200)!.safeParse(body).error?.issues ?? []).toEqual([]);
+    return body;
   }
+  type Shown = { id: string; content: { byline?: Record<string, unknown> } };
+  const bylineOn = async (itemId: string) =>
+    ((await get(`/v1/items/${itemId}`)) as Shown).content.byline;
   beforeAll(async () => {
     runtime = await runtimeHarness({ outbound: async () => new Response('', { status: 503 }) });
     env = {
@@ -224,7 +228,7 @@ describe('GET /v1/people?item=', () => {
   }, 60000);
   afterAll(() => runtime.mf.dispose());
 
-  it('gives the person on their own site, the site elsewhere, and nothing of anyone else', async () => {
+  it('is on the item, in lists and on Home cards alike, and only where something is known', async () => {
     const image = 'https://images.example/a.png';
     const own = await add('https://imanihart.com/one', {
       creator: 'Imani Hart',
@@ -235,17 +239,62 @@ describe('GET /v1/people?item=', () => {
       creatorImageUrl: image,
       source: { name: 'The Weekly', kind: 'publication' },
     });
-    const creator = `creator=${encodeURIComponent('Imani Hart')}`;
-    const person = await ask(`${creator}&item=${own}`);
+    // Its page names the site; the item itself does not.
+    const older = await add('https://older.example/three', { creator: 'Imani Hart' });
+    const key = 'private/byline/page.json';
+    await env.ARTIFACTS.put(
+      key,
+      JSON.stringify([{ '@type': 'Article', publisher: { name: 'The Older Weekly' } }])
+    );
+    await runtime.db
+      .prepare(
+        "INSERT INTO contributions(id,content_id,owner_id,field,value_json,artifact_key,provenance_json,contributor,category,priority,created_at,updated_at) SELECT 'enr_page',content_id,owner_id,'structuredData',NULL,?,'{}','fixture','source',5,'2026-01-01','2026-01-01' FROM personal_items WHERE id=?"
+      )
+      .bind(key, older)
+      .run();
+    // Never worked out for a card: until People has been, creator lines stand.
+    expect(await bylineOn(own)).toBeUndefined();
+    await get('/v1/people');
+    await expect
+      .poll(() => runtime.db.prepare('SELECT COUNT(*) AS n FROM people_lists').first<number>('n'))
+      .toBe(1);
+
+    const person = await bylineOn(own);
     expect(person).toMatchObject({ kind: 'person', name: 'Imani Hart' });
     expect(person?.personId).toMatch(/^per_/);
-    expect(await ask(`${creator}&item=${guest}`)).toMatchObject({
+    const site = await bylineOn(guest);
+    expect(site).toEqual({
       kind: 'site',
       name: 'The Weekly',
       personId: null,
       imageUrl: expect.stringContaining(`/v1/img/items/${guest}/creator`),
     });
-    expect(await ask(creator)).toBeUndefined();
-    expect(await ask(`item=${own}`, 'byline-other')).toBeNull();
+    expect(await bylineOn(older)).toMatchObject({ kind: 'site', name: 'The Older Weekly' });
+    // The page was read once: what it said is kept, and goes with the item.
+    await env.ARTIFACTS.delete(key);
+    const expected = { [own]: person, [guest]: site, [older]: await bylineOn(older) };
+    expect(expected[older]).toMatchObject({ name: 'The Older Weekly' });
+
+    const { items } = (await get('/v1/items?status=saved')) as { items: Shown[] };
+    expect(Object.fromEntries(items.map((item) => [item.id, item.content.byline]))).toEqual(
+      expected
+    );
+    const home = (await get('/v1/home')) as { sections: { cards: Shown[] }[] };
+    const cards = home.sections.flatMap((section) => section.cards);
+    expect(cards.length).toBeGreaterThan(0);
+    for (const card of cards) expect(card.content.byline).toEqual(expected[card.id]);
+    // Agents and exports get items as stored.
+    const raw = (await get(`/v1/items/${own}`, OWNER.userId, {
+      'x-zine-raw-images': '1',
+    })) as Shown;
+    expect(raw.content.byline).toBeUndefined();
+
+    await deleteItem(env, OWNER.userId, older);
+    expect(
+      await runtime.db
+        .prepare('SELECT COUNT(*) AS n FROM item_sites WHERE item_id=?')
+        .bind(older)
+        .first('n')
+    ).toBe(0);
   });
 });

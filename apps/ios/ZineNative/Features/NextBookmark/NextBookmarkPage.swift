@@ -53,9 +53,6 @@ struct NextBookmarkPage: Sendable {
     /// The people in your People tab who make the creator or whom the item names, so their
     /// circles open their person pages. Empty until they are read.
     var known: [NextPersonSummary] = []
-    /// Who it is shown as being by, when that is not simply its creator line: the person on their
-    /// own site, or the site they wrote it for. Nil until it is read.
-    var byline: NextByline? = nil
     /// The books a save names, or for a book: the saves it came from, and the others named there.
     var books = NextItemBooks()
     var booksBeside: [NextBook] = []
@@ -564,7 +561,7 @@ struct NextBookmarkLayout: Sendable {
 
     init(
         item: NextItem, isFinished: Bool, siblingsLoaded: Bool, saved: [NextItem], feed: [NextItem],
-        finished: [NextItem], people: [NextPersonSummary] = [], byline: NextByline? = nil, books: NextItemBooks = NextItemBooks(),
+        finished: [NextItem], people: [NextPersonSummary] = [], books: NextItemBooks = NextItemBooks(),
         booksBeside: [NextBook] = [], now: Date = Date()
     ) {
         let newFirst = NextBookmarkText.kindOf(item.content.type) == .podcast
@@ -576,7 +573,6 @@ struct NextBookmarkLayout: Sendable {
         let count = all.reduce(0) { $0 + $1.items.count }
         page = NextBookmarkPage(item: item, isFinished: isFinished, siblingsLoaded: siblingsLoaded, siblingCount: count, now: now)
         page.known = people
-        page.byline = byline
         page.books = books
         page.booksBeside = booksBeside
         let creator = page.creator

@@ -37,7 +37,6 @@ import {
   tintFromPixels,
 } from './bookmark';
 import type {
-  Byline,
   HeroDescription,
   KnownPerson,
   PageSection,
@@ -395,11 +394,7 @@ export function BookmarkPage({
   const platform = content?.platform;
   const itemId = item?.id;
   const [lists, setLists] = useState<Lists>();
-  const [known, setKnown] = useState<{
-    id: string;
-    people: KnownPerson[];
-    byline?: Byline | null;
-  }>();
+  const [known, setKnown] = useState<{ id: string; people: KnownPerson[] }>();
   const [thread, setThread] = useState<{ id: string; value: RawThread }>();
   const [reload, setReload] = useState(0);
   const [allSiblings, setAllSiblings] = useState(false);
@@ -466,28 +461,22 @@ export function BookmarkPage({
     .map((entity) => entity.name)
     .slice(0, 40)
     .join('\n');
-  // For something written, also who it is shown as being by: a person on their own site, else the site.
-  const written = content?.type === 'article' || content?.type === 'newsletter_issue';
   useEffect(() => {
-    if (!itemId || offline || (!creator && !personNames && !written)) return;
+    if (!itemId || offline || (!creator && !personNames)) return;
     let active = true;
     const params = new URLSearchParams();
     if (creator) params.set('creator', creator);
-    if (written) params.set('item', itemId);
     for (const name of personNames ? personNames.split('\n') : []) params.append('name', name);
     void api
-      .request<{ people: KnownPerson[]; byline?: Byline | null }>(
-        'GET',
-        '/v1/people?' + params.toString()
-      )
+      .request<{ people: KnownPerson[] }>('GET', '/v1/people?' + params.toString())
       .then((value) => {
-        if (active) setKnown({ id: itemId, people: value.people ?? [], byline: value.byline });
+        if (active) setKnown({ id: itemId, people: value.people ?? [] });
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [api, itemId, creator, personNames, written, offline]);
+  }, [api, itemId, creator, personNames, offline]);
 
   // The books this save names or, for a book, the saves it came up in and the others named there.
   // Asked for after the page shows: the first time, Zine may have to read the save for them.
@@ -723,7 +712,7 @@ export function BookmarkPage({
     cameFrom: !!ownNamed?.from.length,
     booksBeside: !!ownNamed?.beside.length,
   });
-  const byline = shownByline(known?.id === item.id ? known.byline : undefined, creator, avatar);
+  const byline = shownByline(item.content.byline, creator, avatar);
   const moreFrom = `More from ${creator ?? host}`;
   const siblingMeta = (sibling: RemoteItem) => {
     const when = dayLabel(sibling.savedAt ?? sibling.content.publishedAt);
@@ -1097,7 +1086,12 @@ export function BookmarkPage({
                 <h1 className="bm-title">{kind === 'book' ? shortTitle(title) : title}</h1>
                 {byline && (
                   <p className="bm-creator">
-                    {byline.imageUrl && <Picture src={byline.imageUrl} className="bm-avatar" />}
+                    {byline.imageUrl && (
+                      <Picture
+                        src={byline.imageUrl}
+                        className={byline.isIcon ? 'bm-avatar is-icon' : 'bm-avatar'}
+                      />
+                    )}
                     <span>{byline.name}</span>
                   </p>
                 )}

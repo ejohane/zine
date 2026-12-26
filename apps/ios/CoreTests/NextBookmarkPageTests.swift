@@ -256,6 +256,19 @@ final class NextBookmarkPageTests: XCTestCase {
         XCTAssertEqual(self.page(video()).authors, [])
     }
 
+    func testABylineComesWithTheCardAndIsKept() throws {
+        let read = item(#"{"id":"a","status":"saved","archived":false,"progress":{},"content":{"url":"https://weekly.example/x","type":"article","creator":"Anna Lee","byline":{"kind":"site","name":"The Weekly","imageUrl":null,"personId":null}}}"#)
+        let byline = NextByline(kind: "site", name: "The Weekly", imageUrl: nil, personId: nil)
+        XCTAssertEqual(read.content.byline, byline)
+        // A page opened from a card, or from the cache, has its line from the first frame.
+        XCTAssertEqual(NextItem(preview: read.asHomeCard).content.byline, byline)
+        XCTAssertEqual(try JSONDecoder().decode(NextItem.self, from: JSONEncoder().encode(read)).content.byline, byline)
+        // Without one, or with one that makes no sense, the creator line stands.
+        XCTAssertNil(video().content.byline)
+        let odd = item(#"{"id":"a","status":"saved","archived":false,"progress":{},"content":{"url":"https://weekly.example/x","type":"article","byline":7}}"#)
+        XCTAssertNil(odd.content.byline)
+    }
+
     func testHostsLeadGuestsAndEveryoneShowsOnce() {
         // The item names a guest before its hosts, and one guest twice in two spellings.
         let podcast = item(#"{"id":"e","status":"saved","archived":false,"progress":{},"content":{"url":"https://example.com/e","type":"podcast_episode","creator":"Two Hosts Pod","entities":[{"name":"Carl Pei","kind":"person"},{"name":"Rust","kind":"technology"},{"name":"Anna Lee","kind":"person"},{"name":"carl pei","kind":"person"},{"name":"Two Hosts Pod","kind":"person"},{"name":"Dr. Anna Lée","kind":"person"},{"name":"山田 太郎","kind":"person"},{"name":"佐藤 花子","kind":"person"}]}}"#)

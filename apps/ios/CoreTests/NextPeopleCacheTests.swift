@@ -44,7 +44,7 @@ final class NextPeopleCacheTests: XCTestCase {
         XCTAssertEqual(again.keptLately()?.entries.count, 0)
         XCTAssertEqual(again.keptPeopleSuggestions().map(\.name), ["Bo Martin"])
         XCTAssertEqual(again.keptPerson(id: "per_a")?.person?.name, "Anna Lee")
-        XCTAssertEqual(again.keptPeople(making: "Pod", named: ["Anna Lee"])?.people.map(\.name), ["Anna Lee"])
+        XCTAssertEqual(again.keptPeople(making: "Pod", named: ["Anna Lee"])?.map(\.name), ["Anna Lee"])
         XCTAssertNil(again.keptPeople(making: "Pod", named: []), "Another row is another answer")
         // A failed refresh leaves what was kept.
         do {
@@ -52,19 +52,6 @@ final class NextPeopleCacheTests: XCTestCase {
             XCTFail("The request should fail")
         } catch {}
         XCTAssertNotNil(again.keptPeople())
-    }
-
-    func testARowKeepsWhoItsItemIsShownAsBeingBy() async throws {
-        let cache = NextPeopleCache(userID: "user_a", root: root)
-        let row = try await client(cache).people(making: "Anna Lee", named: [], item: "itm_1")
-        XCTAssertEqual(row.byline, NextByline(kind: "site", name: "The Weekly", imageUrl: nil, personId: nil))
-        cache.flush()
-        let again = client(NextPeopleCache(userID: "user_a", root: root))
-        XCTAssertEqual(again.keptPeople(making: "Anna Lee", named: [], item: "itm_1")?.byline?.name, "The Weekly")
-        XCTAssertNil(again.keptPeople(making: "Anna Lee", named: [], item: "itm_2"), "Each item has its own")
-        // An answer without one, as an older API gives.
-        let plain = try await client(cache).people(making: "Anna Lee", named: [])
-        XCTAssertNil(plain.byline)
     }
 
     func testAnEditedPersonIsForgotten() async throws {
@@ -127,8 +114,6 @@ private final class PeopleCacheStub: URLProtocol, @unchecked Sendable {
         }
         let url = request.url!
         let body = switch url.path {
-        case "/v1/people" where url.query?.contains("item=") == true:
-            "{\"people\":[\(Self.summary)],\"nextCursor\":null,\"byline\":{\"kind\":\"site\",\"name\":\"The Weekly\",\"imageUrl\":null,\"personId\":null}}"
         case "/v1/people" where url.query != nil: "{\"people\":[\(Self.summary)],\"nextCursor\":null}"
         case "/v1/people":
             """
