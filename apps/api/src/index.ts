@@ -57,6 +57,7 @@ import { eventRoutes } from './events';
 import { circleRoutes, sharedZine, zineRoutes } from './zines';
 import { itemShareRoutes, sharedItem } from './item-shares';
 import { peopleRoutes } from './people';
+import { shownItems } from './bylines';
 import { inspector } from './inspector';
 import { ProviderError } from './remote';
 import { diagnostic } from './diagnostics';
@@ -308,11 +309,11 @@ app.get('/v1/library', async (c) =>
   )
 );
 app.get('/v1/home', async (c) =>
-  c.json(await clientImages(c, await getHome(c.env, c.get('principal').userId)))
+  c.json(await shownItems(c, await getHome(c.env, c.get('principal').userId)))
 );
 app.get('/v1/home/pick', async (c) =>
   c.json(
-    await clientImages(
+    await shownItems(
       c,
       await pickForMe(c.env, c.get('principal').userId, homePickQuerySchema.parse(c.req.query()))
     )
@@ -328,7 +329,7 @@ app.get('/v1/home/mood', async (c) =>
 );
 app.post('/v1/home/preview', async (c) =>
   c.json(
-    await clientImages(
+    await shownItems(
       c,
       await getHome(
         c.env,
@@ -349,7 +350,7 @@ app.get('/v1/home/candidates', async (c) =>
 );
 app.put('/v1/home/edition', async (c) =>
   c.json(
-    await clientImages(
+    await shownItems(
       c,
       await publishHome(
         c.env,
@@ -393,7 +394,7 @@ app.get('/v1/items', async (c) => {
   if (include.some((value) => value !== 'post'))
     throw new ApiError(422, 'invalid_include', 'Unsupported include field');
   return c.json(
-    await clientImages(
+    await shownItems(
       c,
       await listItems(c.env, c.get('principal').userId, filters, limit, q.cursor, order, {
         postFacts: include.includes('post'),
@@ -403,7 +404,7 @@ app.get('/v1/items', async (c) => {
 });
 app.post('/v1/items/search', async (c) =>
   c.json(
-    await clientImages(
+    await shownItems(
       c,
       await searchItems(c.env, c.get('principal').userId, await parseBody(c.req.raw, searchSchema))
     )
@@ -416,7 +417,7 @@ app.get('/v1/items/opened', async (c) => {
   if (include.some((value) => !['finished', 'readMinutes'].includes(value)))
     throw new ApiError(422, 'invalid_include', 'Unsupported include field');
   return c.json(
-    await clientImages(
+    await shownItems(
       c,
       await recentlyOpened(c.env, c.get('principal').userId, limit, {
         includeFinished: include.includes('finished'),
@@ -459,11 +460,11 @@ app.get('/v1/items/:itemId', async (c) => {
     c.req.param('itemId'),
     keepArticle ? include : [...include, 'article']
   );
-  return c.json(await clientImages(c, withReadingFacts(item, keepArticle)));
+  return c.json(await shownItems(c, withReadingFacts(item, keepArticle)));
 });
 app.patch('/v1/items/:itemId', async (c) =>
   c.json(
-    await clientImages(
+    await shownItems(
       c,
       await patchItem(
         c.env,
@@ -481,7 +482,7 @@ app.delete('/v1/items/:itemId', async (c) => {
 });
 app.patch('/v1/items/:itemId/progress', async (c) =>
   c.json(
-    await clientImages(
+    await shownItems(
       c,
       await updateProgress(
         c.env,
