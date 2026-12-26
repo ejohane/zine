@@ -987,6 +987,20 @@ const schemaSources: Record<string, z.ZodType> = {
   HomePublished: z.object({ editionId: z.string(), generatedAt: z.string() }),
   /** `card` is null when nothing unfinished matches; `total` counts what it was picked from. */
   HomePick: z.object({ card: homeCardShape.nullable(), total: z.number().int().min(0) }),
+  /**
+   * `card` is the one to swipe now, `onLike` and `onPass` the one each answer brings. Once few are
+   * `left` those are null and `finalists` holds them, best match first, beside the latest `liked`.
+   */
+  HomeMood: z.object({
+    total: z.number().int().min(0),
+    left: z.number().int().min(0),
+    leaning: z.array(z.string()),
+    card: homeCardShape.nullable(),
+    onLike: homeCardShape.nullable(),
+    onPass: homeCardShape.nullable(),
+    finalists: z.array(homeCardShape),
+    liked: z.array(homeCardShape),
+  }),
   Home: z.object({
     editionId: nullableString,
     generatedAt: nullableString,
@@ -1733,6 +1747,35 @@ Object.assign(
         schema: { type: 'string' },
         description:
           'Comma-separated ids already shown, oldest first (at most 100); they come round again only once everything has been shown',
+      },
+    ],
+  } satisfies Partial<Operation>
+);
+Object.assign(
+  op(
+    'get',
+    `${p}/home/mood`,
+    'Pick for me by swiping: each answer narrows the open saves to what the reader is in the mood for',
+    undefined,
+    'HomeMood'
+  ),
+  {
+    query: [
+      {
+        name: 'type',
+        schema: { type: 'string' },
+        description: 'Comma-separated content types to pick from; everything by default',
+      },
+      {
+        name: 'seed',
+        schema: { type: 'integer', minimum: 0, maximum: 999999 },
+        description: 'Which deck: the same seed and swipes lead to the same place',
+      },
+      {
+        name: 'swipes',
+        schema: { type: 'string' },
+        description:
+          'Every answer so far, oldest first, as comma-separated `<item id>:like` or `<item id>:pass` (at most 60)',
       },
     ],
   } satisfies Partial<Operation>

@@ -132,9 +132,9 @@ final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
         let body: String
         if url.path == "/v1/home" {
             body = Self.home
-        } else if url.path == "/v1/home/pick" {
-            body = Self.pick(types: value("type")?.split(separator: ",").map(String.init),
-                             seen: value("seen")?.split(separator: ",").map(String.init) ?? [])
+        } else if url.path == "/v1/home/mood" {
+            body = Self.mood(types: value("type")?.split(separator: ",").map(String.init),
+                             swipes: value("swipes")?.split(separator: ",").map(String.init) ?? [])
         } else if url.path.hasPrefix("/v1/items/") {
             // The bookmark page's item; its extra materials are not served.
             let id = String(url.path.dropFirst("/v1/items/".count))
@@ -225,8 +225,9 @@ final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
         return out
     }()
 
-    /// `/v1/home/pick` as the API answers it: something not `seen`, else the one seen longest ago.
-    private static func pick(types: [String]?, seen: [String]) -> String {
+    /// `/v1/home/mood` in outline: a like keeps the first half of the liked type's saves, a pass
+    /// drops a quarter, and three or fewer are the finalists.
+    private static func mood(types: [String]?, swipes: [String]) -> String {
         var cards: [(id: String, json: String)] = []
         if types == nil || types!.contains("book") {
             cards += NextLibraryFixtureBooks.items.filter { $0.progress.completedAt == nil }
@@ -238,9 +239,34 @@ final class NextHomeFixtureServer: URLProtocol, @unchecked Sendable {
             cards += saves.enumerated().filter { types == nil || types!.contains($0.element.type) }
                 .map { ($0.element.id, json($0.element, index: $0.offset)) }
         }
-        let card = cards.filter { !seen.contains($0.id) }.randomElement()
-            ?? seen.lazy.compactMap { id in cards.first { $0.id == id } }.first
-        return #"{"card":\#(card?.json ?? "null"),"total":\#(cards.count)}"#
+        func after(_ swipes: [String]) -> (left: [(id: String, json: String)], liked: [String]) {
+            var left = cards
+            var liked: [String] = []
+            for swipe in swipes {
+                let parts = swipe.split(separator: ":").map(String.init)
+                guard parts.count == 2 else { continue }
+                left.removeAll { $0.id == parts[0] }
+                if parts[1] == "like" {
+                    liked.insert(contentsOf: cards.filter { $0.id == parts[0] }.map(\.json), at: 0)
+                    let kind = parts[0].prefix { $0 != "-" }
+                    let alike = left.filter { $0.id.hasPrefix(kind) } + left.filter { !$0.id.hasPrefix(kind) }
+                    left = Array(alike.prefix(max(3, left.count / 2)))
+                } else {
+                    left = Array(left.prefix(max(3, left.count * 3 / 4)))
+                }
+            }
+            return (left, liked)
+        }
+        func ask(_ left: [(id: String, json: String)]) -> (id: String, json: String)? {
+            left.count > 3 ? left[left.count / 2] : nil
+        }
+        let now = after(swipes)
+        let card = ask(now.left)
+        let next = { (answer: String) in card.flatMap { ask(after(swipes + ["\($0.id):\(answer)"]).left)?.json } ?? "null" }
+        let list = { (all: [String]) in "[" + all.prefix(3).joined(separator: ",") + "]" }
+        return #"{"card":\#(card?.json ?? "null"),"onLike":\#(next("like")),"onPass":\#(next("pass")),"#
+            + #""finalists":\#(list(card == nil ? now.left.map(\.json) : [])),"liked":\#(list(card == nil ? now.liked : [])),"#
+            + #""leaning":[],"left":\#(now.left.count),"total":\#(cards.count)}"#
     }
 
     /// `-next-home-fixture-pictures`: a drawn picture on every card but the posts, for filming.

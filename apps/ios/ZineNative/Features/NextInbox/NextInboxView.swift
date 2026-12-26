@@ -538,8 +538,9 @@ struct NextInboxSwipeRow<Content: View>: View {
     }
 }
 
-/// A pan that only starts when the finger moves sideways, so the list still scrolls.
-private struct NextInboxHorizontalPan: UIGestureRecognizerRepresentable {
+/// A pan that only starts when the finger moves sideways, so the list still scrolls (and, in Pick
+/// for me, the sheet still pulls down).
+struct NextInboxHorizontalPan: UIGestureRecognizerRepresentable {
     let onChanged: (CGFloat) -> Void
     let onEnded: (CGFloat, CGFloat) -> Void
 
