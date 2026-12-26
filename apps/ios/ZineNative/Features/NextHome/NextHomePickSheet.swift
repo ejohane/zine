@@ -443,7 +443,7 @@ private struct NextHomePickCard: View {
             } else {
                 NextCardView(
                     item: item, size: .large(stage: stage), scale: 1, width: inner, page: page,
-                    hugsText: true, open: { _, _ in open() })
+                    hugsText: true, dimsWhenPressed: height == nil, open: { _, _ in open() })
             }
         }
         .padding(Self.inset)
@@ -479,6 +479,6 @@ private struct NextHomePickCard: View {
             .padding(.top, 6)
             .contentShape(.rect)
         }
-        .buttonStyle(.zineHaptic)
+        .buttonStyle(ZineHapticButtonStyle(pressedOpacity: height == nil ? 0.75 : 1))
     }
 }

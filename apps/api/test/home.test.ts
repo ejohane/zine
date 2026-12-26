@@ -954,5 +954,7 @@ describe('personal Home editorial', () => {
     expect(await mood('?type=video')).toMatchObject({ card: null, finalists: [{ id: video }] });
     expect((await call(token, '/home/mood?swipes=nope')).status).toBe(422);
     expect((await call(token, '/home/mood?seed=x')).status).toBe(422);
+    const read = await call(token, '/tokens', 'POST', { name: 'Mood read' });
+    expect((await call(read.body.token, '/home/mood')).status).toBe(200);
   });
 });

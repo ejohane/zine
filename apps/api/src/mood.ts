@@ -274,15 +274,29 @@ export class MoodDeck {
     const share = (key: string, among: Traits[]) =>
       among.filter((traits) => labels(traits).has(key)).length / among.length;
     const wanted = new Map(liked.flatMap((traits) => [...labels(traits)]));
+    // A topic only one creator uses is that channel's own tag, not something the saves share.
+    const isShared = (key: string) =>
+      new Set(left.filter((traits) => labels(traits).has(key)).map((traits) => traits.creator))
+        .size > 1;
+    const taken: string[] = [];
     return [...wanted]
       .map(([key, label]) => {
         const now = share(key, left);
         return { key, label, now, lift: now / share(key, this.traits) };
       })
       .filter(({ key, now, lift }) =>
-        key.startsWith('topic:') ? now >= 0.2 && lift >= 1.5 : now >= 0.6 && lift >= 1.2
+        key.startsWith('topic:')
+          ? now >= 0.2 && lift >= 1.5 && isShared(key)
+          : now >= 0.6 && lift >= 1.2
       )
       .sort((a, b) => b.now * Math.log(b.lift) - a.now * Math.log(a.lift))
+      .filter(({ label }) => {
+        // "Podcast" says nothing after "Podcasts", nor "AI agents" after "AI".
+        const words = ` ${label.toLowerCase().replace(/s\b/g, '')} `;
+        if (taken.some((other) => other.includes(words) || words.includes(other))) return false;
+        taken.push(words);
+        return true;
+      })
       .slice(0, 3)
       .map(({ label }) => label);
   }

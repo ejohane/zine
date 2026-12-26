@@ -57,6 +57,23 @@ describe('MoodDeck', () => {
       expect(lefts[index]).toBeLessThan(lefts[index - 1]);
   });
 
+  it("says neither a channel's own tags nor one thing twice", () => {
+    const tagged = saves.map((save, index) =>
+      save.id.startsWith('history')
+        ? {
+            ...save,
+            topics: ['history', 'history podcast', ...(index % 6 ? [] : ['makerzero'])],
+          }
+        : save
+    );
+    const deck = new MoodDeck(tagged, 1);
+    const { leaning } = deck.after(
+      ['history-0', 'history-6'].map((id): Swipe => ({ id, liked: true }))
+    );
+    expect(leaning.filter((label) => /history/i.test(label))).toHaveLength(1);
+    expect(leaning).not.toContain('Makerzero');
+  });
+
   it('ends even when everything is passed on', () => {
     const { mood } = play(4, () => false);
     expect(mood.liked).toEqual([]);

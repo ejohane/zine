@@ -56,6 +56,8 @@ struct NextCardView: View {
     /// A large card without a picture is only as tall as its text, for a card that stands alone
     /// (Pick for me); in a Home block it keeps the block's height.
     var hugsText = false
+    /// Fades under a finger. Not for a card that is swiped away: it would fade as each swipe starts.
+    var dimsWhenPressed = true
     let open: (NextCardItem, NextCardSourceID) -> Void
 
     /// Unique per card on screen: the same item can be both in a block and on the inbox rail, and on
@@ -83,7 +85,7 @@ struct NextCardView: View {
                 .frame(width: width, height: isHugging ? nil : height, alignment: .topLeading)
                 .contentShape(.rect)
         }
-        .buttonStyle(NextCardButtonStyle())
+        .buttonStyle(NextCardButtonStyle(dims: dimsWhenPressed))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint("Opens the original")
@@ -484,8 +486,10 @@ struct NextCardZoomSource: ViewModifier {
 
 /// Cards have no box; a press dims the whole card a little.
 private struct NextCardButtonStyle: ButtonStyle {
+    var dims = true
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
+        configuration.label.opacity(dims && configuration.isPressed ? 0.6 : 1)
     }
 }
 

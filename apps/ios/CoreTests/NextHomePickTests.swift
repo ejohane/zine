@@ -172,7 +172,7 @@ private final class PickStub: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         let url = request.url!
         let (status, body): (Int, String) = Self.lock.withLock {
-            Self.queries.append(url.query ?? "")
+            Self.queries.append(url.query(percentEncoded: false) ?? "")
             let next = Self.answers.first ?? (404, "{}")
             if Self.answers.count > 1 { Self.answers.removeFirst() }
             return next
