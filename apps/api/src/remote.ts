@@ -10,7 +10,7 @@ export class ProviderError extends Error {
     super(code);
   }
 }
-function publicAddress(value: string): boolean {
+export function publicAddress(value: string): boolean {
   if (value.includes(':')) {
     const ip = value.toLowerCase();
     // Only global-unicast IPv6. IPv4-mapped, link-local, multicast, documentation
@@ -20,7 +20,7 @@ function publicAddress(value: string): boolean {
   const parts = value.split('.').map(Number);
   if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255))
     return false;
-  const [a, b] = parts;
+  const [a, b, c] = parts;
   return !(
     a === 0 ||
     a === 10 ||
@@ -28,7 +28,9 @@ function publicAddress(value: string): boolean {
     a >= 224 ||
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && (b === 168 || b === 0)) ||
+    (a === 192 && b === 168) ||
+    // Only these two blocks of 192.0.0.0/16 are reserved: Gravatar and WordPress are in the rest.
+    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
     (a === 100 && b >= 64 && b <= 127) ||
     (a === 198 && (b === 18 || b === 19))
   );

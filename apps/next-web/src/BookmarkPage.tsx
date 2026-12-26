@@ -28,6 +28,7 @@ import {
   linkParts,
   mentions,
   mentionsHeading,
+  shownByline,
   orderSiblings,
   pageSections,
   sourceMark,
@@ -711,6 +712,7 @@ export function BookmarkPage({
     cameFrom: !!ownNamed?.from.length,
     booksBeside: !!ownNamed?.beside.length,
   });
+  const byline = shownByline(item.content.byline, creator, avatar);
   const moreFrom = `More from ${creator ?? host}`;
   const siblingMeta = (sibling: RemoteItem) => {
     const when = dayLabel(sibling.savedAt ?? sibling.content.publishedAt);
@@ -1032,7 +1034,7 @@ export function BookmarkPage({
         )}
         <div className="bm-bar__text">
           <strong>{title}</strong>
-          <span>{[creator, left ? `${left} left` : length].filter(Boolean).join(' · ')}</span>
+          <span>{[byline?.name, left ? `${left} left` : length].filter(Boolean).join(' · ')}</span>
         </div>
         {primary(true)}
         <button
@@ -1082,10 +1084,15 @@ export function BookmarkPage({
               ) : null}
               <div className="bm-heading-block">
                 <h1 className="bm-title">{kind === 'book' ? shortTitle(title) : title}</h1>
-                {creator && (
+                {byline && (
                   <p className="bm-creator">
-                    {avatar && <Picture src={avatar} className="bm-avatar" />}
-                    <span>{creator}</span>
+                    {byline.imageUrl && (
+                      <Picture
+                        src={byline.imageUrl}
+                        className={byline.isIcon ? 'bm-avatar is-icon' : 'bm-avatar'}
+                      />
+                    )}
+                    <span>{byline.name}</span>
                   </p>
                 )}
                 {(left || meta.length > 0) && (

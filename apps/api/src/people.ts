@@ -310,7 +310,7 @@ function editsOf(rows: EditRow[]): PersonEdits {
  * The X handle a person's picture comes from: one the owner added, else one that matches their
  * name (a show's own account, such as a podcast's, would put its logo on them), else the first.
  */
-const xHandleOf = (person: Person) => {
+export const xHandleOf = (person: Person) => {
   const x = person.links.filter((link) => link.platform === 'x');
   return (
     x.find((link) => link.source === 'owner') ??
@@ -319,7 +319,7 @@ const xHandleOf = (person: Person) => {
   )?.handle.toLowerCase();
 };
 
-type List = ReturnType<typeof derivePeopleAndHidden>;
+export type List = ReturnType<typeof derivePeopleAndHidden>;
 /** Names what a kept list was made from; a new release works lists out again. */
 const listKey = (env: Env, digest: string, corrections: EditRow[]) =>
   hash(JSON.stringify([env.RELEASE_SHA ?? '', digest, corrections]));
@@ -407,7 +407,7 @@ function find(list: Person[], personIdValue: string) {
 
 type Image = (stored: string | null) => Promise<string | null>;
 /** A stored `itemId\nimage` reference, through that item's image proxy. */
-function imageFor(c: Context<AppEnv>): Image {
+export function imageFor(c: Context<AppEnv>): Image {
   return async (stored) => {
     if (!stored) return null;
     // An X avatar: `xavatar:<handle>:<hash>`, served by the X avatar image route.

@@ -226,6 +226,31 @@ All under `library:read` / `library:write`:
 
 Edits are part of the owner export (`personEdits`) and erased with the account.
 
+## Under the title
+
+Who a written save is shown as being by (Erik, 26 Dec 2026): the person and their People picture on
+their own site, the site and its icon when they wrote it for someone else's. `src/byline.ts`
+decides, for articles and newsletters only. `src/bylines.ts` puts it on items and Home cards as
+`content.byline`: `{kind: 'person'|'site', name, imageUrl, personId}`, missing when the item's own
+creator line stands. It comes with the item, not from a request of its own, so the line under the
+title does not change after a page opens.
+
+- **Their own site** when the host is their blog link or Bluesky domain, their name, surname,
+  initial and surname, or social handle is a word of the address, or the site is named after them.
+- **Otherwise the site**, by the name stored as the item's `source`, else its JSON-LD publisher, else
+  its host. The rule errs this way: a personal blog nothing ties to its author shows as its site.
+- **None** when nobody is known behind the creator line, the line already is a publication
+  ("Stratechery by Ben Thompson"), several authors write on one of theirs, or the page is on a
+  shared host (Substack, Medium) with no name of its own.
+- A page that names nobody is by the one person whose blog link or full name matches its address.
+
+It goes by the people People last worked out (`people_lists`) and never works them out itself, so an
+account that has not opened People has none. What an old save's page says of its site is read from
+storage once and kept in `item_sites`; a list reads at most 20 such pages per response. MCP and
+exports get items without bylines.
+
+The item's `creator` is unchanged: lists, filters and "More from" still go by it.
+
 ## Follow a person
 
 Following a person, not their shows (Erik, 20 Dec 2026), finds their guest spots and talks on any

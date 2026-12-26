@@ -109,7 +109,9 @@ struct NextBookmarkHero: View {
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            if let creator = page.creator {
+            if let byline = item.content.byline {
+                bylineLine(byline)
+            } else if let creator = page.creator {
                 creatorLine(creator)
             }
             if page.kind == .book {
@@ -129,6 +131,25 @@ struct NextBookmarkHero: View {
         .frame(maxWidth: .infinity)
     }
 
+    /// Who it is shown as being by, drawn as the creator is: a person on their own site, with their
+    /// People picture, opens their page; the site they wrote it for has no page to open.
+    @ViewBuilder private func bylineLine(_ byline: NextByline) -> some View {
+        let label = creatorLabel(byline.name, imageURL: byline.imageUrl, isIcon: byline.kind == "site")
+        if let client, let id = byline.personId {
+            NavigationLink {
+                NextPersonView(id: id, name: byline.name, client: client, cache: store.itemCache)
+                    .zinePushedDestinationChrome()
+            } label: {
+                label
+            }
+            .buttonStyle(.nextBookmark)
+            .accessibilityHint("Opens \(byline.name)'s page")
+            .accessibilityIdentifier("next-bookmark-byline")
+        } else {
+            label.accessibilityIdentifier("next-bookmark-byline")
+        }
+    }
+
     /// The creator's name under the title, regular weight, with their picture to its left when
     /// there is one; the pair is centred under the title. It opens the creator page.
     @ViewBuilder private func creatorLine(_ creator: String) -> some View {
@@ -136,11 +157,11 @@ struct NextBookmarkHero: View {
             authorsLine
         } else if let name = item.creatorName {
             NextCreatorLink(name: name, imageURL: item.content.creatorImageUrl, client: client) {
-                creatorLabel(creator)
+                creatorLabel(creator, imageURL: item.content.creatorImageUrl)
             }
             .accessibilityIdentifier("next-bookmark-creator")
         } else {
-            creatorLabel(creator)
+            creatorLabel(creator, imageURL: item.content.creatorImageUrl)
         }
     }
 
@@ -183,12 +204,12 @@ struct NextBookmarkHero: View {
         }
     }
 
-    private func creatorLabel(_ creator: String) -> some View {
+    private func creatorLabel(_ creator: String, imageURL: String?, isIcon: Bool = false) -> some View {
         HStack(spacing: 8) {
-            if let avatar = NextBookmarkView.https(item.content.creatorImageUrl) {
+            if let avatar = NextBookmarkView.https(imageURL) {
                 NextBookmarkAvatar(
                     url: avatar, size: NextBookmarkTitleScale.creatorAvatarSize, palette: palette,
-                    perfName: "bookmark.hero.avatar")
+                    perfName: "bookmark.hero.avatar", isIcon: isIcon)
             }
             Text(creator)
                 .font(.system(size: NextBookmarkTitleScale.creatorSize, weight: .regular))

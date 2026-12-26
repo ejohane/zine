@@ -210,6 +210,10 @@
   border-radius: 50%;
   object-fit: cover;
 }
+/* A site's icon is often a dark mark on nothing, drawn for a white page. */
+.bm-avatar.is-icon {
+  background: #fff;
+}
 /* An avatar that fails to load leaves no gap. */
 .bm span.bm-avatar.bm-avatar {
   display: none;

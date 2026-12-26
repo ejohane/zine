@@ -16,7 +16,7 @@ import {
 } from './lib';
 import type { AppEnv } from './types';
 import { getItems } from './items';
-import { clientImages } from './image-proxy';
+import { shownItems } from './bylines';
 
 export const contextSchema = z
   .object({
@@ -548,7 +548,7 @@ personalRoutes.get('/collections/:collectionId/items', async (c) => {
   const page = rows.slice(0, limit);
   const last = page.at(-1);
   return c.json(
-    await clientImages(c, {
+    await shownItems(c, {
       items: (
         await getItems(
           c.env,

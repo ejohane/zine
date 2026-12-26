@@ -1,3 +1,4 @@
+import type { Byline } from './bookmark';
 // Browser-only /v1 boundary; mirrors apps/api/client retry and idempotency semantics.
 export const libraryPageSize = 30;
 export const productionOrigin = 'https://api-next.myzine.app';
@@ -40,6 +41,8 @@ export type RemoteItem = {
     description?: string;
     thumbnail?: string;
     creatorImageUrl?: string;
+    /** Who a written item is shown as being by; missing when its creator line stands. */
+    byline?: Byline;
     source?: { name?: string; url?: string; kind?: string };
     chapters?: { startSeconds: number; title: string }[];
     entities?: { name: string; kind?: string }[];

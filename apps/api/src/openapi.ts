@@ -118,6 +118,15 @@ const item = z.object({
       creatorImageUrl: z.url().optional(),
       /** The people `creator` names, when it names two or more. */
       authors: z.array(z.string()).optional(),
+      /** Who a written item is shown as being by, when not its creator line (docs/people.md). */
+      byline: z
+        .object({
+          kind: z.enum(['person', 'site']),
+          name: z.string(),
+          imageUrl: nullableString,
+          personId: nullableString,
+        })
+        .optional(),
       description: z.string().optional(),
       summary: z.string().optional(),
       durationSeconds: z.number().optional(),

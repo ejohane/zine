@@ -20,6 +20,7 @@ import {
   knownPerson,
   orderSiblings,
   pageSections,
+  shownByline,
   sourceMark,
   postText,
   readPageColour,
@@ -503,4 +504,20 @@ describe('the page after the iOS page (2026-12-04)', () => {
     expect(knownPerson(known, 'Chris Will')?.id).toBe('p');
     expect(knownPerson(known, 'Someone Else')).toBeUndefined();
   });
+});
+
+test('the name under the title is the byline, else the item’s own creator', () => {
+  expect(shownByline(undefined, 'Steven Pinker', 'https://a/icon.png')).toEqual({
+    name: 'Steven Pinker',
+    imageUrl: 'https://a/icon.png',
+  });
+  // A site without an icon goes without a picture, never with the author's.
+  expect(
+    shownByline({ kind: 'site', name: 'Quillette', imageUrl: null }, 'S', 'https://a/s.png')
+  ).toEqual({
+    name: 'Quillette',
+    imageUrl: undefined,
+    isIcon: true,
+  });
+  expect(shownByline(null, undefined, undefined)).toBeUndefined();
 });
