@@ -1,6 +1,8 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod4';
+import { bylineOf } from './byline';
 import { clientImages } from './image-proxy';
+import { getItem } from './items';
 import { libraryDigest, peopleCreators, peopleEntities } from './library';
 import {
   ApiError,
@@ -667,6 +669,10 @@ async function circle(env: Env, owner: string) {
 const listQuery = z.object({
   section: z.enum(['following', 'network']).optional(),
   creator: z.string().min(1).max(300).optional(),
+  item: z
+    .string()
+    .regex(/^itm_[a-f0-9]{32,40}$/)
+    .optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   cursor: z
     .string()
@@ -675,6 +681,30 @@ const listQuery = z.object({
 });
 
 export const peopleRoutes = new Hono<AppEnv>();
+
+/** Who an item is shown as being by (`byline.ts`), or null: its own creator line stands. */
+async function byline(env: Env, owner: string, itemId: string, list: Person[], image: Image) {
+  // The page asks beside reading the item, which reports a missing one.
+  const item = await getItem(env, owner, itemId, ['structuredData']).catch((error) => {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  });
+  const found = item && bylineOf(item.content, list);
+  if (!found) return null;
+  if (found.kind === 'person')
+    return {
+      kind: found.kind,
+      name: found.person.name,
+      imageUrl: await image(found.person.image),
+      personId: personId(found.person.key),
+    };
+  return {
+    kind: found.kind,
+    name: found.name,
+    imageUrl: await image(found.image && `${item.id}\n${found.image}`),
+    personId: null,
+  };
+}
 
 peopleRoutes.get('/people', async (c) => {
   const owner = c.get('principal').userId;
@@ -705,8 +735,9 @@ peopleRoutes.get('/people', async (c) => {
   // And a name that is someone's handle run together ("Chris Willx" for @chriswillx).
   const handleOf = (person: Person) =>
     person.links.some((link) => names.has(link.handle.toLowerCase().replace(/[^a-z0-9]/g, '')));
-  if (query.creator || names.size)
+  if (query.creator || names.size || query.item)
     return c.json({
+      ...(query.item ? { byline: await byline(c.env, owner, query.item, list, image) } : {}),
       people: await pick(
         list
           .filter(

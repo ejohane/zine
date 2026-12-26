@@ -50,6 +50,8 @@ final class NextBookmarkStore {
     /// The People tab's people who make the creator or whom the item names, so the people row
     /// opens their pages. Empty until read, and when the read fails.
     private(set) var people: [NextPersonSummary] = []
+    /// Who something written is shown as being by, read with `people`.
+    private(set) var byline: NextByline?
     /// What `people` was last asked for: the creator and the names.
     @ObservationIgnored private var peopleKey: String?
     /// What the toggles show while their change is on its way; nil once the last one lands.
@@ -153,7 +155,7 @@ final class NextBookmarkStore {
         let start = NextPerf.isLogging ? NextPerf.now() : 0
         let made = NextBookmarkLayout(
             item: item, isFinished: isFinished, siblingsLoaded: siblingsLoaded, saved: savedSiblings,
-            feed: feedSiblings, finished: finishedSiblings, people: people, books: books, booksBeside: booksBeside)
+            feed: feedSiblings, finished: finishedSiblings, people: people, byline: byline, books: books, booksBeside: booksBeside)
         // `-next-perf-log`: each time the layout is worked out, and what it costs.
         if NextPerf.isLogging {
             NextPerf.event("bookmark.layout", ms: NextPerf.now() - start, detail: "siblings=\(made.everythingCount)")
@@ -204,19 +206,23 @@ final class NextBookmarkStore {
         guard let item else { return }
         let creator = item.creatorName
         let names = (item.content.entities ?? []).filter { $0.kind == "person" }.map(\.name)
+        // Something written may be on its author's own site or someone else's: only the API can say.
+        let written = NextBookmarkText.kindOf(item.content.type) == .article ? itemID : nil
         let key = ([creator ?? ""] + names).joined(separator: "\u{1F}")
-        guard key != peopleKey, creator != nil || !names.isEmpty else { return }
+        guard key != peopleKey, creator != nil || !names.isEmpty || written != nil else { return }
         peopleKey = key
         // The row as last seen, until the answer.
-        if let kept = client.keptPeople(making: creator, named: names) {
-            people = kept
+        if let kept = client.keptPeople(making: creator, named: names, item: written) {
+            people = kept.people
+            byline = kept.byline
             layoutVersion += 1
         }
-        guard let found = try? await client.people(making: creator, named: names), peopleKey == key else {
+        guard let found = try? await client.people(making: creator, named: names, item: written), peopleKey == key else {
             if peopleKey == key { peopleKey = nil }
             return
         }
-        people = found
+        people = found.people
+        byline = found.byline
         layoutVersion += 1
     }
 

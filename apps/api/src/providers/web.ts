@@ -319,6 +319,9 @@ export function extractWebDocument(response: {
       url: new URL('/', response.url).toString(),
       kind: 'publication',
     });
+  // What the site calls itself, so a piece written for it can be shown as its (`byline.ts`).
+  else if (meta('og:site_name')?.trim())
+    add('source', { name: meta('og:site_name')!.trim().slice(0, 300), kind: 'publication' });
   const author = Array.isArray(articleData?.author) ? articleData.author[0] : articleData?.author;
   const creatorImage = [
     () => imageReference((author as Record<string, unknown> | null | undefined)?.image),

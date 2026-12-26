@@ -785,6 +785,15 @@ const schemaSources: Record<string, z.ZodType> = {
     z.object({
       people: z.array(z.looseObject({ id: z.string(), name: z.string() })),
       nextCursor: nullableString,
+      // With `item`: who it is shown as being by (docs/people.md, "Under the title").
+      byline: z
+        .object({
+          kind: z.enum(['person', 'site']),
+          name: z.string(),
+          imageUrl: nullableString,
+          personId: nullableString,
+        })
+        .nullish(),
     }),
   ]),
   // Where people turned up lately (docs/people.md, "Lately").
@@ -1940,6 +1949,12 @@ Object.assign(
         schema: { type: 'string' },
         description:
           'A person by name, ignoring case, accents and titles; repeat for more (at most 40)',
+      },
+      {
+        name: 'item',
+        schema: { type: 'string' },
+        description:
+          'An item of yours: adds `byline`, the person or site it is shown as being by, or null when its creator stands',
       },
       {
         name: 'limit',

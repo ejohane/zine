@@ -14,7 +14,7 @@ final class NextPeopleCache: @unchecked Sendable {
     enum Key: Hashable, Sendable {
         case overview, lately, suggestions
         case person(String)
-        /// A bookmark's people row: what it asked for (creator and names).
+        /// A bookmark's people row: what it asked for (creator, names and, for something written, the item).
         case row(String)
 
         static let tab: [Key] = [.overview, .lately, .suggestions]
@@ -199,12 +199,12 @@ extension NextAPIClient {
         peopleCache?.value(.suggestions, as: NextPeopleSuggestions.self)?.suggestions ?? []
     }
     func keptPerson(id: String) -> NextPersonDetail? { peopleCache?.value(.person(id), as: NextPersonDetail.self) }
-    func keptPeople(making creator: String?, named names: [String]) -> [NextPersonSummary]? {
-        peopleCache?.value(.row(Self.peopleRowKey(creator, names)), as: NextPeoplePage.self)?.people
+    func keptPeople(making creator: String?, named names: [String], item: String? = nil) -> NextPeoplePage? {
+        peopleCache?.value(.row(Self.peopleRowKey(creator, names, item)), as: NextPeoplePage.self)
     }
 
-    static func peopleRowKey(_ creator: String?, _ names: [String]) -> String {
-        ([creator ?? ""] + names.prefix(40)).joined(separator: "\u{1F}")
+    static func peopleRowKey(_ creator: String?, _ names: [String], _ item: String? = nil) -> String {
+        ([creator ?? ""] + names.prefix(40) + (item.map { ["item:" + $0] } ?? [])).joined(separator: "\u{1F}")
     }
 
     /// A GET whose answer People keeps for its next first frame.

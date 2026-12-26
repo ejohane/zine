@@ -129,6 +129,20 @@ struct NextPeopleOverview: Decodable, Sendable {
 struct NextPeoplePage: Decodable, Sendable {
     var people: [NextPersonSummary]
     var nextCursor: String?
+    /// Asked about an item: who it is shown as being by. Nil when its own creator line stands, and
+    /// from an API from before it.
+    var byline: NextByline? = nil
+}
+
+/// Who a written save is shown as being by, under its title (docs/people.md, "Under the title"):
+/// the person on their own site, the site when they wrote it for someone else's.
+struct NextByline: Decodable, Hashable, Sendable {
+    /// `person` or `site`.
+    var kind: String
+    var name: String
+    var imageUrl: String?
+    /// The person's page; nil for a site.
+    var personId: String?
 }
 
 /// A person's page: what they make (each with its own creator page), their socials and likely
@@ -221,13 +235,13 @@ extension NextAPIClient {
 
     /// The people who make a creator, and the people of these names (as an item names them), for
     /// the bookmark page's people row. An API without `name` answers the creator's people only.
-    func people(making creator: String?, named names: [String]) async throws -> [NextPersonSummary] {
+    /// `item` asks as well who that item is shown as being by (`NextPeoplePage.byline`).
+    func people(making creator: String?, named names: [String], item: String? = nil) async throws -> NextPeoplePage {
         var query: [URLQueryItem] = creator.map { [URLQueryItem(name: "creator", value: $0)] } ?? []
         query += names.prefix(40).map { URLQueryItem(name: "name", value: $0) }
-        guard !query.isEmpty else { return [] }
-        let page: NextPeoplePage = try await fetchKeeping(
-            .row(Self.peopleRowKey(creator, names)), "/v1/people", query: query)
-        return page.people
+        if let item { query.append(URLQueryItem(name: "item", value: item)) }
+        guard !query.isEmpty else { return NextPeoplePage(people: []) }
+        return try await fetchKeeping(.row(Self.peopleRowKey(creator, names, item)), "/v1/people", query: query)
     }
 
     func person(id: String) async throws -> NextPersonDetail {
