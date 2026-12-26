@@ -62,7 +62,7 @@ describe('MoodDeck', () => {
       save.id.startsWith('history')
         ? {
             ...save,
-            topics: ['history', 'history podcast', ...(index % 6 ? [] : ['makerzero'])],
+            topics: ['Podcast', 'history', 'history podcast', ...(index % 6 ? [] : ['makerzero'])],
           }
         : save
     );
@@ -72,6 +72,7 @@ describe('MoodDeck', () => {
     );
     expect(leaning.filter((label) => /history/i.test(label))).toHaveLength(1);
     expect(leaning).not.toContain('Makerzero');
+    expect(leaning).not.toContain('Podcast');
   });
 
   it('ends even when everything is passed on', () => {

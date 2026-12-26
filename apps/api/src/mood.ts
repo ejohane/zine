@@ -291,7 +291,7 @@ export class MoodDeck {
       )
       .sort((a, b) => b.now * Math.log(b.lift) - a.now * Math.log(a.lift))
       .filter(({ label }) => {
-        // "Podcast" says nothing after "Podcasts", nor "AI agents" after "AI".
+        // "AI agents" says little after "AI", nor "Agent" after "Agents".
         const words = ` ${label.toLowerCase().replace(/s\b/g, '')} `;
         if (taken.some((other) => other.includes(words) || words.includes(other))) return false;
         taken.push(words);
@@ -309,6 +309,12 @@ const FORMAT_LABELS: Record<string, string> = {
   post: 'Posts',
   book: 'Books',
 };
+/** Topics that only name a kind of page: the format label says it better. */
+const KINDS = new Set(
+  'article articles blog link links podcast podcasts post posts tweet tweets video videos youtube'.split(
+    ' '
+  )
+);
 const LENGTH_LABELS = ['', 'Under 20 min', '20 to 60 min', 'Over an hour'];
 
 function labels(traits: Traits) {
@@ -320,7 +326,8 @@ function labels(traits: Traits) {
   for (const topic of traits.save.topics.slice(0, 12)) {
     const key = topic.trim().toLowerCase();
     // Videos are often tagged with their own channel's name.
-    if (!key || key.length > 24 || (traits.creator && key.includes(traits.creator))) continue;
+    if (!key || key.length > 24 || KINDS.has(key)) continue;
+    if (traits.creator && key.includes(traits.creator)) continue;
     found.set(`topic:${key}`, topic.trim()[0].toUpperCase() + topic.trim().slice(1));
   }
   return found;
