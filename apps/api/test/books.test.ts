@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { runtimeHarness } from '../scripts/runtime-harness';
 import { amazonProduct, amazonShortLink, kindleShare } from '../src/amazon';
 import { catalogueLink } from '../src/book-links';
@@ -356,6 +357,7 @@ describe('one book, whatever the shop', () => {
 describe('a reading list', () => {
   let runtime: Awaited<ReturnType<typeof runtimeHarness>>;
   let token: string;
+  let agentToken: string;
   const owner = 'list-keeper';
   const apple = (id: number, trackName: string, artistName: string) => ({
     kind: 'ebook',
@@ -451,6 +453,7 @@ describe('a reading list', () => {
   beforeAll(async () => {
     runtime = await runtimeHarness({ outbound: upstream, consumeJobs: true });
     token = await runtime.token(owner);
+    agentToken = await runtime.token('book-agent-owner');
     article = (await call('/saves', { url: 'https://blog.example/read-more' })).body.item.id;
     await vi.waitFor(
       async () =>
@@ -542,6 +545,86 @@ describe('a reading list', () => {
     expect((await call(`/items/${itemId}`)).body.content.type).toBe('book');
     const { body } = await call('/books/search?q=the%20diamond%20age');
     expect(body.books).toMatchObject([{ id: 'apple:2', itemId, state: 'reading' }]);
+  });
+  it('finds and moves a book of theirs that no catalogue knows', async () => {
+    const { itemId } = (await call('/books', { bookId: 'apple:2', state: 'reading' })).body;
+    const find = async (q: string) =>
+      (await call(`/books?q=${encodeURIComponent(q)}`)).body.books.map(
+        (book: { itemId: string; state: string | null }) => [book.itemId, book.state]
+      );
+    expect(await find('diamond age by Stephenson')).toEqual([[itemId, 'reading']]);
+    expect(await find('diamond age Grossman')).toEqual([]);
+    expect((await call('/books', { itemId, state: 'read' })).body).toEqual({
+      itemId,
+      created: false,
+      state: 'read',
+    });
+    expect(await find('the diamond age')).toEqual([[itemId, 'read']]);
+    // Put away, it is still found, and moving it brings it back.
+    await call(`/items/${itemId}`, { archived: true }, 'PATCH');
+    expect(await find('the diamond age')).toEqual([[itemId, null]]);
+    await call('/books', { itemId, state: 'reading' });
+    expect(await find('the diamond age')).toEqual([[itemId, 'reading']]);
+    expect((await call('/books', { itemId: article, state: 'read' })).status).toBe(404);
+    expect((await call('/books', { state: 'read' })).status).toBe(422);
+    expect((await call('/books', { itemId, bookId: 'apple:2' })).status).toBe(422);
+  });
+  it('lets an agent add a book by name, then mark it finished', async () => {
+    const client = new Client({ name: 'book-agent', version: '1.0.0' });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL('http://localhost/mcp'), {
+        requestInit: { headers: { authorization: `Bearer ${agentToken}` } },
+        fetch: async (input, init) => {
+          const request = new Request(input, init);
+          const response = await runtime.mf.dispatchFetch(request.url, {
+            method: request.method,
+            headers: Object.fromEntries(request.headers),
+            body: request.body ? await request.arrayBuffer() : undefined,
+          });
+          return new Response(await response.arrayBuffer(), {
+            status: response.status,
+            headers: Object.fromEntries(response.headers),
+          });
+        },
+      })
+    );
+    const tool = async (name: string, args: Record<string, unknown>) => {
+      const { isError, structuredContent } = await client.callTool({ name, arguments: args });
+      return { isError, body: structuredContent as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
+    };
+    try {
+      const found = await tool('zine_find_book', { query: 'life and fate' });
+      expect(found.body).toEqual({
+        yours: [],
+        catalogue: [
+          { bookId: 'apple:1', title: 'Life and Fate', author: 'Vasily Grossman', year: '2011' },
+        ],
+        catalogueAvailable: true,
+      });
+      const added = await tool('zine_set_book', { bookId: 'apple:1', state: 'want' });
+      expect(added.body).toMatchObject({ status: 201, result: { created: true, state: 'want' } });
+      const { itemId } = added.body.result;
+      // The catalogue being away does not keep them from finishing a book they have.
+      catalogueUp = false;
+      const again = await tool('zine_find_book', { query: 'fate Grossman' });
+      expect(again.body).toEqual({
+        yours: [{ itemId, title: 'Life and Fate', author: 'Vasily Grossman', state: 'want' }],
+        catalogue: [],
+        catalogueAvailable: false,
+      });
+      expect((await tool('zine_find_book', { query: 'never heard of it' })).isError).toBe(true);
+      catalogueUp = true;
+      const done = await tool('zine_set_book', { itemId, state: 'read' });
+      expect(done.body.result).toEqual({ itemId, created: false, state: 'read' });
+      expect((await tool('zine_find_book', { query: 'life and fate' })).body).toMatchObject({
+        yours: [{ itemId, state: 'read' }],
+        catalogue: [],
+      });
+      expect((await tool('zine_set_book', { bookId: 'apple:1' })).isError).toBe(true);
+    } finally {
+      catalogueUp = true;
+      await client.close();
+    }
   });
   it('puts a digest of a book below the book', async () => {
     const { body } = await call('/books/search?q=summary%20of%20the%20diamond%20age');

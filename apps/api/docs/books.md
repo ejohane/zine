@@ -51,5 +51,14 @@ knows Kindle numbers.
 
 `POST /v1/books { bookId, state, fromItemId }` adds one, or moves the copy the owner already has:
 the same title before its subtitle and an author's family name in common is the same book, whatever
-the edition or the shop (`sameBook`). `fromItemId` is kept as a `references` relationship, and a
+the edition or the shop (`sameBook`). With `itemId` instead of `bookId` it moves one of the owner's
+own books, which no catalogue has to know (a Kindle link, say); `GET /v1/books?q=` finds those by
+the words of their title and author. `fromItemId` is kept as a `references` relationship, and a
 book's own `GET /v1/items/{id}/books` answers with those saves as `from`.
+
+## For agents
+
+`zine_find_book` asks the owner's books and the catalogue at once and answers with `yours` (itemId and
+state) and `catalogue` (bookId); `zine_set_book` adds or moves one. `state` has no default there, so
+that "add it to my list" never quietly moves a finished book back to Want to read. When the
+catalogue is down, the owner's own books can still be found and moved.

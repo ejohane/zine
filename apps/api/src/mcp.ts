@@ -1,5 +1,6 @@
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod4';
+import { readingStates, type ReadingState } from './books';
 import { saveSchema, patchItemSchema, progressSchema } from './items';
 import { searchSchema } from './query';
 import { contributionSchema } from './enrichment';
@@ -112,7 +113,7 @@ export function mcpHandler(callApi: CallApi) {
       'zine_save',
       {
         description:
-          'Durably save a reference with optional personal context. Enrichment follows asynchronously. Reuse idempotencyKey for retries.',
+          'Durably save a reference with optional personal context. Enrichment follows asynchronously. For a book the reader names without a link, use zine_find_book and zine_set_book instead. Reuse idempotencyKey for retries.',
         inputSchema: saveSchema.extend({ idempotencyKey: z.string().max(200).optional() }),
         annotations: { ...write, idempotentHint: false },
       },
@@ -162,6 +163,75 @@ export function mcpHandler(callApi: CallApi) {
         annotations: write,
       },
       async ({ itemId, progress }) => result(`/v1/items/${itemId}/progress`, 'PATCH', progress)
+    );
+    server.registerTool(
+      'zine_find_book',
+      {
+        description:
+          "Find a book by title, author or both (just the words, such as 'Dune Frank Herbert'), before adding or moving it with zine_set_book. `yours` are books the reader already has, each with its itemId and state: want (Want to read), reading, read, or null when it was archived or dismissed. `catalogue` are other published books that match, each with a bookId; the best match is usually first, but check title and author, and ask the reader when it is unclear which book they mean. `catalogueAvailable` false means the catalogue did not answer, so try again later for a book that is not in `yours`.",
+        inputSchema: z.object({ query: z.string().trim().min(2).max(200) }),
+        annotations: { ...read, openWorldHint: true },
+      },
+      async ({ query }) => {
+        const q = new URLSearchParams({ q: query });
+        const [own, found] = await Promise.all([
+          result(`/v1/books?${q}`),
+          result(`/v1/books/search?${q}`),
+        ]);
+        if (own.isError || !own.structuredContent) return own;
+        type Yours = {
+          itemId: string;
+          title: string;
+          author: string | null;
+          state: ReadingState | null;
+        };
+        type Found = Omit<Yours, 'itemId'> & {
+          id: string;
+          itemId: string | null;
+          publishedAt: string | null;
+        };
+        const yours = [...(own.structuredContent.result as { books: Yours[] }).books];
+        const catalogueAvailable = !found.isError && !!found.structuredContent;
+        if (!catalogueAvailable && !yours.length) return found;
+        const books = catalogueAvailable
+          ? (found.structuredContent!.result as { books: Found[] }).books
+          : [];
+        // A copy the reader has can go by another title than the one asked for.
+        for (const { itemId, title, author, state } of books)
+          if (itemId && !yours.some((book) => book.itemId === itemId))
+            yours.push({ itemId, title, author, state });
+        const structuredContent = {
+          yours,
+          catalogue: books
+            .filter((book) => !book.itemId)
+            .map(({ id, title, author, publishedAt }) => ({
+              bookId: id,
+              title,
+              author,
+              year: publishedAt?.slice(0, 4) ?? null,
+            })),
+          catalogueAvailable,
+        };
+        return {
+          isError: false,
+          content: [{ type: 'text' as const, text: JSON.stringify(structuredContent) }],
+          structuredContent,
+        };
+      }
+    );
+    server.registerTool(
+      'zine_set_book',
+      {
+        description:
+          "Put a book in one of the reader's lists: want (Want to read), reading or read (finished). Give the itemId of a book they have (zine_find_book's `yours`) to move it, or a bookId from its `catalogue` to add it; no link is needed. 'Add Dune to my list' is want, 'I started Dune' is reading, 'I finished Dune' is read, also for a book they did not have yet. When they ask to add a book they already have as reading or read, say so instead of moving it back to want.",
+        inputSchema: z.object({
+          itemId: itemId.optional(),
+          bookId: z.string().max(100).optional(),
+          state: z.enum(readingStates),
+        }),
+        annotations: { ...write, idempotentHint: true },
+      },
+      async (input) => result('/v1/books', 'POST', input)
     );
     server.registerTool(
       'zine_contribute',

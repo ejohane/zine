@@ -1030,6 +1030,16 @@ const schemaSources: Record<string, z.ZodType> = {
     state: z.enum(readingStates),
   }),
   BookSearch: z.object({ books: z.array(book) }),
+  OwnBooks: z.object({
+    books: z.array(
+      z.object({
+        itemId: z.string(),
+        title: z.string(),
+        author: nullableString,
+        state: z.enum(readingStates).nullable(),
+      })
+    ),
+  }),
   ItemBooks: z.object({
     status: z.enum(['ready', 'unavailable']),
     books: z.array(book),
@@ -2400,9 +2410,16 @@ op(
   'BookSearch'
 );
 op(
+  'get',
+  `${p}/books`,
+  'Find your own books by title or author (`q`), whichever shop they came from',
+  undefined,
+  'OwnBooks'
+);
+op(
   'post',
   `${p}/books`,
-  'Add a catalogue book in a reading state, or move your own copy of it there',
+  'Add a catalogue book (`bookId`) in a reading state, or move a book you already have (`bookId` or `itemId`) there',
   'BookSaveInput',
   'BookSaved',
   201
@@ -2922,7 +2939,10 @@ for (const operation of operations) {
         schema: { type: 'string', enum: ['both', 'incoming', 'outgoing'], default: 'both' },
       },
     ];
-  if (operation.path === '/v1/books/search')
+  if (
+    operation.path === '/v1/books/search' ||
+    (operation.path === '/v1/books' && operation.method === 'get')
+  )
     operation.query = [
       { name: 'q', schema: { type: 'string', minLength: 2, maxLength: 200 }, required: true },
     ];
