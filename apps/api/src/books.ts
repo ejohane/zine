@@ -39,12 +39,19 @@ const MAX_PARTS = 3;
 
 export const bookSaveSchema = z
   .object({
-    bookId: z.string().regex(/^(?:apple:\d{1,19}|openlibrary:OL\d{1,12}W)$/),
+    /** A book the catalogue search showed. */
+    bookId: z
+      .string()
+      .regex(/^(?:apple:\d{1,19}|openlibrary:OL\d{1,12}W)$/)
+      .optional(),
+    /** Or one of the owner's own books, which no catalogue has to know. */
+    itemId: z.string().min(1).max(100).optional(),
     state: z.enum(readingStates).default('want'),
     /** The save that named it, kept as where it came from. */
     fromItemId: z.string().min(1).max(100).optional(),
   })
-  .strict();
+  .strict()
+  .refine((input) => !input.bookId !== !input.itemId, 'Give either bookId or itemId');
 
 // MARK: The catalogue, remembered
 
@@ -136,6 +143,19 @@ function shown(book: CatalogueBook, own: OwnBook[]) {
     .filter((entry) => sameBook(entry, book))
     .sort((a, b) => Number(!!b.state) - Number(!!a.state))[0];
   return { ...book, itemId: mine?.id ?? null, state: mine?.state ?? null };
+}
+
+const SMALL_WORDS = new Set(['a', 'an', 'and', 'by', 'of', 'the']);
+/** The owner's books whose title and author hold every word asked for, whatever shop they are from. */
+async function ownBooksNamed(env: Env, owner: string, query: string) {
+  const asked = bookWords(query).split(' ').filter(Boolean);
+  const telling = asked.filter((word) => !SMALL_WORDS.has(word));
+  const wanted = telling.length ? telling : asked;
+  if (!wanted.length) return [];
+  return (await ownBooks(env, owner)).filter((book) => {
+    const held = new Set(bookWords(`${book.title} ${book.author ?? ''}`).split(' '));
+    return wanted.every((word) => held.has(word));
+  });
 }
 
 // MARK: Books a save names
@@ -422,6 +442,21 @@ export const progressFor = (state: ReadingState) =>
       ? { started: true, completed: false }
       : { completed: true };
 
+/** The book asked for: from the catalogue with the owner's copy of it, or the owner's own. */
+async function bookAsked(env: Env, owner: string, input: z.infer<typeof bookSaveSchema>) {
+  const own = await ownBooks(env, owner);
+  if (input.itemId) {
+    const itemId = await canonicalItemId(env, owner, input.itemId);
+    const mine = own.find((book) => book.id === itemId);
+    if (!mine) throw new ApiError(404, 'not_found', 'None of your books has this itemId');
+    return { itemId, state: mine.state };
+  }
+  const [book] = await remembered(env, [input.bookId!]);
+  if (!book) throw new ApiError(404, 'not_found', 'Search for the book again, then add it');
+  const { itemId, state } = shown(book, own);
+  return { book, itemId, state };
+}
+
 /**
  * Adds a catalogue book, or moves the owner's own copy of it (an Amazon link saved earlier, say)
  * to the state asked for, and remembers the save it came from.
@@ -431,12 +466,10 @@ export async function saveBook(
   principal: Principal,
   input: z.infer<typeof bookSaveSchema>
 ) {
-  const [book] = await remembered(env, [input.bookId]);
-  if (!book) throw new ApiError(404, 'not_found', 'Search for the book again, then add it');
-  const mine = shown(book, await ownBooks(env, principal.userId));
+  const { book, ...mine } = await bookAsked(env, principal.userId, input);
   let itemId = mine.itemId;
   const created = !itemId;
-  if (!itemId) {
+  if (book && !itemId) {
     const saved = await save(env, principal, { url: book.url, tags: [], collectionIds: [] });
     itemId = saved.body.item.id as string;
     // Shown at once: the save's own job reads the same facts again later.
@@ -459,7 +492,7 @@ export async function saveBook(
       const isBook = catalogueContributions(book).find(({ field }) => field === 'type')!;
       await contribute(env, principal, itemId, { ...isBook, category: 'correction' });
     }
-  } else if (!mine.state) {
+  } else if (itemId && !mine.state) {
     // Put away or never kept: saving its own link again brings it back.
     const { content } = await getItem(env, principal.userId, itemId);
     await save(env, principal, {
@@ -468,6 +501,7 @@ export async function saveBook(
       collectionIds: [],
     });
   }
+  if (!itemId) throw new Error('book_not_saved');
   if (created ? input.state !== 'want' : input.state !== mine.state)
     await updateProgress(env, principal, itemId, progressFor(input.state));
   if (input.fromItemId) {
@@ -483,8 +517,18 @@ export async function saveBook(
 }
 
 export const bookRoutes = new Hono<AppEnv>();
+const bookQuery = z.string().trim().min(2).max(200);
+bookRoutes.get('/books', async (c) => {
+  const query = bookQuery.parse(c.req.query('q'));
+  const books = await ownBooksNamed(c.env, c.get('principal').userId, query);
+  return c.json({
+    books: books
+      .slice(0, 20)
+      .map(({ id, title, author, state }) => ({ itemId: id, title, author, state })),
+  });
+});
 bookRoutes.get('/books/search', async (c) => {
-  const query = z.string().trim().min(2).max(200).parse(c.req.query('q'));
+  const query = bookQuery.parse(c.req.query('q'));
   const books = await asked(c.env, `search${FINDER}:${bookWords(query)}`, () =>
     searchCatalogue(query)
   );

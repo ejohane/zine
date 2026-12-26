@@ -3,6 +3,14 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Book tools for agents (2026-12-26, in review)
+
+- `zine_find_book` and `zine_set_book` MCP tools: add a book by title or author without a link, and
+  move one between want, reading and read. New `GET /v1/books?q=` (the owner's own books) and
+  `itemId` on `POST /v1/books`, for books no catalogue knows. See `docs/books.md`.
+- Tests: `test/books.test.ts`, with fixture catalogues.
+- **Next action:** once released, find a book through the real connector.
+
 ## Books as their own type (2026-12-23, live)
 
 - Why: Erik wants books in Zine, starting with links like `https://a.co/025bPYw1` being recognised and
