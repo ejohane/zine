@@ -59,7 +59,7 @@ final class NextHomePickTests: XCTestCase {
         XCTAssertEqual(top(pick)?.id, "itm_c")
         XCTAssertEqual(pick.summary, "28 left")
         try await swipe(pick, liked: true)
-        XCTAssertEqual(pick.summary, "14 left · Videos · Over an hour")
+        XCTAssertEqual(pick.summaries, ["14 left · Videos · Over an hour", "14 left · Videos", "14 left"])
         try await swipe(pick, liked: true)
         guard case let .found(items, liked) = pick.phase else { return XCTFail("Expected matches, got \(pick.phase)") }
         XCTAssertEqual(items.map(\.id), ["itm_e", "itm_f"])

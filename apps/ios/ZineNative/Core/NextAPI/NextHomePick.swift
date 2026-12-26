@@ -189,14 +189,22 @@ final class NextHomePick: Identifiable {
     // MARK: Words
 
     /// Under the title: how to answer, then how far the deck has narrowed and to what.
-    var summary: String {
-        guard let mood else { return "" }
+    var summary: String { summaries[0] }
+
+    /// The same line, then shorter ones for where it does not fit, each a trait less.
+    var summaries: [String] {
+        guard let mood else { return [""] }
+        let narrowed = { (start: String) in
+            (0...mood.leaning.count).reversed().map { count in
+                ([start] + mood.leaning.prefix(count)).joined(separator: " · ")
+            }
+        }
         switch phase {
-        case .empty, .failed: return ""
-        case .found: return swipes.isEmpty ? "All that's unfinished" : (["Your best matches"] + mood.leaning).joined(separator: " · ")
+        case .empty, .failed: return [""]
+        case .found: return swipes.isEmpty ? ["All that's unfinished"] : narrowed("Your best matches")
         case .loading, .asking:
-            guard !swipes.isEmpty else { return "\(mood.total) unfinished. In the mood for this one?" }
-            return (["\(mood.left) left"] + mood.leaning).joined(separator: " · ")
+            guard !swipes.isEmpty else { return ["\(mood.total) unfinished. In the mood for this one?"] }
+            return narrowed("\(mood.left) left")
         }
     }
 

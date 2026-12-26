@@ -49,14 +49,16 @@ struct NextHomePickSheet: View {
                         .font(.system(size: 26, weight: .bold))
                         .foregroundStyle(Ember.ink)
                         .accessibilityAddTraits(.isHeader)
-                    // A space keeps the line's height until the deck arrives.
-                    Text(pick.summary.isEmpty ? " " : pick.summary)
-                        .font(.system(size: 15))
-                        .foregroundStyle(Ember.muted)
-                        .lineLimit(1)
-                        .contentTransition(.numericText())
-                        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: pick.summary)
-                        .accessibilityIdentifier("home-pick-summary")
+                    // As much as fits on the line, never cut off. A space keeps its height until
+                    // the deck arrives.
+                    ViewThatFits(in: .horizontal) {
+                        ForEach(pick.summaries, id: \.self) { summary in
+                            Text(summary.isEmpty ? " " : summary).lineLimit(1)
+                        }
+                    }
+                    .font(.system(size: 15))
+                    .foregroundStyle(Ember.muted)
+                    .accessibilityIdentifier("home-pick-summary")
                 }
                 Spacer(minLength: 0)
                 undo
@@ -443,7 +445,7 @@ private struct NextHomePickCard: View {
             } else {
                 NextCardView(
                     item: item, size: .large(stage: stage), scale: 1, width: inner, page: page,
-                    hugsText: true, dimsWhenPressed: height == nil, open: { _, _ in open() })
+                    hugsText: true, showsWholePicture: true, dimsWhenPressed: height == nil, open: { _, _ in open() })
             }
         }
         .padding(Self.inset)
