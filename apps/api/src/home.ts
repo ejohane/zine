@@ -473,7 +473,15 @@ export async function itemCards(env: Env, owner: string, ids: readonly string[])
 }
 
 /** What Pick for me may show when no `type` is asked for: everything a client can draw as a card. */
-const PICK_TYPES = ['article', 'book', 'podcast_episode', 'post', 'thread', 'unknown', 'video'];
+export const PICK_TYPES = [
+  'article',
+  'book',
+  'podcast_episode',
+  'post',
+  'thread',
+  'unknown',
+  'video',
+];
 /** Most ids a pick may be told it has already shown. */
 export const HOME_PICK_SEEN = 100;
 

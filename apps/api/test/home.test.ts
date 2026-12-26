@@ -893,4 +893,66 @@ describe('personal Home editorial', () => {
     const read = await call(token, '/tokens', 'POST', { name: 'Pick read' });
     expect((await call(read.body.token, '/home/pick')).status).toBe(200);
   });
+
+  it('narrows open saves by swiping, and never offers a finished one', async () => {
+    const token = await runtime.token('mood-owner');
+    type Card = { id: string } | null;
+    const mood = async (query = '') => {
+      const response = await call(token, `/home/mood${query}`);
+      expect(response.status).toBe(200);
+      expect(responseContract('GET', '/v1/home/mood', 200)?.safeParse(response.body).success).toBe(
+        true
+      );
+      return response.body as unknown as {
+        total: number;
+        left: number;
+        card: Card;
+        onLike: Card;
+        onPass: Card;
+        finalists: { id: string }[];
+        liked: { id: string }[];
+      };
+    };
+    expect(await mood()).toMatchObject({ total: 0, left: 0, card: null, finalists: [], liked: [] });
+
+    const saved = await saveItems(token, 'mood', 12);
+    await saveItems(await runtime.token('mood-other'), 'mood-foreign', 3);
+    const [finished, video] = saved;
+    await progress(token, finished, { completed: true });
+    await runtime.db
+      .prepare(
+        "UPDATE personal_items SET content_type='article' WHERE id IN (SELECT value FROM json_each(?))"
+      )
+      .bind(JSON.stringify(saved))
+      .run();
+    await runtime.db
+      .prepare("UPDATE personal_items SET content_type='video' WHERE id=?")
+      .bind(video)
+      .run();
+
+    let state = await mood('?seed=3');
+    expect(state).toMatchObject({ total: 11, left: 11, finalists: [] });
+    const first = state.card!.id;
+    const swipes: string[] = [];
+    while (state.card) {
+      const liked = swipes.length % 2 === 0;
+      const promised = liked ? state.onLike : state.onPass;
+      swipes.push(`${state.card.id}:${liked ? 'like' : 'pass'}`);
+      state = await mood(`?seed=3&swipes=${swipes.join(',')}`);
+      // The card each answer promised is the one that comes.
+      expect(state.card?.id).toBe(promised?.id);
+      expect(swipes.length).toBeLessThan(11);
+    }
+    expect(state.finalists.length).toBeGreaterThan(0);
+    expect(state.finalists.length).toBeLessThanOrEqual(3);
+    expect(state.liked.at(-1)!.id).toBe(first);
+    const offered = [...state.finalists, ...state.liked].map(({ id }) => id);
+    expect(offered).not.toContain(finished);
+    for (const id of offered) expect(saved).toContain(id);
+
+    // One category with a single save goes straight to it.
+    expect(await mood('?type=video')).toMatchObject({ card: null, finalists: [{ id: video }] });
+    expect((await call(token, '/home/mood?swipes=nope')).status).toBe(422);
+    expect((await call(token, '/home/mood?seed=x')).status).toBe(422);
+  });
 });

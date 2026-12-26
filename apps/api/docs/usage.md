@@ -301,6 +301,16 @@ picked from (`total`). Finished and archived saves are never picked; started
 ones are. `type` narrows it to a category. `seen` lists the ids already shown,
 oldest first: they come round again only once everything has been shown.
 
+`GET /v1/home/mood?seed=4821&swipes=itm_a:pass,itm_b:like` (`library:read`) is
+Pick for me by swiping. It answers with the `card` to ask about, the cards each
+answer would bring (`onLike`, `onPass`), how many saves are still in the running
+(`left` of `total`) and what they share (`leaning`, a few short labels). A like
+keeps the half of them closest to the mood so far; a pass drops the closest to
+what was passed on. At three or fewer there is no `card`: `finalists` holds them,
+best match first, and `liked` the latest saves swiped right. Nothing is stored:
+send every swipe each time, and leave the last one out to undo it. `type` narrows
+as above, `seed` (0 to 999999) chooses the deck. The rules are in `src/mood.ts`.
+
 Agents use the MCP tools `zine_home_candidates` and `zine_home_edition`
 (`mode` `preview`, the default, or `publish` with `expectedEditionId`) and
 the `daily_home_edition` prompt. The editorial guidance they follow, written

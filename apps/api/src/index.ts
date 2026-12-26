@@ -31,6 +31,7 @@ import {
   publishHome,
   withReadingFacts,
 } from './home';
+import { homeMoodQuerySchema, moodForMe } from './mood';
 import { personalRoutes } from './personal';
 import { relationshipRoutes } from './relationships';
 import { reconciliationRoutes } from './reconciliation';
@@ -314,6 +315,14 @@ app.get('/v1/home/pick', async (c) =>
     await clientImages(
       c,
       await pickForMe(c.env, c.get('principal').userId, homePickQuerySchema.parse(c.req.query()))
+    )
+  )
+);
+app.get('/v1/home/mood', async (c) =>
+  c.json(
+    await clientImages(
+      c,
+      await moodForMe(c.env, c.get('principal').userId, homeMoodQuerySchema.parse(c.req.query()))
     )
   )
 );
