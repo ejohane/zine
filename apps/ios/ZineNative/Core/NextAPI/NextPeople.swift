@@ -456,7 +456,8 @@ extension NextAPIClient {
         ])
     }
 
-    /// `GET /v1/people/lately/picks`: at most three for Home.
+    /// `GET /v1/people/lately/picks`: at most three standouts. No screen shows them now: Erik took
+    /// them off Home, where they repeated the saves above them (27 Dec 2026).
     func peopleLatelyPicks() async throws -> [NextLatelyPick] {
         let answer: NextLatelyPicks = try await get("/v1/people/lately/picks")
         return answer.picks
