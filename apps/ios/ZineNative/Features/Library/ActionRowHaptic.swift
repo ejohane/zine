@@ -20,20 +20,36 @@ enum ActionRowHaptics {
     /// Seconds from `celebrate()` to its big beat; the Complete button's pop lands on it.
     static let celebrationBeat: Double = 0.1
 
-    /// Finishing an item: a quick swell into one big hit, then a scatter of fading sparks. The one
-    /// haptic in the app that is more than a single impact.
-    static func celebrate() { CelebrationHaptic.shared.play() }
+    /// Finishing an item: a quick swell into one big hit, then a scatter of fading sparks.
+    static func celebrate() { PatternHaptic.shared.play(.celebration) }
 
-    /// Wakes the haptic engine ahead of `celebrate()`.
-    static func prepareCelebration() { CelebrationHaptic.shared.prepare() }
+    /// Wakes the haptic engine ahead of `celebrate()` or a swipe.
+    static func prepareCelebration() { PatternHaptic.shared.prepare() }
+
+    // Swiping a card in Pick for me (Erik, 27 Dec 2026: "really strong haptics").
+
+    /// A notch as the card is pulled, harder the further it goes (`pull` 0...1).
+    static func swipeNotch(pull: Double) { PatternHaptic.shared.play(.notch(Float(0.5 + 0.4 * min(1, max(0, pull))))) }
+
+    /// The card has gone far enough to count: a hard clunk.
+    static func swipeArmed() { PatternHaptic.shared.play(.armed) }
+
+    /// The card is thrown: a heartbeat of two full hits for a like, one long slam for a pass.
+    static func swipeThrown(liked: Bool) { PatternHaptic.shared.play(liked ? .liked : .passed) }
 }
 
-/// Plays the celebration through Core Haptics, off the main thread (starting the engine blocks).
-/// Where that fails, the system's success haptic stands in.
-private final class CelebrationHaptic: @unchecked Sendable {
-    static let shared = CelebrationHaptic()
+/// Plays the haptics that are more than a single impact through Core Haptics, off the main thread
+/// (starting the engine blocks). Where that fails, a system haptic stands in.
+private final class PatternHaptic: @unchecked Sendable {
+    enum Kind: Sendable {
+        case celebration
+        case notch(Float)
+        case armed, liked, passed
+    }
 
-    private let queue = DispatchQueue(label: "app.zine.celebration-haptic", qos: .userInteractive)
+    static let shared = PatternHaptic()
+
+    private let queue = DispatchQueue(label: "app.zine.pattern-haptic", qos: .userInteractive)
     /// Touched only on `queue`.
     private var engine: CHHapticEngine?
 
@@ -41,15 +57,19 @@ private final class CelebrationHaptic: @unchecked Sendable {
         queue.async { [self] in _ = try? startedEngine() }
     }
 
-    func play() {
+    func play(_ kind: Kind) {
         queue.async { [self] in
             do {
-                let player = try startedEngine().makePlayer(with: Self.pattern())
+                let player = try startedEngine().makePlayer(with: Self.pattern(kind))
                 try player.start(atTime: CHHapticTimeImmediate)
             } catch {
                 engine = nil
                 DispatchQueue.main.async {
-                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    if case .celebration = kind {
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    } else {
+                        ActionRowHaptics.play()
+                    }
                 }
             }
         }
@@ -71,7 +91,7 @@ private final class CelebrationHaptic: @unchecked Sendable {
         return engine
     }
 
-    private static func pattern() throws -> CHHapticPattern {
+    private static func pattern(_ kind: Kind) throws -> CHHapticPattern {
         func event(
             _ type: CHHapticEvent.EventType, at time: Double, _ intensity: Float, _ sharpness: Float,
             duration: Double = 0
@@ -84,16 +104,32 @@ private final class CelebrationHaptic: @unchecked Sendable {
                 ],
                 relativeTime: time, duration: duration)
         }
-        let beat = ActionRowHaptics.celebrationBeat
-        var events = [
-            event(.hapticContinuous, at: 0, 0.6, 0.3, duration: beat),
-            // Two at once, dull and sharp: the heaviest hit the phone gives.
-            event(.hapticTransient, at: beat, 1, 0.2),
-            event(.hapticTransient, at: beat, 1, 0.8),
-            event(.hapticContinuous, at: beat, 0.8, 0.1, duration: 0.12),
-        ]
-        let sparks: [(Double, Float)] = [(0.2, 0.8), (0.28, 0.65), (0.35, 0.7), (0.45, 0.5), (0.53, 0.4), (0.66, 0.3)]
-        events += sparks.map { event(.hapticTransient, at: beat + $0.0, $0.1, 1) }
+        /// Two at once, dull and sharp, over a rumble: the heaviest hit the phone gives.
+        func hit(at time: Double, rumble: Double, _ strength: Float = 1) -> [CHHapticEvent] {
+            [
+                event(.hapticTransient, at: time, 1, 0.2),
+                event(.hapticTransient, at: time, 1, 0.8),
+                event(.hapticContinuous, at: time, strength, 0.1, duration: rumble),
+            ]
+        }
+        var events: [CHHapticEvent]
+        switch kind {
+        case .celebration:
+            let beat = ActionRowHaptics.celebrationBeat
+            events = [event(.hapticContinuous, at: 0, 0.6, 0.3, duration: beat)] + hit(at: beat, rumble: 0.12, 0.8)
+            let sparks: [(Double, Float)] = [
+                (0.2, 0.8), (0.28, 0.65), (0.35, 0.7), (0.45, 0.5), (0.53, 0.4), (0.66, 0.3),
+            ]
+            events += sparks.map { event(.hapticTransient, at: beat + $0.0, $0.1, 1) }
+        case let .notch(intensity):
+            events = [event(.hapticTransient, at: 0, intensity, 0.6)]
+        case .armed:
+            events = hit(at: 0, rumble: 0.05)
+        case .liked:
+            events = hit(at: 0, rumble: 0.09) + hit(at: 0.16, rumble: 0.2)
+        case .passed:
+            events = hit(at: 0, rumble: 0.26)
+        }
         return try CHHapticPattern(events: events, parameters: [])
     }
 }

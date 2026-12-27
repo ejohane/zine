@@ -40,6 +40,12 @@ struct NextHomePickSheet: View {
     }
 
     private var pick: NextHomePick { picks[filter] }
+    private var isFound: Bool { if case .found = pick.phase { true } else { false } }
+
+    private struct Arrival: Equatable {
+        let filter: NextContentFilter
+        let isFound: Bool
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -75,7 +81,15 @@ struct NextHomePickSheet: View {
         .presentationDetents([.height(630)])
         .presentationDragIndicator(.visible)
         .presentationBackground(Ember.canvas)
-        .onAppear { openOnFirstVisit() }
+        .onAppear {
+            ActionRowHaptics.prepareCelebration()
+            openOnFirstVisit()
+        }
+        // Swiped all the way down to the matches; not for a type that needed no swipes, or for
+        // changing to one already there.
+        .onChange(of: Arrival(filter: filter, isFound: isFound)) { old, new in
+            if old.filter == new.filter, new.isFound, !pick.swipes.isEmpty { ActionRowHaptics.celebrate() }
+        }
     }
 
     /// The types to pick from, scrolling out to the sheet's edges when they do not fit.
@@ -314,8 +328,11 @@ private struct NextHomePickDeck: View {
     @State private var isLeaving = false
     /// Far enough to count when let go.
     @State private var isPast = false
+    /// The last notch felt on the way out (`notchStep` points each).
+    @State private var notch = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private static let notchStep: CGFloat = 18
     private var commit: CGFloat { min(110, size.width * 0.3) }
     /// 0 at rest, 1 where letting go answers.
     private var pull: CGFloat { min(1, abs(offset) / commit) }
@@ -386,7 +403,13 @@ private struct NextHomePickDeck: View {
         guard !isLeaving else { return }
         offset = translation
         let past = abs(translation) >= commit
-        if past, !isPast { ActionRowHaptics.play() }
+        let reached = Int(abs(translation) / Self.notchStep)
+        if past, !isPast {
+            ActionRowHaptics.swipeArmed()
+        } else if reached != notch, !past || !isPast {
+            ActionRowHaptics.swipeNotch(pull: pull)
+        }
+        notch = reached
         isPast = past
     }
 
@@ -398,6 +421,7 @@ private struct NextHomePickDeck: View {
             leave(liked: translation > 0)
         } else {
             isPast = false
+            notch = 0
             withAnimation(.snappy) { offset = 0 }
         }
     }
@@ -405,6 +429,7 @@ private struct NextHomePickDeck: View {
     private func leave(liked: Bool) {
         guard !isLeaving else { return }
         isLeaving = true
+        ActionRowHaptics.swipeThrown(liked: liked)
         let (pick, item) = (pick, top)
         withAnimation(.easeOut(duration: reduceMotion ? 0.01 : 0.24)) {
             offset = (liked ? 1 : -1) * (size.width + 160)
@@ -413,6 +438,7 @@ private struct NextHomePickDeck: View {
             if pick.take(item, liked: liked) { Task { await pick.load() } }
             offset = 0
             isPast = false
+            notch = 0
             isLeaving = false
         }
     }
