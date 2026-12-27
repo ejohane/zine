@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import ZineCore
 
-/// Pick for me: one unfinished save from the category Home is on, another each time.
+/// Pick for me: a deck of unfinished saves, narrowed by swiping.
 @MainActor
 final class NextHomePickTests: XCTestCase {
     override func setUp() {
@@ -14,72 +14,126 @@ final class NextHomePickTests: XCTestCase {
         #"{"id":"\#(id)","status":"saved","archived":false,"savedAt":"2026-12-01T09:00:00Z","progress":{"position":\#(position.map { "\($0)" } ?? "null"),"unit":"fraction","completedAt":null},"content":{"url":"https://example.com/\#(id)","type":"\#(type)","title":"\#(id)"}}"#
     }
 
-    private static func answer(_ card: String?, total: Int) -> (Int, String) {
-        (200, #"{"card":\#(card ?? "null"),"total":\#(total)}"#)
+    private static func asking(
+        _ id: String, type: String = "article", like: String? = nil, pass: String? = nil, left: Int = 20, leaning: String = ""
+    ) -> (Int, String) {
+        let next = { (id: String?) in id.map { card($0) } ?? "null" }
+        return (200, #"{"total":40,"left":\#(left),"leaning":[\#(leaning)],"card":\#(card(id, type: type)),"onLike":\#(next(like)),"onPass":\#(next(pass)),"finalists":[],"liked":[]}"#)
     }
 
-    private func pickedID(_ pick: NextHomePick) -> String? {
-        if case let .picked(item) = pick.phase { item.id } else { nil }
+    private static func found(_ ids: [String], liked: [String] = [], total: Int = 40) -> (Int, String) {
+        let list = { (ids: [String]) in ids.map { card($0) }.joined(separator: ",") }
+        return (200, #"{"total":\#(total),"left":\#(ids.count),"leaning":[],"card":null,"onLike":null,"onPass":null,"finalists":[\#(list(ids))],"liked":[\#(list(liked))]}"#)
     }
 
-    func testAsksForTheCategoryAndSaysWhatItHasShown() async {
-        PickStub.answers = [Self.answer(Self.card("itm_a"), total: 2), Self.answer(Self.card("itm_b"), total: 2),
-                            Self.answer(Self.card("itm_a"), total: 2)]
-        let pick = NextHomePick(client: PickStub.client, filter: .posts)
+    private func pick(_ filter: NextContentFilter = .all) -> NextHomePick {
+        var seed = 6
+        return NextHomePick(client: PickStub.client, filter: filter) { seed += 1; return seed }
+    }
+
+    private func top(_ pick: NextHomePick) -> NextCardItem? {
+        if case let .asking(item) = pick.phase { item } else { nil }
+    }
+
+    private func swipe(_ pick: NextHomePick, liked: Bool) async throws {
+        await pick.swipe(try XCTUnwrap(top(pick)), liked: liked)
+    }
+
+    func testEachSwipeIsSentWithTheOnesBeforeUntilAFewAreLeft() async throws {
+        PickStub.answers = [
+            Self.asking("itm_a", like: "itm_b", pass: "itm_c", left: 40),
+            Self.asking("itm_c", left: 28),
+            Self.asking("itm_d", left: 14, leaning: #""Videos","Over an hour""#),
+            Self.found(["itm_e", "itm_f"], liked: ["itm_d", "itm_c"]),
+        ]
+        let pick = pick(.posts)
         XCTAssertEqual(pick.phase, .loading)
+        await pick.open()
+        XCTAssertEqual(top(pick)?.id, "itm_a")
+        XCTAssertEqual(pick.nextIfLiked?.id, "itm_b")
+        XCTAssertEqual(pick.nextIfPassed?.id, "itm_c")
+        XCTAssertEqual(pick.summary, "40 unfinished. In the mood for this one?")
+        XCTAssertFalse(pick.canUndo)
 
-        await pick.pick()
-        XCTAssertEqual(pickedID(pick), "itm_a")
-        XCTAssertEqual(pick.summary, "From 2 unfinished posts")
-        XCTAssertTrue(pick.canPickAgain)
-        await pick.pick()
-        XCTAssertEqual(pickedID(pick), "itm_b")
-        await pick.pick()
+        try await swipe(pick, liked: false)
+        XCTAssertEqual(top(pick)?.id, "itm_c")
+        XCTAssertEqual(pick.summary, "28 left")
+        try await swipe(pick, liked: true)
+        XCTAssertEqual(pick.summaries, ["14 left · Videos · Over an hour", "14 left · Videos", "14 left"])
+        try await swipe(pick, liked: true)
+        guard case let .found(items, liked) = pick.phase else { return XCTFail("Expected matches, got \(pick.phase)") }
+        XCTAssertEqual(items.map(\.id), ["itm_e", "itm_f"])
+        XCTAssertEqual(liked.map(\.id), ["itm_d", "itm_c"])
+        XCTAssertEqual(pick.summary, "Your best matches")
 
-        XCTAssertEqual(PickStub.queries, ["type=post,thread", "type=post,thread&seen=itm_a", "type=post,thread&seen=itm_a,itm_b"])
-        XCTAssertEqual(pick.seen, ["itm_b", "itm_a"], "Shown again, it goes to the back")
+        let start = PickStub.queries[0]
+        XCTAssertTrue(start.hasPrefix("seed="))
+        XCTAssertTrue(start.hasSuffix("&type=post,thread"))
+        XCTAssertEqual(PickStub.queries.dropFirst().map { $0.replacingOccurrences(of: start, with: "") }, [
+            "&swipes=itm_a:pass", "&swipes=itm_a:pass,itm_c:like", "&swipes=itm_a:pass,itm_c:like,itm_d:like",
+        ], "The same deck throughout")
     }
 
-    func testAllPicksFromEverything() async {
-        PickStub.answers = [Self.answer(Self.card("itm_a"), total: 1)]
-        let pick = NextHomePick(client: PickStub.client, filter: .all)
-        await pick.pick()
-        XCTAssertEqual(PickStub.queries, [""])
-        XCTAssertEqual(pick.summary, "The only unfinished save")
-        XCTAssertFalse(pick.canPickAgain)
+    func testTheNextCardIsThereBeforeTheAnswerIs() async throws {
+        PickStub.answers = [Self.asking("itm_a", like: "itm_b"), (500, "{}")]
+        let pick = pick()
+        await pick.open()
+        let item = try XCTUnwrap(top(pick))
+        let swiping = Task { await pick.swipe(item, liked: true) }
+        while pick.swipes.isEmpty { await Task.yield() }
+        XCTAssertEqual(top(pick)?.id, "itm_b")
+        await swiping.value
+        // A second swipe on a card already gone does nothing.
+        await pick.swipe(item, liked: true)
+        XCTAssertEqual(pick.swipes.count, 1)
     }
 
-    func testEachTypeKeepsItsOwnPickAndHistory() async {
-        PickStub.answers = [Self.answer(Self.card("itm_a"), total: 2), Self.answer(Self.card("itm_v", type: "video"), total: 3),
-                            Self.answer(Self.card("itm_b"), total: 2)]
-        let picks = NextHomePicks(client: PickStub.client)
-        await picks[.articles].pick()
-        await picks[.videos].pick()
-        XCTAssertEqual(pickedID(picks[.articles]), "itm_a", "Still there after another type's pick")
-        XCTAssertEqual(pickedID(picks[.videos]), "itm_v")
-        await picks[.articles].pick()
-        XCTAssertEqual(PickStub.queries, ["type=article", "type=video", "type=article&seen=itm_a"])
+    func testUndoGoesBackToTheCard() async throws {
+        PickStub.answers = [Self.asking("itm_a"), Self.asking("itm_b"), Self.asking("itm_a")]
+        let pick = pick()
+        await pick.open()
+        try await swipe(pick, liked: true)
+        XCTAssertTrue(pick.canUndo)
+        await pick.undo()
+        XCTAssertEqual(top(pick)?.id, "itm_a")
+        XCTAssertFalse(pick.canUndo)
+        XCTAssertEqual(PickStub.queries[2], PickStub.queries[0])
     }
 
-    func testNothingUnfinishedAndFailures() async {
-        PickStub.answers = [Self.answer(nil, total: 0), (500, "{}"), Self.answer(Self.card("itm_a"), total: 1)]
-        let pick = NextHomePick(client: PickStub.client, filter: .videos)
-        await pick.pick()
+    func testADeckLeftAMomentAgoGoesOnAndALaterOneIsNew() async throws {
+        PickStub.answers = [Self.asking("itm_a"), Self.asking("itm_b")]
+        let pick = pick()
+        let now = Date()
+        await pick.open(now: now)
+        await pick.swipe(try XCTUnwrap(top(pick)), liked: true, now: now)
+        await pick.open(now: now.addingTimeInterval(60))
+        XCTAssertEqual(pick.swipes.count, 1)
+        await pick.open(now: now.addingTimeInterval(60 + NextHomePick.keeps + 1))
+        XCTAssertEqual(pick.swipes, [])
+        XCTAssertNotEqual(PickStub.queries.last, PickStub.queries.first, "Another deck")
+    }
+
+    func testNothingUnfinishedAHandfulAndFailures() async {
+        PickStub.answers = [Self.found([], total: 0), (500, "{}"), Self.found(["itm_a"], total: 1)]
+        let pick = pick(.videos)
+        await pick.open()
         XCTAssertEqual(pick.phase, .empty)
         XCTAssertEqual(pick.emptyMessage, "No unfinished videos to pick from.")
-        await pick.pick()
+        await pick.load()
         guard case .failed = pick.phase else { return XCTFail("Expected a failure, got \(pick.phase)") }
-        await pick.pick()
-        XCTAssertEqual(pickedID(pick), "itm_a", "Trying again recovers")
+        await pick.load()
+        guard case let .found(items, _) = pick.phase else { return XCTFail("Trying again recovers, got \(pick.phase)") }
+        XCTAssertEqual(items.map(\.id), ["itm_a"])
+        XCTAssertEqual(pick.summary, "All that's unfinished")
     }
 
     func testPassesOverASaveItCannotDraw() async {
-        PickStub.answers = [Self.answer(Self.card("itm_x", type: "repository"), total: 2),
-                            Self.answer(Self.card("itm_a"), total: 2)]
-        let pick = NextHomePick(client: PickStub.client, filter: .all)
-        await pick.pick()
-        XCTAssertEqual(pickedID(pick), "itm_a")
-        XCTAssertEqual(PickStub.queries.last, "seen=itm_x")
+        PickStub.answers = [Self.asking("itm_x", type: "repository"), Self.asking("itm_a")]
+        let pick = pick()
+        await pick.open()
+        XCTAssertEqual(top(pick)?.id, "itm_a")
+        XCTAssertEqual(PickStub.queries.last?.hasSuffix("swipes=itm_x:pass"), true)
+        XCTAssertFalse(pick.canUndo, "Nothing was shown to go back to")
     }
 
     func testTheOpenButtonSaysWhatYouDoWithIt() async throws {
@@ -118,7 +172,7 @@ private final class PickStub: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         let url = request.url!
         let (status, body): (Int, String) = Self.lock.withLock {
-            Self.queries.append(url.query ?? "")
+            Self.queries.append(url.query(percentEncoded: false) ?? "")
             let next = Self.answers.first ?? (404, "{}")
             if Self.answers.count > 1 { Self.answers.removeFirst() }
             return next

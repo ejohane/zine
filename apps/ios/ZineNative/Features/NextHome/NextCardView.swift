@@ -56,6 +56,11 @@ struct NextCardView: View {
     /// A large card without a picture is only as tall as its text, for a card that stands alone
     /// (Pick for me); in a Home block it keeps the block's height.
     var hugsText = false
+    /// A stage wider than a thumbnail shows it whole over a blur of itself, rather than cropped
+    /// (Pick for me on the opened Duo).
+    var showsWholePicture = false
+    /// Fades under a finger. Not for a card that is swiped away: it would fade as each swipe starts.
+    var dimsWhenPressed = true
     let open: (NextCardItem, NextCardSourceID) -> Void
 
     /// Unique per card on screen: the same item can be both in a block and on the inbox rail, and on
@@ -83,7 +88,7 @@ struct NextCardView: View {
                 .frame(width: width, height: isHugging ? nil : height, alignment: .topLeading)
                 .contentShape(.rect)
         }
-        .buttonStyle(NextCardButtonStyle())
+        .buttonStyle(NextCardButtonStyle(dims: dimsWhenPressed))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint("Opens the original")
@@ -261,7 +266,7 @@ struct NextCardView: View {
             if hasStage {
                 NextCardStage(
                     item: item, scale: scale, radius: size == .tile ? 12 : 14,
-                    size: CGSize(width: width, height: stage))
+                    size: CGSize(width: width, height: stage), showsWholePicture: showsWholePicture)
                     .frame(width: width, height: stage)
                     .padding(.bottom, gap * scale)
             }
@@ -399,6 +404,13 @@ private struct NextCardStage: View {
     let radius: CGFloat
     /// The stage's size in points; the pictures are decoded for it (`NextCardPictures.stage`).
     let size: CGSize
+    var showsWholePicture = false
+
+    /// The whole 16:9 thumbnail's size in a stage clearly wider than it; nil where it fills the stage.
+    private var whole: CGSize? {
+        let width = size.height * 16 / 9
+        return showsWholePicture && size.width > width * 1.05 ? CGSize(width: width, height: size.height) : nil
+    }
 
     var body: some View {
         ZStack {
@@ -415,6 +427,14 @@ private struct NextCardStage: View {
                         Color.clear
                     }
                     .frame(width: cover.width, height: cover.height)
+                } else if let whole {
+                    CachedRemoteImage(url: url, targetSize: whole) { Color.clear }
+                        .frame(width: size.width * 1.2, height: size.height * 1.2)
+                        .blur(radius: 18 * scale)
+                        .brightness(-0.3)
+                    CachedRemoteImage(url: url, targetSize: whole) { Color.clear }
+                        .frame(width: whole.width, height: whole.height)
+                        .clipped()
                 } else {
                     CachedRemoteImage(url: url, targetSize: size) { Color.clear }
                         .frame(width: size.width, height: size.height)
@@ -484,8 +504,10 @@ struct NextCardZoomSource: ViewModifier {
 
 /// Cards have no box; a press dims the whole card a little.
 private struct NextCardButtonStyle: ButtonStyle {
+    var dims = true
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
+        configuration.label.opacity(dims && configuration.isPressed ? 0.6 : 1)
     }
 }
 
