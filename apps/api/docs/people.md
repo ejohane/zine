@@ -45,7 +45,8 @@ in the last two weeks, newest first, from what Zine already ingests for you: no 
   has only its link and picture, and opens where it lives.
 - **Filters:** `kind`, `person` (a person id), `limit` and `cursor`.
 
-`GET /v1/people/lately/picks` gives Home at most three from the last week, one per person: guest
+`GET /v1/people/lately/picks` (made for Home, which stopped showing it on 27 Dec 2026 because it
+repeated the saves around it) gives at most three from the last week, one per person: guest
 spots first (more so on shows you don't follow, never one you saved), then someone three or more
 shows talked about (`talked`, with `shows`), then their own new things; people you follow go ahead
 on a tie. Only someone with a real picture who you follow or have saved several times (3 saves

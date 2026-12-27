@@ -895,18 +895,7 @@ private struct NextHomePage: View, Equatable {
     private func feed(_ elements: [NextHomeElement], layout: NextHomeLayout) -> some View {
         // The Posts page sets its own gaps.
         LazyVStack(alignment: .leading, spacing: store.filter == .posts ? 0 : layout.blockGap) {
-            if store.filter == .all {
-                // People lately sits a little way down the page, after Home's first two elements
-                // (Erik, 19 Dec 2026: a few standouts sprinkled into Home).
-                let split = min(2, elements.count)
-                NextHomeElementsView(
-                    elements: Array(elements.prefix(split)), layout: layout, transition: transition,
-                    page: store.filter, open: open.callAsFunction)
-                NextPeopleLatelyHome(layout: layout)
-                NextHomeElementsView(
-                    elements: Array(elements.dropFirst(split)), layout: layout, transition: transition,
-                    page: store.filter, open: open.callAsFunction)
-            } else if store.filter == .books {
+            if store.filter == .books {
                 NextHomeBooks(
                     sections: NextHomeBookSection.sections(store.saves, options: store.options),
                     grid: NextBookGrid(width: layout.pageWidth), transition: transition, open: open.callAsFunction)
