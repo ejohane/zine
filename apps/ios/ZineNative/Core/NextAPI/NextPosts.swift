@@ -298,6 +298,8 @@ struct NextPostsLayout: Equatable {
 
     /// A video is always 16:9; a photo keeps its shape between a tall 4:5 and that.
     static func aspect(_ media: NextHomePost.Media) -> CGFloat {
-        media.isVideo ? 16 / 9 : min(max(media.aspect ?? 16 / 9, 4 / 5), 16 / 9)
+        let wide: CGFloat = 16 / 9
+        let tall: CGFloat = 4 / 5
+        return media.isVideo ? wide : min(max(media.aspect ?? wide, tall), wide)
     }
 }

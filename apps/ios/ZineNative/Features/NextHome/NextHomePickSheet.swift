@@ -406,7 +406,7 @@ private struct NextHomePickDeck: View {
         let reached = Int(abs(translation) / Self.notchStep)
         if past, !isPast {
             ActionRowHaptics.swipeArmed()
-        } else if reached != notch, !past || !isPast {
+        } else if reached != notch, !past {
             ActionRowHaptics.swipeNotch(pull: pull)
         }
         notch = reached
