@@ -516,6 +516,36 @@ describe('automatic arrival and durable jobs', () => {
     expect(fetched).toBe(1);
   });
 
+  it('finishes a check in one job when a page of fifty holds nothing new', async () => {
+    const sub = await subscription(false);
+    const episodes = Array.from({ length: 50 }, (_, i) => ({
+      ...entry(),
+      publishedAt: new Date(Date.UTC(2025, 0, 50 - i)).toISOString(),
+    }));
+    let page = episodes;
+    const load: Parameters<typeof syncSubscription>[3] = async () => ({
+      title: 'show',
+      url: 'https://example.com/feed',
+      entries: page,
+      newestFirst: true,
+    });
+    expect(await syncSubscription(env, sub.id, owner, load)).toMatchObject({
+      status: 'active',
+      received: 1,
+    });
+    // Before, the same fifty episodes took three jobs: 'continuing', 'continuing', 'active'.
+    expect(await syncSubscription(env, sub.id, owner, load)).toEqual({
+      received: 0,
+      status: 'active',
+    });
+    const fresh = { ...entry(), publishedAt: new Date(Date.now() + 1000).toISOString() };
+    page = [fresh, ...episodes];
+    expect(await syncSubscription(env, sub.id, owner, load)).toEqual({
+      received: 1,
+      status: 'active',
+    });
+  });
+
   it('treats a newly added old playlist track as a future arrival and honors coarse publication dates', async () => {
     const sub = await subscription(true);
     await stmt(env.DB, 'UPDATE subscriptions SET initialized=1 WHERE id=?', sub.id).run();

@@ -3,7 +3,25 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
-## Source checks that fail for good (2026-12-28, in review)
+## Source checks that walk entries already seen (2026-12-28, in review)
+
+- Why: on 2026-12-27 and 2026-12-28 the owner's 10,000 daily sync attempts (`syncPerDay`) were
+  used up at about 21:15 UTC, and every waiting source check was held with
+  `usage_limit_exceeded` until 00:00 UTC. `subscriptions_stale` has opened 20 times, so this
+  looks daily since about 2026-12-09. Read from job records and this code; the usage counters
+  were not readable from the session.
+- Cause: after its first sync a subscription still worked through every entry of a fetched
+  page, 20 to a job. A Spotify show returns its 50 newest episodes on every check, so each of
+  25 Spotify subscriptions took three jobs a check to find nothing new, about half of all
+  attempts.
+- `src/subscriptions.ts` (`unseenEntries`): after the first sync only entries the subscription
+  has not handled are worked through. `ingestEntry` already skipped the rest, so arrivals are
+  unchanged; an unchanged page now ends in one job.
+- Test: `test/ingestion.test.ts`, written without a local run and verified by the pull
+  request's checks.
+- **Next action:** after release, confirm source checks keep running past 21:15 UTC.
+
+## Source checks that fail for good (2026-12-28, live)
 
 - Why: the owner status had read unhealthy since 2026-11-09, with 39,265 failed jobs on
   2026-12-28. One podcast feed went over the 4 MB download limit on 2026-11-11
