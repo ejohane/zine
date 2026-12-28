@@ -257,3 +257,16 @@ export async function requireCollections(env: Env, owner: string, ids: string[])
 export function assertPresent(row: PersonalRow | null): asserts row is PersonalRow {
   if (!row || row.status === 'deleted') throw new ApiError(404, 'not_found', 'Item not found');
 }
+
+const foldedWords = (text: string) =>
+  text
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .match(/[\p{L}\p{N}]+/gu) ?? [];
+/** Whether every word of `query` starts a word of `name`, ignoring case and accents. */
+export function nameStartsWith(name: string, query: string) {
+  const words = foldedWords(name);
+  const asked = foldedWords(query);
+  return asked.length > 0 && asked.every((part) => words.some((word) => word.startsWith(part)));
+}

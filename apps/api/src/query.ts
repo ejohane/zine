@@ -34,7 +34,7 @@ export const filterSchema = z
 export const searchSchema = z
   .object({
     query: z.string().trim().min(1).max(2000),
-    match: z.enum(['keyword', 'semantic', 'hybrid']).default('hybrid'),
+    match: z.enum(['keyword', 'instant', 'semantic', 'hybrid']).default('hybrid'),
     filters: filterSchema.default({ status: 'saved', tagMatch: 'any' }),
     limit: z.number().int().min(1).max(50).default(20),
     cursor: z.string().max(3000).optional(),
@@ -213,6 +213,7 @@ export async function listItems(
 }
 
 export async function searchItems(env: Env, owner: string, input: z.infer<typeof searchSchema>) {
+  if (input.match === 'instant') return instantSearch(env, owner, input);
   if (input.match !== 'keyword') return rankedSearch(env, owner, input);
   const words = input.query.match(/[\p{L}\p{N}_]+/gu)?.slice(0, 50) ?? [];
   if (!words.length) throw new ApiError(422, 'empty_search', 'Search requires words');
@@ -272,6 +273,107 @@ export async function searchItems(env: Env, owner: string, input: z.infer<typeof
         })),
       };
     })
+  );
+  const last = page.at(-1);
+  return {
+    items,
+    nextCursor:
+      rows.length > input.limit && last
+        ? encode({ signature, id: last.id, sort: last.rank })
+        : null,
+  };
+}
+
+/** Words that say nothing on their own; an instant search leaves them out when it has others. */
+const FILLER = new Set(
+  'a an and are as at be by for from in is it of on or that the this to with'.split(' ')
+);
+/** The fields an instant search reads, best first: the item's name, your words, then its text. */
+const INSTANT_WEIGHT = `CASE d.field WHEN 'title' THEN 0 WHEN 'creator' THEN 0 WHEN 'source' THEN 0 WHEN 'context' THEN 1 WHEN 'annotation' THEN 1
+  WHEN 'topics' THEN 2 WHEN 'summary' THEN 2 WHEN 'description' THEN 3 ELSE 4 END`;
+const INSTANT_FIELDS =
+  "'title','creator','source','context','annotation','topics','summary','description','article','transcript','thread','chapters'";
+/** The ones written as prose, which can be quoted back as evidence. */
+const INSTANT_PROSE =
+  "'title','creator','context','annotation','summary','description','article','transcript'";
+
+/**
+ * The words of a search as someone types it, as FTS5 expressions: whole words, then the last one
+ * as the start of a word ("desi" finds "design"). A single letter finds only itself.
+ */
+export function instantWords(query: string) {
+  const all = query.match(/[\p{L}\p{N}_]+/gu) ?? [];
+  const ended = /[^\p{L}\p{N}_]$/u.test(query);
+  const typed = all.map((word, index) => ({ word, last: index === all.length - 1 && !ended }));
+  const telling = typed.filter(
+    ({ word, last }) => !(FILLER.has(word.toLowerCase()) || (last && word.length === 1))
+  );
+  return (telling.length ? telling : typed).slice(0, 8).map(({ word, last }) => ({
+    word,
+    match: `"${word}"${last && word.length > 1 ? '*' : ''}`,
+  }));
+}
+
+/**
+ * Search as you type: every word must be somewhere in the item, names count before text, and the
+ * newest save comes first among equals. No model is asked, so it answers at once.
+ */
+async function instantSearch(env: Env, owner: string, input: z.infer<typeof searchSchema>) {
+  const words = instantWords(input.query);
+  if (!words.length) throw new ApiError(422, 'empty_search', 'Search requires words');
+  const { where, params } = filterSql(owner, input.filters);
+  const signature = await digest(
+    canonicalJson({ owner, query: input.query, match: input.match, filters: input.filters })
+  );
+  const after = input.cursor ? decode(input.cursor, signature) : null;
+  // A source is stored as JSON: only its name counts, not its address or keys.
+  const rows = await all<{ id: string; rank: number }>(
+    env.DB,
+    `WITH hits AS MATERIALIZED (
+      SELECT w.key AS word,d.content_id,d.item_id,MIN(${INSTANT_WEIGHT}) AS weight
+      FROM json_each(?) w CROSS JOIN search_fts JOIN search_documents d ON d.id=search_fts.rowid
+      WHERE search_fts MATCH json_extract(w.value,'$.match') AND (d.owner_id IS NULL OR d.owner_id=?) AND d.field IN (${INSTANT_FIELDS})
+        AND (d.field!='source' OR (json_valid(d.text) AND json_extract(d.text,'$.name') LIKE '%'||json_extract(w.value,'$.word')||'%'))
+      GROUP BY w.key,d.content_id,d.item_id
+    ), found AS (
+      SELECT p.id,h.word,MIN(h.weight) AS weight,COALESCE(p.saved_at,p.created_at) AS at
+      FROM personal_items p JOIN content_items c ON c.id=p.content_id
+      JOIN hits h ON h.content_id=p.content_id AND (h.item_id IS NULL OR h.item_id=p.id)
+      WHERE ${where.join(' AND ')} GROUP BY p.id,h.word
+    ), ranked AS (
+      SELECT id,SUM(weight)-COALESCE(julianday(MAX(at)),0)/10000000.0 AS rank FROM found GROUP BY id HAVING COUNT(*)=?
+    ) SELECT * FROM ranked ${after ? 'WHERE (rank>? OR (rank=? AND id>?))' : ''} ORDER BY rank,id LIMIT ?`,
+    JSON.stringify(words),
+    owner,
+    ...params,
+    words.length,
+    ...(after ? [after.sort, after.sort, after.id] : []),
+    input.limit + 1
+  );
+  const page = rows.slice(0, input.limit);
+  const loaded = await getItems(
+    env,
+    owner,
+    page.map((row) => row.id)
+  );
+  const anyWord = words.map(({ match }) => match).join(' OR ');
+  const items = await Promise.all(
+    loaded.map(async (item) => ({
+      ...item,
+      matches: (
+        await all<{ field: string; excerpt: string; contribution_id: string | null }>(
+          env.DB,
+          `SELECT d.field,snippet(search_fts,0,'','','…',16) AS excerpt,d.contribution_id
+          FROM search_fts JOIN search_documents d ON d.id=search_fts.rowid
+          WHERE search_fts MATCH ? AND d.content_id=? AND (d.owner_id IS NULL OR d.owner_id=?) AND (d.item_id IS NULL OR d.item_id=?) AND d.field IN (${INSTANT_PROSE})
+          ORDER BY ${INSTANT_WEIGHT},bm25(search_fts),d.id LIMIT 3`,
+          anyWord,
+          item.content.id,
+          owner,
+          item.id
+        )
+      ).map((m) => ({ field: m.field, excerpt: m.excerpt, contributionId: m.contribution_id })),
+    }))
   );
   const last = page.at(-1);
   return {

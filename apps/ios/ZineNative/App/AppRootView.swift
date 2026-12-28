@@ -397,6 +397,7 @@ struct AuthenticatedAppView: View {
         .environment(\.nativeCommandSession, commandSession)
         .environment(\.nextAPIClient, nextClient)
         .environment(\.nextItemCache, nextItemCache)
+        .environment(\.nextSearchHistoryKey, "zine.search.history.\(userID)")
         .environment(\.recordNextOpen, NextOpenRecorder { recordNextOpen($0, context: $1) })
         .environment(\.nextActivity, NextActivityLog(recorder: activityRecorder))
         // Status is for admins; a non-admin's `zine://status` link is dropped.
@@ -795,6 +796,9 @@ struct AuthenticatedAppView: View {
             }
 
             Tab(value: AppTab.search) {
+                if usesNextHome {
+                    nextSearch
+                } else {
                 tabRoot(path: $searchPath, compactTitle: nil, collapseState: searchTitleCollapseState) {
                 libraryBrowser {
                     LibraryView(
@@ -812,6 +816,7 @@ struct AuthenticatedAppView: View {
                     .nextScreen("search")
                 }
                 .tint(ZineTheme.brandAccent)
+                }
                 }
             } label: {
                 Label {
@@ -956,6 +961,17 @@ struct AuthenticatedAppView: View {
         NavigationStack(path: $nextPeoplePath) {
             NextPeopleView(client: nextClient, cache: nextItemCache)
                 .nextScreen("people")
+                .toolbarVisibility(.hidden, for: .navigationBar)
+                .zineTabStackRoot()
+                .transform { shellDestinations($0) }
+        }
+        .environment(\.zineTabStackPageTabBar, .hidden)
+    }
+
+    /// The Search tab on the new API, in its own stack inside the tab (as new Library).
+    private var nextSearch: some View {
+        NavigationStack(path: $searchPath) {
+            NextSearchView(client: nextClient, cache: nextItemCache, tabReselection: searchTabReselection)
                 .toolbarVisibility(.hidden, for: .navigationBar)
                 .zineTabStackRoot()
                 .transform { shellDestinations($0) }

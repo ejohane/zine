@@ -252,6 +252,17 @@ page. The page hides no bars, and Zine draws no back control of its own. Its tit
 (21pt) up to 760 points wide and the web's 26-to-30 step beyond (24pt); a post's headline stays
 at 21pt. Home is the first tab: Home, Inbox, People, Library, Search.
 
+## Search
+
+Search (`Features/NextLibrary/NextSearchView.swift`) is the Search tab's root and the page Library's
+Search button pushes. The field stays above the list: a 48-point `bubble` capsule, with Cancel beside
+it while the keyboard covers the tab bar. Empty, the page has its large title, recent searches and the
+last items opened. With words in the field the title gives way to the type chips, then come people and
+creators whose names the words start, the saves with every word (newest first among equals), and, when
+fewer than ten match, "Related" saves by meaning. A save found by its text rather than its title or
+creator gets up to two 14-point muted lines saying where, the matched words semibold in `ink`. What is
+shown stays until the next answer arrives; new results never push shown ones down.
+
 ## Verification
 
 When changing a semantic role or applying the palette to a new screen:
@@ -273,8 +284,8 @@ tests cover contrast across a sampled sRGB cube and stable saved-color identitie
 
 ## Adaptive reading and browsing
 
-Library and Search use system split navigation inside the shared tab shell,
-retaining the selected bookmark when a window collapses. Both columns start open,
+The older Library (New Home off), and its Search tab, use system split navigation inside the
+shared tab shell, retaining the selected bookmark when a window collapses. Both columns start open,
 and tapping Search reopens its sidebar, where the search field is. The tab bar spans the
 whole window; Library’s Add Bookmark action lives in the shared top trailing
 toolbar, matching Home’s Settings position. Home uses one continuous vertical feed at every size. Wide landscape windows

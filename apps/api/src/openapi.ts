@@ -1994,6 +1994,11 @@ Object.assign(
           'A person by name, ignoring case, accents and titles; repeat for more (at most 40)',
       },
       {
+        name: 'q',
+        schema: { type: 'string', maxLength: 300 },
+        description: 'People by the start of their names, those you follow first',
+      },
+      {
         name: 'limit',
         schema: { type: 'integer', minimum: 1, maximum: 200, default: 50 },
         description: 'Page size',
@@ -2319,7 +2324,7 @@ const browse = op(
 op(
   'post',
   `${p}/items/search`,
-  'Keyword, semantic or hybrid retrieval with accessible evidence',
+  'Keyword, semantic or hybrid retrieval with accessible evidence. `instant` is for searching as someone types: every word must match, the last may be unfinished, and titles and creators come before text',
   'SearchInput',
   'SearchResult'
 );
@@ -2912,6 +2917,11 @@ creators.query = [
     name: 'name',
     schema: { type: 'string', maxLength: 300 },
     description: 'Exact creator display name; returns that creator or none.',
+  },
+  {
+    name: 'q',
+    schema: { type: 'string', maxLength: 300 },
+    description: 'Creators with a word starting with each word asked, ignoring case and accents.',
   },
   typeParam,
 ];

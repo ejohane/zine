@@ -229,6 +229,10 @@ describe('people', () => {
     );
     contract('GET', '/v1/people', 200, named.body);
     expect(named.body.people.map((p: Json) => p.name).sort()).toEqual(['Anna Lee', 'David Senra']);
+    const typed = await call('/people?q=DAV%20sen');
+    contract('GET', '/v1/people', 200, typed.body);
+    expect(typed.body.people.map((p: Json) => p.name)).toEqual(['David Senra']);
+    expect((await call('/people?q=enra')).body.people).toEqual([]);
     const both = await call(
       `/people?creator=${encodeURIComponent('Two Hosts Pod')}&name=${encodeURIComponent('David Senra')}`
     );
