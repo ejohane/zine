@@ -83,12 +83,21 @@ final class NextBooksTests: XCTestCase {
             "https://www.amazon.com/gp/product/B079WVJZCH", "https://www.amazon.com/gp/aw/d/B079WVJZCH",
         ] {
             XCTAssertEqual(NextKindle.url(link: link)?.absoluteString, open, link)
+            XCTAssertEqual(NextKindle.webURL(link: link)?.absoluteString,
+                           "https://read.amazon.com/application/book?action=open&asin=B079WVJZCH", link)
         }
         for link in [
             "https://www.amazon.com/dp/031643650X", "https://amazon.com.evil.example/dp/B079WVJZCH",
             "https://openlibrary.org/works/OL1W", "https://www.amazon.com/dp",
         ] {
             XCTAssertNil(NextKindle.url(link: link), link)
+            XCTAssertNil(NextKindle.webURL(link: link), link)
+        }
+        for link in [open, "https://read.amazon.com/application/book?action=open&asin=B079WVJZCH"] {
+            XCTAssertTrue(NextKindle.opens(URL(string: link)!), link)
+        }
+        for link in ["https://www.amazon.com/dp/B079WVJZCH", "https://open.spotify.com/episode/1"] {
+            XCTAssertFalse(NextKindle.opens(URL(string: link)!), link)
         }
         XCTAssertEqual(
             NextKindle.search(title: "1493: Uncovering the New World", author: "Charles C. Mann & Co")?.absoluteString,

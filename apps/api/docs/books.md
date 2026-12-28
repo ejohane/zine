@@ -26,7 +26,8 @@ answer, there is no link and nothing is remembered.
 ## On the iPhone
 
 Home's last tab is Books (`NextHomeBooks`). A book saved from a Kindle edition's Amazon link has
-"Open in Kindle" (`NextKindle`): `kindle://book?action=open&asin=`, which Amazon does not document,
+"Open in Kindle" (`NextKindle`): `kindle://book?action=open&asin=`, which Amazon does not document
+(Kindle comes forward but does not open the book, checked 28 Dec 2026; no form that does is known),
 and the shop's page when the app is missing. Opening one there moves it from Want to read to
 Reading. Any other book has "Find on Kindle", a Kindle Store search, because no catalogue we can ask
 knows Kindle numbers.

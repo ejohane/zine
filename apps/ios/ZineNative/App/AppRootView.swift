@@ -146,7 +146,8 @@ struct AppRootView: View {
         }
     }
 
-    /// A widget tap on a book: straight on to Kindle, which a widget cannot open itself. The link
+    /// A widget tap on an item whose app only has a custom scheme, which a widget cannot open itself
+    /// (a Kindle book in a snapshot from before it had an https link). The link
     /// comes from Zine's own snapshot, never from the tapped URL. Without that app, the bookmark
     /// page opens as before.
     private func openInItsApp(_ link: JumpBackInWidgetLink) {
@@ -1511,14 +1512,14 @@ struct AuthenticatedAppView: View {
         let outbox = WidgetOpenOutbox()
         let opens = outbox.pending(for: scope)
         guard !opens.isEmpty else { return }
-        // Zine may be on its way to the background, having just passed a tap on to Kindle.
+        // Zine may be on its way to the background, having just passed a tap on.
         let background = BackgroundTaskAssertion(name: "Send widget opens")
         defer { background.end() }
         for open in opens {
             do {
                 try await nextClient.recordOpen(itemID: open.bookmarkID, context: NextOpenContext(open))
                 // Opening a waiting book in Kindle starts it, as on the bookmark page.
-                if open.link.scheme == "kindle", let book = try? await nextClient.item(id: open.bookmarkID),
+                if NextKindle.opens(open.link), let book = try? await nextClient.item(id: open.bookmarkID),
                    NextReadingState.of(book) == .want {
                     try? await nextClient.setReading(itemID: book.id, .reading)
                 }
