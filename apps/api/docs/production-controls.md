@@ -75,7 +75,10 @@ active subscriptions overdue by more than an hour, or a missing/older-than-15-mi
 successful cron heartbeat, a failed cron run after its last success, a Home edition
 older than 26 hours (only once the owner has had one: `home_edition_stale`), or a
 Cloudflare monitor webhook in the last hour (`cloudflare_monitor`). Future quota/provider-deferred work is excluded from
-ready backlog age. Old failed jobs keep the failure alert open until addressed.
+ready backlog age. A failed job keeps the failure alert open for a day: `jobs.failed` counts
+jobs that failed in the last 24 hours and `jobs.failedTotal` every failed job still stored.
+A source or import whose check failed for good is checked again after a quarter of the time
+since it last worked, at least 15 minutes and at most a day (`failedPollDelaySeconds`).
 An alert resolves when the condition clears; a recurrence reopens the same code
 and increments its occurrence count. When an alert opens, the owner's registered
 devices get a push notification (APNs, `src/push.ts`); an alert that stays open is

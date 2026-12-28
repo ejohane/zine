@@ -26,7 +26,10 @@ const alertMessages: Record<AlertCode, { title: string; body: string }> = {
     title: 'Background work is stuck',
     body: 'Jobs have waited more than 15 minutes.',
   },
-  jobs_failed: { title: 'Background jobs failed', body: 'Some lookups or syncs failed for good.' },
+  jobs_failed: {
+    title: 'Background jobs failed',
+    body: 'Some lookups or syncs failed for good in the last day.',
+  },
   subscriptions_stale: {
     title: 'Subscriptions are behind',
     body: 'A subscription has not been checked for over an hour.',
@@ -42,6 +45,8 @@ const alertMessages: Record<AlertCode, { title: string; body: string }> = {
 /** A Cloudflare monitor alert stays open this long after its last webhook. */
 const EXTERNAL_ALERT_MS = 60 * 60 * 1000;
 const EDITION_STALE_MS = 26 * 60 * 60 * 1000;
+/** A failed job keeps `jobs_failed` open this long. Older failures are history, not an alert. */
+const FAILED_RECENT_MS = 24 * 60 * 60 * 1000;
 export const alertSchema = z.object({
   code: z.enum(alertCodes),
   status: z.enum(['open', 'resolved']),
@@ -58,17 +63,22 @@ export async function operationalStatus(env: Env, owner: string) {
     stmt(
       env.DB,
       // The status list is written as in the jobs_unfinished index, so finished jobs are never read.
-      `SELECT COALESCE(SUM(status='failed'),0) AS failed,
+      // A failed job's available_at is when it failed plus its last retry delay, an hour at most,
+      // and is in that index too, so recent failures are told from old ones without reading rows.
+      `SELECT COALESCE(SUM(status='failed' AND available_at>=?),0) AS failed,
+      COALESCE(SUM(status='failed'),0) AS failedTotal,
       COALESCE(SUM(status='pending' AND available_at<=?),0) AS ready,
       COALESCE(SUM(status='running' AND lease_until<?),0) AS expiredLeases,
       MIN(CASE WHEN status='pending' AND available_at<=? THEN available_at END) AS oldestReadyAt
       FROM jobs INDEXED BY jobs_unfinished WHERE owner_id=? AND status IN ('pending','running','failed')`,
+      new Date(Date.now() - FAILED_RECENT_MS).toISOString(),
       timestamp,
       timestamp,
       timestamp,
       owner
     ).first<{
       failed: number;
+      failedTotal: number;
       ready: number;
       expiredLeases: number;
       oldestReadyAt: string | null;

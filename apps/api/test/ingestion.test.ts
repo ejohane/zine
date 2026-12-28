@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { runtimeHarness } from '../scripts/runtime-harness';
 import { ingestEntry, syncSubscription } from '../src/subscriptions';
 import { save, saveSchema, patchItem, deleteItem, getItem } from '../src/items';
-import { dispatchOutbox, runJob } from '../src/jobs';
+import { dispatchOutbox, failedPollDelaySeconds, runJob } from '../src/jobs';
 import { now, id, stmt } from '../src/lib';
 import { contribute } from '../src/enrichment';
 import { acquireBudget, releaseBudget } from '../src/budgets';
@@ -755,6 +755,60 @@ describe('automatic arrival and durable jobs', () => {
     });
     expect(await runJob(env, job.id)).toEqual({ claimed: false });
     expect((await getItem(env, owner, saved.body.item.id)).status).toBe('saved');
+  });
+
+  it('waits longer between checks of a source that keeps failing for good', async () => {
+    const at = Date.now();
+    expect(failedPollDelaySeconds(null, at)).toBe(900);
+    expect(failedPollDelaySeconds(new Date(at - 8 * 3_600_000).toISOString(), at)).toBe(7200);
+    expect(failedPollDelaySeconds(new Date(at - 30 * 86_400_000).toISOString(), at)).toBe(86_400);
+    const sub = await subscription(false);
+    await stmt(
+      env.DB,
+      "UPDATE source_routes SET kind='unsupported' WHERE id=?",
+      sub.route_id
+    ).run();
+    const secondsToNextCheck = async (lastSuccessAt: string) => {
+      const jobId = id('job');
+      const timestamp = now();
+      await env.DB.batch([
+        stmt(
+          env.DB,
+          'UPDATE subscriptions SET last_success_at=? WHERE id=? AND owner_id=?',
+          lastSuccessAt,
+          sub.id,
+          owner
+        ),
+        stmt(
+          env.DB,
+          "INSERT INTO jobs(id,owner_id,kind,payload_json,status,available_at,created_at,updated_at) VALUES(?,?,'sync',?,'pending',?,?,?)",
+          jobId,
+          owner,
+          JSON.stringify({ subscriptionId: sub.id }),
+          timestamp,
+          timestamp,
+          timestamp
+        ),
+      ]);
+      expect(await runJob(env, jobId)).toMatchObject({
+        status: 'failed',
+        code: 'provider_route_not_implemented',
+      });
+      const next = await stmt(
+        env.DB,
+        'SELECT next_poll_at FROM subscriptions WHERE id=?',
+        sub.id
+      ).first<string>('next_poll_at');
+      return (Date.parse(next!) - Date.now()) / 1000;
+    };
+    const justBroke = await secondsToNextCheck(new Date(Date.now() - 60_000).toISOString());
+    expect(justBroke).toBeGreaterThan(14 * 60);
+    expect(justBroke).toBeLessThanOrEqual(15 * 60);
+    const brokenForWeeks = await secondsToNextCheck(
+      new Date(Date.now() - 30 * 86_400_000).toISOString()
+    );
+    expect(brokenForWeeks).toBeGreaterThan(23 * 3600);
+    expect(brokenForWeeks).toBeLessThanOrEqual(24 * 3600);
   });
 
   it('queues artifact cleanup when personal enrichment is deleted', async () => {
