@@ -54,7 +54,7 @@ extension JumpBackInWidgetItem {
     /// post, which has an app of its own.
     static func nativeLink(for item: NextItem) -> URL? {
         if let post = substackAppLink(NextOpenRecorder.urls(for: item)) { return post }
-        if let kindle = NextKindle.url(link: item.content.url) { return kindle }
+        if let kindle = NextKindle.webURL(link: item.content.url) { return kindle }
         guard item.content.type != "article",
               let url = URL(string: item.content.url),
               ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host() != nil
