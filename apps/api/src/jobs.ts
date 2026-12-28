@@ -416,6 +416,17 @@ async function transcriptJob(env: Env, job: JobRow) {
   }
 }
 
+/**
+ * How long a source or import waits after a check failed for good. Checking again on the next
+ * cron run left a failed job every five minutes for as long as the source stayed broken. The
+ * wait is a quarter of the time since the source last worked: 15 minutes at first, so a brief
+ * outage recovers quickly, and a day at most.
+ */
+export function failedPollDelaySeconds(lastWorkedAt: string | null, at = Date.now()) {
+  const brokenSeconds = lastWorkedAt ? Math.max(0, at - Date.parse(lastWorkedAt)) / 1000 : 0;
+  return Math.round(Math.min(86_400, Math.max(900, brokenSeconds / 4)));
+}
+
 export async function runJob(env: Env, jobId: string) {
   const started = Date.now();
   const seen: { kind?: string; attempt?: number } = {};
@@ -635,26 +646,43 @@ async function attemptJob(env: Env, jobId: string, seen: { kind?: string; attemp
         job.owner_id,
         job.item_id
       ).run();
-    if (importId && !cancelled)
+    // A check that failed for good backs off (failedPollDelaySeconds); one still retrying does not.
+    const pollDelay = (lastWorkedAt: string | null) =>
+      status === 'failed' ? Math.max(delay, failedPollDelaySeconds(lastWorkedAt)) : delay;
+    if (importId && !cancelled) {
+      const lastWorkedAt = await stmt(
+        env.DB,
+        'SELECT COALESCE(last_success_at,created_at) AS at FROM library_imports WHERE id=? AND owner_id=?',
+        importId,
+        job.owner_id
+      ).first<string>('at');
       await stmt(
         env.DB,
         'UPDATE library_imports SET last_error_code=?,next_poll_at=?,updated_at=? WHERE id=? AND owner_id=?',
         code,
-        new Date(Date.now() + Math.max(delay, 900) * 1000).toISOString(),
+        new Date(Date.now() + Math.max(pollDelay(lastWorkedAt), 900) * 1000).toISOString(),
         now(),
         importId,
         job.owner_id
       ).run();
-    else if (job.kind === 'sync' && !cancelled)
+    } else if (job.kind === 'sync' && !cancelled) {
+      const { subscriptionId } = JSON.parse(job.payload_json) as { subscriptionId: string };
+      const lastWorkedAt = await stmt(
+        env.DB,
+        'SELECT COALESCE(last_success_at,created_at) AS at FROM subscriptions WHERE id=? AND owner_id=?',
+        subscriptionId,
+        job.owner_id
+      ).first<string>('at');
       await stmt(
         env.DB,
         'UPDATE subscriptions SET last_error_code=?,next_poll_at=?,updated_at=? WHERE id=? AND owner_id=?',
         code,
-        new Date(Date.now() + delay * 1000).toISOString(),
+        new Date(Date.now() + pollDelay(lastWorkedAt) * 1000).toISOString(),
         now(),
-        (JSON.parse(job.payload_json) as { subscriptionId: string }).subscriptionId,
+        subscriptionId,
         job.owner_id
       ).run();
+    }
     console.warn(
       JSON.stringify({
         event: 'job_attempt_failed',
