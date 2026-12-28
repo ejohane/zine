@@ -1,9 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { completeEntries, parseFeed, newestFirst } from '../src/providers/feed';
+import { describe, expect, it } from 'vitest';
+import { parseFeed, newestFirst } from '../src/providers/feed';
 import { identify } from '../src/identity';
-import { fetchPublic } from '../src/remote';
-
-afterEach(() => vi.unstubAllGlobals());
 
 describe('feed and source identity contracts', () => {
   it('retains RSS podcast enclosures, transcript references and rich text', () => {
@@ -165,34 +162,5 @@ describe('feed and source identity contracts', () => {
       durationSeconds: 123,
       enclosures: [{ url: 'https://media.example/video.mp4', type: 'video/mp4' }],
     });
-  });
-  it('keeps the complete entries of a feed cut off at the download limit', () => {
-    const item = (n: number) =>
-      `<item><guid>e${n}</guid><title>Episode ${n}</title><link>https://example.com/${n}</link></item>`;
-    const whole = `<?xml version="1.0"?><rss version="2.0"><channel><title>Long show</title><link>https://example.com/</link>${item(3)}${item(2)}${item(1)}</channel></rss>`;
-    const cut = whole.slice(0, whole.indexOf('<title>Episode 1'));
-    const kept = parseFeed(completeEntries(cut), 'https://example.com/feed').entries;
-    expect(kept.map((entry) => entry.title).sort()).toEqual(['Episode 2', 'Episode 3']);
-    const atom = `<feed xmlns="http://www.w3.org/2005/Atom"><title>Notes</title><link rel="alternate" href="https://example.com/"/><entry><id>urn:uuid:two</id><title>Two</title><link rel="alternate" href="/two"/></entry><entry><id>urn:uuid:one</id><title>On`;
-    const keptAtom = parseFeed(completeEntries(atom), 'https://example.com/feed').entries;
-    expect(keptAtom.map((entry) => entry.title)).toEqual(['Two']);
-    const json = '{"version":"https://jsonfeed.org/version/1.1","items":[';
-    expect(() => completeEntries(json)).toThrow('source_too_large');
-  });
-  it('reads a body over the limit up to the limit only when asked to', async () => {
-    const url = 'https://example.com/feed';
-    const body = 'x'.repeat(3000);
-    const dns = JSON.stringify({ Status: 0, Answer: [{ type: 1, data: '151.101.1.140' }] });
-    vi.stubGlobal('fetch', async (input: string | URL) => {
-      const lookup = new URL(String(input)).hostname === 'cloudflare-dns.com';
-      return new Response(lookup ? dns : body);
-    });
-    const refused = fetchPublic(url, { maxBytes: 1000 });
-    await expect(refused).rejects.toMatchObject({ code: 'source_too_large' });
-    const cut = await fetchPublic(url, { maxBytes: 1000, truncate: true });
-    expect(cut.truncated).toBe(true);
-    expect(cut.text.length).toBeLessThanOrEqual(1000);
-    const whole = await fetchPublic(url, { maxBytes: 5000, truncate: true });
-    expect(whole).toMatchObject({ truncated: false, text: body });
   });
 });

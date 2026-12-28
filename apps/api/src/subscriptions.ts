@@ -17,7 +17,7 @@ import {
 import { contentIdentity, personalContentIdentity } from './identity';
 import { createSubscription } from './follow';
 import { fetchPublic, ProviderError } from './remote';
-import { completeEntries, newestFirst, parseFeed } from './providers/feed';
+import { newestFirst, parseFeed } from './providers/feed';
 import { sharedFeedAt } from './feed-cache';
 import { extractWeb } from './providers/web';
 import { spotifySource, spotifySourcePage } from './providers/spotify';
@@ -117,20 +117,24 @@ async function subscriptionOwned(env: Env, owner: string, subscriptionId: string
 /** Where blogs usually keep their feed, tried when a page links none. */
 export const COMMON_FEED_PATHS = ['/feed', '/rss.xml', '/feed.xml', '/atom.xml', '/index.xml'];
 
-async function feedAt(url: string, headers: Record<string, string> = {}) {
+/**
+ * Long-running podcasts publish their whole back catalogue in one document (one followed feed
+ * was 4.4 MB with 462 episodes in 2026-11; parsing it takes about 18 MB of memory), so feeds get
+ * more room than the 4 MiB general page limit while staying well inside Worker memory.
+ */
+export const FEED_MAX_BYTES = 12 * 1024 * 1024;
+export async function feedAt(url: string, headers: Record<string, string> = {}) {
   const response = await fetchPublic(url, {
+    maxBytes: FEED_MAX_BYTES,
     headers,
     accept:
       'application/rss+xml,application/atom+xml,application/feed+json,application/xml,text/xml',
-    // A feed over the limit is read up to it: its newest entries come first.
-    truncate: true,
   });
   if (response.status === 304) return { title: '', url, entries: [], notModified: true };
   if (response.headers.get('content-type')?.includes('text/html'))
     throw new ProviderError('unsupported_feed', false);
-  const body = response.truncated ? completeEntries(response.text) : response.text;
   return {
-    ...parseFeed(body, response.url),
+    ...parseFeed(response.text, response.url),
     etag: response.headers.get('etag'),
     lastModified: response.headers.get('last-modified'),
   };

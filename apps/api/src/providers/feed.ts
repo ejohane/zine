@@ -108,18 +108,6 @@ function uniqueEnclosures(values: FeedEntry['enclosures']) {
   );
 }
 
-/**
- * A feed whose download was cut at the size limit, closed after its last complete entry.
- * Feeds list their newest entries first, so the entries kept are the ones a poll needs. A
- * long-running podcast's feed otherwise outgrows any fixed limit and fails on every check.
- */
-export function completeEntries(body: string): string {
-  const item = body.lastIndexOf('</item>');
-  if (item >= 0) return `${body.slice(0, item + '</item>'.length)}</channel></rss>`;
-  const entry = body.lastIndexOf('</entry>');
-  if (entry >= 0) return `${body.slice(0, entry + '</entry>'.length)}</feed>`;
-  throw new ProviderError('source_too_large', false);
-}
 export function parseFeed(body: string, url: string): Feed {
   if (/^\s*(?:<!doctype\s+html\b|<html\b)/i.test(body))
     throw new ProviderError('unsupported_feed', false);
