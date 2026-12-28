@@ -3,6 +3,26 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Source checks that fail for good (2026-12-28, in review)
+
+- Why: the owner status had read unhealthy since 2026-11-09, with 39,265 failed jobs on
+  2026-12-28. One podcast feed went over the 4 MB download limit on 2026-11-11
+  (`source_too_large`), and a source that failed for good was checked again on the next cron run,
+  so it left one failed job every five minutes. An X follow that X refused did the same until
+  it was unfollowed. Read from the status tool, job records and this code; the production
+  database was not queried, and the feed's size was not measured.
+- `src/jobs.ts` (`failedPollDelaySeconds`): after a check fails for good, the source or import
+  waits a quarter of the time since it last worked, 15 minutes at least and a day at most.
+- `src/remote.ts`, `src/providers/feed.ts` (`completeEntries`): a feed over the limit is read up
+  to the limit and keeps its complete entries, which are its newest. Memory use is unchanged.
+- `src/operations.ts`: `jobs.failed` and the `jobs_failed` alert count jobs that failed in the
+  last 24 hours; `jobs.failedTotal` on `GET /v1/ops/status` counts every stored failed job.
+- Tests: `test/feed.test.ts`, `test/ingestion.test.ts`, `test/operations.test.ts`. They were
+  written without a local run and are verified by the pull request's checks.
+- Not done: nothing deletes the old failed jobs. That cleanup waits for Erik's decision.
+- **Next action:** after release, confirm the feed delivers again and that `jobs.failed` falls
+  to 0 within about a day.
+
 ## Book tools for agents (2026-12-26, in review)
 
 - `zine_find_book` and `zine_set_book` MCP tools: add a book by title or author without a link, and

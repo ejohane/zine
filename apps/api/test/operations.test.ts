@@ -102,6 +102,39 @@ describe('owner operations and durable alert lifecycle', () => {
     });
     expect((await call(manager.body.token, '/ops/check', 'POST')).status).toBe(200);
   });
+  it('alerts on jobs that failed in the last day and only counts older ones', async () => {
+    const owner = 'ops-history',
+      timestamp = now(),
+      old = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    for (const [id, at] of [
+      ['ops-history-1', old],
+      ['ops-history-2', old],
+    ])
+      await stmt(
+        env.DB,
+        `INSERT INTO jobs(id,owner_id,kind,payload_json,status,available_at,created_at,updated_at) VALUES(?,?,'sync','{}','failed',?,?,?)`,
+        id,
+        owner,
+        at,
+        at,
+        at
+      ).run();
+    const history = await checkOperations(env, owner);
+    expect(history.status.conditions.jobs_failed).toBe(false);
+    expect(history.status.jobs).toMatchObject({ failed: 0, failedTotal: 2 });
+    expect(history.alerts.find((alert) => alert.code === 'jobs_failed')).toBeUndefined();
+    await stmt(
+      env.DB,
+      `INSERT INTO jobs(id,owner_id,kind,payload_json,status,available_at,created_at,updated_at) VALUES('ops-history-3',?,'sync','{}','failed',?,?,?)`,
+      owner,
+      timestamp,
+      timestamp,
+      timestamp
+    ).run();
+    const recent = await checkOperations(env, owner);
+    expect(recent.status.conditions.jobs_failed).toBe(true);
+    expect(recent.status.jobs).toMatchObject({ failed: 1, failedTotal: 3 });
+  });
   it('erases alert state and fences a check captured before erasure', async () => {
     const owner = 'ops-erasure';
     await checkOperations(env, owner);

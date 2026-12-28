@@ -67,6 +67,8 @@ export async function fetchPublic(
     body?: string;
     /** Stops at a redirect to an address that already says enough; it is returned unread. */
     stopAt?: (url: string) => boolean;
+    /** A body over `maxBytes` is cut there and returned with `truncated`, not refused. */
+    truncate?: boolean;
   } = {}
 ) {
   let url = publicUrl(input);
@@ -104,6 +106,7 @@ export async function fetchPublic(
           headers: response.headers,
           text: '',
           redirectChain,
+          truncated: false,
         };
       continue;
     }
@@ -114,6 +117,7 @@ export async function fetchPublic(
         headers: response.headers,
         text: '',
         redirectChain,
+        truncated: false,
       };
     if (!response.ok) {
       await response.body?.cancel();
@@ -136,9 +140,10 @@ export async function fetchPublic(
         headers: response.headers,
         text: '',
         redirectChain,
+        truncated: false,
       };
     const max = options.maxBytes ?? 4 * 1024 * 1024;
-    if (Number(response.headers.get('content-length')) > max) {
+    if (!options.truncate && Number(response.headers.get('content-length')) > max) {
       await response.body?.cancel();
       throw new ProviderError('source_too_large', false);
     }
@@ -146,6 +151,7 @@ export async function fetchPublic(
     if (!reader) throw new ProviderError('source_empty', false);
     let bytes = 0;
     let text = '';
+    let truncated = false;
     const decoder = new TextDecoder();
     while (true) {
       const chunk = await reader.read();
@@ -153,7 +159,10 @@ export async function fetchPublic(
       bytes += chunk.value.byteLength;
       if (bytes > max) {
         await reader.cancel();
-        throw new ProviderError('source_too_large', false);
+        if (!options.truncate) throw new ProviderError('source_too_large', false);
+        // The chunk that crossed the limit is left out, so memory stays within `maxBytes`.
+        truncated = true;
+        break;
       }
       text += decoder.decode(chunk.value, { stream: true });
     }
@@ -164,6 +173,7 @@ export async function fetchPublic(
       headers: response.headers,
       text,
       redirectChain,
+      truncated,
     };
   }
   throw new ProviderError('too_many_redirects', false);

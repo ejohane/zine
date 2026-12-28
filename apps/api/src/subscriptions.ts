@@ -17,7 +17,7 @@ import {
 import { contentIdentity, personalContentIdentity } from './identity';
 import { createSubscription } from './follow';
 import { fetchPublic, ProviderError } from './remote';
-import { newestFirst, parseFeed } from './providers/feed';
+import { completeEntries, newestFirst, parseFeed } from './providers/feed';
 import { sharedFeedAt } from './feed-cache';
 import { extractWeb } from './providers/web';
 import { spotifySource, spotifySourcePage } from './providers/spotify';
@@ -122,12 +122,15 @@ async function feedAt(url: string, headers: Record<string, string> = {}) {
     headers,
     accept:
       'application/rss+xml,application/atom+xml,application/feed+json,application/xml,text/xml',
+    // A feed over the limit is read up to it: its newest entries come first.
+    truncate: true,
   });
   if (response.status === 304) return { title: '', url, entries: [], notModified: true };
   if (response.headers.get('content-type')?.includes('text/html'))
     throw new ProviderError('unsupported_feed', false);
+  const body = response.truncated ? completeEntries(response.text) : response.text;
   return {
-    ...parseFeed(response.text, response.url),
+    ...parseFeed(body, response.url),
     etag: response.headers.get('etag'),
     lastModified: response.headers.get('last-modified'),
   };
