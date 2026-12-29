@@ -100,7 +100,11 @@ struct NextLibraryView: View {
         }
         .background(Ember.canvas.ignoresSafeArea())
         .navigationDestination(isPresented: $showsSearch) {
-            NextLibrarySearchView(filter: filter, client: client, cache: cache, initialText: searchText)
+            NextSearchView(client: client, cache: cache, isPushed: true, filter: filter, initialText: searchText)
+                .navigationTitle("Search")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarVisibility(.visible, for: .navigationBar)
+                .zinePushedDestinationChrome()
         }
         .navigationDestination(isPresented: $showsBooks) {
             NextBooksView(store: books, client: client, cache: cache)
@@ -552,7 +556,7 @@ private struct NextLibraryPlacePill: View {
 }
 
 /// The type filter as small chips: the chosen one ink, the rest on the bubble colour.
-private struct NextLibraryTypeChips: View {
+struct NextLibraryTypeChips: View {
     let filter: NextContentFilter
     let select: (NextContentFilter) -> Void
 

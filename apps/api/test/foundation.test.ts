@@ -309,6 +309,45 @@ describe('independent Worker + D1 + R2 foundation', () => {
     expect(ownSearch.body.items[0].matches[0].startSeconds).toBe(42);
   });
 
+  it('searches as someone types: every word, the last unfinished, names before text', async () => {
+    const enrich = async (id: string, field: string, value: string) =>
+      expect(
+        (
+          await request(`/v1/items/${id}/enrichment`, {
+            method: 'POST',
+            body: { field, value, category: 'correction', provenance: { method: 'agent' } },
+          })
+        ).status
+      ).toBe(201);
+    const otherToken = await issue('other_' + crypto.randomUUID());
+    const [named, told] = [(await save()).body.item.id, (await save()).body.item.id];
+    await enrich(named, 'title', 'Quokka lanterns');
+    await enrich(told, 'title', 'A quiet walk');
+    await enrich(told, 'summary', 'Where the quokka carried lanterns home.');
+    const find = async (query: string, extra: Record<string, unknown> = {}) => {
+      const found = await request('/v1/items/search', {
+        method: 'POST',
+        ...(extra.token ? { token: extra.token as string } : {}),
+        body: { query, match: 'instant', ...(extra.body as object) },
+      });
+      expect(found.status).toBe(200);
+      return found.body;
+    };
+    const ids = (body: { items: { id: string }[] }) => body.items.map((item) => item.id);
+    expect(ids(await find('quokka lant'))).toEqual([named, told]);
+    // Only the last word may be unfinished, and a closing space finishes it.
+    expect(ids(await find('quok lanterns'))).toEqual([]);
+    expect(ids(await find('quokka lanterns home'))).toEqual([told]);
+    expect(ids(await find('the quokka of lanterns'))).toEqual([named, told]);
+    expect((await find('lanterns home')).items[0].matches[0]).toMatchObject({ field: 'summary' });
+    const first = await find('quokka', { body: { limit: 1 } });
+    expect(ids(first)).toEqual([named]);
+    const second = await find('quokka', { body: { limit: 1, cursor: first.nextCursor } });
+    expect(ids(second)).toEqual([told]);
+    expect(second.nextCursor).toBeNull();
+    expect(ids(await find('quokka', { token: otherToken }))).toEqual([]);
+  });
+
   it('preserves conflicting enrichment and gives explicit corrections precedence', async () => {
     const saved = await save();
     const itemId = saved.body.item.id;

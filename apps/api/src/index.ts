@@ -287,6 +287,7 @@ app.get('/v1/creators', async (c) => {
     cursor: q.cursor,
     sort: q.sort,
     name: q.name,
+    q: q.q,
     types: q.type,
   });
   return c.json(

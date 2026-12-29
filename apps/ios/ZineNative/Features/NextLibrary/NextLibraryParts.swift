@@ -132,6 +132,8 @@ struct NextLibraryItemRow: View {
     var showsRule = true
     /// The list and place, for `item_shown` and the opens it leads to; nil records nothing.
     var origin: NextOpenContext? = nil
+    /// Under the meta line, up to two lines: why a search found it.
+    var note: AttributedString? = nil
 
     var body: some View {
         let slot = metrics.thumbnail(.wide)
@@ -161,6 +163,15 @@ struct NextLibraryItemRow: View {
                                 .font(.system(size: 15))
                                 .foregroundStyle(Ember.muted)
                                 .lineLimit(1)
+                        }
+                        if let note {
+                            Text(note)
+                                .font(.system(size: 14))
+                                .foregroundStyle(Ember.muted)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 2)
                         }
                     }
                     .frame(maxWidth: .infinity, minHeight: slot.height, alignment: .leading)

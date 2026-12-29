@@ -3,6 +3,18 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Search as you type (2026-12-28, in review)
+
+- Why: the app's Search tab still called the retired `/api/v1`. The page that replaces it answers while
+  Erik types, which `keyword` cannot: it needs whole words, matches any of them, and ranks a mention
+  above a title.
+- `match: "instant"` on `POST /v1/items/search`: every word must match, the last may be unfinished,
+  titles and creators rank above text, newest first among equals. `matches` holds prose only.
+- `q` on `GET /v1/creators` and `GET /v1/people`: names with words that start with the search.
+- Tests: `test/foundation.test.ts`, `test/creators-library.test.ts`, `test/people.test.ts`.
+- **Next action:** merge deploys it. An app build that has the page works without it, with whole
+  words only.
+
 ## Source checks that fail for good (2026-12-28, in review)
 
 - Why: the owner status had read unhealthy since 2026-11-09, with 39,265 failed jobs on
