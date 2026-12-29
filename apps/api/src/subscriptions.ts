@@ -768,6 +768,27 @@ export async function backfillStarterItems(env: Env, limit = 4) {
 
 /** One durable page per invocation keeps large sources within Worker limits.
  * A checkpoint and continuation job commit together; retried entries are deduplicated. */
+/**
+ * The entries of a fetched page that this subscription has not handled yet. `ingestEntry` skips
+ * an entry that is already seen, so leaving it out changes only the cost. A Spotify show returns
+ * its 50 newest episodes on every check, and working through them 20 to a job took three jobs,
+ * and three of the owner's daily sync attempts, to find nothing new.
+ */
+async function unseenEntries(env: Env, subscriptionId: string, entries: FeedEntry[]) {
+  const seen = new Set<string>();
+  for (let offset = 0; offset < entries.length; offset += 500) {
+    const keys = entries.slice(offset, offset + 500).map((entry) => entry.id);
+    const rows = await all<{ entry_key: string }>(
+      env.DB,
+      'SELECT entry_key FROM subscription_seen WHERE subscription_id=? AND entry_key IN(SELECT value FROM json_each(?))',
+      subscriptionId,
+      JSON.stringify(keys)
+    );
+    for (const row of rows) seen.add(row.entry_key);
+  }
+  return entries.filter((entry) => !seen.has(entry.id));
+}
+
 export async function syncSubscription(
   env: Env,
   subscriptionId: string,
@@ -843,17 +864,14 @@ export async function syncSubscription(
         cursor.lastModified = fetched.lastModified;
       }
       cursor.ordered = !!fetched.newestFirst;
-      cursor.stopAfterPage = false;
-      if (subscription.initialized && cursor.ordered && fetched.entries.length) {
-        const seen = await stmt(
-          env.DB,
-          'SELECT entry_key FROM subscription_seen WHERE subscription_id=? AND entry_key IN(SELECT value FROM json_each(?)) LIMIT 1',
-          subscriptionId,
-          JSON.stringify(fetched.entries.map((entry) => entry.id))
-        ).first();
-        cursor.stopAfterPage = !!seen;
-      }
-      cursor.pending = fetched.entries;
+      // After the first sync only entries not handled before are worked through, so a page
+      // with nothing new ends in this job (see unseenEntries).
+      const unseen = subscription.initialized
+        ? await unseenEntries(env, subscriptionId, fetched.entries)
+        : fetched.entries;
+      cursor.stopAfterPage =
+        !!subscription.initialized && cursor.ordered && unseen.length < fetched.entries.length;
+      cursor.pending = unseen;
       cursor.following = fetched.nextOffset ?? fetched.nextCursor ?? fetched.nextUrl ?? null;
       if (cursor.following !== null && cursor.following === cursor.page)
         throw new ProviderError('source_pagination_cycle', false);
