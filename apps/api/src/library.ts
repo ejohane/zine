@@ -1,6 +1,6 @@
 import { z } from 'zod4';
 import { separatePeople } from './authors';
-import { all, ApiError, canonicalJson, digest } from './lib';
+import { all, ApiError, canonicalJson, digest, nameStartsWith } from './lib';
 import { SHOWN_CREATOR_NAME } from './query';
 import { creatorRecords, shownCreatorImageFrom, shownCreatorImageLookup } from './creators';
 import type { CreatorLookup } from './creators';
@@ -25,6 +25,7 @@ export const creatorQuerySchema = z.object({
   cursor: z.string().max(3000).optional(),
   sort: z.enum(['recent', 'count', 'name']).default('recent'),
   name: z.string().min(1).max(300).optional(),
+  q: z.string().trim().min(1).max(300).optional(),
   types: typeList,
 });
 export const libraryQuerySchema = z.object({ types: typeList });
@@ -230,11 +231,18 @@ export async function listCreators(
   image: (itemId: string, stored: string) => Promise<string> = async (_id, stored) => stored
 ) {
   const signature = await digest(
-    canonicalJson({ owner, sort: query.sort, name: query.name ?? null, types: query.types ?? [] })
+    canonicalJson({
+      owner,
+      sort: query.sort,
+      name: query.name ?? null,
+      types: query.types ?? [],
+      ...(query.q ? { q: query.q } : {}),
+    })
   );
   const after = query.cursor ? decodeCursor(query.cursor, signature) : null;
   let groups = groupByName(await libraryItems(env, owner, query.types));
   if (query.name !== undefined) groups = groups.filter((group) => group.name === query.name);
+  if (query.q) groups = groups.filter((group) => nameStartsWith(group.name, query.q!));
   const keyed = groups
     .map((group) => ({ group, key: sortKey(query.sort, group) }))
     .sort((a, b) => compare(query.sort, a.key, b.key))

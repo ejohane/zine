@@ -3,7 +3,7 @@ import AppIntents
 /// A tap on an item that lives in another app: opens it there without showing Zine.
 ///
 /// iOS only opens https links this way, handing each to the app that claims it (YouTube, Spotify,
-/// Substack), else the browser. A custom scheme such as Kindle's is refused, so those taps are
+/// Substack, Kindle), else the browser. A custom scheme is refused, so those taps are
 /// `Link`s that pass through Zine (`JumpBackInWidgetLink.opensLink`).
 ///
 /// This runs in the widget extension, which has no sign-in: the open waits in `WidgetOpenOutbox`

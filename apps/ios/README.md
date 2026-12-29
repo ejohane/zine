@@ -292,8 +292,9 @@ account/API-environment switches clear the shared snapshot.
 A tile opens the item where it lives, except an article, which opens its page in Zine
 (a Substack post with a `substack.com` link opens in Substack). `JumpBackInWidgetItem.nativeLink`
 picks the link when the app writes the snapshot. An https link is an `OpenInAppIntent` button,
-which iOS hands to the app that claims it without showing Zine. iOS refuses custom schemes from
-a widget, so a Kindle book is a `zine://widget/open` link that Zine passes on at once.
+which iOS hands to the app that claims it without showing Zine. A Kindle book uses
+`NextKindle.webURL`, which brings the Kindle app forward but does not open the book there. iOS refuses
+custom schemes from a widget, so such a link is a `zine://widget/open` link that Zine passes on at once.
 Either way the tap waits in `WidgetOpenOutbox` (the extension has no sign-in) and the app
 sends it as an open from `widget`, with the time of the tap, when it next runs.
 

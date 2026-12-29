@@ -299,6 +299,12 @@ describe('creators and library counts', () => {
     expect((await creators('?name=Ghost')).creators).toEqual([]);
   });
 
+  it('finds creators by the start of a word in their name', async () => {
+    expect((await creators('?q=chan')).creators.map((c) => c.name)).toContain('Channel');
+    expect((await creators('?q=hannel')).creators).toEqual([]);
+    expect((await creators('?q=chan', otherToken)).creators).toEqual([]);
+  });
+
   it('pages every sort with stable cursors', async () => {
     for (const sort of ['recent', 'count', 'name']) {
       const whole = (await creators(`?sort=${sort}`)).creators.map((c) => c.name);

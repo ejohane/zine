@@ -87,10 +87,9 @@ scripts/sim-real-data sh -c 'scripts/sim-film "$ZINE_APP" .local-data/MyFilm.swi
 Mac, builds the app against it as `$ZINE_APP`, runs the command, and stops the copy. Leave
 fixture arguments out of the UI test.
 
-- Everything the app opens, saves, finishes or deletes outside Search goes to that copy,
+- Everything the app opens, saves, finishes or deletes goes to that copy,
   which starts clean on every run. Production is only read, through the nightly backup.
-- The Search tab still uses the older API, so it shows the test account's own (empty)
-  production library. Do not save or delete anything from there.
+- Search by meaning does not answer there, so the Search page's "Related" list never shows.
 - The copy is shared by every checkout, in `~/.zine/real-data`. It refreshes when it is
   about a day old and `CLOUDFLARE_API_TOKEN` is set; without the token the last copy is used.
 - The copy stands still: it shows who Erik follows, but no new posts or episodes arrive and
@@ -125,8 +124,9 @@ For real content use `scripts/sim-real-data` above, which also does step 1.
 
 To film the test account instead of a fixture, leave the fixture argument out of the test.
 `ZINE_FILM_SIGNED_IN=1` in front of step 3 runs `scripts/sim-sign-in` first. On the
-Search tab the keyboard covers the tab bar, so tap Done before
-changing tabs.
+Search tab the keyboard covers the tab bar, so tap Cancel before
+changing tabs. Tap the keyboard's own keys (`app.keys["a"]`) to type there: `typeText` hides
+the keyboard.
 
 ### Film the opened Duo
 

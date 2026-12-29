@@ -8,6 +8,7 @@ import {
   atomicOwnerWrite,
   digest as hash,
   id,
+  nameStartsWith,
   now,
   operationGeneration,
   parseBody,
@@ -667,6 +668,7 @@ async function circle(env: Env, owner: string) {
 const listQuery = z.object({
   section: z.enum(['following', 'network']).optional(),
   creator: z.string().min(1).max(300).optional(),
+  q: z.string().trim().min(1).max(300).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   cursor: z
     .string()
@@ -719,6 +721,17 @@ peopleRoutes.get('/people', async (c) => {
               person.parts.some((part) => names.has(part.slice(2)))
           )
           .sort(byTotal)
+      ),
+      nextCursor: null,
+    });
+  // `q`: people by the start of their names, those you follow first.
+  if (query.q)
+    return c.json({
+      people: await pick(
+        list
+          .filter((person) => nameStartsWith(person.name, query.q!))
+          .sort((a, b) => Number(b.following) - Number(a.following) || byTotal(a, b))
+          .slice(0, query.limit)
       ),
       nextCursor: null,
     });

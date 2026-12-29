@@ -34,7 +34,7 @@ struct JumpBackInWidgetSnapshot: Codable, Equatable {
 struct JumpBackInWidgetLink: Equatable {
     let scope: JumpBackInWidgetScope
     let bookmarkID: String
-    /// Zine passes the tap on to the item's own app (Kindle) instead of showing its page.
+    /// Zine passes the tap on to the item's own app (a custom scheme) instead of showing its page.
     let opensLink: Bool
 
     var url: URL {

@@ -309,8 +309,9 @@ struct NextHomeBookSection: Identifiable, Hashable, Sendable {
     }
 }
 
-/// Opening a book in the Kindle app. Amazon does not document the link; a book that is not in the
-/// reader's Kindle library only opens the app.
+/// Opening the Kindle app for a book. Amazon does not document the links, and the app only comes to
+/// the front without opening the book: four forms tried on an iPhone, 28 Dec 2026. They still name
+/// the book, in case Kindle goes back to opening it.
 enum NextKindle {
     /// The number of the Kindle edition an Amazon link names. A printed book's number is its
     /// ISBN, which Kindle does not know.
@@ -327,6 +328,17 @@ enum NextKindle {
 
     static func url(link: String) -> URL? {
         asin(in: link).flatMap { URL(string: "kindle://book?action=open&asin=\($0)") }
+    }
+
+    /// The same as an https link the Kindle app claims, which a widget can open without passing
+    /// through Zine. Without the app, Amazon's page there leads to its web reader.
+    static func webURL(link: String) -> URL? {
+        asin(in: link).flatMap { URL(string: "https://read.amazon.com/application/book?action=open&asin=\($0)") }
+    }
+
+    /// Whether a link opened from the widget went to Kindle, in either form.
+    static func opens(_ url: URL) -> Bool {
+        url.scheme == "kindle" || (url.host() == "read.amazon.com" && url.path().hasPrefix("/application"))
     }
 
     /// The Kindle Store's search for a book saved as another edition or from another site: nothing

@@ -90,7 +90,7 @@ struct JumpBackInWidgetView: View {
     }
 
     /// Opens the item's own app straight from the widget when it has an https link, through Zine
-    /// when it has only a custom scheme (Kindle), and its bookmark page otherwise.
+    /// when it has only a custom scheme, and its bookmark page otherwise.
     @ViewBuilder
     private func opener(
         _ item: JumpBackInWidgetItem, scope: JumpBackInWidgetScope, @ViewBuilder label: () -> some View

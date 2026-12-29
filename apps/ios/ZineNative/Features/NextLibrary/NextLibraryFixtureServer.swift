@@ -69,6 +69,7 @@ final class NextLibraryFixtureServer: URLProtocol, @unchecked Sendable {
             var records = Fixture.creators.map(record)
             if !types.isEmpty { records = records.filter { !Set($0.types.keys).isDisjoint(with: types) } }
             if let name = value("name") { records = records.filter { $0.name == name } }
+            if let q = value("q") { records = records.filter { NextSearchText.starts($0.name, q) } }
             switch value("sort") {
             case "count": records.sort { $0.counts.total > $1.counts.total }
             case "name": records.sort { $0.name < $1.name }
@@ -106,6 +107,7 @@ final class NextLibraryFixtureServer: URLProtocol, @unchecked Sendable {
             let body = bodyData(request).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             let text = (body?["query"] as? String ?? "").lowercased()
             let words = text.split(separator: " ").map(String.init)
+            let semantic = body?["match"] as? String == "semantic"
             let filters = body?["filters"] as? [String: Any]
             let wanted = filters?["types"] as? [String] ?? []
             let creator = filters?["creator"] as? String
@@ -115,9 +117,15 @@ final class NextLibraryFixtureServer: URLProtocol, @unchecked Sendable {
                 if let creator, item.creatorName != creator { return false }
                 let haystack = [item.content.title, item.creatorName, item.content.description]
                     .compactMap { $0?.lowercased() }.joined(separator: " ")
-                return words.allSatisfy { haystack.contains($0) }
+                // By meaning, any word will do; the page leaves out what it already shows.
+                return semantic ? words.contains { haystack.contains($0) } : words.allSatisfy { haystack.contains($0) }
             }
-            return json(Envelope.Search(items: Array(found.prefix(30)), nextCursor: nil))
+            return json(Envelope.Search(items: found.prefix(30).map { item in
+                Envelope.Hit(
+                    item: item,
+                    matches: item.content.description.map { [.init(field: "description", excerpt: $0)] } ?? [],
+                    score: semantic ? 0.5 : nil)
+            }, nextCursor: nil))
         case ("POST", "/v1/sources/resolve"):
             let body = bodyData(request).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             let url = body?["url"] as? String ?? ""
@@ -228,7 +236,22 @@ final class NextLibraryFixtureServer: URLProtocol, @unchecked Sendable {
     private enum Envelope {
         struct Creators: Encodable { var creators: [NextCreatorRecord]; var nextCursor: String? }
         struct Items: Encodable { var items: [NextItem]; var nextCursor: String? }
-        struct Search: Encodable { var items: [NextItem]; var nextCursor: String? }
+        struct Search: Encodable { var items: [Hit]; var nextCursor: String? }
+        struct Hit: Encodable {
+            struct Match: Encodable { var field: String; var excerpt: String }
+            var item: NextItem
+            var matches: [Match]
+            var score: Double?
+
+            private enum CodingKeys: String, CodingKey { case matches, score }
+
+            func encode(to encoder: Encoder) throws {
+                try item.encode(to: encoder)
+                var c = encoder.container(keyedBy: CodingKeys.self)
+                try c.encode(matches, forKey: .matches)
+                try c.encodeIfPresent(score, forKey: .score)
+            }
+        }
         struct Books: Encodable { var books: [NextBook] }
         struct Tags: Encodable { var tags: [NextTag] }
         struct Collections: Encodable { var collections: [NextCollection]; var nextCursor: String? }

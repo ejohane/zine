@@ -75,7 +75,8 @@ final class NextOpenRecorderTests: XCTestCase {
              "content":{"url":"\#(url)","type":"\#(type)"},"occurrences":\#(occurrences)}
             """#)).link?.absoluteString
         }
-        XCTAssertEqual(try link("https://www.amazon.com/dp/B079WVJZCH", "book"), "kindle://book?action=open&asin=B079WVJZCH")
+        XCTAssertEqual(try link("https://www.amazon.com/dp/B079WVJZCH", "book"),
+                       "https://read.amazon.com/application/book?action=open&asin=B079WVJZCH")
         XCTAssertEqual(try link("https://www.amazon.com/dp/0316436500", "book"), "https://www.amazon.com/dp/0316436500")
         for (url, type) in [
             ("https://www.youtube.com/watch?v=abcdefghijk", "video"),

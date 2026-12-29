@@ -3,7 +3,7 @@ import SwiftUI
 private typealias Ember = ZineNextTokens.Colors
 
 // The full lists the Library page opens: a shelf's, a tag's or a collection's items, every
-// creator, every tag, and search. Pushed on the Library tab's own stack, with the system bar.
+// creator and every tag. Pushed on the Library tab's own stack, with the system bar.
 
 /// A pushed page's frame: neutral canvas, the system bar with a large title, rows inside the
 /// page's margins and no wider than a comfortable reading column.
@@ -40,7 +40,7 @@ func nextLibraryTitle(_ title: String, filter: NextContentFilter) -> String {
 }
 
 /// A centred line for an empty or failed list, with Try again when it failed.
-private struct NextLibraryMessage: View {
+struct NextLibraryMessage: View {
     let text: String
     var retry: (() -> Void)? = nil
 
@@ -308,95 +308,5 @@ struct NextLibraryTagsView: View {
             failure = NextAPIClient.describe(error)
         }
         loaded = true
-    }
-}
-
-// MARK: Search
-
-/// Search over your saves (hybrid, `POST /v1/items/search`) of the page's filter, as you type.
-struct NextLibrarySearchView: View {
-    let filter: NextContentFilter
-    let client: NextAPIClient
-    let cache: NextItemCache?
-    var initialText = ""
-
-    @State private var text = ""
-    @State private var results: [NextItem] = []
-    @State private var searched: String?
-    @State private var isSearching = false
-    @State private var failure: String?
-    @State private var presented = true
-    /// The search's `search_run`, sent once (see `NextSearchActivity`); never its words.
-    @State private var activityState = NextSearchActivity(mode: "library")
-    @Environment(\.nextActivity) private var activity
-
-    var body: some View {
-        NextLibraryPushedPage(title: "Search") { metrics in
-            LazyVStack(alignment: .leading, spacing: 0) {
-                if filter != .all {
-                    Text("In \(filter.title.lowercased())")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Ember.muted)
-                        .padding(.top, 4)
-                }
-                ForEach(Array(results.enumerated()), id: \.element.id) { index, item in
-                    NextLibraryItemRow(
-                        row: NextLibraryRow(item: item), metrics: metrics, client: client, cache: cache,
-                        origin: NextOpenContext(surface: "search", section: "Library search", position: index))
-                        .simultaneousGesture(TapGesture().onEnded {
-                            if let event = activityState.opened(position: index) { activity.record(event) }
-                        })
-                }
-                if isSearching && results.isEmpty {
-                    NextLibraryPlaceholderRows(metrics: metrics, count: 3)
-                } else if let failure {
-                    NextLibraryMessage(text: failure) { Task { await search(text) } }
-                } else if let searched, results.isEmpty, !searched.isEmpty {
-                    NextLibraryMessage(text: "Nothing in your library matches “\(searched)”.")
-                } else if query.isEmpty {
-                    NextLibraryMessage(text: "Search titles, creators and what they're about.")
-                }
-            }
-            .padding(.horizontal, metrics.twoColumns ? 0 : NextHomeLayout(pageWidth: metrics.width).margin)
-        }
-        .searchable(text: $text, isPresented: $presented, placement: .navigationBarDrawer(displayMode: .always), prompt: "Your library")
-        .onAppear { if text.isEmpty && !initialText.isEmpty { text = initialText } }
-        .nextScreen("search")
-        .onDisappear { if let event = activityState.finish() { activity.record(event) } }
-        .task(id: query) {
-            guard !query.isEmpty else {
-                if let event = activityState.finish() { activity.record(event) }
-                results = []
-                searched = nil
-                failure = nil
-                return
-            }
-            // A short pause, so a search runs once typing settles.
-            try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled else { return }
-            await search(query)
-        }
-    }
-
-    private var query: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    private func search(_ query: String) async {
-        isSearching = true
-        defer { isSearching = false }
-        do {
-            let found = try await client.search(query, types: filter.types)
-            guard query == self.query else { return }
-            results = found.items
-            if let event = activityState.searched(results: found.items.count, filter: filter == .all ? nil : filter.rawValue) {
-                activity.record(event)
-            }
-            searched = query
-            failure = nil
-        } catch is CancellationError {
-            return
-        } catch {
-            guard query == self.query else { return }
-            failure = NextAPIClient.describe(error)
-        }
     }
 }
