@@ -259,7 +259,7 @@ final class NextCreatorStore {
                 rollBack(to: before, "Couldn't unfollow \(name). Try again.")
             }
         } else {
-            guard let url = record.url else { return }
+            guard let url = page.followAddress else { return }
             var changed = record
             changed.subscription = NextCreatorSubscription(
                 id: "", sourceId: nil, createdAt: NextBookmarkFormatters.zonedFractional.string(from: Date()))
@@ -272,7 +272,7 @@ final class NextCreatorStore {
                     createdAt: created.createdAt ?? now.subscription?.createdAt)
                 setRecord(now)
             } catch {
-                rollBack(to: before, "Couldn't follow \(name). Try again.")
+                rollBack(to: before, page.followFailure(error))
             }
         }
     }

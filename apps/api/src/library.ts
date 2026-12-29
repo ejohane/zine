@@ -4,7 +4,8 @@ import { all, ApiError, canonicalJson, digest, nameStartsWith } from './lib';
 import { SHOWN_CREATOR_NAME } from './query';
 import { creatorRecords, shownCreatorImageFrom, shownCreatorImageLookup } from './creators';
 import type { CreatorLookup } from './creators';
-import { followsOf } from './follow';
+import { followsOf, OPEN_WEB } from './follow';
+import { socialProfile } from './people-derive';
 import type { Env, SqlValue } from './types';
 
 /**
@@ -49,6 +50,8 @@ export interface Creator {
   counts: CreatorCounts;
   latestAt: string | null;
   followable: boolean;
+  /** The address a follow resolves: `url`, or a post of theirs when that names no site. */
+  followUrl: string | null;
   subscription: { id: string; sourceId: string; createdAt: string } | null;
 }
 
@@ -203,6 +206,24 @@ function urlOf(value: unknown): string | null {
   const url = (value as { url?: unknown }).url;
   return typeof url === 'string' && url ? url : null;
 }
+/** A creator page there is a code profile, not where they write. */
+const PROFILE_ONLY = /^https?:\/\/(www\.)?github\.com\//i;
+/** Sites whose pages are no blog's: following a community is not supported (docs/following.md). */
+const NO_SITE_FEED = /(^|\.)(reddit\.com|redd\.it)$/;
+/**
+ * What to follow for a creator on the open web: their page, unless it is missing (most older
+ * saves) or a social profile, which names no feed; then their newest post, whose page leads to
+ * the blog's feed the way the article menu's Follow does (Erik, 29 Dec 2026).
+ */
+export function siteToFollow(url: string | null, posts: readonly string[]) {
+  const address = url && !socialProfile(url) && !PROFILE_ONLY.test(url) ? url : posts[0];
+  if (!address) return null;
+  try {
+    return NO_SITE_FEED.test(new URL(address).hostname.toLowerCase()) ? null : address;
+  } catch {
+    return null;
+  }
+}
 function mostCommon(values: string[]) {
   // Ties go to the value seen first; callers pass values newest item first.
   const tally = new Map<string, number>();
@@ -346,16 +367,18 @@ async function describe(
         }
         if (url && imageUrl) break;
       }
+      const posts = group.items
+        .filter((item) => item.platform === platform)
+        .map((item) => item.canonical_url);
+      const followUrl = OPEN_WEB.has(platform ?? '') ? siteToFollow(url, posts) : url;
       // By what a follow delivered, and by the creator's address: a new follow may have brought
       // nothing yet, and a feed may credit its posts to another name.
       const subscriptions = [
         ...group.items.flatMap((item) => delivered.get(item.id) ?? []),
         ...followsOf(follows, {
-          url,
+          url: followUrl ?? url,
           platform,
-          posts: group.items
-            .filter((item) => item.platform === platform)
-            .map((item) => item.canonical_url),
+          posts,
         }),
       ];
       const active = subscriptions
@@ -364,6 +387,8 @@ async function describe(
       const followable =
         platform !== 'x' &&
         (['youtube', 'spotify', 'substack'].includes(platform ?? '') ||
+          // A blog: whether its site has a feed is only known by asking it, on follow.
+          (OPEN_WEB.has(platform ?? '') && type === 'article' && followUrl !== null) ||
           subscriptions.some((row) => row.route_kind === 'feed'));
       return {
         name: group.name,
@@ -375,6 +400,7 @@ async function describe(
         counts: group.counts,
         latestAt: group.latestAt,
         followable,
+        followUrl,
         subscription: active
           ? { id: active.id, sourceId: active.source_id, createdAt: active.created_at }
           : null,

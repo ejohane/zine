@@ -85,8 +85,16 @@ struct NextFollowedSource: Decodable, Hashable, Sendable, Identifiable {
     /// Something that arrived from it was an audio episode: a podcast feed, not a blog's.
     var podcast: Bool?
 
-    /// A plain feed: a blog, a newsletter's RSS, anything a feed reader follows.
-    var isBlogFeed: Bool { platform == "rss" && podcast != true }
+    /// A feed followed by its site's address; sources from the older app say `web`.
+    private var isFeed: Bool { platform == "rss" || platform == "web" }
+    /// What a feed reader follows: a blog or a newsletter, not a podcast.
+    var isBlogFeed: Bool { (isFeed || platform == "substack") && podcast != true }
+
+    /// The blog and newsletter feeds among what you follow, by name.
+    static func blogFeeds(_ sources: [NextFollowedSource]) -> [NextFollowedSource] {
+        sources.filter(\.isBlogFeed)
+            .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+    }
 
     var id: String { subscriptionId }
 
@@ -97,7 +105,7 @@ struct NextFollowedSource: Decodable, Hashable, Sendable, Identifiable {
         case "youtube": "YouTube"
         case "spotify": "Spotify"
         case "substack": "Substack"
-        case "rss": podcast == true ? "Podcast" : "RSS"
+        case "rss", "web": podcast == true ? "Podcast" : "RSS"
         default: platform.capitalized
         }
     }
@@ -107,7 +115,7 @@ struct NextFollowedSource: Decodable, Hashable, Sendable, Identifiable {
         case "youtube": "play.rectangle.fill"
         case "spotify": "waveform.circle.fill"
         case "substack": "envelope.fill"
-        case "rss" where podcast != true: "dot.radiowaves.up.forward"
+        case "rss" where podcast != true, "web" where podcast != true: "dot.radiowaves.up.forward"
         default: "dot.radiowaves.left.and.right"
         }
     }

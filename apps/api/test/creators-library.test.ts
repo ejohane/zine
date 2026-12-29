@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runtimeHarness } from '../scripts/runtime-harness';
 import { save, saveSchema } from '../src/items';
 import { itemImageUrl } from '../src/image-proxy';
+import { siteToFollow } from '../src/library';
 import { requiredScope } from '../src/permissions';
 import { responseContract } from '../src/openapi';
 import type { Env } from '../src/types';
@@ -236,6 +237,7 @@ describe('creators and library counts', () => {
       counts: { total: 3, saved: 1, inProgress: 1, finished: 1, inbox: 1, archived: 1 },
       latestAt: '2026-02-20T00:00:00.000Z',
       followable: true,
+      followUrl: CHANNEL_URL,
       subscription: {
         id: 'sub_crt_yt',
         sourceId: 'src_crt_yt',
@@ -249,7 +251,8 @@ describe('creators and library counts', () => {
       imageUrl: null,
       types: { article: 1 },
       counts: { total: 1, saved: 1, inProgress: 0, finished: 0, inbox: 0, archived: 0 },
-      // Its site's feed was followed once, so it can be again.
+      // A blog can be followed whether or not it ever was.
+      followUrl: 'https://writer.example',
       followable: true,
       subscription: null,
     });
@@ -288,7 +291,13 @@ describe('creators and library counts', () => {
     // Owner A's correction is A's alone; B sees the shared name.
     expect(Object.keys(other).sort()).toEqual(['Other', 'Writer']);
     expect(other.Writer.counts.total).toBe(1);
-    expect(other.Writer.followable).toBe(false);
+    // Never followed, and saved without an address of its own: followed from its newest post.
+    expect(other.Other).toMatchObject({
+      followable: true,
+      url: null,
+      followUrl: 'https://other.example/post',
+      subscription: null,
+    });
     const library = await get('/library', otherToken);
     expect(library.body.counts).toMatchObject({ saved: 2, creators: 2, tags: 0, collections: 0 });
   });
@@ -435,5 +444,19 @@ describe('creators and library counts', () => {
     expect((await call('DELETE', `/subscriptions/${id}`)).status).toBe(204);
     expect(await writer()).toMatchObject({ followable: true, subscription: null });
     expect(await site('https://writer.example/one')).toBeNull();
+  });
+});
+
+describe('siteToFollow', () => {
+  const post = 'https://blog.example/post';
+  it('is the page, or the newest post when the page is missing or a social profile', () => {
+    expect(siteToFollow('https://blog.example/', [post])).toBe('https://blog.example/');
+    expect(siteToFollow(null, [post])).toBe(post);
+    expect(siteToFollow('https://x.com/writer', [post])).toBe(post);
+    expect(siteToFollow('https://github.com/writer', [post])).toBe(post);
+    expect(siteToFollow(null, [])).toBeNull();
+  });
+  it('offers nothing for a Reddit community', () => {
+    expect(siteToFollow(null, ['https://www.reddit.com/r/a/comments/1/b/'])).toBeNull();
   });
 });
