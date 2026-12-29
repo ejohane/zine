@@ -79,6 +79,22 @@ struct NextCreatorPage: Sendable {
     /// Only creators the API says can be followed get a Follow button. X never can.
     var canFollow: Bool { record.followable && kind != .account }
 
+    /// The address to follow them by.
+    var followAddress: String? { record.followUrl ?? record.url }
+    /// The site a follow on the open web takes in ("arslan.io"): one site can have many writers.
+    var followSite: String? {
+        guard record.platform == "web" || record.platform == "rss", kind == .publication else { return nil }
+        return followAddress.map(NextBookmarkText.hostOf).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// Why a follow didn't take: a site without a feed won't have one on a second try.
+    func followFailure(_ error: Error) -> String {
+        if case let NextAPIError.service(_, code, _, _) = error, code == "no_delivery_route" || code == "no_route" {
+            return "Zine couldn’t find a feed for \(followSite ?? name)."
+        }
+        return "Couldn't follow \(name). Try again."
+    }
+
     // MARK: Hero words
 
     /// The service's name: "YouTube", "Spotify", "Substack", "X", or nil for a plain site.
@@ -196,6 +212,9 @@ struct NextCreatorPage: Sendable {
             return "\(lead) New \(things) arrive in your Inbox."
         }
         guard canFollow else { return "Saved to your library. Zine can't follow this creator yet." }
+        if let site = followSite {
+            return "Not following. Follow to get new posts from \(site) in your Inbox."
+        }
         if kind == .publication, let publication, publication.caseInsensitiveCompare(name) != .orderedSame {
             return "Not following. Follow to get new posts from the \(publication) feed in your Inbox."
         }

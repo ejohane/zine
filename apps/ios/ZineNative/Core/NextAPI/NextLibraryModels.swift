@@ -65,8 +65,11 @@ struct NextCreatorRecord: Codable, Hashable, Identifiable, Sendable {
     var counts = NextCreatorCounts()
     /// Their newest save or arrival.
     var latestAt: String?
-    /// Whether Zine can follow them (YouTube, Spotify, Substack, a feed). Never X.
+    /// Whether Zine can follow them (YouTube, Spotify, Substack, a blog or feed). Never X.
     var followable = false
+    /// The address a follow resolves: a post of theirs when `url` names no site. Missing from an
+    /// older server.
+    var followUrl: String?
     var subscription: NextCreatorSubscription?
 
     var id: String { name }
@@ -89,7 +92,7 @@ struct NextCreatorRecord: Codable, Hashable, Identifiable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case name, platform, kind, url, imageUrl, types, counts, latestAt, followable, subscription
+        case name, platform, kind, url, imageUrl, types, counts, latestAt, followable, followUrl, subscription
     }
 
     init(from decoder: Decoder) throws {
@@ -103,6 +106,7 @@ struct NextCreatorRecord: Codable, Hashable, Identifiable, Sendable {
         counts = ((try? c.decodeIfPresent(NextCreatorCounts.self, forKey: .counts)) ?? nil) ?? .init()
         latestAt = (try? c.decodeIfPresent(String.self, forKey: .latestAt)) ?? nil
         followable = ((try? c.decodeIfPresent(Bool.self, forKey: .followable)) ?? nil) ?? false
+        followUrl = (try? c.decodeIfPresent(String.self, forKey: .followUrl)) ?? nil
         subscription = (try? c.decodeIfPresent(NextCreatorSubscription.self, forKey: .subscription)) ?? nil
     }
 }

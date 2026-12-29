@@ -357,6 +357,7 @@ const schemaSources: Record<string, z.ZodType> = {
         }),
         latestAt: nullableString,
         followable: z.boolean(),
+        followUrl: nullableString,
         subscription: z
           .object({ id: z.string(), sourceId: z.string(), createdAt: z.string() })
           .nullable(),

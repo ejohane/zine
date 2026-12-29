@@ -178,6 +178,24 @@ final class NextCreatorPageTests: XCTestCase {
             "Saved to your library. Zine can't follow this creator yet.")
     }
 
+    func testABlogIsFollowedByItsSite() throws {
+        let json = #"{"name":"Fatih Arslan","platform":"web","kind":"publication","url":null,"followable":true,"followUrl":"https://arslan.io/2026/12/25/embrace-the-suck/"}"#
+        let page = NextCreatorPage(record: try JSONDecoder().decode(NextCreatorRecord.self, from: Data(json.utf8)))
+        XCTAssertTrue(page.canFollow)
+        XCTAssertEqual(page.controls.leading, .follow(following: false))
+        XCTAssertEqual(page.followAddress, "https://arslan.io/2026/12/25/embrace-the-suck/")
+        XCTAssertEqual(
+            page.followNote(publication: "Thoughts"),
+            "Not following. Follow to get new posts from arslan.io in your Inbox.")
+        let noFeed = NextAPIError.service(status: 422, code: "no_delivery_route", message: "", requestID: nil)
+        XCTAssertEqual(page.followFailure(noFeed), "Zine couldn’t find a feed for arslan.io.")
+        let down = NextAPIError.service(status: 503, code: "unavailable", message: "", requestID: nil)
+        XCTAssertEqual(page.followFailure(down), "Couldn't follow Fatih Arslan. Try again.")
+        // An older server sends no `followUrl`.
+        XCTAssertEqual(NextCreatorPage(record: record()).followAddress, record().url)
+        XCTAssertNil(NextCreatorPage(record: record()).followSite)
+    }
+
     func testListHeadingByKindAndMixed() {
         XCTAssertEqual(NextCreatorPage(record: record()).listHeading, "Videos")
         XCTAssertEqual(NextCreatorPage(record: record(platform: "spotify", kind: "show", types: ["podcast_episode": 3])).listHeading, "Episodes")

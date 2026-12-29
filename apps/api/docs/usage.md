@@ -71,6 +71,7 @@ items; `name`, case-insensitive), `name` (exact; returns that creator or none) a
   "counts": { "total": 3, "saved": 1, "inProgress": 1, "finished": 1, "inbox": 1, "archived": 1 },
   "latestAt": "2026-02-20T00:00:00.000Z",
   "followable": true,
+  "followUrl": "https://www.youtube.com/channel/UC...",
   "subscription": {
     "id": "sub_...",
     "sourceId": "src_...",
@@ -86,8 +87,10 @@ source, else the shared creator record; `imageUrl` is the item's creator image t
 proxy. Counts: `saved` open saves (not archived, not finished), `inProgress` open saves with a
 position, `finished` saves with a completion (archived or not), `archived`, `inbox` and `total`
 (all of them). `subscription` is an active subscription that delivered one of their items or whose source is at their
-address (see [following.md](following.md)); `followable` is true for YouTube, Spotify and Substack and
-for creators with a feed subscription, past or present, never for X.
+address (see [following.md](following.md)); `followable` is true for YouTube, Spotify and Substack, for
+sites their articles come from (except Reddit) and for creators with a feed subscription, past or
+present, never for X. Follow `followUrl`: `url`, or on the open web their newest post when `url` is
+missing or a social profile. A site without a feed answers 422 `no_delivery_route` when followed.
 
 `GET /v1/library` returns the Library page counts with the same rules, `{ "counts": { "saved",
 "inProgress", "finished", "archived", "inbox", "creators", "tags", "collections" }, "byType": {

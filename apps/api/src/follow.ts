@@ -89,7 +89,7 @@ export async function createSubscription(
   };
 }
 
-const OPEN_WEB = new Set(['web', 'rss', 'substack']);
+export const OPEN_WEB = new Set(['web', 'rss', 'substack']);
 /** An address without its scheme, "www.", query and trailing slash, or a feed file's name. */
 function place(input: string) {
   try {

@@ -32,7 +32,7 @@ struct NextSourcesView: View {
                 } label: {
                     NextSourcesActionRow(
                         symbol: "dot.radiowaves.up.forward", title: "RSS & blogs",
-                        detail: "Bring your feeds from NetNewsWire or any reader")
+                        detail: "See the feeds you follow, or add more")
                 }
                 .accessibilityIdentifier("sources-rss")
                 NavigationLink {
@@ -198,7 +198,7 @@ struct NextSourcesActionRow: View {
     }
 }
 
-private struct NextFollowedSourceRow: View {
+struct NextFollowedSourceRow: View {
     let source: NextFollowedSource
 
     var body: some View {

@@ -64,13 +64,20 @@ final class NextFirstRunTests: XCTestCase {
         {"sources":[
           {"subscriptionId":"a","sourceId":"a","name":"Daring Fireball","url":"https://daringfireball.net","platform":"rss","createdAt":"","waiting":0,"podcast":false},
           {"subscriptionId":"b","sourceId":"b","name":"Dithering","url":"https://dithering.fm","platform":"rss","createdAt":"","waiting":2,"podcast":true},
-          {"subscriptionId":"c","sourceId":"c","name":"Older answer","url":"https://example.com","platform":"rss","createdAt":"","waiting":0}
+          {"subscriptionId":"c","sourceId":"c","name":"Older answer","url":"https://example.com","platform":"rss","createdAt":"","waiting":0},
+          {"subscriptionId":"d","sourceId":"d","name":"Ajey Gore","url":"https://ajeygore.in","platform":"web","createdAt":"","waiting":0,"podcast":false},
+          {"subscriptionId":"e","sourceId":"e","name":"Huberman Lab","url":"https://www.hubermanlab.com","platform":"web","createdAt":"","waiting":0,"podcast":true},
+          {"subscriptionId":"f","sourceId":"f","name":"Building Healthier","url":"https://b.substack.com","platform":"substack","createdAt":"","waiting":0,"podcast":false},
+          {"subscriptionId":"g","sourceId":"g","name":"Fireship","url":"https://www.youtube.com/channel/a","platform":"youtube","createdAt":"","waiting":0,"podcast":false}
         ]}
         """#
         struct List: Decodable { var sources: [NextFollowedSource] }
         let sources = try JSONDecoder().decode(List.self, from: Data(json.utf8)).sources
-        XCTAssertEqual(sources.map(\.platformLabel), ["RSS", "Podcast", "RSS"])
-        XCTAssertEqual(sources.map(\.isBlogFeed), [true, false, true])
+        XCTAssertEqual(sources.map(\.platformLabel), ["RSS", "Podcast", "RSS", "RSS", "Podcast", "Substack", "YouTube"])
+        XCTAssertEqual(sources.map(\.isBlogFeed), [true, false, true, true, false, true, false])
+        XCTAssertEqual(
+            NextFollowedSource.blogFeeds(sources).map(\.title),
+            ["Ajey Gore", "Building Healthier", "Daring Fireball", "Older answer"])
         XCTAssertEqual(sources[0].symbol, "dot.radiowaves.up.forward")
         XCTAssertEqual(sources[1].symbol, "dot.radiowaves.left.and.right")
     }
