@@ -183,7 +183,7 @@ struct NextRSSSourcesView: View {
             }
             .padding(.horizontal, 16)
             .frame(minHeight: 50)
-            .background(Ember.raised, in: .capsule)
+            .background(Ember.bubble, in: .capsule)
             .overlay { Capsule().strokeBorder(Ember.outline, lineWidth: 1) }
             if let caption = linkState.caption {
                 Text(caption)
