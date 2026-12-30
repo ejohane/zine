@@ -250,6 +250,11 @@ account that has not opened People has none. What an old save's page says of its
 storage once and kept in `item_sites`; a list reads at most 20 such pages per response. MCP and
 exports get items without bylines.
 
+The reader's line keeps the writer's name even on someone else's site, so its picture is the
+writer's (Erik, 30 Dec 2026): `GET /v1/items/{itemId}/reader` returns `creatorImageUrl`, their People
+picture but never the icon of the site they wrote for (`authorPictureOf`). A publication's line has
+the publication's picture; several authors have none.
+
 The item's `creator` is unchanged: lists, filters and "More from" still go by it.
 
 ## Follow a person

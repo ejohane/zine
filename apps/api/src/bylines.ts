@@ -1,5 +1,14 @@
 import type { Context } from 'hono';
-import { bylineOf, isWritten, mayAsk, pageFactsOf, type PageFacts } from './byline';
+import {
+  authorPictureOf,
+  bylineOf,
+  isBy,
+  isWritten,
+  mayAsk,
+  pageFactsOf,
+  type PageFacts,
+} from './byline';
+import { creatorNameOf } from './authors';
 import { diagnostic } from './diagnostics';
 import { clientImages, RAW_IMAGES_HEADER } from './image-proxy';
 import { all, atomicOwnerWrite, operationGeneration, stmt } from './lib';
@@ -200,4 +209,43 @@ export async function shownItems<T>(c: Context<AppEnv>, body: T): Promise<T> {
       console.warn(JSON.stringify({ event: 'bylines_failed', ...diagnostic(error) }))
     );
   return clientImages(c, body);
+}
+
+/**
+ * The picture beside the author's name in the reader (`authorPictureOf`), or undefined. The article
+ * is worth more than it: a failure leaves it out.
+ */
+export async function authorPicture(
+  c: Context<AppEnv>,
+  itemId: string,
+  content: Record<string, unknown>
+): Promise<string | undefined> {
+  try {
+    const { env } = c;
+    const owner = c.get('principal').userId;
+    const [people, facts] = await Promise.all([
+      knownPeople(env, owner),
+      pageFacts(env, owner, [itemId]),
+    ]);
+    const handles = new Map<Person, string>();
+    const creator = creatorNameOf(content.creator);
+    for (const person of people) {
+      const handle = xHandleOf(person);
+      if (handle && creator && isBy(creator, person)) handles.set(person, handle);
+    }
+    const avatars = await xAvatars(env, [...handles.values()]);
+    const picture = authorPictureOf(
+      content,
+      people,
+      (person) => avatars.get(handles.get(person) ?? ''),
+      facts.get(itemId)
+    );
+    // One stored with this item goes through its image proxy, as every item picture does.
+    const reference =
+      picture && picture === content.creatorImageUrl ? `${itemId}\n${picture}` : picture;
+    return (await imageFor(c)(reference)) ?? undefined;
+  } catch (error) {
+    console.warn(JSON.stringify({ event: 'author_picture_failed', ...diagnostic(error) }));
+    return undefined;
+  }
 }

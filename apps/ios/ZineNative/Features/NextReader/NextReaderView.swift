@@ -229,11 +229,29 @@ struct NextReaderView: View {
             let facts = [document.creator ?? item.creatorName, url?.host().map(Self.site), document.readMinutes.map { "\($0) min read" }]
                 .compactMap { $0 }
             if !facts.isEmpty {
-                Text(facts.joined(separator: " · "))
-                    .font(.system(size: textSize * 0.8, weight: .medium))
-                    .foregroundStyle(ZineTheme.secondaryText)
+                HStack(spacing: textSize * 0.45) {
+                    if let picture = NextBookmarkView.https(document.creatorImageUrl) {
+                        authorPicture(picture)
+                    }
+                    Text(facts.joined(separator: " · "))
+                        .font(.system(size: textSize * 0.8, weight: .medium))
+                        .foregroundStyle(ZineTheme.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
+    }
+
+    /// The author's picture before their name (Erik, 30 Dec 2026), growing with the text.
+    private func authorPicture(_ url: URL) -> some View {
+        let size = textSize * 1.5
+        return CachedRemoteImage(url: url, targetSize: CGSize(width: size, height: size)) {
+            ZineTheme.surface
+        }
+        .frame(width: size, height: size)
+        .clipShape(.circle)
+        .overlay { Circle().strokeBorder(ZineTheme.border, lineWidth: 1) }
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder
