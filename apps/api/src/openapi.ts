@@ -1143,6 +1143,7 @@ const schemaSources: Record<string, z.ZodType> = {
     url: z.string(),
     title: z.string().optional(),
     creator: z.string().optional(),
+    creatorImageUrl: z.url().optional(),
     publishedAt: z.string().optional(),
     readMinutes: z.number().int().positive().optional(),
     status: z.enum(['available', 'unavailable']),

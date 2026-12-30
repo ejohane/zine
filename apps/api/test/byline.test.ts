@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runtimeHarness } from '../scripts/runtime-harness';
-import { bylineOf, ownsSite, pageFactsOf, siteNameOf } from '../src/byline';
+import { authorPictureOf, bylineOf, ownsSite, pageFactsOf, siteNameOf } from '../src/byline';
 import { deleteItem, save, saveSchema } from '../src/items';
 import { responseContract } from '../src/openapi';
 import type { Social } from '../src/people-derive';
@@ -161,6 +161,38 @@ describe('who an article is shown as being by', () => {
   });
 });
 
+describe("the picture beside the author's name in the reader", () => {
+  const icon = 'https://weekly.example/apple-touch-icon.png';
+  const photo = 'https://weekly.example/jane.jpg';
+  const piece = (creator: string, more: Record<string, unknown> = {}) =>
+    article('https://weekly.example/x', creator, { creatorImageUrl: icon, ...more });
+  const jane = (image: string | null) => ({ ...who('Jane Roe'), image });
+  const none = () => undefined;
+  it('is their X picture, whoever they wrote it for', () => {
+    expect(authorPictureOf(piece('Jane Roe'), [jane(`itm_1\n${icon}`)], () => 'xavatar:j:1')).toBe(
+      'xavatar:j:1'
+    );
+  });
+  it("is never the site's icon, but is a photo of them", () => {
+    expect(authorPictureOf(piece('Jane Roe'), [jane(`itm_1\n${icon}`)], none)).toBeNull();
+    expect(authorPictureOf(piece('Jane Roe'), [jane('person:k:1')], none)).toBe('person:k:1');
+    expect(
+      authorPictureOf(
+        piece('Jane Roe', {
+          creatorImageUrl: photo,
+          structuredData: [{ '@type': 'Article', author: { name: 'Jane Roe', image: photo } }],
+        }),
+        [jane(`itm_1\n${photo}`)],
+        none
+      )
+    ).toBe(`itm_1\n${photo}`);
+  });
+  it("is a publication's own, and none for several authors", () => {
+    expect(authorPictureOf(piece('The Weekly'), [], none)).toBe(icon);
+    expect(authorPictureOf(piece('Jane Roe, John Doe'), [jane('person:k:1')], none)).toBeNull();
+  });
+});
+
 describe('what the byline is worked out from', () => {
   it('stores what a site calls itself', () => {
     const { contributions } = extractWebDocument({
@@ -288,6 +320,28 @@ describe('content.byline', () => {
       'x-zine-raw-images': '1',
     })) as Shown;
     expect(raw.content.byline).toBeUndefined();
+
+    // The reader keeps the writer's name, so it has their picture and not the site's.
+    await runtime.db
+      .prepare('UPDATE people_lists SET data_json=replace(data_json,?,?)')
+      .bind('"links":[]', `"links":[${JSON.stringify(x('imanihart'))}]`)
+      .run();
+    await runtime.db.exec("UPDATE people_lists SET list_key=list_key||'x'");
+    const at = new Date().toISOString();
+    await runtime.db
+      .prepare('INSERT INTO people_x_avatars(handle,url,seen_at,created_at) VALUES(?,?,?,?)')
+      .bind('imanihart', 'https://pbs.twimg.com/profile_images/1/a.jpg', at, at)
+      .run();
+    const read = await add('https://weekly.example/four', {
+      creator: 'Imani Hart',
+      creatorImageUrl: image,
+      article: { text: 'Words.', blocks: [{ kind: 'paragraph', spans: [{ text: 'Words.' }] }] },
+    });
+    expect(await get(`/v1/items/${read}/reader`)).toMatchObject({
+      creator: 'Imani Hart',
+      creatorImageUrl: expect.stringContaining('/v1/img/x/imanihart?v='),
+    });
+    await deleteItem(env, OWNER.userId, read);
 
     await deleteItem(env, OWNER.userId, older);
     expect(

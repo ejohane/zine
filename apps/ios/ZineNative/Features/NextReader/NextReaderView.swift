@@ -229,11 +229,26 @@ struct NextReaderView: View {
             let facts = [document.creator ?? item.creatorName, url?.host().map(Self.site), document.readMinutes.map { "\($0) min read" }]
                 .compactMap { $0 }
             if !facts.isEmpty {
-                Text(facts.joined(separator: " · "))
-                    .font(.system(size: textSize * 0.8, weight: .medium))
-                    .foregroundStyle(ZineTheme.secondaryText)
+                HStack(spacing: textSize * 0.45) {
+                    if NextBookmarkView.https(document.creatorImageUrl) != nil {
+                        authorPicture(document)
+                    }
+                    Text(facts.joined(separator: " · "))
+                        .font(.system(size: textSize * 0.8, weight: .medium))
+                        .foregroundStyle(ZineTheme.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
+    }
+
+    /// The author's picture before their name (Erik, 30 Dec 2026), growing with the text. One that
+    /// cannot be drawn, such as a site's SVG icon, leaves their initial rather than an empty circle.
+    private func authorPicture(_ document: NextReaderDocument) -> some View {
+        NextPersonAvatar(
+            name: document.creator ?? item.creatorName ?? "", imageURL: document.creatorImageUrl, side: textSize * 1.5
+        )
+        .overlay { Circle().strokeBorder(ZineTheme.border, lineWidth: 1) }
     }
 
     @ViewBuilder

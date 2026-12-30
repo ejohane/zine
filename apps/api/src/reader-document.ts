@@ -12,6 +12,8 @@ export type ReaderDocument = {
   url: string;
   title?: string;
   creator?: string;
+  /** The author's picture, else their publication's; missing when neither is known. */
+  creatorImageUrl?: string;
   publishedAt?: string;
   readMinutes?: number;
   status: 'available' | 'unavailable';
@@ -39,7 +41,15 @@ export async function readerDocument(
   env: Env,
   owner: string,
   itemId: string,
-  options: { waitUntil: (promise: Promise<unknown>) => void; timeoutMs?: number }
+  options: {
+    waitUntil: (promise: Promise<unknown>) => void;
+    timeoutMs?: number;
+    /** Finds `creatorImageUrl` for a readable article. */
+    authorPicture?: (
+      itemId: string,
+      content: Record<string, unknown>
+    ) => Promise<string | undefined>;
+  }
 ): Promise<ReaderDocument> {
   const item = await getItem(env, owner, itemId, ['article']);
   const content = item.content as Record<string, unknown>;
@@ -67,12 +77,16 @@ export async function readerDocument(
 
   const saved = content.article as Article | undefined;
   const savedBlocks = readerBlocksSchema.safeParse(saved?.blocks);
+  const withPicture = async (document: ReaderDocument): Promise<ReaderDocument> => {
+    const creatorImageUrl = await options.authorPicture?.(base.itemId, content);
+    return creatorImageUrl ? { ...document, creatorImageUrl } : document;
+  };
   if (savedBlocks.success && savedBlocks.data.length)
-    return available(base, content.type, saved, savedBlocks.data, 'saved');
+    return withPicture(available(base, content.type, saved, savedBlocks.data, 'saved'));
 
   const fetched = await fetchArticle(env, base.url, options);
   if ('reasonCode' in fetched) return unavailable(fetched.reasonCode);
-  return available(base, content.type, fetched.article, fetched.blocks, 'fetched');
+  return withPicture(available(base, content.type, fetched.article, fetched.blocks, 'fetched'));
 }
 
 function available(

@@ -200,6 +200,10 @@ function joinKeysOf(person: Author) {
   return keys;
 }
 
+/** Whether a creator line names this person, by any of their names. */
+export const isBy = (creator: string, person: Author) =>
+  joinKeysOf(person).some((key) => key === joinKey(creator));
+
 /** The known people behind a creator line, and whether the line itself names one of them. */
 function authorsOf<P extends Author>(creator: string, people: P[]) {
   const named = new Set([creator, ...jointAuthors(creator)].map(joinKey));
@@ -255,4 +259,31 @@ export function bylineOf<P extends Author>(
     name,
     image: image && !facts.authorImages.includes(image) ? image : null,
   };
+}
+
+/**
+ * The picture beside the author's name in the reader, whose line keeps the writer even on someone
+ * else's site: `avatar` (their X picture) first, then their People picture. That one can be the icon
+ * of the site they wrote for, which is not shown as them. A creator line that is a publication
+ * keeps the item's own picture, as under the title, and one naming several people has none.
+ */
+export function authorPictureOf<P extends Author & Pick<Person, 'image'>>(
+  content: Json,
+  people: P[],
+  avatarOf: (person: P) => string | undefined,
+  facts: PageFacts = pageFactsOf(content.structuredData)
+): string | null {
+  const creator = creatorNameOf(content.creator);
+  if (!creator || jointAuthors(creator).length) return null;
+  const stored = typeof content.creatorImageUrl === 'string' ? content.creatorImageUrl : null;
+  const { authors, isNamed } = authorsOf(creator, people);
+  const person = authors.find(isNamed);
+  const avatar = person && avatarOf(person);
+  if (avatar) return avatar;
+  if (!person || !fullName(person.name) || notAPerson(person.name)) return stored;
+  const theirs =
+    !stored ||
+    facts.authorImages.includes(stored) ||
+    ownsSite(person, String(content.url), siteNameOf(content.source, facts));
+  return !theirs && person.image?.endsWith(`\n${stored}`) ? null : person.image;
 }

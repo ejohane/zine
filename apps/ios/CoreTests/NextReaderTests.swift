@@ -5,7 +5,7 @@ import XCTest
 @MainActor
 final class NextReaderTests: XCTestCase {
     static let document = #"""
-    {"itemId":"itm_1","url":"https://example.com/p/thick","title":"I like 'em thick","creator":"Adam",
+    {"itemId":"itm_1","url":"https://example.com/p/thick","title":"I like 'em thick","creator":"Adam","creatorImageUrl":"https://api.example/v1/img/x/adam",
      "readMinutes":15,"status":"available","source":"saved","coverage":"unknown","blocks":[
       {"kind":"paragraph","spans":[{"text":"There is such thing as "},{"text":"thickness","em":true},{"text":"."}]},
       {"kind":"heading","level":2,"spans":[{"text":"SORRY TO BUTT IN"}]},
@@ -35,6 +35,7 @@ final class NextReaderTests: XCTestCase {
             .code("let x = 1"),
             .rule,
         ], "An http image and an unknown kind are dropped")
+        XCTAssertEqual(document.creatorImageUrl, "https://api.example/v1/img/x/adam")
         XCTAssertTrue(document.isReadable)
         XCTAssertFalse(document.isPreviewOnly)
         XCTAssertEqual(document.blocks[3].plainText, "One\nTwo")

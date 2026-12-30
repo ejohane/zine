@@ -78,6 +78,8 @@ struct NextReaderDocument: Decodable, Hashable, Sendable {
     var url: String
     var title: String?
     var creator: String?
+    /// The author's picture, else their publication's.
+    var creatorImageUrl: String?
     var publishedAt: String?
     var readMinutes: Int?
     /// `available` or `unavailable`.
@@ -90,11 +92,12 @@ struct NextReaderDocument: Decodable, Hashable, Sendable {
     var blocks: [NextReaderBlock]
 
     private enum Key: String, CodingKey {
-        case itemId, url, title, creator, publishedAt, readMinutes, status, reasonCode, source, coverage, blocks
+        case itemId, url, title, creator, creatorImageUrl, publishedAt, readMinutes, status, reasonCode, source, coverage, blocks
     }
 
     init(
-        itemId: String, url: String, title: String? = nil, creator: String? = nil, publishedAt: String? = nil,
+        itemId: String, url: String, title: String? = nil, creator: String? = nil, creatorImageUrl: String? = nil,
+        publishedAt: String? = nil,
         readMinutes: Int? = nil, status: String = "available", reasonCode: String? = nil, source: String? = nil,
         coverage: String? = nil, blocks: [NextReaderBlock]
     ) {
@@ -102,6 +105,7 @@ struct NextReaderDocument: Decodable, Hashable, Sendable {
         self.url = url
         self.title = title
         self.creator = creator
+        self.creatorImageUrl = creatorImageUrl
         self.publishedAt = publishedAt
         self.readMinutes = readMinutes
         self.status = status
@@ -117,6 +121,7 @@ struct NextReaderDocument: Decodable, Hashable, Sendable {
         url = try container.decode(String.self, forKey: .url)
         title = try? container.decode(String.self, forKey: .title)
         creator = try? container.decode(String.self, forKey: .creator)
+        creatorImageUrl = try? container.decode(String.self, forKey: .creatorImageUrl)
         publishedAt = try? container.decode(String.self, forKey: .publishedAt)
         readMinutes = try? container.decode(Int.self, forKey: .readMinutes)
         status = (try? container.decode(String.self, forKey: .status)) ?? "unavailable"

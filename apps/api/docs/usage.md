@@ -122,7 +122,7 @@ or podcast actually discusses.
 
 `GET /v1/items/{itemId}/reader` returns a web article as typed blocks for a reader
 (paragraphs, headings, quotes, lists, https images, code; spans with emphasis and
-links), never as HTML. Older saves without blocks are read from the source on
+links), never as HTML. `creatorImageUrl` is the author's picture, when one is known. Older saves without blocks are read from the source on
 request; `status: "unavailable"` with a `reasonCode` means there is no reader version.
 
 ## Subscribe without importing history
