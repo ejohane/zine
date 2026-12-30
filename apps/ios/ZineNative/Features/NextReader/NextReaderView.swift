@@ -230,8 +230,8 @@ struct NextReaderView: View {
                 .compactMap { $0 }
             if !facts.isEmpty {
                 HStack(spacing: textSize * 0.45) {
-                    if let picture = NextBookmarkView.https(document.creatorImageUrl) {
-                        authorPicture(picture)
+                    if NextBookmarkView.https(document.creatorImageUrl) != nil {
+                        authorPicture(document)
                     }
                     Text(facts.joined(separator: " · "))
                         .font(.system(size: textSize * 0.8, weight: .medium))
@@ -242,16 +242,13 @@ struct NextReaderView: View {
         }
     }
 
-    /// The author's picture before their name (Erik, 30 Dec 2026), growing with the text.
-    private func authorPicture(_ url: URL) -> some View {
-        let size = textSize * 1.5
-        return CachedRemoteImage(url: url, targetSize: CGSize(width: size, height: size)) {
-            ZineTheme.surface
-        }
-        .frame(width: size, height: size)
-        .clipShape(.circle)
+    /// The author's picture before their name (Erik, 30 Dec 2026), growing with the text. One that
+    /// cannot be drawn, such as a site's SVG icon, leaves their initial rather than an empty circle.
+    private func authorPicture(_ document: NextReaderDocument) -> some View {
+        NextPersonAvatar(
+            name: document.creator ?? item.creatorName ?? "", imageURL: document.creatorImageUrl, side: textSize * 1.5
+        )
         .overlay { Circle().strokeBorder(ZineTheme.border, lineWidth: 1) }
-        .accessibilityHidden(true)
     }
 
     @ViewBuilder
