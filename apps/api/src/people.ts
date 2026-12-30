@@ -309,13 +309,16 @@ function editsOf(rows: EditRow[]): PersonEdits {
 
 /**
  * The X handle a person's picture comes from: one the owner added, else one that matches their
- * name (a show's own account, such as a podcast's, would put its logo on them), else the first.
+ * name (a show's own account, such as a podcast's, would put its logo on them), else one looked up
+ * for them, else the first. Two saves from one site are enough for the account in its footer to be
+ * taken for the author's (`ownProfiles`), so what was looked up goes before what pages link to.
  */
-export const xHandleOf = (person: Person) => {
+export const xHandleOf = (person: Pick<Person, 'name' | 'links'>) => {
   const x = person.links.filter((link) => link.platform === 'x');
   return (
     x.find((link) => link.source === 'owner') ??
     x.find((link) => handleMatches(link.handle, person.name)) ??
+    x.find((link) => link.source === 'web') ??
     x[0]
   )?.handle.toLowerCase();
 };

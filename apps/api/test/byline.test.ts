@@ -3,6 +3,7 @@ import { runtimeHarness } from '../scripts/runtime-harness';
 import { authorPictureOf, bylineOf, ownsSite, pageFactsOf, siteNameOf } from '../src/byline';
 import { deleteItem, save, saveSchema } from '../src/items';
 import { responseContract } from '../src/openapi';
+import { xHandleOf } from '../src/people';
 import type { Social } from '../src/people-derive';
 import { extractWebDocument } from '../src/providers/web';
 import { publicAddress } from '../src/remote';
@@ -172,6 +173,12 @@ describe("the picture beside the author's name in the reader", () => {
     expect(authorPictureOf(piece('Jane Roe'), [jane(`itm_1\n${icon}`)], () => 'xavatar:j:1')).toBe(
       'xavatar:j:1'
     );
+  });
+  it("is from the account looked up for them, not one their publisher's pages link to", () => {
+    const linked: Social = { ...x('weekly'), source: 'notes' };
+    expect(xHandleOf(who('Jane Roe', [linked, x('jr_writes')]))).toBe('jr_writes');
+    expect(xHandleOf(who('Jane Roe', [linked, x('jr_writes'), x('janeroe')]))).toBe('janeroe');
+    expect(xHandleOf(who('Jane Roe', [linked]))).toBe('weekly');
   });
   it("is never the site's icon, but is a photo of them", () => {
     expect(authorPictureOf(piece('Jane Roe'), [jane(`itm_1\n${icon}`)], none)).toBeNull();
