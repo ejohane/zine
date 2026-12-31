@@ -1,7 +1,7 @@
 import Foundation
 
-// What `GET /v1/creators` and `GET /v1/library` would answer, worked out on the phone from item
-// pages, for a server from before those endpoints. The rules follow `apps/api/src/library.ts`:
+// What `GET /v1/creators` would answer, worked out on the phone from item pages, for a server from
+// before that endpoint. The rules follow `apps/api/src/library.ts`:
 // creators grouped by the name shown, dismissed items left out, `saved` counting open saves.
 
 enum NextLibraryDerivation {
@@ -90,23 +90,6 @@ enum NextLibraryDerivation {
         case .name:
             return records.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         }
-    }
-
-    /// Shelf counts from the first page of each list. Not exact once a page is full.
-    static func summary(
-        open: [NextItem], finished: [NextItem], archived: [NextItem], inbox: [NextItem], tags: Int
-    ) -> NextLibrarySummary {
-        var byType: [String: Int] = [:]
-        var seen = Set<String>()
-        for item in open + finished + archived where seen.insert(item.id).inserted {
-            byType[item.content.type, default: 0] += 1
-        }
-        let creators = Set((open + finished + archived + inbox).compactMap(\.creatorName)).count
-        let counts = NextLibraryCounts(
-            saved: open.count, inProgress: open.filter(\.progress.isStarted).count,
-            finished: finished.count, archived: archived.count, inbox: inbox.count, creators: creators, tags: tags,
-            collections: 0)
-        return NextLibrarySummary(counts: counts, byType: byType, isExact: false)
     }
 
     static func time(_ item: NextItem) -> Date? {

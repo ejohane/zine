@@ -381,6 +381,8 @@ extension NextEnrichment: Encodable {
 struct NextItemPage: Decodable, Hashable, Sendable {
     var items: [NextItem]
     var nextCursor: String?
+    /// Every item the query matches, when it asked (`NextItemQuery.countsAll`).
+    var total: Int? = nil
 }
 
 /// `{ field, value, provenance }` from `GET /v1/items/{id}/{transcript|article|thread}`.

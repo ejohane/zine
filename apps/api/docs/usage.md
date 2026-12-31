@@ -49,6 +49,12 @@ singular query names such as `platform`, `tag`, `sourceId`, `subscriptionId` and
 with the same filters. Do not decode or repurpose cursors. `creator` selects items whose
 shown creator name matches exactly (one name, not a list); pair it with `platform`.
 
+`sort` chooses what the list is ordered by: `saved` (default), `published`, `opened`, `finished`,
+`title`, `creator` or `length` (running time of audio and video). `order` is `newest` or `desc`,
+`oldest` or `asc`; without it dates list newest first and the others ascending. Items without the
+value come last either way. A cursor belongs to its filters, sort and order. `total=true` adds
+`total`, how many items the filters match, to the page.
+
 `GET /v1/tags` lists the distinct tags on non-deleted items with their counts,
 `{ "tags": [{ "name": "design", "count": 12 }] }`, most used first, then by name.
 
@@ -56,7 +62,7 @@ shown creator name matches exactly (one name, not a list); pair it with `platfor
 left out), grouped by the creator name each item shows the owner, owner corrections first. That
 is the name the `creator` filter matches, so `GET /v1/items?creator=<name>` (with
 `status=received` for the inbox) lists exactly a creator's items. Query: `limit` (1-100,
-default 50), `cursor`, `sort` (`recent`, the newest save or arrival, default; `count`, most
+default 50), `cursor`, `saved` (`true` lists and counts only saves that are not archived), `sort` (`recent`, the newest save or arrival, default; `count`, most
 items; `name`, case-insensitive), `name` (exact; returns that creator or none) and `type`
 (comma-separated content types). Each creator:
 

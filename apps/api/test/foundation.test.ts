@@ -515,6 +515,66 @@ describe('independent Worker + D1 + R2 foundation', () => {
     expect((await request('/v1/items?order=sideways')).status).toBe(422);
   });
 
+  it('sorts by title, creator, length, published, opened and finished, a page at a time', async () => {
+    const ids: Record<string, string> = {};
+    const facts: Record<string, Record<string, unknown>> = {
+      a: { title: '“apple pie”', creator: 'Zed', durationSeconds: 600 },
+      b: { title: 'Banana', creator: 'amy', durationSeconds: 60 },
+      c: { title: 'cherry', creator: 'Amy', publishedAt: '2026-01-02T01:00:00+02:00' },
+      d: { publishedAt: '2026-01-02T00:00:00Z', durationSeconds: 600 },
+    };
+    for (const [key, fields] of Object.entries(facts)) {
+      ids[key] = (await save()).body.item.id;
+      for (const [field, value] of Object.entries(fields))
+        await request(`/v1/items/${ids[key]}/enrichment`, {
+          method: 'POST',
+          body: { field, value, provenance: { method: 'fixture' } },
+        });
+      await db
+        .prepare('UPDATE personal_items SET saved_at=? WHERE id=?')
+        .bind(`2026-02-0${Object.keys(ids).length}T00:00:00.000Z`, ids[key])
+        .run();
+    }
+    await request(`/v1/items/${ids.b}/opened`, { method: 'POST' });
+    await request(`/v1/items/${ids.c}/progress`, { method: 'PATCH', body: { completed: true } });
+    const keys = Object.fromEntries(Object.entries(ids).map(([key, id]) => [id, key]));
+    // One item to a page, so every step crosses a cursor.
+    const walk = async (query: string) => {
+      let found = '';
+      let cursor: string | null = null;
+      do {
+        const page = await request(
+          `/v1/items?limit=1&${query}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`
+        );
+        expect(page.status).toBe(200);
+        found += page.body.items.map((item: { id: string }) => keys[item.id]).join('');
+        cursor = page.body.nextCursor;
+      } while (cursor && found.length < 10);
+      return found;
+    };
+    expect(await walk('sort=title')).toBe('abcd');
+    expect(await walk('sort=title&order=desc')).toBe('cbad');
+    // The same creator in any case, newest save first; without one, last.
+    expect(await walk('sort=creator')).toBe('cbad');
+    expect(await walk('sort=length')).toBe('bdac');
+    expect(await walk('sort=length&order=desc')).toBe('dabc');
+    // 01:00+02:00 is the day before in UTC.
+    expect(await walk('sort=published')).toBe('dcba');
+    expect(await walk('sort=opened')).toBe('bdca');
+    expect(await walk('sort=finished')).toBe('cdba');
+    expect(await walk('sort=saved&order=asc')).toBe('abcd');
+    expect(await walk('sort=title&completed=false')).toBe('abd');
+
+    const counted = await request('/v1/items?limit=1&total=true&completed=false');
+    expect(counted.body.total).toBe(3);
+    expect((await request('/v1/items?limit=1')).body.total).toBeUndefined();
+    const titled = await request('/v1/items?limit=1&sort=title');
+    const cursor = encodeURIComponent(titled.body.nextCursor);
+    for (const other of ['', 'sort=creator&', 'sort=title&order=desc&'])
+      expect((await request(`/v1/items?${other}cursor=${cursor}`)).status).toBe(422);
+    expect((await request('/v1/items?sort=mood')).status).toBe(422);
+  });
+
   it('validates references and rejects SSRF targets and unknown request fields', async () => {
     for (const url of [
       'http://localhost/',

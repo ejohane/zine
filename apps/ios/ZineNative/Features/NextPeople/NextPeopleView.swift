@@ -114,7 +114,7 @@ struct NextPeopleView: View {
         .alert("Make a zine first", isPresented: $showsNoZines) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Publish one from Library's Zines shelf, then send it to someone from here.")
+            Text("Publish one from Settings, under Zines, then send it to someone from here.")
         }
         .task { await load() }
         .accessibilityIdentifier("next-people-page")

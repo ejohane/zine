@@ -21,98 +21,103 @@ final class NextLibraryPageTests: XCTestCase {
         try JSONDecoder().decode(T.self, from: Data(json.utf8))
     }
 
-    // MARK: Date groups
+    // MARK: What the list asks for
 
-    func testDateGroupsFollowCalendarDaysAtTheirBoundaries() {
-        func group(_ iso: String?) -> NextLibraryDateGroup { NextLibraryDateGroup.of(iso, now: now, timeZone: utc) }
-        XCTAssertEqual(group("2026-12-07T00:00:00Z"), .today)
-        XCTAssertEqual(group("2026-12-06T23:59:59Z"), .yesterday)
-        XCTAssertEqual(group("2026-12-06T00:00:00Z"), .yesterday)
-        XCTAssertEqual(group("2026-12-05T23:59:00Z"), .thisWeek)
-        XCTAssertEqual(group("2026-12-01T00:00:00Z"), .thisWeek)
-        XCTAssertEqual(group("2026-11-30T23:59:59Z"), .earlier)
-        XCTAssertEqual(group(nil), .earlier)
-        XCTAssertEqual(group("not a date"), .earlier)
-        // A clock running ahead of the server's still reads as today.
-        XCTAssertEqual(group("2026-12-08T01:00:00Z"), .today)
-    }
-
-    func testGroupedKeepsTheGivenOrderLeavesOutEmptyGroupsAndRepeats() {
-        let items = [
-            item("a", savedAt: "2026-12-07T10:00:00Z"), item("b", savedAt: "2026-12-06T10:00:00Z"),
-            item("a", savedAt: "2026-12-07T10:00:00Z"), item("c", savedAt: "2026-11-01T10:00:00Z"),
-        ]
-        let groups = NextLibraryPage.grouped(items, now: now, timeZone: utc)
-        XCTAssertEqual(groups.map(\.group), [.today, .yesterday, .earlier])
-        XCTAssertEqual(groups.map { $0.rows.map(\.id) }, [["a"], ["b"], ["c"]])
-        XCTAssertEqual(groups.map(\.title), ["Today", "Yesterday", "Earlier"])
-
-        let oldest = NextLibraryPage.recent(items, sort: .oldest, now: now, timeZone: utc)
-        XCTAssertEqual(oldest.map(\.group), [.earlier, .yesterday, .today])
-    }
-
-    func testRecentStopsAtTheRecentCount() {
-        let items = (0..<20).map { item("i\($0)", savedAt: "2026-12-07T\(String(format: "%02d", $0)):00:00Z") }
-        let rows = NextLibraryPage.recent(items, sort: .newest, now: now, timeZone: utc).flatMap(\.rows)
-        XCTAssertEqual(rows.count, NextLibraryPage.recentCount)
-        XCTAssertEqual(rows.first?.id, "i19")
-    }
-
-    // MARK: Sort
-
-    func testSortPutsItemsWithoutADateLastEitherWayAndKeepsTiesInOrder() {
-        let items = [
-            item("none"), item("mid", savedAt: "2026-12-03T10:00:00Z"), item("new", savedAt: "2026-12-06T10:00:00Z"),
-            item("tie", savedAt: "2026-12-03T10:00:00Z"), item("old", savedAt: "2026-11-01T10:00:00Z"),
-        ]
-        XCTAssertEqual(NextLibraryPage.sorted(items, by: .newest).map(\.id), ["new", "mid", "tie", "old", "none"])
-        XCTAssertEqual(NextLibraryPage.sorted(items, by: .oldest).map(\.id), ["old", "mid", "tie", "new", "none"])
-        XCTAssertEqual(NextLibrarySort.allCases.map(\.title), ["Newest", "Oldest"])
-    }
-
-    func testSortFallsBackToThePublishedTime() {
-        let published = item("p", extra: #","publishedAt":"2026-12-05T10:00:00Z""#)
-        let saved = item("s", savedAt: "2026-12-04T10:00:00Z")
-        XCTAssertEqual(NextLibraryPage.sorted([saved, published], by: .newest).map(\.id), ["p", "s"])
-    }
-
-    // MARK: Shelves
-
-    func testShelvesCountsQueriesAndWhatTheyKeep() {
-        let counts = NextLibraryCounts(saved: 214, inProgress: 6, finished: 389, archived: 52, creators: 96, tags: 31)
-        XCTAssertEqual(NextLibraryShelf.allCases.map { $0.count(counts) }, [6, 214, 389, 52, 96, 31])
-        XCTAssertEqual(
-            NextLibraryShelf.allCases.map(\.title), ["In progress", "Saved", "Finished", "Archived", "Creators", "Tags"])
-
-        let open = NextLibraryShelf.saved.query(types: ["video"])
-        XCTAssertEqual(open, NextItemQuery(archived: false, completed: false, types: ["video"]))
-        XCTAssertEqual(NextLibraryShelf.inProgress.query(types: []), NextItemQuery(archived: false, completed: false))
-        XCTAssertEqual(NextLibraryShelf.finished.query(types: []), NextItemQuery(completed: true))
-        XCTAssertEqual(NextLibraryShelf.archived.query(types: []), NextItemQuery(archived: true))
-        XCTAssertNil(NextLibraryShelf.creators.query(types: []))
-        XCTAssertNil(NextLibraryShelf.tags.query(types: []))
-        XCTAssertTrue(open!.queryItems.contains(URLQueryItem(name: "type", value: "video")))
-
+    func testStatusesKeepWhatTheyAskTheServerFor() {
         let started = item("s", progress: #"{"position":120,"unit":"seconds"}"#)
         let fresh = item("f")
         let done = item("d", progress: #"{"completedAt":"2026-12-01T10:00:00Z"}"#)
         let stored = item("a", archived: true)
-        let inbox = item("i", status: "received")
-        XCTAssertEqual([started, fresh, done, stored, inbox].filter(NextLibraryShelf.inProgress.keeps).map(\.id), ["s"])
-        XCTAssertEqual([started, fresh, done, stored, inbox].filter(NextLibraryShelf.saved.keeps).map(\.id), ["s", "f"])
-        XCTAssertEqual([started, fresh, done, stored, inbox].filter(NextLibraryShelf.finished.keeps).map(\.id), ["d"])
-        XCTAssertEqual([started, fresh, done, stored, inbox].filter(NextLibraryShelf.archived.keeps).map(\.id), ["a"])
-        XCTAssertFalse(NextLibraryShelf.creators.keeps(started))
+        let items = [started, fresh, done, stored, item("i", status: "received")]
+        func kept(_ status: NextLibraryStatus) -> [String] { items.filter(status.keeps).map(\.id) }
+        XCTAssertEqual(kept(.all), ["s", "f", "d"])
+        XCTAssertEqual(kept(.unfinished), ["s", "f"])
+        XCTAssertEqual(kept(.inProgress), ["s"])
+        XCTAssertEqual(kept(.finished), ["d"])
+        XCTAssertEqual(kept(.archived), ["a"])
+
+        func asked(_ status: NextLibraryStatus) -> [String: String] {
+            let query = NextLibraryRequest(status: status).query(limit: 50).queryItems
+            return Dictionary(uniqueKeysWithValues: query.map { ($0.name, $0.value ?? "") })
+        }
+        XCTAssertEqual(asked(.all), ["limit": "50", "archived": "false", "total": "true"])
+        XCTAssertEqual(asked(.unfinished)["completed"], "false")
+        XCTAssertNil(asked(.unfinished)["started"])
+        XCTAssertEqual(asked(.inProgress)["started"], "true")
+        XCTAssertEqual(asked(.finished)["completed"], "true")
+        XCTAssertEqual(asked(.archived)["archived"], "true")
     }
 
-    func testCountLabelMarksAFullDerivedPageAsAtLeast() {
-        XCTAssertEqual(NextLibraryShelf.countLabel(214, exact: true), "214")
-        XCTAssertEqual(NextLibraryShelf.countLabel(99, exact: false), "99")
-        XCTAssertEqual(NextLibraryShelf.countLabel(100, exact: false), "100+")
-        XCTAssertEqual(NextLibraryPage.itemCount(1), "1 item")
-        XCTAssertEqual(NextLibraryPage.itemCount(12), "12 items")
-        XCTAssertEqual(NextLibraryPage.itemCount(100, more: true), "100+ items")
-        XCTAssertEqual(NextLibraryPage.showAll(214), "Show all 214")
+    func testARequestNarrowsAndOrders() {
+        let request = NextLibraryRequest(
+            type: .posts, creator: "Kestrel", tag: "sync", sort: NextLibrarySort(.title, ascending: false))
+        let query = request.query(limit: 50, cursor: "c").queryItems
+        for (name, value) in [("type", "post,thread"), ("creator", "Kestrel"), ("tag", "sync"), ("sort", "title"),
+                              ("order", "newest"), ("cursor", "c")] {
+            XCTAssertTrue(query.contains(URLQueryItem(name: name, value: value)), name)
+        }
+        XCTAssertFalse(query.contains { $0.name == "total" }, "Counted once, with the first page")
+        XCTAssertTrue(request.isNarrowed)
+        XCTAssertFalse(request.widened.isNarrowed)
+        XCTAssertEqual(request.widened.sort, request.sort)
+        XCTAssertFalse(NextLibraryRequest(sort: NextLibrarySort(.length)).isNarrowed)
+        XCTAssertEqual(NextLibraryRequest.count(1616, locale: Locale(identifier: "en_US")), "1,616 saves")
+        XCTAssertEqual(NextLibraryRequest.count(1), "1 save")
+    }
+
+    func testSortsStartTheirOwnWayRoundAndAreRemembered() {
+        XCTAssertEqual(NextLibrarySort(.saved).label, "Newest first")
+        XCTAssertEqual(NextLibrarySort(.saved, ascending: true).label, "Oldest first")
+        XCTAssertEqual(NextLibrarySort(.title).summary, "Title, a to z")
+        XCTAssertEqual(NextLibrarySort(.length).order, "oldest")
+        for field in NextLibrarySort.Field.allCases {
+            for ascending in [true, false] {
+                let sort = NextLibrarySort(field, ascending: ascending)
+                XCTAssertEqual(NextLibrarySort(stored: sort.stored), sort)
+            }
+        }
+        XCTAssertEqual(NextLibrarySort(stored: "mood.up"), .standard)
+        XCTAssertEqual(NextLibrarySort(stored: ""), .standard)
+    }
+
+    // MARK: Headings
+
+    func testHeadingsRunFromTodayToTheMonth() {
+        func heading(_ iso: String?) -> String? { NextLibraryPage.heading(iso, now: now, timeZone: utc) }
+        XCTAssertEqual(heading("2026-12-08T01:00:00Z"), "Today", "A clock ahead of the server's")
+        XCTAssertEqual(heading("2026-12-07T00:00:00Z"), "Today")
+        XCTAssertEqual(heading("2026-12-06T00:00:00Z"), "Yesterday")
+        XCTAssertEqual(heading("2026-12-01T00:00:00Z"), "This week")
+        XCTAssertEqual(heading("2026-11-30T23:59:59Z"), "November")
+        XCTAssertEqual(heading("2025-11-30T00:00:00Z"), "November 2025")
+        XCTAssertNil(heading(nil))
+    }
+
+    func testSectionsFollowTheDateSortedBy() {
+        let rows = [
+            item("a", savedAt: "2026-12-07T10:00:00Z", progress: #"{"completedAt":"2026-11-02T00:00:00Z"}"#),
+            item("b", savedAt: "2026-12-07T09:00:00Z", progress: #"{"completedAt":"2026-11-01T00:00:00Z"}"#),
+            item("c", savedAt: "2026-10-07T09:00:00Z"),
+        ].map(NextLibraryRow.init)
+        let saved = NextLibraryPage.sections(rows, by: .saved, now: now, timeZone: utc)
+        XCTAssertEqual(saved.map(\.title), ["Today", "October"])
+        XCTAssertEqual(saved.map { $0.rows.map(\.id) }, [["a", "b"], ["c"]])
+        XCTAssertEqual(
+            NextLibraryPage.sections(rows, by: .finished, now: now, timeZone: utc).map(\.title),
+            ["November", "Not finished"])
+        XCTAssertEqual(NextLibraryPage.sections(rows, by: .title).map(\.title), [nil])
+        XCTAssertEqual(NextLibraryPage.sections([], by: .title), [])
+    }
+
+    func testDenseLineSaysWhoAndHowLong() {
+        let started = item(
+            "p", type: "podcast_episode", progress: #"{"position":1200,"unit":"seconds"}"#,
+            extra: #","creator":{"name":"The Long Field"},"durationSeconds":2580"#)
+        XCTAssertEqual(NextLibraryRow(item: started).line, "The Long Field · 23 min left")
+        let book = item("b", type: "book", progress: #"{"completedAt":"2026-12-01T00:00:00Z"}"#, extra: #","creator":{"name":"Ann"}"#)
+        XCTAssertEqual(NextLibraryRow(item: book).line, "Ann · Read")
+        XCTAssertTrue(NextLibraryRow(item: book).isFinished)
+        XCTAssertEqual(NextLibraryRow(item: item("n")).line, "Web")
     }
 
     // MARK: Row lines
@@ -182,34 +187,11 @@ final class NextLibraryPageTests: XCTestCase {
         XCTAssertEqual(NextLibraryMetrics(width: 800).thumbnail(.wide).height, 66)
     }
 
-    func testColumnsShareTheWidthOrSitEitherSideOfAFold() {
-        let phone = NextLibraryColumns(width: 393)
-        XCTAssertFalse(phone.twoColumns)
-        XCTAssertEqual(phone.leftWidth, 393 - 2 * 16)
-        XCTAssertEqual(phone.columnGap, 0)
-
-        let tablet = NextLibraryColumns(width: 1032)
-        XCTAssertTrue(tablet.twoColumns)
-        XCTAssertEqual(tablet.leftWidth + tablet.columnGap + tablet.rightWidth, tablet.content, accuracy: 0.001)
-        XCTAssertLessThan(tablet.leftWidth, tablet.rightWidth)
-
-        let duo = NextLibraryColumns(width: 900, fold: 444...456)
-        XCTAssertEqual(duo.leftWidth, 408)
-        XCTAssertEqual(duo.rightWidth, 408)
-        XCTAssertEqual(duo.columnGap, 36)
-
-        // A fold too near an edge is ignored.
-        let lopsided = NextLibraryColumns(width: 900, fold: 200...212)
-        XCTAssertEqual(lopsided.columnGap, lopsided.gap)
-    }
-
     // MARK: Rails and tiles
 
     func testCreatorWordsAndShapes() throws {
         let record = NextCreatorRecord(name: "Northwind Labs", counts: NextCreatorCounts(total: 38, inbox: 3))
         XCTAssertEqual(NextLibraryCreatorText.saved(record), "35 saved")
-        XCTAssertEqual(NextLibraryCreatorText.seeAll(96), "See all 96")
-        XCTAssertEqual(NextLibraryCreatorText.seeAll(nil), "See all")
         XCTAssertTrue(NextLibraryCreatorText.isRound(kind: "channel", platform: nil))
         XCTAssertTrue(NextLibraryCreatorText.isRound(kind: "account", platform: nil))
         XCTAssertFalse(NextLibraryCreatorText.isRound(kind: "show", platform: "youtube"))
@@ -232,29 +214,7 @@ final class NextLibraryPageTests: XCTestCase {
         XCTAssertEqual(videos.countLabel, "2 items")
     }
 
-    func testContinueKeepsStartedOpenSavesOnce() {
-        let started = item("s", progress: #"{"position":0.2,"unit":"fraction"}"#)
-        let finished = item("f", progress: #"{"position":0.2,"completedAt":"2026-12-01T00:00:00Z"}"#)
-        let items = [item("a"), started, finished, started]
-        XCTAssertEqual(NextLibraryPage.continueItems(items).map(\.id), ["s"])
-    }
-
     // MARK: Derivation
-
-    func testDerivedSummaryCountsFromItemPagesAndIsNotExact() {
-        let open = [
-            item("a", progress: #"{"position":10,"unit":"seconds"}"#, extra: #","creator":{"name":"X"}"#),
-            item("b", type: "video", extra: #","creator":{"name":"Y"}"#),
-        ]
-        let finished = [item("c", progress: #"{"completedAt":"2026-12-01T00:00:00Z"}"#)]
-        let archived = [item("d", archived: true, extra: #","creator":{"name":"X"}"#)]
-        let inbox = [item("e", status: "received", extra: #","creator":{"name":"Z"}"#)]
-        let summary = NextLibraryDerivation.summary(open: open, finished: finished, archived: archived, inbox: inbox, tags: 7)
-        XCTAssertFalse(summary.isExact)
-        XCTAssertEqual(summary.counts, NextLibraryCounts(
-            saved: 2, inProgress: 1, finished: 1, archived: 1, inbox: 1, creators: 3, tags: 7, collections: 0))
-        XCTAssertEqual(summary.byType, ["article": 3, "video": 1])
-    }
 
     func testDerivedCreatorsGroupByNameInTheAskedOrder() {
         let items = [
@@ -280,17 +240,6 @@ final class NextLibraryPageTests: XCTestCase {
     }
 
     // MARK: Decoding
-
-    func testLibrarySummaryDecodesLeniently() throws {
-        let summary = try decode(
-            NextLibrarySummary.self, #"{"counts":{"saved":214,"inProgress":"six","finished":389},"byType":{"video":"x"}}"#)
-        XCTAssertEqual(summary.counts.saved, 214)
-        XCTAssertEqual(summary.counts.inProgress, 0)
-        XCTAssertEqual(summary.counts.finished, 389)
-        XCTAssertEqual(summary.byType, [:])
-        XCTAssertTrue(summary.isExact)
-        XCTAssertEqual(try decode(NextLibrarySummary.self, "{}").counts, NextLibraryCounts())
-    }
 
     func testCreatorListDropsABadEntryAndKeepsTheRest() throws {
         let list = try decode(NextCreatorList.self, #"""
@@ -329,26 +278,24 @@ final class NextLibraryPageTests: XCTestCase {
         XCTAssertEqual(collections.collections.map(\.name), ["Weekend"])
     }
 
-    func testLibraryGridsFollowThePageWidth() {
-        // A phone, or the closed Duo upright: two pills and two pictures across.
+    func testTheListIsOneColumnOrTwoWithTheFoldBetween() {
         let phone = NextLibraryGrid(width: 402)
-        XCTAssertEqual(phone.pillColumns, 2)
-        XCTAssertEqual(phone.artColumns, 2)
-        XCTAssertEqual(phone.recentCount, 4)
-        XCTAssertFalse(phone.isWide)
-        // The opened Duo upright: two pills, three pictures.
-        let upright = NextLibraryGrid(width: 604)
-        XCTAssertEqual(upright.pillColumns, 2)
-        XCTAssertEqual(upright.artColumns, 3)
-        XCTAssertEqual(upright.recentCount, 6)
-        // On its side (opened beside the strip, or a phone): three pills, four pictures.
-        for width: CGFloat in [795, 750] {
-            let wide = NextLibraryGrid(width: width)
-            XCTAssertTrue(wide.isWide, "\(width)")
-            XCTAssertEqual(wide.pillColumns, 3)
-            XCTAssertEqual(wide.artColumns, 4)
-            XCTAssertEqual(wide.recentCount, NextLibraryPage.recentCount)
-            XCTAssertLessThanOrEqual(wide.artWidth * 4 + wide.artGap * 3, wide.content)
-        }
+        XCTAssertEqual(phone.columns, [phone.content])
+        XCTAssertEqual(phone.gap, 0)
+        XCTAssertEqual(phone.tileColumns, 2)
+        XCTAssertFalse(NextLibraryGrid(width: 604).twoColumns)
+
+        let wide = NextLibraryGrid(width: 795)
+        XCTAssertEqual(wide.columns.count, 2)
+        XCTAssertEqual(wide.columns[0], wide.columns[1])
+        XCTAssertEqual(wide.columns[0] + wide.gap + wide.columns[1], wide.content, accuracy: 0.001)
+        XCTAssertEqual(wide.tileColumns, 4)
+        XCTAssertLessThanOrEqual(wide.tileWidth * 4 + wide.tileGap * 3, wide.content)
+
+        let duo = NextLibraryGrid(width: 900, fold: 444...456)
+        XCTAssertEqual(duo.columns, [408, 408])
+        XCTAssertEqual(duo.gap, 36)
+        // A fold too near an edge is left alone.
+        XCTAssertEqual(NextLibraryGrid(width: 900, fold: 200...212).columns, NextLibraryGrid(width: 900).columns)
     }
 }

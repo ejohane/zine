@@ -12,7 +12,7 @@ struct NextZineEditorView: View {
     let id: String
     let client: NextAPIClient
     let cache: NextItemCache?
-    /// The zine changed (title, items, published): the Library reads its Zines again.
+    /// The zine changed (title, items, published): the Zines page reads them again.
     let changed: () -> Void
 
     @State private var phase: Phase = .loading

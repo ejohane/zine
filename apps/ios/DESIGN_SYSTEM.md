@@ -254,14 +254,32 @@ at 21pt. Home is the first tab: Home, Inbox, People, Library, Search.
 
 ## Search
 
-Search (`Features/NextLibrary/NextSearchView.swift`) is the Search tab's root and the page Library's
-Search button pushes. The field stays above the list: a 48-point `bubble` capsule, with Cancel beside
+Search (`Features/NextLibrary/NextSearchView.swift`) is the Search tab's root. The field stays above the list: a 48-point `bubble` capsule, with Cancel beside
 it while the keyboard covers the tab bar. Empty, the page has its large title, recent searches and the
 last items opened. With words in the field the title gives way to the type chips, then come people and
 creators whose names the words start, the saves with every word (newest first among equals), and, when
 fewer than ten match, "Related" saves by meaning. A save found by its text rather than its title or
 creator gets up to two 14-point muted lines saying where, the matched words semibold in `ink`. What is
 shown stays until the next answer arrives; new results never push shown ones down.
+
+## Library
+
+Library (`Features/NextLibrary/NextLibraryView.swift`) is one list of everything saved, newest first.
+Over it: the large title with Collections and +, a 48-point `bubble` search field, and the type chips.
+Under those, a bar that stays at the top while the list scrolls: status (Everything, Unfinished, In
+progress, Finished, Archived), creator, tag, and the order at its trailing end. A pill of the bar turns
+`ink` once it narrows or reorders the list, and an ✕ clears what narrows it. The order is remembered
+between launches; the filters are not. "Everything" leaves out what was archived, since turning a
+bookmark off archives it.
+
+Rows are dense: a 54-point-high picture shaped by type, up to two 16-point lines of title, then one
+14-point `muted` line with the creator and the length or what is left, after a `done` check once
+finished. Orders by a date carry headings (Today, Yesterday, This week, then months). From 640 points
+of content the list runs two across, either side of an opened Duo's fold. While another filter's answer
+is on its way the rows shown dim; they are never cleared first.
+
+Books are a type like the others; their reading lists open from the line under the bar when Books is
+chosen. Zines live in Settings (`Features/NextZine/NextZinesView.swift`).
 
 ## Verification
 

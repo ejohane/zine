@@ -365,36 +365,6 @@ struct NextLibraryCreatorAvatar: View {
     }
 }
 
-/// A creator in the rail or the grid: picture, name, "38 saved". Opens their page.
-struct NextLibraryCreatorCell: View {
-    let record: NextCreatorRecord
-    let size: CGFloat
-    let client: NextAPIClient
-
-    var body: some View {
-        NextCreatorLink(name: record.name, seed: record, imageURL: record.imageUrl, client: client) {
-            VStack(spacing: 8) {
-                NextLibraryCreatorAvatar(
-                    name: record.name, imageURL: record.imageUrl,
-                    round: NextLibraryCreatorText.isRound(kind: record.kind, platform: record.platform), size: size)
-                VStack(spacing: 2) {
-                    Text(record.name)
-                        .font(.system(size: 15))
-                        .foregroundStyle(Ember.ink)
-                        .lineLimit(1)
-                    Text(NextLibraryCreatorText.saved(record))
-                        .font(.system(size: 14))
-                        .foregroundStyle(Ember.muted)
-                        .lineLimit(1)
-                }
-            }
-            .frame(width: size + 16)
-            .contentShape(.rect)
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
 // MARK: Collections
 
 /// A collection's 2x2 mosaic of its first members' pictures, rounded as one.
@@ -435,14 +405,12 @@ struct NextLibraryMosaic: View {
 struct NextLibraryCollectionCell: View {
     let tile: NextLibraryCollectionTile
     let side: CGFloat
-    let filter: NextContentFilter
     let client: NextAPIClient
     let cache: NextItemCache?
 
     var body: some View {
         NavigationLink {
-            NextLibraryListView(
-                title: tile.name, source: .collection(tile.collection.id), filter: filter, client: client, cache: cache)
+            NextLibraryCollectionView(collection: tile.collection, client: client, cache: cache)
                 .zineTabStackPage()
         } label: {
             VStack(alignment: .leading, spacing: 8) {

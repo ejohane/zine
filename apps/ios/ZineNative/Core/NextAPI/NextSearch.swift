@@ -68,6 +68,18 @@ enum NextSearchName: Hashable, Identifiable, Sendable {
     }
 }
 
+/// What narrows a search, as `POST /v1/items/search` reads it. The plain one is every save,
+/// archived ones included.
+struct NextSearchFilters: Encodable, Hashable, Sendable {
+    var status = "saved"
+    var archived: Bool?
+    var types: [String]?
+    var tags: [String]?
+    var creator: String?
+    var completed: Bool?
+    var started: Bool?
+}
+
 extension NextAPIClient {
     enum SearchMode: String, Sendable { case instant, keyword, semantic }
 
@@ -75,21 +87,23 @@ extension NextAPIClient {
     func searchHits(
         _ text: String, mode: SearchMode, types: [String] = [], limit: Int = 30, cursor: String? = nil
     ) async throws -> NextSearchHits {
-        struct Filters: Encodable, Sendable {
-            var status = "saved"
-            var types: [String]?
-        }
+        try await searchHits(
+            text, mode: mode, filters: NextSearchFilters(types: types.isEmpty ? nil : types), limit: limit, cursor: cursor)
+    }
+
+    func searchHits(
+        _ text: String, mode: SearchMode, filters: NextSearchFilters, limit: Int = 30, cursor: String? = nil
+    ) async throws -> NextSearchHits {
         struct Body: Encodable, Sendable {
             var query: String
             var match: String
-            var filters: Filters
+            var filters: NextSearchFilters
             var limit: Int
             var cursor: String?
         }
         func ask(_ mode: SearchMode) async throws -> NextSearchHits {
             try await send("POST", "/v1/items/search", body: Body(
-                query: text, match: mode.rawValue, filters: Filters(types: types.isEmpty ? nil : types),
-                limit: limit, cursor: cursor))
+                query: text, match: mode.rawValue, filters: filters, limit: limit, cursor: cursor))
         }
         do {
             return try await ask(mode)

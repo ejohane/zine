@@ -45,7 +45,6 @@ final class NextBooksTests: XCTestCase {
         XCTAssertEqual(lists.read.map(\.id), ["d2", "d3", "d1"])
         XCTAssertEqual(lists.years.map(\.year), [2026, 2025])
         XCTAssertEqual(lists.years.map { $0.books.count }, [2, 1])
-        XCTAssertEqual(lists.shelf.map(\.id).prefix(3), ["r2", "r1", "w2"])
     }
 
     func testHomesBooksAreWhatIsBeingReadThenWhatWaits() {
@@ -132,8 +131,8 @@ final class NextBooksTests: XCTestCase {
     }
 
     func testAStartedBookIsInProgress() {
-        XCTAssertTrue(NextLibraryShelf.inProgress.keeps(book("a", started: "2026-12-02T00:00:00Z")))
-        XCTAssertFalse(NextLibraryShelf.inProgress.keeps(book("a")))
+        XCTAssertTrue(NextLibraryStatus.inProgress.keeps(book("a", started: "2026-12-02T00:00:00Z")))
+        XCTAssertFalse(NextLibraryStatus.inProgress.keeps(book("a")))
     }
 
     func testTheBooksAnswerDropsWhatItCannotRead() throws {

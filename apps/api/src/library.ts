@@ -28,6 +28,11 @@ export const creatorQuerySchema = z.object({
   name: z.string().min(1).max(300).optional(),
   q: z.string().trim().min(1).max(300).optional(),
   types: typeList,
+  /** Only saves that are not archived: what the Library lists. */
+  saved: z
+    .enum(['true', 'false'])
+    .transform((value) => value === 'true')
+    .optional(),
 });
 export const libraryQuerySchema = z.object({ types: typeList });
 export type CreatorQuery = z.infer<typeof creatorQuerySchema>;
@@ -98,7 +103,7 @@ function count(counts: CreatorCounts, row: ItemRow) {
   }
 }
 
-async function libraryItems(env: Env, owner: string, types?: string[]) {
+async function libraryItems(env: Env, owner: string, types?: string[], savedOnly = false) {
   const filter = typeWhere(types);
   return all<ItemRow>(
     env.DB,
@@ -106,7 +111,7 @@ async function libraryItems(env: Env, owner: string, types?: string[]) {
       CASE WHEN p.status='received' THEN COALESCE(p.ingested_at,p.created_at) ELSE COALESCE(p.saved_at,p.created_at) END AS at,
       pr.position,pr.completed_at,pr.started_at
     FROM personal_items p JOIN content_items c ON c.id=p.content_id LEFT JOIN progress pr ON pr.item_id=p.id
-    WHERE ${LIBRARY}${filter.sql}`,
+    WHERE ${LIBRARY}${savedOnly ? " AND p.status='saved' AND p.archived=0" : ''}${filter.sql}`,
     owner,
     ...filter.params
   );
@@ -258,10 +263,11 @@ export async function listCreators(
       name: query.name ?? null,
       types: query.types ?? [],
       ...(query.q ? { q: query.q } : {}),
+      ...(query.saved ? { saved: true } : {}),
     })
   );
   const after = query.cursor ? decodeCursor(query.cursor, signature) : null;
-  let groups = groupByName(await libraryItems(env, owner, query.types));
+  let groups = groupByName(await libraryItems(env, owner, query.types, query.saved));
   if (query.name !== undefined) groups = groups.filter((group) => group.name === query.name);
   if (query.q) groups = groups.filter((group) => nameStartsWith(group.name, query.q!));
   const keyed = groups

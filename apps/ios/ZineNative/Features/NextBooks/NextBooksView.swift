@@ -4,8 +4,8 @@ import UIKit
 
 private typealias Ember = ZineNextTokens.Colors
 
-/// Your books, read together and sorted into their three lists. One store serves the Library's
-/// shelf and the Books page.
+/// Your books, read together and sorted into their three lists. One store serves the
+/// reading lists.
 @MainActor
 @Observable
 final class NextBooksStore {
@@ -381,56 +381,6 @@ struct NextOwnBookLink<Label: View>: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("books-book")
-    }
-}
-
-/// The Library page's Books: one row of covers, what you are reading first, and the way in.
-struct NextBookShelf: View {
-    let store: NextBooksStore
-    let width: CGFloat
-    let client: NextAPIClient
-    let cache: NextItemCache?
-    let open: () -> Void
-
-    var body: some View {
-        let grid = NextBookGrid(width: width)
-        let books = Array(store.lists.shelf.prefix(grid.columns))
-        VStack(alignment: .leading, spacing: 14) {
-            Button(action: open) {
-                NextLibrarySectionHeader(title: "Books") { NextLibrarySeeAllLabel(text: "See all") }
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.nextBookmark)
-            .accessibilityIdentifier("library-books")
-            if books.isEmpty {
-                Text(store.loaded ? "Books you want to read, are reading and have read live here." : " ")
-                    .font(.system(size: 16))
-                    .foregroundStyle(Ember.muted)
-            } else {
-                HStack(alignment: .top, spacing: grid.gap) {
-                    ForEach(books) { book in
-                        NextOwnBookLink(book: book, store: store, client: client, cache: cache) {
-                            VStack(alignment: .leading, spacing: 0) {
-                                NextBookCover(
-                                    title: book.title, author: book.author, url: NextBookmarkView.https(book.cover),
-                                    width: grid.coverWidth)
-                                Text(book.title)
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundStyle(Ember.ink)
-                                    .lineLimit(1)
-                                    .padding(.top, 11)
-                                Text(book.state.title)
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(Ember.muted)
-                                    .lineLimit(1)
-                                    .padding(.top, 2)
-                            }
-                            .frame(width: grid.coverWidth, alignment: .leading)
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 

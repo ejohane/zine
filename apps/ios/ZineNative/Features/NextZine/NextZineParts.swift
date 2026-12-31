@@ -3,8 +3,8 @@ import UIKit
 
 private typealias Ember = ZineNextTokens.Colors
 
-// Pieces the zine screens share: the system share sheet for a link, a zine's cover, its tile on
-// the Library page and the Library's Zines shelf.
+// Pieces the zine screens share: the system share sheet for a link, a zine's cover, its tile and
+// the shelf of them.
 
 /// A link to hand to the system share sheet, with a line of text to go with it.
 struct NextZineShareItem: Identifiable {
@@ -99,7 +99,7 @@ enum NextZineText {
     }
 }
 
-/// A zine on the Library page: the cover, its title and where it stands. Opens the editor.
+/// One of your zines: the cover, its title and where it stands. Opens the editor.
 struct NextZineTile: View {
     let zine: NextZineSummary
     let side: CGFloat
@@ -140,11 +140,11 @@ struct NextZineTile: View {
         }
         .buttonStyle(.nextBookmark)
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("library-zine-\(zine.id)")
+        .accessibilityIdentifier("zine-\(zine.id)")
     }
 }
 
-/// A zine a friend sent, beside your own on the Library page: the cover, its title and who it is
+/// A zine a friend sent, beside your own: the cover, its title and who it is
 /// from. Opens the zine to read.
 private struct NextReceivedZineTile: View {
     let zine: NextReceivedZine
@@ -172,11 +172,11 @@ private struct NextReceivedZineTile: View {
         }
         .buttonStyle(.nextBookmark)
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("library-received-zine-\(zine.code)")
+        .accessibilityIdentifier("received-zine-\(zine.code)")
     }
 }
 
-/// The Library's Zines: a tile for each of yours, then for each one a friend sent, or a line on
+/// Your zines: a tile for each of yours, then for each one a friend sent, or a line on
 /// what a zine is with a way to start one.
 struct NextZineShelf: View {
     let zines: [NextZineSummary]
@@ -191,13 +191,6 @@ struct NextZineShelf: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            NextLibrarySectionHeader(title: "Zines") {
-                Button(action: newZine) {
-                    NextLibrarySeeAllLabel(text: "New zine")
-                }
-                .buttonStyle(.nextBookmark)
-                .accessibilityIdentifier("library-new-zine-inline")
-            }
             if zines.isEmpty && received.isEmpty {
                 Button(action: newZine) {
                     HStack(spacing: 14) {
