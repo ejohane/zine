@@ -94,12 +94,13 @@ final class NextLibraryStore {
             return asked != shown
         } ?? false
         let most = request.isSearch ? Self.searchPageSize : NextAPIClient.maxPageSize
-        let wanted = again ? max(Self.pageSize, rows.count) : Self.pageSize
+        // A first read is one answer, however short; reading again goes as far as the list had loaded.
+        let loaded = again ? rows.count : 0
         do {
-            var page = try await fetch(request, limit: min(most, wanted), cursor: nil)
+            var page = try await fetch(request, limit: min(most, max(Self.pageSize, loaded)), cursor: nil)
             // Longer than one answer: read on, rather than keep the old rows after it. Something new
             // at the top pushes a row past the first answer, which would then be in neither.
-            while ticket == generation, page.rows.count < wanted, let next = page.cursor {
+            while ticket == generation, page.rows.count < loaded, let next = page.cursor {
                 let more = try await fetch(request, limit: most, cursor: next)
                 let known = Set(page.rows.map(\.id))
                 page.rows += more.rows.filter { !known.contains($0.id) }
