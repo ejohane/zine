@@ -33,7 +33,7 @@ struct NextReaderSwipeBack: ViewModifier {
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.width + proxy.safeAreaInsets.leading + proxy.safeAreaInsets.trailing
             } action: { width = max(1, $0) }
-            .gesture(NextReaderBackPan(onChanged: dragged, onEnded: ended), isEnabled: !isLeaving)
+            .gesture(NextReaderBackPan(isEnabled: !isLeaving, onChanged: dragged, onEnded: ended))
             // The screen underneath stays drawn only behind a clear cover.
             .presentationBackground(.clear)
     }
@@ -79,6 +79,7 @@ struct NextReaderSwipeBack: ViewModifier {
 /// A pan that only starts when the finger moves right, more sideways than up or down. The article
 /// waits for that before it scrolls, so one drag never does both.
 private struct NextReaderBackPan: UIGestureRecognizerRepresentable {
+    let isEnabled: Bool
     let onChanged: (CGFloat) -> Void
     let onEnded: (CGFloat, CGFloat) -> Void
 
@@ -87,6 +88,10 @@ private struct NextReaderBackPan: UIGestureRecognizerRepresentable {
         pan.maximumNumberOfTouches = 1
         pan.delegate = context.coordinator
         return pan
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        recognizer.isEnabled = isEnabled
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
