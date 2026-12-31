@@ -267,14 +267,15 @@ shown stays until the next answer arrives; new results never push shown ones dow
 Library (`Features/NextLibrary/NextLibraryView.swift`) is one list of everything saved, newest first.
 Over it: the large title with Collections and +, a 48-point `bubble` search field, and the type chips.
 Under those, a bar that stays at the top while the list scrolls: status (Everything, Unfinished, In
-progress, Finished, Archived), creator, tag, and the order at its trailing end. A pill of the bar turns
+progress, Finished, Archived), creator, tag, and the order at its trailing end. In one column the order is
+its symbol alone, and the pills fade out before it. A pill of the bar turns
 `ink` once it narrows or reorders the list, and an ✕ clears what narrows it. The order is remembered
 between launches; the filters are not. "Everything" leaves out what was archived, since turning a
 bookmark off archives it.
 
 Rows are dense: a 54-point-high picture shaped by type, up to two 16-point lines of title, then one
 14-point `muted` line with the creator and the length or what is left, after a `done` check once
-finished. Orders by a date carry headings (Today, Yesterday, This week, then months). From 640 points
+finished; a long name is cut before the length is. A save without a picture shows its type's symbol. Orders by a date carry headings (Today, Yesterday, This week, then months). From 640 points
 of content the list runs two across, either side of an opened Duo's fold. While another filter's answer
 is on its way the rows shown dim; they are never cleared first.
 

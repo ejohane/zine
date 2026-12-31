@@ -172,20 +172,23 @@ struct NextLibraryRow: Identifiable, Equatable, Sendable {
     var title: String
     var creator: String?
     var meta: String
-    /// The one line under a dense row's title, and whether it leads with a check.
-    var line: String
+    /// The one line under a dense row's title: who made it, then its length or what is left.
+    var lineName: String?
+    var lineDetail: String?
+    /// Whether that line leads with a check.
     var isFinished: Bool
     var shape: NextThumbnailShape
     var picture: String?
     var progress: Double?
     var id: String { item.id }
+    var line: String { [lineName, lineDetail].compactMap { $0 }.joined(separator: " · ") }
 
     init(item: NextItem) {
         self.item = item
         title = NextLibraryText.title(item)
         creator = NextLibraryText.creatorLine(item)
         meta = NextLibraryText.libraryMeta(item)
-        line = NextLibraryText.denseLine(item)
+        (lineName, lineDetail) = NextLibraryText.denseLine(item)
         isFinished = item.progress.completedAt != nil
         shape = NextThumbnailShape.of(item.content.type)
         picture = NextRowPicture.url(item)

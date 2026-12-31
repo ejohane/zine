@@ -114,6 +114,7 @@ final class NextLibraryPageTests: XCTestCase {
             "p", type: "podcast_episode", progress: #"{"position":1200,"unit":"seconds"}"#,
             extra: #","creator":{"name":"The Long Field"},"durationSeconds":2580"#)
         XCTAssertEqual(NextLibraryRow(item: started).line, "The Long Field · 23 min left")
+        XCTAssertEqual(NextLibraryRow(item: started).lineDetail, "23 min left", "Apart, so a long name gives way first")
         let book = item("b", type: "book", progress: #"{"completedAt":"2026-12-01T00:00:00Z"}"#, extra: #","creator":{"name":"Ann"}"#)
         XCTAssertEqual(NextLibraryRow(item: book).line, "Ann · Read")
         XCTAssertTrue(NextLibraryRow(item: book).isFinished)

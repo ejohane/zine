@@ -246,11 +246,19 @@ struct NextLibraryView: View {
                     .accessibilityIdentifier("library-tag")
                 }
                 .padding(.leading, grid.margin)
-                .padding(.trailing, 8)
+                .padding(.trailing, 24)
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            sortMenu(request)
+            // Pills fade out under the order's button rather than stop mid-word.
+            .mask {
+                HStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 24)
+                }
+            }
+            sortMenu(request, showsTitle: grid.twoColumns)
                 .padding(.trailing, grid.margin)
         }
         .padding(.vertical, 4)
@@ -259,7 +267,8 @@ struct NextLibraryView: View {
     }
 
     /// The field, then which way round. A search lists its best matches first, so it has no order.
-    private func sortMenu(_ request: NextLibraryRequest) -> some View {
+    /// One column has no room for its words beside the filters: the symbol alone, ink once changed.
+    private func sortMenu(_ request: NextLibraryRequest, showsTitle: Bool) -> some View {
         let sort = request.sort
         return Menu {
             Picker("Sort by", selection: Binding(
@@ -287,7 +296,8 @@ struct NextLibraryView: View {
             .pickerStyle(.inline)
         } label: {
             NextLibraryPill(
-                symbol: "arrow.up.arrow.down", title: request.isSearch ? "Best match" : sort.label,
+                symbol: "arrow.up.arrow.down",
+                title: !showsTitle ? nil : request.isSearch ? "Best match" : sort.label,
                 isOn: !request.isSearch && sort != .standard)
         }
         .disabled(request.isSearch)
@@ -383,13 +393,6 @@ private struct NextLibraryResults: View {
     }
 
     var body: some View {
-        // The rows shown answer an earlier request while the next answer is on its way. Typing does
-        // not dim them: every letter would.
-        let isBehind = store.shown.map { shown in
-            var asked = request
-            asked.text = shown.text
-            return asked != shown
-        } ?? false
         summary
         if store.shown == nil {
             NextLibraryPlaceholderRows(metrics: NextLibraryMetrics(width: grid.columns[0], isDense: true), count: 8)
@@ -416,12 +419,12 @@ private struct NextLibraryResults: View {
                     .padding(.top, start == 0 ? 6 : 24)
                     .padding(.bottom, 2)
                     .padding(.horizontal, grid.margin)
-                    .opacity(isBehind ? 0.4 : 1)
+                    .modifier(NextLibraryBehind(store: store))
             }
             ForEach(lines(section, from: start)) { line in
                 row(line)
                     .padding(.horizontal, grid.margin)
-                    .opacity(isBehind ? 0.4 : 1)
+                    .modifier(NextLibraryBehind(store: store))
                     .onAppear {
                         if line.isLast, section.id == store.sections.last?.id { Task { await store.loadMore() } }
                     }
@@ -509,6 +512,16 @@ private struct NextLibraryResults: View {
     }
 }
 
+/// Dims what answers an earlier request. It reads the store itself: a lazy stack can keep a row it
+/// has already placed without drawing it again, which left some rows dim after the answer came.
+private struct NextLibraryBehind: ViewModifier {
+    let store: NextLibraryStore
+
+    func body(content: Content) -> some View {
+        content.opacity(store.isBehind ? 0.4 : 1)
+    }
+}
+
 /// A row of the Library's list: a small picture, up to two lines of title, then who made it and how
 /// long it is or what is left, after a check once it is finished. Opens the bookmark page.
 private struct NextLibraryListRow: View {
@@ -543,10 +556,17 @@ private struct NextLibraryListRow: View {
                                     .foregroundStyle(Ember.done)
                                     .accessibilityLabel("Finished")
                             }
-                            Text(row.line)
-                                .font(.system(size: 14))
-                                .foregroundStyle(Ember.muted)
-                                .lineLimit(1)
+                            HStack(spacing: 0) {
+                                if let name = row.lineName { Text(name) }
+                                if let detail = row.lineDetail {
+                                    Text(row.lineName == nil ? detail : " · \(detail)").layoutPriority(1)
+                                }
+                            }
+                            .font(.system(size: 14))
+                            .foregroundStyle(Ember.muted)
+                            .lineLimit(1)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(row.line)
                         }
                         if let note {
                             Text(NextSearchView.highlighted(note, query: query))
@@ -660,38 +680,47 @@ struct NextLibraryTypeChips: View {
     let filter: NextContentFilter
     let select: (NextContentFilter) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                ForEach(NextContentFilter.allCases, id: \.self) { item in
-                    let selected = item == filter
-                    Button {
-                        select(item)
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: item.symbol)
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(selected ? Ember.accent : Ember.accentText)
-                            Text(item.title)
-                                .font(.system(size: 14, weight: .medium))
+        ScrollViewReader { reader in
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(NextContentFilter.allCases, id: \.self) { item in
+                        let selected = item == filter
+                        Button {
+                            select(item)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: item.symbol)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(selected ? Ember.accent : Ember.accentText)
+                                Text(item.title)
+                                    .font(.system(size: 14, weight: .medium))
+                            }
+                            .padding(.horizontal, 13)
+                            .frame(height: 34)
+                            .foregroundStyle(selected ? Ember.canvas : Ember.ink)
+                            .background(selected ? Ember.ink : Ember.bubble, in: .capsule)
+                            .frame(minHeight: 44)
+                            .contentShape(.capsule)
                         }
-                        .padding(.horizontal, 13)
-                        .frame(height: 34)
-                        .foregroundStyle(selected ? Ember.canvas : Ember.ink)
-                        .background(selected ? Ember.ink : Ember.bubble, in: .capsule)
-                        .frame(minHeight: 44)
-                        .contentShape(.capsule)
+                        .buttonStyle(NextHomePillStyle())
+                        .id(item)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityIdentifier("library-filter-\(item.rawValue)")
                     }
-                    .buttonStyle(NextHomePillStyle())
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .accessibilityIdentifier("library-filter-\(item.rawValue)")
                 }
+                .padding(.horizontal, 2)
             }
-            .padding(.horizontal, 2)
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .fixedSize(horizontal: false, vertical: true)
+            // Clearing the filters goes back to All, which may be scrolled out of view.
+            .onChange(of: filter) { _, chosen in
+                withAnimation(reduceMotion ? nil : .smooth) { reader.scrollTo(chosen) }
+            }
         }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

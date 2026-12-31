@@ -13,6 +13,9 @@ final class NextLibraryStore {
     private(set) var shown: NextLibraryRequest?
     private(set) var isLoading = false
     private(set) var isLoadingMore = false
+    /// The rows answer an earlier request while the next answer is on its way. New words alone do
+    /// not count: every letter would.
+    private(set) var isBehind = false
     private(set) var failure: String?
     /// Something was saved, or changed, that the list does not show yet: read again when shown.
     private(set) var isStale = false
@@ -62,6 +65,7 @@ final class NextLibraryStore {
             generation += 1
             isLoading = false
             isLoadingMore = false
+            isBehind = false
             return
         }
         if request.isSearch, request.text != shown?.text {
@@ -84,6 +88,11 @@ final class NextLibraryStore {
         isLoadingMore = false
         isStale = false
         let again = request == shown
+        isBehind = shown.map { shown in
+            var asked = request
+            asked.text = shown.text
+            return asked != shown
+        } ?? false
         let most = request.isSearch ? Self.searchPageSize : NextAPIClient.maxPageSize
         let limit = again ? min(most, max(Self.pageSize, rows.count)) : Self.pageSize
         do {
@@ -119,6 +128,7 @@ final class NextLibraryStore {
             }
         }
         isLoading = false
+        isBehind = false
     }
 
     func loadMore() async {

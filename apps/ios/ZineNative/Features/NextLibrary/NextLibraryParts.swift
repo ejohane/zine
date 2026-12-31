@@ -108,6 +108,15 @@ struct NextLibraryThumbnail: View {
             }
         }
         .frame(width: slot.width, height: slot.height)
+        .overlay {
+            // Without a picture, the type's symbol, so the slot does not look like one that failed.
+            if row.picture == nil, row.shape == .wide || row.shape == .square,
+               let type = NextContentFilter.allCases.first(where: { $0.types.contains(row.item.content.type) }) {
+                Image(systemName: type.symbol)
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(Ember.muted)
+            }
+        }
         .accessibilityHidden(true)
     }
 

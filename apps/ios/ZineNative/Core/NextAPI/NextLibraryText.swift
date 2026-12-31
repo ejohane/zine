@@ -90,11 +90,11 @@ enum NextLibraryText {
 
     /// A dense row's one line: "Ada Moreno · 8 min read", "The Long Field · 23 min left"; a book
     /// says which list it is on.
-    static func denseLine(_ item: NextItem) -> String {
+    /// Apart, so a long name is cut short before the length is.
+    static func denseLine(_ item: NextItem) -> (name: String?, detail: String?) {
         let book = NextBookmarkText.kindOf(item.content.type) == .book ? NextReadingState.of(item)?.title : nil
-        return [item.creatorName ?? NextBookmarkPage.trimmed(item.content.source?.name) ?? service(item),
-                book ?? left(item) ?? length(item)]
-            .compactMap { $0 }.joined(separator: " · ")
+        return (item.creatorName ?? NextBookmarkPage.trimmed(item.content.source?.name) ?? service(item),
+                book ?? left(item) ?? length(item))
     }
 
     /// The title a row shows; posts stored with their address or author as a title show their words.

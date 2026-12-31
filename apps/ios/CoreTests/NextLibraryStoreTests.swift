@@ -41,7 +41,12 @@ final class NextLibraryStoreTests: XCTestCase {
         await store.run(NextLibraryRequest())
         await store.run(NextLibraryRequest())
         XCTAssertEqual(NextBookmarkServer.log.count, 1)
-        await store.run(NextLibraryRequest(status: .finished))
+        let next = Task { await store.run(NextLibraryRequest(status: .finished)) }
+        for _ in 0..<1000 where !store.isLoading { await Task.yield() }
+        XCTAssertTrue(store.isBehind, "The rows shown are still the last request's")
+        XCTAssertEqual(ids(store), ["a"])
+        await next.value
+        XCTAssertFalse(store.isBehind)
         XCTAssertEqual(ids(store), ["done"])
         XCTAssertEqual(store.shown?.status, .finished)
     }
