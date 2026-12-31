@@ -69,6 +69,8 @@ final class NextLibraryFixtureServer: URLProtocol, @unchecked Sendable {
             var records = Fixture.creators.map(record)
             if value("saved") == "true" {
                 records = records.filter { NextLibraryCreatorText.savedCount($0) > 0 }
+            } else if value("saved") == "archived" {
+                records = records.filter { $0.counts.archived > 0 }
             }
             if !types.isEmpty { records = records.filter { !Set($0.types.keys).isDisjoint(with: types) } }
             if let name = value("name") { records = records.filter { $0.name == name } }

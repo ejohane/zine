@@ -62,7 +62,7 @@ value come last either way. A cursor belongs to its filters, sort and order. `to
 left out), grouped by the creator name each item shows the owner, owner corrections first. That
 is the name the `creator` filter matches, so `GET /v1/items?creator=<name>` (with
 `status=received` for the inbox) lists exactly a creator's items. Query: `limit` (1-100,
-default 50), `cursor`, `saved` (`true` lists and counts only saves that are not archived), `sort` (`recent`, the newest save or arrival, default; `count`, most
+default 50), `cursor`, `saved` (`true` lists and counts only saves that are not archived, `archived` only those that are), `sort` (`recent`, the newest save or arrival, default; `count`, most
 items; `name`, case-insensitive), `name` (exact; returns that creator or none) and `type`
 (comma-separated content types). Each creator:
 

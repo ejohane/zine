@@ -105,6 +105,29 @@ final class NextLibraryStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testARefreshPastOneAnswerLosesNothingANewSavePushedDown() async {
+        let old = (0..<200).map { "i\($0)" }
+        let serve: @Sendable ([String]) -> @Sendable (NextBookmarkServer.Request) -> NextBookmarkServer.Response = { all in
+            { request in
+                let from = Int(request.query["cursor"] ?? "") ?? 0
+                let to = min(all.count, from + (Int(request.query["limit"] ?? "") ?? 50))
+                return Self.page(Array(all[from..<to]), next: to < all.count ? String(to) : nil, total: all.count)
+            }
+        }
+        let store = store(serve(old))
+        await store.run(NextLibraryRequest())
+        await store.loadMore()
+        await store.loadMore()
+        XCTAssertEqual(store.count, 150)
+        let now = ["new"] + old
+        NextBookmarkServer.reset(serve(now))
+        await store.refresh()
+        XCTAssertEqual(ids(store), Array(now.prefix(200)))
+        await store.loadMore()
+        XCTAssertEqual(ids(store), now)
+    }
+
+    @MainActor
     func testAFailureSaysSoButNeverEmptiesAListItOnlyRefreshes() async {
         let store = store { _ in .error(500) }
         await store.run(NextLibraryRequest())

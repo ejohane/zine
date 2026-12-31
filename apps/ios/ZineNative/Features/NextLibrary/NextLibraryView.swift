@@ -125,7 +125,10 @@ struct NextLibraryView: View {
         .sheet(item: $choice) { choice in
             switch choice {
             case .creators:
-                NextLibraryCreatorPicker(client: client, types: filters.type.types, selected: creator?.name) { chosen in
+                NextLibraryCreatorPicker(
+                    client: client, types: filters.type.types,
+                    saves: filters.status == .archived ? .archived : .open, selected: creator?.name
+                ) { chosen in
                     haptic.play()
                     creator = chosen
                 }

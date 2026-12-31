@@ -94,20 +94,22 @@ final class NextLibraryStore {
             return asked != shown
         } ?? false
         let most = request.isSearch ? Self.searchPageSize : NextAPIClient.maxPageSize
-        let limit = again ? min(most, max(Self.pageSize, rows.count)) : Self.pageSize
+        let wanted = again ? max(Self.pageSize, rows.count) : Self.pageSize
         do {
-            let page = try await fetch(request, limit: limit, cursor: nil)
-            guard ticket == generation else { return }
-            if again, rows.count > page.rows.count, page.cursor != nil {
-                // Longer than one answer: the rows after it stay, and so does the way on.
-                let fresh = Set(page.rows.map(\.id))
-                rows = page.rows + rows.dropFirst(page.rows.count).filter { !fresh.contains($0.id) }
-                notes.merge(page.notes) { $1 }
-            } else {
-                rows = page.rows
-                notes = page.notes
-                cursor = page.cursor
+            var page = try await fetch(request, limit: min(most, wanted), cursor: nil)
+            // Longer than one answer: read on, rather than keep the old rows after it. Something new
+            // at the top pushes a row past the first answer, which would then be in neither.
+            while ticket == generation, page.rows.count < wanted, let next = page.cursor {
+                let more = try await fetch(request, limit: most, cursor: next)
+                let known = Set(page.rows.map(\.id))
+                page.rows += more.rows.filter { !known.contains($0.id) }
+                page.notes.merge(more.notes) { $1 }
+                page.cursor = more.cursor
             }
+            guard ticket == generation else { return }
+            rows = page.rows
+            notes = page.notes
+            cursor = page.cursor
             total = page.total
             shown = request
             failure = nil

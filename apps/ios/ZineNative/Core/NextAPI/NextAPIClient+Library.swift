@@ -1,5 +1,12 @@
 import Foundation
 
+/// Which saves `GET /v1/creators` lists and counts creators by, leaving out the inbox.
+enum NextCreatorSaves: String, Sendable {
+    /// Those not archived: what the Library lists as Everything.
+    case open = "true"
+    case archived
+}
+
 // The Library and creator pages' calls. On a server from before `GET /v1/creators` the `...OrDerived`
 // calls work the same answers out from item pages.
 extension NextAPIClient {
@@ -33,15 +40,14 @@ extension NextAPIClient {
     /// `GET /v1/creators`.
     func creators(
         sort: NextCreatorSort = .recent, types: [String] = [], limit: Int = 50, cursor: String? = nil,
-        savedOnly: Bool = false, startingWith q: String = ""
+        saved: NextCreatorSaves? = nil, startingWith q: String = ""
     ) async throws -> NextCreatorList {
         var query = [
             URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "sort", value: sort.rawValue),
         ]
         if !types.isEmpty { query.append(URLQueryItem(name: "type", value: types.joined(separator: ","))) }
-        // Only those with something in the Library, counted by what is there; not the inbox's.
-        if savedOnly { query.append(URLQueryItem(name: "saved", value: "true")) }
+        if let saved { query.append(URLQueryItem(name: "saved", value: saved.rawValue)) }
         if !q.isEmpty { query.append(URLQueryItem(name: "q", value: q)) }
         if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
         return try await get("/v1/creators", query: query)

@@ -2931,8 +2931,9 @@ creators.query = [
   },
   {
     name: 'saved',
-    schema: { type: 'boolean' },
-    description: 'true: only saves that are not archived are listed and counted, not the inbox.',
+    schema: { type: 'string', enum: ['true', 'false', 'archived'] },
+    description:
+      'true: only saves that are not archived are listed and counted, not the inbox. archived: only archived saves.',
   },
   typeParam,
 ];

@@ -28,10 +28,10 @@ export const creatorQuerySchema = z.object({
   name: z.string().min(1).max(300).optional(),
   q: z.string().trim().min(1).max(300).optional(),
   types: typeList,
-  /** Only saves that are not archived: what the Library lists. */
+  /** Only saves: `true` those that are not archived, which the Library lists, or `archived` ones. */
   saved: z
-    .enum(['true', 'false'])
-    .transform((value) => value === 'true')
+    .enum(['true', 'false', 'archived'])
+    .transform((value) => (value === 'false' ? undefined : value))
     .optional(),
 });
 export const libraryQuerySchema = z.object({ types: typeList });
@@ -103,7 +103,12 @@ function count(counts: CreatorCounts, row: ItemRow) {
   }
 }
 
-async function libraryItems(env: Env, owner: string, types?: string[], savedOnly = false) {
+async function libraryItems(
+  env: Env,
+  owner: string,
+  types?: string[],
+  saved?: CreatorQuery['saved']
+) {
   const filter = typeWhere(types);
   return all<ItemRow>(
     env.DB,
@@ -111,7 +116,7 @@ async function libraryItems(env: Env, owner: string, types?: string[], savedOnly
       CASE WHEN p.status='received' THEN COALESCE(p.ingested_at,p.created_at) ELSE COALESCE(p.saved_at,p.created_at) END AS at,
       pr.position,pr.completed_at,pr.started_at
     FROM personal_items p JOIN content_items c ON c.id=p.content_id LEFT JOIN progress pr ON pr.item_id=p.id
-    WHERE ${LIBRARY}${savedOnly ? " AND p.status='saved' AND p.archived=0" : ''}${filter.sql}`,
+    WHERE ${LIBRARY}${saved ? ` AND p.status='saved' AND p.archived=${saved === 'archived' ? 1 : 0}` : ''}${filter.sql}`,
     owner,
     ...filter.params
   );
@@ -263,7 +268,7 @@ export async function listCreators(
       name: query.name ?? null,
       types: query.types ?? [],
       ...(query.q ? { q: query.q } : {}),
-      ...(query.saved ? { saved: true } : {}),
+      ...(query.saved ? { saved: query.saved } : {}),
     })
   );
   const after = query.cursor ? decodeCursor(query.cursor, signature) : null;

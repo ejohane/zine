@@ -267,6 +267,8 @@ struct NextLibraryCreatorPicker: View {
     let client: NextAPIClient
     /// Only those with something of the Library's type.
     let types: [String]
+    /// Among the saves the Library's status lists.
+    let saves: NextCreatorSaves
     let selected: String?
     let choose: (NextCreatorRecord?) -> Void
 
@@ -390,7 +392,7 @@ struct NextLibraryCreatorPicker: View {
 
     private func read(_ asked: Asked, cursor: String?) async throws -> NextCreatorList {
         try await client.creators(
-            sort: asked.sort, types: types, limit: 100, cursor: cursor, savedOnly: true,
+            sort: asked.sort, types: types, limit: 100, cursor: cursor, saved: saves,
             startingWith: asked.text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 }
