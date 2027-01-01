@@ -2,7 +2,7 @@ import { z } from 'zod4';
 import { amazonProduct, amazonShortLink, kindleShare } from './amazon';
 import { acquireBudget, budgetScope, releaseBudget } from './budgets';
 import { creatorRecordFor } from './creators';
-import { readingMinutes } from './home';
+import { readingMinutes } from './reading-time';
 import { creatorImageReference, personalContentIdentity } from './identity';
 import { getItem, saveSchema } from './items';
 import { id, stmt } from './lib';

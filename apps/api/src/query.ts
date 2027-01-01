@@ -3,6 +3,7 @@ import { all, ApiError, canonicalJson, digest } from './lib';
 import { identify } from './identity';
 import { getItem, getItems, loadItems } from './items';
 import { POST_FIELDS, withPostFacts } from './post-facts';
+import { withReadMinutes } from './reading-time';
 import type { Env, SqlValue } from './types';
 import {
   semanticCandidates,
@@ -253,6 +254,8 @@ export async function listItems(
     sort?: ItemSort;
     /** Adds `content.post` to posts (`post-facts.ts`): up to two stored objects read per item. */
     postFacts?: boolean;
+    /** Adds `content.readMinutes` to fully retained articles; the text is read, not returned. */
+    readMinutes?: boolean;
     /** Adds `total`: every item the filters match, whatever the page. */
     total?: boolean;
   } = {}
@@ -320,15 +323,17 @@ export async function listItems(
     );
   }
   const page = rows.slice(0, limit);
-  const items = await getItems(
+  let items = await getItems(
     env,
     owner,
     page.map((row) => row.id),
-    options.postFacts ? POST_FIELDS : []
+    [...(options.postFacts ? POST_FIELDS : []), ...(options.readMinutes ? ['article'] : [])]
   );
+  if (options.postFacts) items = items.map(withPostFacts);
+  if (options.readMinutes) items = items.map(withReadMinutes);
   const last = page.at(-1);
   return {
-    items: options.postFacts ? items.map(withPostFacts) : items,
+    items,
     nextCursor:
       rows.length > limit && last
         ? encodePlace({ signature, id: last.id, sort: last.sort, tie: last.tie })

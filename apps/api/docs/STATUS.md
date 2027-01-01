@@ -3,6 +3,17 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Reading time in the Articles list (2027-01-01, in review)
+
+- Why: the app's Articles page on Home shows "7 min read" only when the list sends it, and
+  `GET /v1/items` never did; only Home's own cards had it.
+- `include=readMinutes` on `GET /v1/items` (also with `post`, comma-separated) adds
+  `content.readMinutes` to articles kept in full. It reads each listed article's stored text, so
+  it stays opt-in. No migration. `src/reading-time.ts`.
+- Test: `test/reading-time.test.ts`.
+- **Next action:** merge deploys it. It must be live before an app build that asks for it: an
+  older server answers 422.
+
 ## Sorting and counting the Library (2026-12-31, in review)
 
 - Why: the app's Library becomes one list of everything saved, with many orders and a count.

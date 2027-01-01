@@ -403,7 +403,7 @@ app.get('/v1/items', async (c) => {
   const order = z.enum(ITEM_ORDERS).optional().parse(q.order);
   const sort = z.enum(ITEM_SORTS).default('saved').parse(q.sort);
   const include = list('include') ?? [];
-  if (include.some((value) => value !== 'post'))
+  if (include.some((value) => !['post', 'readMinutes'].includes(value)))
     throw new ApiError(422, 'invalid_include', 'Unsupported include field');
   return c.json(
     await shownItems(
@@ -411,6 +411,7 @@ app.get('/v1/items', async (c) => {
       await listItems(c.env, c.get('principal').userId, filters, limit, q.cursor, order, {
         sort,
         postFacts: include.includes('post'),
+        readMinutes: include.includes('readMinutes'),
         total: bool('total'),
       })
     )
