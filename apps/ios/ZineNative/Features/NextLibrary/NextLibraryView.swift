@@ -8,10 +8,12 @@ private typealias Ember = ZineNextTokens.Colors
 ///
 /// One list of everything you have saved (Erik, 31 Dec 2026: "I'd rather see everything by default
 /// and then filter by unfinished or completed ... similar to home page. But more list view more
-/// accessible more vast"): search over it, the types as chips, then a bar that stays at the top with
-/// the status, creator, tag and order. Two lists side by side where there is room, either side of an
-/// opened Duo's fold. Collections are one button away; zines are in Settings. On a Duo with its tab
-/// bar in the side strip, + moves into the strip, where Home keeps Settings.
+/// accessible more vast"), dressed as Home is (Erik, 1 Jan 2027, picking the calm list in its roomy
+/// size): Home's glass pills for the types, which stay at the top while the list scrolls under them,
+/// then one quiet line of words for the status, creator, tag and order. Two lists side by side where
+/// there is room, either side of an opened Duo's fold. Collections are one button away; zines are in
+/// Settings. Search turns the title into a field. On a Duo with its tab bar in the side strip, search
+/// and + move into the strip, where Home keeps Settings.
 struct NextLibraryView: View {
     let client: NextAPIClient
     let cache: NextItemCache?
@@ -21,6 +23,8 @@ struct NextLibraryView: View {
     @State private var store: NextLibraryStore
     @State private var books: NextBooksStore
     @State private var text = ""
+    /// The field stands where the title does.
+    @State private var showsSearch = false
     @State private var filters = NextLibraryRequest()
     @State private var creator: NextCreatorRecord?
     /// The order is remembered; what narrows the list is not, so Library opens on everything.
@@ -69,23 +73,41 @@ struct NextLibraryView: View {
         GeometryReader { proxy in
             let grid = NextLibraryGrid(
                 width: proxy.size.width, fold: NextHomeLayout.verticalFold(division: proxy.zineDivision))
-            // A side strip wide enough for a button (the opened Duo's): + moves into it, over the
+            // A side strip wide enough for a button (a Duo's): search and + move into it, over the
             // tab bar's capsule.
             let sideStrip = proxy.safeAreaInsets.trailing >= NextHomeLayout.tabHeight
             let strip = !sideStrip ? nil : NextHomeLayout.stripButtonCenters(
                 home: proxy.frame(in: .global), trailingInset: proxy.safeAreaInsets.trailing,
-                tabBar: Self.fixtureTabBar(proxy) ?? tabBarFrame, count: 1)?.first
+                tabBar: Self.fixtureTabBar(proxy) ?? tabBarFrame, count: 2)
+            let hasStatusBar = proxy.safeAreaInsets.top >= NextHomeLayout.statusBarMin
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    head(grid, showsNew: strip == nil)
-                        .padding(.top, proxy.safeAreaInsets.top >= NextHomeLayout.statusBarMin ? 8 : 24)
+                    head(grid, showsButtons: strip == nil)
+                        .padding(.top, hasStatusBar ? 8 : 24)
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
                         Section {
+                            if request.isSearch, !request.isPicked {
+                                Text("Best matches first")
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(Ember.muted)
+                                    .frame(height: 44)
+                                    .padding(.horizontal, grid.margin)
+                            } else {
+                                filterLine(grid)
+                            }
                             NextLibraryResults(
                                 store: store, request: request, grid: grid, client: client, cache: cache,
                                 creator: creator, openBooks: { page = .books }, widen: widen, opened: opened)
                         } header: {
-                            bar(grid)
+                            NextLibraryTypePills(
+                                filter: filters.type,
+                                layout: NextHomeLayout(pageWidth: grid.width, fold: grid.fold),
+                                top: hasStatusBar ? 8 : 18
+                            ) { next in
+                                guard next != filters.type else { return }
+                                haptic.play()
+                                filters.type = next
+                            }
                         }
                     }
                 }
@@ -94,7 +116,7 @@ struct NextLibraryView: View {
             .scrollPosition($position)
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.immediately)
-            .refreshable { await store.refresh() }
+            .refreshable { await refresh() }
             .modifier(NextHomeNoTopEdgeEffect())
             // Keeps the status bar legible over rows scrolled under it.
             .safeAreaInset(edge: .top, spacing: 0) {
@@ -104,7 +126,8 @@ struct NextLibraryView: View {
                 if let strip {
                     GeometryReader { overlay in
                         let origin = overlay.frame(in: .global).origin
-                        newMenu.position(x: strip.x - origin.x, y: strip.y - origin.y)
+                        searchButton.position(x: strip[0].x - origin.x, y: strip[0].y - origin.y)
+                        newMenu.position(x: strip[1].x - origin.x, y: strip[1].y - origin.y)
                     }
                     .ignoresSafeArea()
                 }
@@ -143,7 +166,11 @@ struct NextLibraryView: View {
             haptic.prepare()
             store.observeChanges()
             isVisible = true
-            if store.needsRefresh() { Task { await store.refresh() } }
+            // The counts, too: something may have been finished on the page just left.
+            Task {
+                if store.needsRefresh() { await store.refresh() }
+                await store.loadCounts()
+            }
         }
         .onDisappear {
             isVisible = false
@@ -151,10 +178,10 @@ struct NextLibraryView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             // Something may have been saved from the share sheet meanwhile.
-            if phase == .active, isVisible, store.needsRefresh(maxAge: 20) { Task { await store.refresh() } }
+            if phase == .active, isVisible, store.needsRefresh(maxAge: 20) { Task { await refresh() } }
         }
         .onChange(of: store.isStale) { _, stale in
-            if stale, isVisible, !store.isLoading { Task { await store.refresh() } }
+            if stale, isVisible, !store.isLoading { Task { await refresh() } }
         }
         .onChange(of: tabReselection) {
             withAnimation(reduceMotion ? nil : .smooth) { position.scrollTo(edge: .top) }
@@ -176,84 +203,99 @@ struct NextLibraryView: View {
 
     // MARK: Over the list
 
-    private func head(_ grid: NextLibraryGrid, showsNew: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
+    /// The title with Collections beside it, or the search field in their place.
+    private func head(_ grid: NextLibraryGrid, showsButtons: Bool) -> some View {
+        HStack(spacing: 12) {
+            if showsSearch || !text.isEmpty {
+                NextLibrarySearchField(text: $text, isFocused: $isSearching)
+                Button("Cancel", action: endSearch)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Ember.ink)
+                    .buttonStyle(.nextBookmark)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("library-search-cancel")
+            } else {
                 Text("Library")
                     .font(NextLibraryStyle.pageTitle)
+                    .tracking(-1.2)
                     .foregroundStyle(Ember.ink)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 12)
                 Button { page = .collections(startsNew: false) } label: {
-                    NextLibraryPill(symbol: "rectangle.stack", title: "Collections")
+                    HStack(spacing: 7) {
+                        Image(systemName: "rectangle.stack")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Ember.accentText)
+                        Text("Collections")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Ember.ink)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
                 }
                 .buttonStyle(NextHomePillStyle())
                 .accessibilityIdentifier("library-collections")
-                if showsNew { newMenu }
+                if showsButtons {
+                    searchButton
+                    newMenu
+                }
             }
-            .frame(minHeight: NextHomeLayout.tabHeight)
-            NextLibrarySearchField(text: $text, isFocused: $isSearching)
-            NextLibraryTypeChips(filter: filters.type) { next in
-                guard next != filters.type else { return }
-                haptic.play()
-                filters.type = next
-            }
-            .padding(.horizontal, -grid.margin)
-            .contentMargins(.horizontal, grid.margin, for: .scrollContent)
         }
+        .frame(height: NextHomeLayout.tabHeight)
         .padding(.horizontal, grid.margin)
+    }
+
+    private var searchButton: some View {
+        NextGlassCircleButton(symbol: "magnifyingglass", label: "Search your library") {
+            ActionRowHaptics.play()
+            position.scrollTo(edge: .top)
+            showsSearch = true
+            // The field is not on the page until the next pass.
+            Task { isSearching = true }
+        }
+        .accessibilityIdentifier("library-search")
+    }
+
+    private func endSearch() {
+        isSearching = false
+        text = ""
+        showsSearch = false
     }
 
     private var newMenu: some View {
         NextLibraryNewMenu(client: client, saved: store.markStale) { page = .collections(startsNew: true) }
     }
 
-    /// What narrows and orders the list. It stays at the top while the list scrolls under it.
-    private func bar(_ grid: NextLibraryGrid) -> some View {
+    private func refresh() async {
+        await store.refresh()
+        await store.loadCounts()
+    }
+
+    /// What narrows and orders the list, in words. What is chosen turns orange, with a cross to clear it.
+    private func filterLine(_ grid: NextLibraryGrid) -> some View {
         let request = request
-        return HStack(spacing: 8) {
+        return HStack(spacing: 12) {
             ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    if request.isNarrowed {
-                        Button(action: widen) {
-                            NextLibraryPill(symbol: "xmark", title: nil)
+                HStack(spacing: 20) {
+                    HStack(spacing: 0) {
+                        statusMenu(request)
+                        if request.status != .all {
+                            clear("Show everything") { filters.status = .all }
                         }
-                        .buttonStyle(NextHomePillStyle())
-                        .accessibilityLabel("Clear filters")
-                        .accessibilityIdentifier("library-clear")
                     }
-                    Menu {
-                        Picker("Show", selection: selection(\.status)) {
-                            ForEach(NextLibraryStatus.allCases, id: \.self) { status in
-                                Label(status.title, systemImage: status.symbol).tag(status)
-                            }
-                        }
-                        .pickerStyle(.inline)
-                    } label: {
-                        NextLibraryPill(
-                            symbol: request.status.symbol, title: request.status.title,
-                            isOn: request.status != .all, opens: true)
-                    }
-                    .accessibilityLabel("Show: \(request.status.title)")
-                    .accessibilityIdentifier("library-status")
-                    Button { choice = .creators } label: {
-                        NextLibraryPill(
-                            symbol: "person.2", title: request.creator ?? "Creator", isOn: request.creator != nil, opens: true)
-                    }
-                    .buttonStyle(NextHomePillStyle())
-                    .accessibilityIdentifier("library-creator")
-                    Button { choice = .tags } label: {
-                        NextLibraryPill(symbol: "tag", title: request.tag ?? "Tag", isOn: request.tag != nil, opens: true)
-                    }
-                    .buttonStyle(NextHomePillStyle())
-                    .accessibilityIdentifier("library-tag")
+                    choiceButton(
+                        request.creator, placeholder: "Creators", face: creator?.imageUrl, id: "library-creator",
+                        open: { choice = .creators }, clear: { creator = nil })
+                    choiceButton(
+                        request.tag, placeholder: "Tags", face: nil, id: "library-tag",
+                        open: { choice = .tags }, clear: { filters.tag = nil })
                 }
                 .padding(.leading, grid.margin)
                 .padding(.trailing, 24)
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            // Pills fade out under the order's button rather than stop mid-word.
+            // Words fade out before the order rather than stop midway.
             .mask {
                 HStack(spacing: 0) {
                     Color.black
@@ -261,17 +303,76 @@ struct NextLibraryView: View {
                         .frame(width: 24)
                 }
             }
-            sortMenu(request, showsTitle: grid.twoColumns)
+            sortMenu(request)
                 .padding(.trailing, grid.margin)
         }
-        .padding(.vertical, 4)
-        .background(Ember.canvas)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: request.isNarrowed)
+        .frame(height: 44)
+    }
+
+    private func statusMenu(_ request: NextLibraryRequest) -> some View {
+        Menu {
+            ForEach(NextLibraryStatus.allCases, id: \.self) { status in
+                if status == .archived { Divider() }
+                Toggle(isOn: Binding(
+                    get: { request.status == status },
+                    set: { _ in
+                        guard filters.status != status else { return }
+                        haptic.play()
+                        filters.status = status
+                    })
+                ) {
+                    Text(status.title)
+                    if request.countsEverything, let count = store.counts[status] {
+                        Text(NextLibraryRequest.count(count))
+                    }
+                    Image(systemName: status.symbol)
+                }
+            }
+        } label: {
+            NextLibraryWord(title: request.status.title, isOn: request.status != .all, isStrong: true)
+        }
+        .accessibilityLabel("Show: \(request.status.title)")
+        .accessibilityIdentifier("library-status")
+    }
+
+    private func choiceButton(
+        _ chosen: String?, placeholder: String, face: String?, id: String,
+        open: @escaping () -> Void, clear wipe: @escaping () -> Void
+    ) -> some View {
+        HStack(spacing: 0) {
+            Button(action: open) {
+                HStack(spacing: 6) {
+                    if chosen != nil, let face { NextLibraryFace(url: face, size: 18) }
+                    NextLibraryWord(title: chosen ?? placeholder, isOn: chosen != nil)
+                }
+            }
+            .buttonStyle(NextHomePillStyle())
+            .accessibilityLabel(chosen.map { "\(placeholder): \($0)" } ?? placeholder)
+            .accessibilityIdentifier(id)
+            if chosen != nil { clear("Clear \(placeholder.lowercased())", action: wipe) }
+        }
+    }
+
+    private func clear(_ label: String, action: @escaping () -> Void) -> some View {
+        Button {
+            haptic.play()
+            action()
+        } label: {
+            Image(systemName: "xmark")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(Ember.accentText)
+                .padding(.leading, 6)
+                .padding(.trailing, 8)
+                .frame(height: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(NextHomePillStyle())
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("library-clear")
     }
 
     /// The field, then which way round. A search lists its best matches first, so it has no order.
-    /// One column has no room for its words beside the filters: the symbol alone, ink once changed.
-    private func sortMenu(_ request: NextLibraryRequest, showsTitle: Bool) -> some View {
+    private func sortMenu(_ request: NextLibraryRequest) -> some View {
         let sort = request.sort
         return Menu {
             Picker("Sort by", selection: Binding(
@@ -298,24 +399,13 @@ struct NextLibraryView: View {
             }
             .pickerStyle(.inline)
         } label: {
-            NextLibraryPill(
-                symbol: "arrow.up.arrow.down",
-                title: !showsTitle ? nil : request.isSearch ? "Best match" : sort.label,
-                isOn: !request.isSearch && sort != .standard)
+            NextLibraryWord(
+                title: request.isSearch ? "Best match" : sort.word, isOn: false, isStrong: true,
+                opens: !request.isSearch)
         }
         .disabled(request.isSearch)
         .accessibilityLabel(request.isSearch ? "Sorted by best match" : "Sort: \(sort.summary)")
         .accessibilityIdentifier("library-sort")
-    }
-
-    private func selection<Value: Equatable>(_ key: WritableKeyPath<NextLibraryRequest, Value>) -> Binding<Value> {
-        Binding(
-            get: { filters[keyPath: key] },
-            set: { value in
-                guard filters[keyPath: key] != value else { return }
-                haptic.play()
-                filters[keyPath: key] = value
-            })
     }
 
     /// Everything again, with the words and the order as they are.
@@ -374,8 +464,8 @@ struct NextLibraryView: View {
 
 // MARK: The list
 
-/// The count, then the rows under their headings, one or two across. Reads the store itself, so a
-/// new page of rows does not redraw what is over the list.
+/// What is narrowed to, then the rows under their headings, one or two across. Reads the store
+/// itself, so a new page of rows does not redraw what is over the list.
 private struct NextLibraryResults: View {
     let store: NextLibraryStore
     let request: NextLibraryRequest
@@ -398,7 +488,7 @@ private struct NextLibraryResults: View {
     var body: some View {
         summary
         if store.shown == nil {
-            NextLibraryPlaceholderRows(metrics: NextLibraryMetrics(width: grid.columns[0], isDense: true), count: 8)
+            NextLibraryListPlaceholder(picture: grid.picture)
                 .padding(.horizontal, grid.margin)
         } else if let failure = store.failure {
             NextLibraryMessage(text: "Your library didn't load. \(failure)") { Task { await store.refresh() } }
@@ -416,11 +506,12 @@ private struct NextLibraryResults: View {
         ForEach(numbered(store.sections), id: \.section.id) { start, section in
             if let title = section.title {
                 Text(title)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Ember.muted)
+                    .font(.system(size: 22, weight: .bold))
+                    .tracking(-0.7)
+                    .foregroundStyle(Ember.ink)
                     .accessibilityAddTraits(.isHeader)
-                    .padding(.top, start == 0 ? 6 : 24)
-                    .padding(.bottom, 2)
+                    .padding(.top, start == 0 ? 10 : 20)
+                    .padding(.bottom, 4)
                     .padding(.horizontal, grid.margin)
                     .modifier(NextLibraryBehind(store: store))
             }
@@ -438,40 +529,36 @@ private struct NextLibraryResults: View {
         }
     }
 
-    /// "1,616 saves", with the way on to the creator's page or the reading lists beside it.
-    private var summary: some View {
-        HStack(spacing: 12) {
-            if let total = store.total, store.shown?.isSearch == false {
-                Text(NextLibraryRequest.count(total))
+    /// Once narrowed: "545 saves", with the way on to the creator's page or the reading lists.
+    @ViewBuilder private var summary: some View {
+        if request.isNarrowed, !request.isSearch {
+            HStack(spacing: 12) {
+                Text(store.shown?.isSearch == false ? store.total.map { NextLibraryRequest.count($0) } ?? " " : " ")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Ember.muted)
                     .monospacedDigit()
                     .contentTransition(.numericText())
                     .accessibilityIdentifier("library-count")
-            } else if store.shown?.isSearch == true, !store.isEmpty {
-                Text("Best matches first")
-            } else {
-                Text(" ")
-            }
-            Spacer(minLength: 8)
-            if let creator {
-                NextCreatorLink(name: creator.name, seed: creator, imageURL: creator.imageUrl, client: client) {
-                    more("Creator page")
+                Spacer(minLength: 8)
+                if let creator {
+                    NextCreatorLink(name: creator.name, seed: creator, imageURL: creator.imageUrl, client: client) {
+                        more("Creator page")
+                    }
+                    .accessibilityIdentifier("library-creator-page")
+                } else if request.type == .books {
+                    Button(action: openBooks) { more("Reading lists") }
+                        .buttonStyle(.nextBookmark)
+                        .accessibilityIdentifier("library-books")
                 }
-                .accessibilityIdentifier("library-creator-page")
-            } else if request.type == .books {
-                Button(action: openBooks) { more("Reading lists") }
-                    .buttonStyle(.nextBookmark)
-                    .accessibilityIdentifier("library-books")
             }
+            .frame(minHeight: 36)
+            .padding(.horizontal, grid.margin)
         }
-        .font(.system(size: 14))
-        .foregroundStyle(Ember.muted)
-        .frame(minHeight: 36)
-        .padding(.horizontal, grid.margin)
     }
 
     private func more(_ title: String) -> some View {
         HStack(spacing: 4) {
-            Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(Ember.ink)
+            Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Ember.ink)
             Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Ember.muted)
         }
         .frame(minHeight: 44)
@@ -486,7 +573,7 @@ private struct NextLibraryResults: View {
                     let index = line.index + column
                     NextLibraryListRow(
                         row: row, note: store.notes[row.id], query: store.shown?.text ?? "",
-                        metrics: NextLibraryMetrics(width: width, isDense: true), client: client, cache: cache,
+                        picture: grid.picture, client: client, cache: cache,
                         origin: NextOpenContext(
                             surface: "library", section: store.shown?.isSearch == true ? "Search" : "List", position: index))
                         .simultaneousGesture(TapGesture().onEnded { opened(index) })
@@ -525,112 +612,293 @@ private struct NextLibraryBehind: ViewModifier {
     }
 }
 
-/// A row of the Library's list: a small picture, up to two lines of title, then who made it and how
-/// long it is or what is left, after a check once it is finished. Opens the bookmark page.
+/// A row of the Library's list: a picture, a bold title, the creator with their face, then how long
+/// it is or what is left. A save without a picture is words alone: a post's own, or a larger title
+/// over what it is about. Opens the bookmark page; holding it offers what its "•••" does elsewhere.
 private struct NextLibraryListRow: View {
     let row: NextLibraryRow
     let note: String?
     let query: String
-    let metrics: NextLibraryMetrics
+    let picture: CGSize
     let client: NextAPIClient
     let cache: NextItemCache?
     let origin: NextOpenContext
 
+    private var hasPicture: Bool { row.shape == .cover || (row.shape != .avatarTile && row.picture != nil) }
+
     var body: some View {
-        let slot = metrics.thumbnail(.wide)
-        HStack(alignment: .center, spacing: 0) {
-            NavigationLink {
-                NextBookmarkView(itemID: row.id, item: row.item, client: client, cache: cache, origin: origin)
-                    .zineTabStackPage()
-            } label: {
-                HStack(alignment: .center, spacing: 14) {
-                    NextLibraryThumbnail(row: row, slot: slot)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(row.title)
-                            .font(.system(size: 16))
-                            .foregroundStyle(Ember.ink)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                        HStack(spacing: 5) {
-                            if row.isFinished {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(Ember.done)
-                                    .accessibilityLabel("Finished")
-                            }
-                            HStack(spacing: 0) {
-                                if let name = row.lineName { Text(name) }
-                                if let detail = row.lineDetail {
-                                    Text(row.lineName == nil ? detail : " · \(detail)").layoutPriority(1)
-                                }
-                            }
-                            .font(.system(size: 14))
-                            .foregroundStyle(Ember.muted)
-                            .lineLimit(1)
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(row.line)
+        NavigationLink {
+            NextBookmarkView(itemID: row.id, item: row.item, client: client, cache: cache, origin: origin)
+                .zineTabStackPage()
+        } label: {
+            Group {
+                if row.shape == .avatarTile {
+                    post
+                } else if hasPicture {
+                    HStack(alignment: .center, spacing: 14) {
+                        NextLibraryPicture(row: row, size: picture)
+                        VStack(alignment: .leading, spacing: 0) {
+                            title(size: 15)
+                            byline
+                            detail
+                            found
                         }
-                        if let note {
-                            Text(NextSearchView.highlighted(note, query: query))
-                                .font(.system(size: 14))
-                                .foregroundStyle(Ember.muted)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
+                        .frame(maxWidth: .infinity, minHeight: picture.height, alignment: .leading)
                     }
-                    .frame(maxWidth: .infinity, minHeight: slot.height, alignment: .leading)
+                } else {
+                    VStack(alignment: .leading, spacing: 0) {
+                        title(size: 17)
+                        if note == nil, let words = row.words {
+                            Text(words)
+                                .font(.system(size: 13))
+                                .foregroundStyle(Ember.muted)
+                                .lineSpacing(2)
+                                .lineLimit(2)
+                                .padding(.top, 4)
+                        }
+                        byline
+                        detail
+                        found
+                    }
                 }
-                .contentShape(.rect)
             }
-            .buttonStyle(.nextBookmark)
-            NextLibraryRowMenu(item: row.item, client: client, cache: cache)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, hasPicture ? 10 : 12)
+            .contentShape(.rect)
         }
-        .padding(.vertical, 9)
-        .overlay(alignment: .bottom) {
-            NextBookmarkRule(palette: NextLibraryStyle.palette).padding(.leading, slot.width + 14)
-        }
-        .accessibilityElement(children: .contain)
+        .buttonStyle(.nextBookmark)
+        .contextMenu { NextLibraryRowActions(item: row.item, client: client, cache: cache) }
+        .accessibilityElement(children: .combine)
         .accessibilityIdentifier("library-row")
         .nextItemShown(row.id, origin: origin)
+    }
+
+    private func title(size: CGFloat) -> some View {
+        Text(row.title)
+            .font(.system(size: size, weight: .bold))
+            .tracking(-0.025 * size)
+            .foregroundStyle(Ember.ink)
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var byline: some View {
+        if let name = row.lineName {
+            HStack(spacing: 7) {
+                if let face = row.face { NextLibraryFace(url: face, size: 17) }
+                Text(name)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Ember.ink)
+                    .lineLimit(1)
+            }
+            .padding(.top, 6)
+        }
+    }
+
+    private var detail: some View {
+        HStack(spacing: 5) {
+            if row.isFinished { check }
+            Text(row.lineDetail ?? NextLibraryText.kindWord(row.item))
+                .font(.system(size: 12, weight: row.isUnderWay ? .semibold : .regular))
+                .foregroundStyle(row.isUnderWay ? Ember.accentText : Ember.muted)
+                .lineLimit(1)
+        }
+        .padding(.top, 6)
+    }
+
+    private var check: some View {
+        Image(systemName: "checkmark.circle.fill")
+            .font(.system(size: 13))
+            .foregroundStyle(Ember.done)
+            .accessibilityLabel("Finished")
+    }
+
+    /// Who said it, then the words.
+    private var post: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 8) {
+                if let face = row.face { NextLibraryFace(url: face, size: 22) }
+                Text(row.lineName ?? "")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Ember.ink)
+                    .lineLimit(1)
+                if row.isFinished { check }
+            }
+            Text(row.title)
+                .font(.system(size: 15))
+                .foregroundStyle(Ember.ink)
+                .lineSpacing(3)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+            found
+        }
+    }
+
+    /// Why a search found it.
+    @ViewBuilder private var found: some View {
+        if let note {
+            Text(NextSearchView.highlighted(note, query: query))
+                .font(.system(size: 13))
+                .foregroundStyle(Ember.muted)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
+        }
+    }
+}
+
+/// A row's picture in one 16:9 shape: show art whole over a blurred copy of itself, a book's cover
+/// standing on the bubble colour, anything else filling it.
+private struct NextLibraryPicture: View {
+    let row: NextLibraryRow
+    let size: CGSize
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 12)
+        ZStack {
+            Ember.bubble
+            switch row.shape {
+            case .cover:
+                NextBookCover(
+                    title: row.title, author: row.creator, url: NextBookmarkView.https(row.picture),
+                    width: (size.height * 0.86 / NextBookCover.aspect).rounded())
+            case .square:
+                if let url = NextBookmarkView.https(row.picture) {
+                    let cover = CGSize(width: size.height, height: size.height)
+                    CachedRemoteImage(url: url, targetSize: cover) { Color.clear }
+                        .frame(width: size.width * 1.3, height: size.width * 1.3)
+                        .blur(radius: 16)
+                        .opacity(0.75)
+                    CachedRemoteImage(url: url, targetSize: cover) { Color.clear }
+                        .frame(width: cover.width, height: cover.height)
+                }
+            case .wide, .avatarTile:
+                if let url = NextBookmarkView.https(row.picture) {
+                    CachedRemoteImage(url: url, targetSize: size) { Color.clear }
+                        .frame(width: size.width, height: size.height)
+                }
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(Ember.ink.opacity(0.14), lineWidth: 0.5) }
+        .accessibilityHidden(true)
+    }
+}
+
+/// A creator's small round picture beside their name.
+private struct NextLibraryFace: View {
+    let url: String
+    let size: CGFloat
+
+    var body: some View {
+        if let url = NextBookmarkView.https(url) {
+            CachedRemoteImage(url: url, targetSize: CGSize(width: size, height: size)) { Ember.bubble }
+                .frame(width: size, height: size)
+                .clipShape(.circle)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// Grey rows of a real row's size, while the first read is on its way.
+private struct NextLibraryListPlaceholder: View {
+    let picture: CGSize
+
+    var body: some View {
+        VStack(spacing: 20) {
+            ForEach(0..<7, id: \.self) { _ in
+                HStack(spacing: 14) {
+                    RoundedRectangle(cornerRadius: 12).fill(Ember.bubble).frame(width: picture.width, height: picture.height)
+                    VStack(alignment: .leading, spacing: 9) {
+                        Capsule().fill(Ember.bubble).frame(height: 12)
+                        Capsule().fill(Ember.bubble).frame(width: 110, height: 10)
+                    }
+                }
+            }
+        }
+        .padding(.top, 20)
+        .accessibilityHidden(true)
     }
 }
 
 // MARK: Pieces
 
-/// A small pill of the Library's bar: ink once it narrows or orders the list, else on the bubble
-/// colour. `opens` adds the mark of a choice behind it.
-private struct NextLibraryPill: View {
-    let symbol: String
-    let title: String?
-    var isOn = false
-    var opens = false
+/// One of the filter line's words: ink or muted, orange once it narrows the list. `opens` marks a
+/// choice behind it; a word that is on has a cross beside it instead.
+private struct NextLibraryWord: View {
+    let title: String
+    let isOn: Bool
+    var isStrong = false
+    var opens = true
 
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(isOn ? Ember.accent : Ember.accentText)
-            if let title {
-                Text(title)
-                    .font(.system(size: 14, weight: .medium))
-                    .lineLimit(1)
-                    .frame(maxWidth: 180)
-                    .fixedSize()
-            }
-            if opens {
+        HStack(spacing: 5) {
+            Text(title)
+                .font(.system(size: 14, weight: isOn || isStrong ? .semibold : .medium))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: 170)
+                .fixedSize()
+            if opens, !isOn {
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(isOn ? Ember.canvas : Ember.muted)
+                    .font(.system(size: 10, weight: .semibold))
+                    .opacity(0.55)
             }
         }
-        .padding(.horizontal, 13)
-        .frame(height: 34)
-        .foregroundStyle(isOn ? Ember.canvas : Ember.ink)
-        .background(isOn ? Ember.ink : Ember.bubble, in: .capsule)
-        .frame(minHeight: 44)
-        .contentShape(.capsule)
+        .foregroundStyle(isOn ? Ember.accentText : isStrong ? Ember.ink : Ember.muted)
+        .frame(height: 44)
+        .contentShape(.rect)
+    }
+}
+
+/// Home's filter pills over the list. They stay at the top while it scrolls under them, each its own
+/// piece of glass; the canvas fades in behind them so words passing under do not read through.
+private struct NextLibraryTypePills: View {
+    let filter: NextContentFilter
+    let layout: NextHomeLayout
+    /// Room over the pills, at rest and once they have reached the top.
+    let top: CGFloat
+    let select: (NextContentFilter) -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ScrollViewReader { reader in
+            ScrollView(.horizontal) {
+                NextHomeGlassGroup(spacing: 10) {
+                    HStack(spacing: 10) {
+                        ForEach(NextContentFilter.allCases, id: \.self) { item in
+                            NextFilterPill(filter: item, selected: item == filter, layout: layout) { select(item) }
+                                .id(item)
+                                .accessibilityIdentifier("library-filter-\(item.rawValue)")
+                        }
+                    }
+                }
+                .padding(.horizontal, layout.margin)
+            }
+            // Clipped at its sides only, as on Home: the glass keeps its shadow, and no pill shows
+            // beside the clock in a Duo's side strip.
+            .scrollClipDisabled()
+            .clipShape(NextHomeSidesOnly())
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .frame(height: NextHomeLayout.tabHeight)
+            // Clearing the filters goes back to All, which may be scrolled out of view.
+            .onChange(of: filter) { _, chosen in
+                withAnimation(reduceMotion ? nil : .smooth) { reader.scrollTo(chosen, anchor: .center) }
+            }
+        }
+        .padding(.top, top)
+        .padding(.bottom, 8)
+        .background {
+            LinearGradient(
+                stops: [.init(color: Ember.canvas, location: 0), .init(color: Ember.canvas, location: 0.5),
+                        .init(color: Ember.canvas.opacity(0), location: 1)],
+                startPoint: .top, endPoint: .bottom)
+                .allowsHitTesting(false)
+        }
     }
 }
 
@@ -654,10 +922,10 @@ private struct NextLibrarySearchField: View {
                 .autocorrectionDisabled()
                 .accessibilityLabel("Search your library")
                 .accessibilityIdentifier("library-search-field")
-            if !text.isEmpty || isFocused.wrappedValue {
+            if !text.isEmpty {
                 Button {
                     text = ""
-                    isFocused.wrappedValue = false
+                    isFocused.wrappedValue = true
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 17))
@@ -672,58 +940,9 @@ private struct NextLibrarySearchField: View {
         .padding(.leading, 16)
         .padding(.trailing, 2)
         .frame(height: NextHomeLayout.tabHeight)
-        .background(Ember.bubble, in: .capsule)
         .contentShape(.capsule)
+        .modifier(NextHomeGlass(shape: .capsule, selected: false))
         .onTapGesture { isFocused.wrappedValue = true }
-    }
-}
-
-/// The type filter as small chips: the chosen one ink, the rest on the bubble colour.
-struct NextLibraryTypeChips: View {
-    let filter: NextContentFilter
-    let select: (NextContentFilter) -> Void
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        ScrollViewReader { reader in
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(NextContentFilter.allCases, id: \.self) { item in
-                        let selected = item == filter
-                        Button {
-                            select(item)
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: item.symbol)
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(selected ? Ember.accent : Ember.accentText)
-                                Text(item.title)
-                                    .font(.system(size: 14, weight: .medium))
-                            }
-                            .padding(.horizontal, 13)
-                            .frame(height: 34)
-                            .foregroundStyle(selected ? Ember.canvas : Ember.ink)
-                            .background(selected ? Ember.ink : Ember.bubble, in: .capsule)
-                            .frame(minHeight: 44)
-                            .contentShape(.capsule)
-                        }
-                        .buttonStyle(NextHomePillStyle())
-                        .id(item)
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                        .accessibilityIdentifier("library-filter-\(item.rawValue)")
-                    }
-                }
-                .padding(.horizontal, 2)
-            }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            .fixedSize(horizontal: false, vertical: true)
-            // Clearing the filters goes back to All, which may be scrolled out of view.
-            .onChange(of: filter) { _, chosen in
-                withAnimation(reduceMotion ? nil : .smooth) { reader.scrollTo(chosen) }
-            }
-        }
     }
 }
 
@@ -751,12 +970,11 @@ private struct NextLibraryNewMenu: View {
                 .accessibilityIdentifier("library-new-collection")
         } label: {
             Image(systemName: "plus")
-                .font(.system(size: 18, weight: .semibold))
+                .font(.system(size: 19, weight: .semibold))
                 .foregroundStyle(Ember.ink)
-                .frame(width: 44, height: 44)
-                .background(Ember.bubble, in: .circle)
                 .frame(width: NextHomeLayout.tabHeight, height: NextHomeLayout.tabHeight)
                 .contentShape(.circle)
+                .modifier(NextHomeGlass(shape: .circle, selected: false))
         }
         .accessibilityLabel("New")
         .accessibilityIdentifier("library-new")

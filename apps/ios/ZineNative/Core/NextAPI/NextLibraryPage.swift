@@ -99,6 +99,17 @@ struct NextLibrarySort: Hashable, Sendable {
         field == .saved ? Self.direction(field, ascending: ascending) : field.title
     }
 
+    /// The button's word beside the filters: "Newest", "Oldest", "Published".
+    var word: String {
+        switch field {
+        case .saved: ascending ? "Oldest" : "Newest"
+        case .opened: "Opened"
+        case .published: "Published"
+        case .finished: "Finished"
+        case .title, .creator, .length: field.title
+        }
+    }
+
     var summary: String { "\(field.title), \(Self.direction(field, ascending: ascending).lowercased())" }
 
     /// `GET /v1/items?order=`.
@@ -127,6 +138,10 @@ struct NextLibraryRequest: Hashable, Sendable {
     var sort = NextLibrarySort.standard
 
     var isSearch: Bool { !text.isEmpty }
+    /// Whether a status's count is of the whole library, as the status menu shows it.
+    var countsEverything: Bool { type == .all && creator == nil && tag == nil && !isSearch }
+    /// The filter line's own choices, which a search keeps in view.
+    var isPicked: Bool { status != .all || creator != nil || tag != nil }
     var isNarrowed: Bool { type != .all || status != .all || creator != nil || tag != nil }
 
     /// The same words and order over everything.
@@ -172,11 +187,17 @@ struct NextLibraryRow: Identifiable, Equatable, Sendable {
     var title: String
     var creator: String?
     var meta: String
-    /// The one line under a dense row's title: who made it, then its length or what is left.
+    /// Under a Library row's title: who made it, then its length or what is left.
     var lineName: String?
     var lineDetail: String?
-    /// Whether that line leads with a check.
+    /// The detail says how far along it is, which is set in the accent colour.
+    var isUnderWay: Bool
+    /// Whether the detail leads with a check.
     var isFinished: Bool
+    /// The creator's own picture, beside their name.
+    var face: String?
+    /// What a save without a picture says under its title.
+    var words: String?
     var shape: NextThumbnailShape
     var picture: String?
     var progress: Double?
@@ -189,7 +210,10 @@ struct NextLibraryRow: Identifiable, Equatable, Sendable {
         creator = NextLibraryText.creatorLine(item)
         meta = NextLibraryText.libraryMeta(item)
         (lineName, lineDetail) = NextLibraryText.denseLine(item)
+        isUnderWay = NextLibraryText.isUnderWay(item)
         isFinished = item.progress.completedAt != nil
+        face = item.content.creatorImageUrl
+        words = NextBookmarkPage.trimmed(item.content.summary) ?? NextBookmarkPage.trimmed(item.content.description)
         shape = NextThumbnailShape.of(item.content.type)
         picture = NextRowPicture.url(item)
         progress = NextLibraryText.progressFraction(item)
@@ -256,8 +280,6 @@ enum NextLibraryPage {
 /// one on a phone or the closed Duo.
 struct NextLibraryMetrics: Equatable, Sendable {
     var width: CGFloat
-    /// The Library's own rows: a smaller picture and two lines of words, to show more at once.
-    var isDense = false
 
     var twoColumns: Bool { width >= 588 }
     var leading: CGFloat { twoColumns ? 24 : 20 }
@@ -272,7 +294,7 @@ struct NextLibraryMetrics: Equatable, Sendable {
 
     /// A Library row's picture: 16:9 for video and articles, square for shows, a tile for posts.
     func thumbnail(_ shape: NextThumbnailShape) -> CGSize {
-        let height: CGFloat = isDense ? 54 : twoColumns ? 66 : 64
+        let height: CGFloat = twoColumns ? 66 : 64
         let wide = (height * 16 / 9).rounded()
         switch shape {
         case .wide, .avatarTile: return CGSize(width: wide, height: height)

@@ -140,7 +140,7 @@ struct NextSearchView: View {
             }
             field
             if !query.isEmpty {
-                NextLibraryTypeChips(filter: filter) { next in
+                NextSearchTypeChips(filter: filter) { next in
                     guard next != filter else { return }
                     haptic.play()
                     filter = next
@@ -419,5 +419,54 @@ private struct NextSearchNameCell: View {
         .frame(width: Self.side + 14)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The type filter as small chips: the chosen one ink, the rest on the bubble colour.
+private struct NextSearchTypeChips: View {
+    let filter: NextContentFilter
+    let select: (NextContentFilter) -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ScrollViewReader { reader in
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(NextContentFilter.allCases, id: \.self) { item in
+                        let selected = item == filter
+                        Button {
+                            select(item)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: item.symbol)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(selected ? Ember.accent : Ember.accentText)
+                                Text(item.title)
+                                    .font(.system(size: 14, weight: .medium))
+                            }
+                            .padding(.horizontal, 13)
+                            .frame(height: 34)
+                            .foregroundStyle(selected ? Ember.canvas : Ember.ink)
+                            .background(selected ? Ember.ink : Ember.bubble, in: .capsule)
+                            .frame(minHeight: 44)
+                            .contentShape(.capsule)
+                        }
+                        .buttonStyle(NextHomePillStyle())
+                        .id(item)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityIdentifier("library-filter-\(item.rawValue)")
+                    }
+                }
+                .padding(.horizontal, 2)
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .fixedSize(horizontal: false, vertical: true)
+            // Clearing the filters goes back to All, which may be scrolled out of view.
+            .onChange(of: filter) { _, chosen in
+                withAnimation(reduceMotion ? nil : .smooth) { reader.scrollTo(chosen) }
+            }
+        }
     }
 }

@@ -52,6 +52,19 @@ final class NextLibraryStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testCountsEachStatusAndKeepsWhatItHadWhenOneFails() async {
+        let store = store { request in
+            if request.query["archived"] == "true" { return .error(500) }
+            return Self.page(["a"], total: request.query["completed"] == "true" ? 7 : 12)
+        }
+        await store.loadCounts()
+        XCTAssertEqual(store.counts, [.all: 12, .unfinished: 12, .inProgress: 12, .finished: 7])
+        NextBookmarkServer.reset { _ in .error(500) }
+        await store.loadCounts()
+        XCTAssertEqual(store.counts[.finished], 7)
+    }
+
+    @MainActor
     func testASearchKeepsTheFilters() async {
         let store = store { _ in .json(#"{"items":[\#(Self.item("a"))],"nextCursor":null}"#) }
         await store.run(NextLibraryRequest(text: "kiln", type: .articles, status: .unfinished, creator: "Someone", tag: "clay"))

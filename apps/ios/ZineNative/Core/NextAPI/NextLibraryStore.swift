@@ -19,6 +19,8 @@ final class NextLibraryStore {
     private(set) var failure: String?
     /// Something was saved, or changed, that the list does not show yet: read again when shown.
     private(set) var isStale = false
+    /// How many saves each status has, for its menu; empty until read.
+    private(set) var counts: [NextLibraryStatus: Int] = [:]
     /// Why a search found a row, when its title and creator do not say.
     private(set) var notes: [String: String] = [:]
 
@@ -79,6 +81,21 @@ final class NextLibraryStore {
     func refresh() async {
         guard let shown else { return }
         await read(shown)
+    }
+
+    /// Counts each status over the whole library. One that fails keeps the count it had.
+    func loadCounts() async {
+        let client = client
+        let found = await withTaskGroup(of: (NextLibraryStatus, Int?).self) { group in
+            for status in NextLibraryStatus.allCases {
+                group.addTask {
+                    (status, try? await client.items(NextLibraryRequest(status: status).query(limit: 1)).total)
+                }
+            }
+            return await group.reduce(into: [NextLibraryStatus: Int]()) { $0[$1.0] = $1.1 }
+        }
+        guard !Task.isCancelled else { return }
+        counts.merge(found) { $1 }
     }
 
     private func read(_ request: NextLibraryRequest) async {

@@ -24,6 +24,9 @@ struct NextLibraryGrid: Equatable, Sendable {
         return [half, half]
     }
 
+    /// A row's picture, 16:9 whatever it holds: a little larger on an opened Duo.
+    var picture: CGSize { twoColumns ? CGSize(width: 140, height: 79) : CGSize(width: 128, height: 72) }
+
     var gap: CGFloat { twoColumns ? content - columns.reduce(0, +) : 0 }
 
     /// Collections (and zines) as tiles: four, three or two across.

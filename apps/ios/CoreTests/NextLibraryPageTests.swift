@@ -118,6 +118,11 @@ final class NextLibraryPageTests: XCTestCase {
         let book = item("b", type: "book", progress: #"{"completedAt":"2026-12-01T00:00:00Z"}"#, extra: #","creator":{"name":"Ann"}"#)
         XCTAssertEqual(NextLibraryRow(item: book).line, "Ann · Read")
         XCTAssertTrue(NextLibraryRow(item: book).isFinished)
+        XCTAssertTrue(NextLibraryRow(item: started).isUnderWay)
+        XCTAssertFalse(NextLibraryRow(item: book).isUnderWay)
+        let article = NextLibraryRow(item: item("a", progress: #"{"position":0.344,"unit":"fraction"}"#))
+        XCTAssertEqual(article.lineDetail, "34% read", "Its reading time is not known")
+        XCTAssertTrue(article.isUnderWay)
         XCTAssertEqual(NextLibraryRow(item: item("n")).line, "Web")
     }
 
@@ -283,6 +288,7 @@ final class NextLibraryPageTests: XCTestCase {
         let phone = NextLibraryGrid(width: 402)
         XCTAssertEqual(phone.columns, [phone.content])
         XCTAssertEqual(phone.gap, 0)
+        XCTAssertEqual(phone.picture, CGSize(width: 128, height: 72))
         XCTAssertEqual(phone.tileColumns, 2)
         XCTAssertFalse(NextLibraryGrid(width: 604).twoColumns)
 

@@ -236,10 +236,32 @@ struct NextLibraryPlaceholderRows: View {
 
 // MARK: The row menu
 
-/// A row's "•••": open the original, then what fits the item (save from the inbox, finish an open
-/// save, take it out of the archive or put it there), then share. Each change lands on the server,
-/// then is announced (`NextItemChange`) so every list showing it reads again.
+/// A row's "•••".
 struct NextLibraryRowMenu: View {
+    let item: NextItem
+    let client: NextAPIClient
+    let cache: NextItemCache?
+
+    var body: some View {
+        Menu {
+            NextLibraryRowActions(item: item, client: client, cache: cache)
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Ember.muted)
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(ActionRowHapticButtonStyle())
+        .accessibilityLabel("More for \(item.content.title ?? "this item")")
+    }
+}
+
+/// What a row's menu offers, from its "•••" or from holding a Library row: open the original, then
+/// what fits the item (save from the inbox, finish an open save, take it out of the archive or put it
+/// there), then share. Each change lands on the server, then is announced (`NextItemChange`) so every
+/// list showing it reads again.
+struct NextLibraryRowActions: View {
     let item: NextItem
     let client: NextAPIClient
     let cache: NextItemCache?
@@ -250,7 +272,7 @@ struct NextLibraryRowMenu: View {
 
     var body: some View {
         let url = URL(string: item.content.url)
-        Menu {
+        Group {
             if let url {
                 Button {
                     ActionRowHaptics.play()
@@ -291,15 +313,7 @@ struct NextLibraryRowMenu: View {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
             }
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Ember.muted)
-                .frame(width: 44, height: 44)
-                .contentShape(.rect)
         }
-        .buttonStyle(ActionRowHapticButtonStyle())
-        .accessibilityLabel("More for \(item.content.title ?? "this item")")
     }
 
     /// `openSave`: whether the item is an open save once the change lands.
