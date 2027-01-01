@@ -127,4 +127,14 @@ final class AppImageSizingTests: XCTestCase {
             for: url, points: NextCardPictures.rowThumb(item, height: NextCardPictures.rowHeight(scale: 1)), scale: 3))
         XCTAssertEqual(row.first?.thumbnail, thumb.thumbnail)
     }
+
+    /// A row drops the slot of a picture that is gone, and keeps one that only failed for now.
+    @MainActor func testOnlyAnAddressWithoutAPictureIsDead() {
+        func failed(_ cause: Error) -> Error { ImagePipeline.Error.dataLoadingFailed(error: cause) }
+        XCTAssertTrue(AppImagePipeline.isDead(failed(DataLoader.Error.statusCodeUnacceptable(404))))
+        XCTAssertTrue(AppImagePipeline.isDead(ImagePipeline.Error.dataIsEmpty))
+        XCTAssertFalse(AppImagePipeline.isDead(failed(DataLoader.Error.statusCodeUnacceptable(429))))
+        XCTAssertFalse(AppImagePipeline.isDead(failed(DataLoader.Error.statusCodeUnacceptable(503))))
+        XCTAssertFalse(AppImagePipeline.isDead(failed(URLError(.notConnectedToInternet))))
+    }
 }

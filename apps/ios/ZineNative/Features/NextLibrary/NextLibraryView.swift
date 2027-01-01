@@ -342,7 +342,7 @@ struct NextLibraryView: View {
         HStack(spacing: 0) {
             Button(action: open) {
                 HStack(spacing: 6) {
-                    if chosen != nil, let face { NextLibraryFace(url: face, size: 18) }
+                    if chosen != nil, let face = NextLibraryDeadPictures.shared.living(face) { NextLibraryFace(url: face, size: 18) }
                     NextLibraryWord(title: chosen ?? placeholder, isOn: chosen != nil)
                 }
             }
@@ -551,7 +551,8 @@ private struct NextLibraryResults: View {
                         .accessibilityIdentifier("library-books")
                 }
             }
-            .frame(minHeight: 36)
+            // As tall with a link as without, so the list stays put from one filter to the next.
+            .frame(minHeight: 44)
             .padding(.horizontal, grid.margin)
         }
     }
@@ -624,7 +625,10 @@ private struct NextLibraryListRow: View {
     let cache: NextItemCache?
     let origin: NextOpenContext
 
-    private var hasPicture: Bool { row.shape == .cover || (row.shape != .avatarTile && row.picture != nil) }
+    private var hasPicture: Bool {
+        row.shape == .cover || (row.shape != .avatarTile && NextLibraryDeadPictures.shared.living(row.picture) != nil)
+    }
+    private var face: String? { NextLibraryDeadPictures.shared.living(row.face) }
 
     var body: some View {
         NavigationLink {
@@ -686,7 +690,7 @@ private struct NextLibraryListRow: View {
     @ViewBuilder private var byline: some View {
         if let name = row.lineName {
             HStack(spacing: 7) {
-                if let face = row.face { NextLibraryFace(url: face, size: 17) }
+                if let face { NextLibraryFace(url: face, size: 17) }
                 Text(name)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Ember.ink)
@@ -718,14 +722,15 @@ private struct NextLibraryListRow: View {
     private var post: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 8) {
-                if let face = row.face { NextLibraryFace(url: face, size: 22) }
+                if let face { NextLibraryFace(url: face, size: 22) }
                 Text(row.lineName ?? "")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(Ember.ink)
                     .lineLimit(1)
                 if row.isFinished { check }
             }
-            Text(row.title)
+            // Run together: a blank line in the post would take one of its three.
+            Text(row.title.split(whereSeparator: \.isWhitespace).joined(separator: " "))
                 .font(.system(size: 15))
                 .foregroundStyle(Ember.ink)
                 .lineSpacing(3)
@@ -748,11 +753,29 @@ private struct NextLibraryListRow: View {
     }
 }
 
+/// Addresses found to hold no picture, until the next launch: their rows are words alone rather than
+/// an empty box, and their creators' names stand without a blank circle.
+@MainActor @Observable
+private final class NextLibraryDeadPictures {
+    static let shared = NextLibraryDeadPictures()
+    private var addresses: Set<String> = []
+
+    func add(_ address: String?) {
+        if let address, !addresses.contains(address) { addresses.insert(address) }
+    }
+
+    func living(_ address: String?) -> String? {
+        address.flatMap { addresses.contains($0) ? nil : $0 }
+    }
+}
+
 /// A row's picture in one 16:9 shape: show art whole over a blurred copy of itself, a book's cover
 /// standing on the bubble colour, anything else filling it.
 private struct NextLibraryPicture: View {
     let row: NextLibraryRow
     let size: CGSize
+
+    private func dead() { NextLibraryDeadPictures.shared.add(row.picture) }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 12)
@@ -770,12 +793,12 @@ private struct NextLibraryPicture: View {
                         .frame(width: size.width * 1.3, height: size.width * 1.3)
                         .blur(radius: 16)
                         .opacity(0.75)
-                    CachedRemoteImage(url: url, targetSize: cover) { Color.clear }
+                    CachedRemoteImage(url: url, targetSize: cover, onDead: dead) { Color.clear }
                         .frame(width: cover.width, height: cover.height)
                 }
             case .wide, .avatarTile:
                 if let url = NextBookmarkView.https(row.picture) {
-                    CachedRemoteImage(url: url, targetSize: size) { Color.clear }
+                    CachedRemoteImage(url: url, targetSize: size, onDead: dead) { Color.clear }
                         .frame(width: size.width, height: size.height)
                 }
             }
@@ -793,8 +816,11 @@ private struct NextLibraryFace: View {
     let size: CGFloat
 
     var body: some View {
-        if let url = NextBookmarkView.https(url) {
-            CachedRemoteImage(url: url, targetSize: CGSize(width: size, height: size)) { Ember.bubble }
+        if let address = NextBookmarkView.https(url) {
+            CachedRemoteImage(
+                url: address, targetSize: CGSize(width: size, height: size),
+                onDead: { NextLibraryDeadPictures.shared.add(url) }
+            ) { Ember.bubble }
                 .frame(width: size, height: size)
                 .clipShape(.circle)
                 .accessibilityHidden(true)

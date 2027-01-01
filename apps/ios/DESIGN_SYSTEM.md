@@ -281,7 +281,8 @@ with 12-point corners, a 15-point bold title, the creator with a 17-point face, 
 the length. What is under way says so in `accentText` ("23 min left"); what is finished leads with a
 `done` check. Show art stands whole over a blurred copy of itself and a book's cover stands on `bubble`.
 A save without a picture is words alone: an article a 17-point title over two lines about it, a post its
-author and its own words. Holding a row opens its actions; there is no "•••".
+author and its own words. A picture whose address turns out to hold none counts as no picture, and a
+creator's as no face. Holding a row opens its actions; there is no "•••".
 
 Orders by a date carry 22-point bold headings (Today, Yesterday, This week, then months). From 640 points
 of content the list runs two across, either side of an opened Duo's fold. While another filter's answer
