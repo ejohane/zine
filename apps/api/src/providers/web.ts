@@ -9,6 +9,7 @@ import { catalogueLink } from '../book-links';
 import { extractCatalogueLink } from './book-catalogue';
 import { bookExtraction, bookPage, extractAmazonProduct, resolveAmazonShortLink } from './books';
 import { parseFeed } from './feed';
+import { extractMedium, mediumPost } from './medium';
 import { improveRedditExtraction, redditPost } from './reddit';
 import { genericSubstackTitle, improveSubstackExtraction, substackPost } from './substack';
 import type { ContributionInput } from '../enrichment';
@@ -20,6 +21,8 @@ export interface Extraction {
   contributions: ContributionInput[];
   components: { component: string; status: 'available' | 'unavailable'; reasonCode?: string }[];
   feedUrls: string[];
+  /** What was read is worth keeping, but the source failed in a way worth trying again. */
+  incomplete?: unknown;
 }
 type FeedLink = { url: string; text?: string };
 
@@ -91,6 +94,8 @@ export async function extractWeb(url: string): Promise<Extraction> {
       return improveSubstackExtraction(url, substack, page);
     return page;
   }
+  const medium = mediumPost(url);
+  if (medium) return extractMedium(url, medium, () => extractPage(url));
   return extractPage(url);
 }
 function feedFound(extraction: Extraction) {
