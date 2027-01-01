@@ -153,6 +153,7 @@ async function retainFeedMetadata(env: Env, job: JobRow) {
   payload.feedMetadataApplied = true;
   job.payload_json = JSON.stringify(payload);
 }
+const MAX_ATTEMPTS = 6;
 async function enrich(env: Env, job: JobRow) {
   if (!job.item_id) throw new ProviderError('job_item_missing', false);
   const itemId = job.item_id;
@@ -299,6 +300,8 @@ async function enrich(env: Env, job: JobRow) {
       job.owner_id,
       payload.generation
     ).run();
+  // What was found is kept either way; a last attempt ends there rather than as a failure.
+  if (extraction.incomplete && job.attempts < MAX_ATTEMPTS) throw extraction.incomplete;
 }
 
 /** Adds the Data API fields a YouTube item lacks, from the shared batched video record. */
@@ -622,7 +625,11 @@ async function attemptJob(env: Env, jobId: string, seen: { kind?: string; attemp
       );
     const retryable =
       error instanceof ProviderError ? error.retryable : !(error instanceof ApiError);
-    const status = cancelled ? 'cancelled' : retryable && job.attempts < 6 ? 'pending' : 'failed';
+    const status = cancelled
+      ? 'cancelled'
+      : retryable && job.attempts < MAX_ATTEMPTS
+        ? 'pending'
+        : 'failed';
     const delay =
       error instanceof ProviderError
         ? Math.max(error.retryAfterSeconds, Math.min(3600, 15 * 2 ** job.attempts))

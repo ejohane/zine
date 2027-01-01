@@ -49,6 +49,10 @@ count. The following boundaries apply:
   intake and repeat polling. Existing saved items retain their decision when
   rediscovered by a new subscription. Some corpus articles encounter rate limits;
   restricted/paywalled material is represented explicitly.
+- Medium: story pages answer the API Worker with a 403, so a story is read from its
+  author's or publication's feed (`src/providers/medium.ts`): title, author, date, cover and
+  full text for the ten latest stories, a teaser for members-only ones. An older story keeps
+  the title in its link. A rate-limited feed is tried again while that title stands.
 - Websites: actual readable articles, retained article export, metadata and feed
   discovery. Public access restrictions remain per-component outcomes. SSRF,
   redirects, size bounds and unsupported MIME/challenge handling have controlled

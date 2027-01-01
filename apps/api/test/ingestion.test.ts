@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runtimeHarness } from '../scripts/runtime-harness';
 import { ingestEntry, syncSubscription } from '../src/subscriptions';
 import { save, saveSchema, patchItem, deleteItem, getItem } from '../src/items';
@@ -785,6 +785,56 @@ describe('automatic arrival and durable jobs', () => {
     });
     expect(await runJob(env, job.id)).toEqual({ claimed: false });
     expect((await getItem(env, owner, saved.body.item.id)).status).toBe('saved');
+  });
+
+  it('keeps a partly read Medium story and fills it in on the next attempt', async () => {
+    const author = `writer-${crypto.randomUUID().slice(0, 8)}`;
+    const url = `https://${author}.medium.com/the-v2-story-aa3cfb5c1d11`;
+    let limited = true;
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+      const target = new URL(input instanceof Request ? input.url : String(input));
+      if (target.hostname === 'cloudflare-dns.com')
+        return Response.json({ Status: 0, Answer: [{ type: 1, data: '162.159.153.4' }] });
+      if (!target.hostname.endsWith('medium.com')) return real(input, init);
+      if (target.pathname !== '/feed') return new Response('', { status: 403 });
+      return limited
+        ? new Response('', { status: 429 })
+        : new Response(
+            `<rss version="2.0"><channel><title>Stories by A Writer on Medium</title><item><title>The V2: Story</title><link>${url}</link><guid>https://medium.com/p/aa3cfb5c1d11</guid></item></channel></rss>`,
+            { headers: { 'content-type': 'text/xml' } }
+          );
+    });
+    try {
+      const saved = await save(
+        env,
+        { userId: owner, contributor: 'test' },
+        saveSchema.parse({ url })
+      );
+      const itemId = saved.body.item.id;
+      const job = (await stmt(
+        env.DB,
+        "SELECT id FROM jobs WHERE item_id=? AND kind='enrich'",
+        itemId
+      ).first<{ id: string }>())!;
+      expect(await runJob(env, job.id)).toMatchObject({ status: 'pending', code: 'rate_limited' });
+      expect((await getItem(env, owner, itemId)).content.title).toBe('The v2 story');
+
+      limited = false;
+      await env.DB.batch([
+        stmt(env.DB, 'UPDATE jobs SET available_at=? WHERE id=?', now(), job.id),
+        stmt(
+          env.DB,
+          'UPDATE provider_budgets SET not_before=? WHERE scope=?',
+          now(),
+          `host:${author}.medium.com`
+        ),
+      ]);
+      expect(await runJob(env, job.id)).toMatchObject({ status: 'succeeded' });
+      expect((await getItem(env, owner, itemId)).content.title).toBe('The V2: Story');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('waits longer between checks of a source that keeps failing for good', async () => {
