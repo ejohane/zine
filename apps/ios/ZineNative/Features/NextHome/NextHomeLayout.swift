@@ -89,7 +89,7 @@ struct NextHomeLayout: Equatable {
     static let tabHeight: CGFloat = 48
     /// The least room between the Settings button and the tab bar under it, on a Duo's side strip.
     static let settingsAboveTabBar: CGFloat = 12
-    /// The top of the first button in a Duo's side strip (Home's Settings, Library's Search, the
+    /// The top of the first button in a Duo's side strip (Home's Settings, Library's +, the
     /// reader's Back), from the top of the strip: under the status items even while a Live
     /// Activity shows. With music playing or a timer running, the system lengthens the Dynamic
     /// Island down the strip and moves the clock and signal below it, to 229 points on a closed

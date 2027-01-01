@@ -9,7 +9,7 @@ import UIKit
 /// unfollow. Pictures are drawn here too (`/art/<palette>/<seed>/<w>x<h>.jpg`): overlapping
 /// circles in each creator's colours, as the mockups'. Dates are relative to launch, so "Today"
 /// and "Yesterday" groups always show. `-next-fixture-old-api` answers 404 for `/v1/creators`
-/// and `/v1/library`, as a server from before them, to check the pages' fallbacks.
+/// as a server from before it, to check the pages' fallbacks.
 final class NextLibraryFixtureServer: URLProtocol, @unchecked Sendable {
     static let host = "next-library-fixture.invalid"
     static let isActive = ProcessInfo.processInfo.arguments.contains("-screenshot-next-library-fixture")
@@ -67,6 +67,11 @@ final class NextLibraryFixtureServer: URLProtocol, @unchecked Sendable {
         case ("GET", "/v1/creators"):
             if oldAPI { return missing }
             var records = Fixture.creators.map(record)
+            if value("saved") == "true" {
+                records = records.filter { NextLibraryCreatorText.savedCount($0) > 0 }
+            } else if value("saved") == "archived" {
+                records = records.filter { $0.counts.archived > 0 }
+            }
             if !types.isEmpty { records = records.filter { !Set($0.types.keys).isDisjoint(with: types) } }
             if let name = value("name") { records = records.filter { $0.name == name } }
             if let q = value("q") { records = records.filter { NextSearchText.starts($0.name, q) } }
@@ -77,11 +82,9 @@ final class NextLibraryFixtureServer: URLProtocol, @unchecked Sendable {
             }
             let limit = Int(value("limit") ?? "") ?? 50
             return json(Envelope.Creators(creators: Array(records.prefix(limit)), nextCursor: nil))
-        case ("GET", "/v1/library"):
-            if oldAPI { return missing }
-            return json(Fixture.library(types: types))
         case ("GET", "/v1/items"):
-            return json(page((books + Fixture.items).filter { matches($0, value) }, value))
+            let found = (books + Fixture.items).filter { matches($0, value) }
+            return json(page(sorted(found, value("sort") ?? "saved", ascending: value("order") == "oldest"), value))
         case ("GET", "/v1/books/search"):
             let words = (value("q") ?? "").lowercased()
             return json(Envelope.Books(books: NextLibraryFixtureBooks.catalogue(books).filter {
@@ -111,10 +114,13 @@ final class NextLibraryFixtureServer: URLProtocol, @unchecked Sendable {
             let filters = body?["filters"] as? [String: Any]
             let wanted = filters?["types"] as? [String] ?? []
             let creator = filters?["creator"] as? String
-            let found = Fixture.items.filter { item in
+            let completed = filters?["completed"] as? Bool
+            let found = (books + Fixture.items).filter { item in
                 guard item.status == "saved" else { return false }
                 if !wanted.isEmpty && !wanted.contains(item.content.type) { return false }
                 if let creator, item.creatorName != creator { return false }
+                if let completed, completed != (item.progress.completedAt != nil) { return false }
+                if let archived = filters?["archived"] as? Bool, archived != item.archived { return false }
                 let haystack = [item.content.title, item.creatorName, item.content.description]
                     .compactMap { $0?.lowercased() }.joined(separator: " ")
                 // By meaning, any word will do; the page leaves out what it already shows.
@@ -219,6 +225,7 @@ final class NextLibraryFixtureServer: URLProtocol, @unchecked Sendable {
         if let types = value("type")?.split(separator: ",").map(String.init), !types.contains(item.content.type) {
             return false
         }
+        if let started = value("started"), item.progress.isStarted != (started == "true") { return false }
         if let creator = value("creator"), item.creatorName != creator { return false }
         if let platform = value("platform"), item.content.platform != platform { return false }
         if let tag = value("tag"), !(Fixture.tagsByItem[item.id] ?? []).contains(tag) { return false }
@@ -230,12 +237,36 @@ final class NextLibraryFixtureServer: URLProtocol, @unchecked Sendable {
         let start = Int(value("cursor") ?? "") ?? 0
         let slice = Array(items.dropFirst(start).prefix(limit))
         let next = start + slice.count < items.count ? String(start + slice.count) : nil
-        return Envelope.Items(items: slice, nextCursor: next)
+        return Envelope.Items(items: slice, nextCursor: next, total: value("total") == "true" ? items.count : nil)
+    }
+
+    /// The server's orders: items without the value come last either way.
+    private static func sorted(_ items: [NextItem], _ sort: String, ascending: Bool) -> [NextItem] {
+        func order<Value: Comparable>(_ value: (NextItem) -> Value?) -> [NextItem] {
+            let keyed = items.enumerated().map { (index: $0.offset, item: $0.element, value: value($0.element)) }
+            return keyed.sorted { a, b in
+                switch (a.value, b.value) {
+                case let (x?, y?) where x != y: return ascending ? x < y : x > y
+                case (nil, _?): return false
+                case (_?, nil): return true
+                default: return a.index < b.index
+                }
+            }.map(\.item)
+        }
+        switch sort {
+        case "title": return order { $0.content.title?.lowercased() }
+        case "creator": return order { $0.creatorName?.lowercased() }
+        case "length": return order { $0.content.durationSeconds }
+        case "published": return order { $0.content.publishedAt }
+        case "finished": return order { $0.progress.completedAt }
+        case "opened": return items
+        default: return order { $0.savedAt }
+        }
     }
 
     private enum Envelope {
         struct Creators: Encodable { var creators: [NextCreatorRecord]; var nextCursor: String? }
-        struct Items: Encodable { var items: [NextItem]; var nextCursor: String? }
+        struct Items: Encodable { var items: [NextItem]; var nextCursor: String?; var total: Int? }
         struct Search: Encodable { var items: [Hit]; var nextCursor: String? }
         struct Hit: Encodable {
             struct Match: Encodable { var field: String; var excerpt: String }
@@ -548,19 +579,6 @@ private enum Fixture {
              pick(["Kestrel", "Field Notes", "Slow Money", "Northwind Labs"], 5)),
         ]
     }()
-
-    /// The mockups' shelf counts; a filter scales them down.
-    static func library(types: [String]) -> NextLibrarySummary {
-        let share = types.isEmpty ? 1.0 : 0.3
-        func n(_ value: Int) -> Int { Int((Double(value) * share).rounded()) }
-        var byType: [String: Int] = [:]
-        for item in items where item.status == "saved" { byType[item.content.type, default: 0] += 1 }
-        return NextLibrarySummary(
-            counts: NextLibraryCounts(
-                saved: n(214), inProgress: n(6), finished: n(389), archived: n(52), inbox: n(5), creators: n(96),
-                tags: n(31), collections: 4),
-            byType: byType)
-    }
 }
 
 // MARK: - The fixture's books

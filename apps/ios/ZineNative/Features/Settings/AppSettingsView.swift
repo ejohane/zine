@@ -8,6 +8,7 @@ enum SettingsRoute: CaseIterable, Hashable {
     case sources
     case following
     case imports
+    case zines
     case appearance
     case stats
     case status
@@ -162,6 +163,10 @@ struct AppSettingsView: View {
                                   detail: "Podcasts, channels and blogs you follow", identifier: "settings-following")
                     }
                     importsCard
+                    if nextClient != nil {
+                        routeCard(.zines, symbol: "newspaper", title: "Zines",
+                                  detail: "The ones you make and the ones friends send", identifier: "settings-zines")
+                    }
                     appearanceCard
                     VStack(alignment: .leading, spacing: 10) {
                         Picker("Default podcast app", selection: $podcastPlayer) {

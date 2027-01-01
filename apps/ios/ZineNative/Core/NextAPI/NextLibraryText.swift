@@ -88,6 +88,39 @@ enum NextLibraryText {
         [left(item) ?? length(item), service(item)].compactMap { $0 }.joined(separator: " · ")
     }
 
+    /// Who made a Library row's save, and what it says after: its length, what is left ("23 min
+    /// left", or "34% read" without a length), or the list a book is on.
+    static func denseLine(_ item: NextItem) -> (name: String?, detail: String?) {
+        let book = NextBookmarkText.kindOf(item.content.type) == .book ? NextReadingState.of(item)?.title : nil
+        // With no one named, the site, as on Home.
+        let place = service(item) == "Web" ? NextBookmarkPage.trimmed(NextBookmarkText.hostOf(item.content.url)) : nil
+        return (item.creatorName ?? NextBookmarkPage.trimmed(item.content.source?.name) ?? place ?? service(item),
+                book ?? left(item) ?? share(item) ?? length(item))
+    }
+
+    /// "34% read" for a started article whose reading time is not known.
+    private static func share(_ item: NextItem) -> String? {
+        guard item.progress.unit == "fraction", let fraction = progressFraction(item), fraction < 1 else { return nil }
+        return "\(max(1, Int((fraction * 100).rounded())))% read"
+    }
+
+    /// Whether a Library row's detail says how far along it is, rather than how long it is.
+    static func isUnderWay(_ item: NextItem) -> Bool {
+        if NextBookmarkText.kindOf(item.content.type) == .book { return NextReadingState.of(item) == .reading }
+        return left(item) != nil || share(item) != nil
+    }
+
+    /// What a save is, for a row with no length to say.
+    static func kindWord(_ item: NextItem) -> String {
+        switch NextBookmarkText.kindOf(item.content.type) {
+        case .video: "Video"
+        case .podcast: "Podcast"
+        case .article: "Article"
+        case .post: "Post"
+        case .book: "Book"
+        }
+    }
+
     /// The title a row shows; posts stored with their address or author as a title show their words.
     static func title(_ item: NextItem) -> String {
         NextBookmarkPage.siblingLabel(item, creator: item.creatorName)

@@ -948,7 +948,7 @@ struct AuthenticatedAppView: View {
     /// pages, shelves and bookmark pages opened from it are pushed on this stack.
     private var nextLibrary: some View {
         NavigationStack(path: $nextLibraryPath) {
-            NextLibraryView(client: nextClient, cache: nextItemCache)
+            NextLibraryView(client: nextClient, cache: nextItemCache, tabReselection: libraryTabReselection)
                 .nextScreen("library")
                 .toolbarVisibility(.hidden, for: .navigationBar)
                 .zineTabStackRoot()
@@ -1358,6 +1358,8 @@ struct AuthenticatedAppView: View {
             NextSourcesView(client: nextClient)
         case .imports:
             LibraryImportsView(client: nextClient)
+        case .zines:
+            NextZinesView(client: nextClient, cache: nextItemCache)
         case .appearance:
             AppearanceSettingsView()
         case .stats:

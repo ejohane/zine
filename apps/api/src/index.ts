@@ -36,7 +36,16 @@ import { personalRoutes } from './personal';
 import { relationshipRoutes } from './relationships';
 import { reconciliationRoutes } from './reconciliation';
 import { enrichmentRoutes } from './enrichment';
-import { filterSchema, listItems, listTags, material, searchItems, searchSchema } from './query';
+import {
+  filterSchema,
+  ITEM_ORDERS,
+  ITEM_SORTS,
+  listItems,
+  listTags,
+  material,
+  searchItems,
+  searchSchema,
+} from './query';
 import { savePreview, savePreviewSchema } from './save-preview';
 import { readerDocument } from './reader-document';
 import { creatorQuerySchema, libraryOverview, libraryQuerySchema, listCreators } from './library';
@@ -289,6 +298,7 @@ app.get('/v1/creators', async (c) => {
     name: q.name,
     q: q.q,
     types: q.type,
+    saved: q.saved,
   });
   return c.json(
     await listCreators(c.env, c.get('principal').userId, query, async (itemId, stored) => {
@@ -390,7 +400,8 @@ app.get('/v1/items', async (c) => {
     url: q.url,
   });
   const limit = z.coerce.number().int().min(1).max(100).default(50).parse(q.limit);
-  const order = z.enum(['newest', 'oldest']).default('newest').parse(q.order);
+  const order = z.enum(ITEM_ORDERS).optional().parse(q.order);
+  const sort = z.enum(ITEM_SORTS).default('saved').parse(q.sort);
   const include = list('include') ?? [];
   if (include.some((value) => value !== 'post'))
     throw new ApiError(422, 'invalid_include', 'Unsupported include field');
@@ -398,7 +409,9 @@ app.get('/v1/items', async (c) => {
     await shownItems(
       c,
       await listItems(c.env, c.get('principal').userId, filters, limit, q.cursor, order, {
+        sort,
         postFacts: include.includes('post'),
+        total: bool('total'),
       })
     )
   );

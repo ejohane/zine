@@ -1,6 +1,6 @@
 import Foundation
 
-// Response types for the Library and creator pages (`GET /v1/creators`, `GET /v1/library`,
+// Response types for the Library and creator pages (`GET /v1/creators`,
 // `GET /v1/tags`, `GET /v1/collections`, `POST /v1/items/search`, sources and subscriptions).
 // Every field a screen can do without is decoded leniently: an older or newer server never costs
 // a page its creator, counts or rows.
@@ -132,79 +132,6 @@ struct NextCreatorList: Codable, Hashable, Sendable {
 /// `GET /v1/creators?sort=`.
 enum NextCreatorSort: String, Sendable {
     case recent, count, name
-}
-
-/// `GET /v1/library`: the shelf counts, narrowed by `type`.
-struct NextLibraryCounts: Codable, Hashable, Sendable {
-    var saved = 0
-    var inProgress = 0
-    var finished = 0
-    var archived = 0
-    var inbox = 0
-    var creators = 0
-    var tags = 0
-    var collections = 0
-
-    init(
-        saved: Int = 0, inProgress: Int = 0, finished: Int = 0, archived: Int = 0, inbox: Int = 0, creators: Int = 0,
-        tags: Int = 0, collections: Int = 0
-    ) {
-        self.saved = saved
-        self.inProgress = inProgress
-        self.finished = finished
-        self.archived = archived
-        self.inbox = inbox
-        self.creators = creators
-        self.tags = tags
-        self.collections = collections
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case saved, inProgress, finished, archived, inbox, creators, tags, collections
-    }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        func count(_ key: CodingKeys) -> Int { ((try? c.decodeIfPresent(Int.self, forKey: key)) ?? nil) ?? 0 }
-        saved = count(.saved)
-        inProgress = count(.inProgress)
-        finished = count(.finished)
-        archived = count(.archived)
-        inbox = count(.inbox)
-        creators = count(.creators)
-        tags = count(.tags)
-        collections = count(.collections)
-    }
-}
-
-struct NextLibrarySummary: Codable, Hashable, Sendable {
-    var counts: NextLibraryCounts
-    /// Saved items (open, finished or archived) per content type; not narrowed by `type`.
-    var byType: [String: Int] = [:]
-    /// False when the counts were worked out on the phone from item pages (a server without
-    /// `GET /v1/library`): they may then be "at least" figures.
-    var isExact = true
-
-    init(counts: NextLibraryCounts, byType: [String: Int] = [:], isExact: Bool = true) {
-        self.counts = counts
-        self.byType = byType
-        self.isExact = isExact
-    }
-
-    private enum CodingKeys: String, CodingKey { case counts, byType }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        counts = ((try? c.decodeIfPresent(NextLibraryCounts.self, forKey: .counts)) ?? nil) ?? .init()
-        byType = ((try? c.decodeIfPresent([String: Int].self, forKey: .byType)) ?? nil) ?? [:]
-        isExact = true
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(counts, forKey: .counts)
-        try c.encode(byType, forKey: .byType)
-    }
 }
 
 /// A tag and how many items carry it (`GET /v1/tags`).
@@ -376,6 +303,11 @@ struct NextItemQuery: Hashable, Sendable {
     var tag: String?
     var creator: String?
     var platform: String?
+    /// Under way: a position to go back to, or marked as started.
+    var started: Bool?
+    var sort = NextLibrarySort.standard
+    /// Asks how many items match in all (`NextItemPage.total`).
+    var countsAll = false
     var limit = NextAPIClient.pageSize
     var cursor: String?
 
@@ -404,6 +336,12 @@ struct NextItemQuery: Hashable, Sendable {
         if let tag { query.append(URLQueryItem(name: "tag", value: tag)) }
         if let creator { query.append(URLQueryItem(name: "creator", value: creator)) }
         if let platform { query.append(URLQueryItem(name: "platform", value: platform)) }
+        if let started { query.append(URLQueryItem(name: "started", value: started ? "true" : "false")) }
+        if sort != .standard {
+            query.append(URLQueryItem(name: "sort", value: sort.field.rawValue))
+            query.append(URLQueryItem(name: "order", value: sort.order))
+        }
+        if countsAll { query.append(URLQueryItem(name: "total", value: "true")) }
         if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
         return query
     }

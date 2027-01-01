@@ -254,14 +254,42 @@ at 21pt. Home is the first tab: Home, Inbox, People, Library, Search.
 
 ## Search
 
-Search (`Features/NextLibrary/NextSearchView.swift`) is the Search tab's root and the page Library's
-Search button pushes. The field stays above the list: a 48-point `bubble` capsule, with Cancel beside
+Search (`Features/NextLibrary/NextSearchView.swift`) is the Search tab's root. The field stays above the list: a 48-point `bubble` capsule, with Cancel beside
 it while the keyboard covers the tab bar. Empty, the page has its large title, recent searches and the
 last items opened. With words in the field the title gives way to the type chips, then come people and
 creators whose names the words start, the saves with every word (newest first among equals), and, when
 fewer than ten match, "Related" saves by meaning. A save found by its text rather than its title or
 creator gets up to two 14-point muted lines saying where, the matched words semibold in `ink`. What is
 shown stays until the next answer arrives; new results never push shown ones down.
+
+## Library
+
+Library (`Features/NextLibrary/NextLibraryView.swift`) is one list of everything saved, newest first,
+dressed as Home is. The large title has Collections beside it as plain words with an `accentText` symbol.
+Search and + are Home's round glass buttons, in a Duo's side strip where there is one, else at the
+title's trailing end. Search puts a glass field where the title stands, with Cancel.
+
+Under the title are Home's filter pills, All first. They stay at the top while the list scrolls under
+them. Then one 44-point line of words, no boxes: status (Everything, Unfinished, In progress, Finished,
+Archived, each with its count in the menu), Creators, Tags, and the order at the trailing end. What
+narrows the list turns `accentText` with an ✕ that clears it alone; a creator brings their face. The
+order is remembered between launches; the filters are not. "Everything" leaves out what was archived,
+since turning a bookmark off archives it.
+
+Rows are roomy and have no rules between them: a 16:9 picture (128 points wide, 140 on an opened Duo)
+with 12-point corners, a 15-point bold title, the creator with a 17-point face, then a 12-point line with
+the length. What is under way says so in `accentText` ("23 min left"); what is finished leads with a
+`done` check. Show art stands whole over a blurred copy of itself and a book's cover stands on `bubble`.
+A save without a picture is words alone: an article a 17-point title over two lines about it, a post its
+author and its own words. A picture whose address turns out to hold none counts as no picture, and a
+creator's as no face. Holding a row opens its actions; there is no "•••".
+
+Orders by a date carry 22-point bold headings (Today, Yesterday, This week, then months). From 640 points
+of content the list runs two across, either side of an opened Duo's fold. While another filter's answer
+is on its way the rows shown dim; they are never cleared first.
+
+Books are a type like the others; their reading lists open from the line over the list when Books is
+chosen. Zines live in Settings (`Features/NextZine/NextZinesView.swift`).
 
 ## Verification
 

@@ -8,8 +8,7 @@ extension EnvironmentValues {
     @Entry var nextSearchHistoryKey = "zine.search.history"
 }
 
-/// Search over your saves, on the new API: the Search tab's root, and the page Library's Search
-/// button pushes (then on the Library's filter).
+/// Search over your saves, on the new API: the Search tab's root.
 ///
 /// Empty, it holds your recent searches and what you opened last. As you type: the people and
 /// creators with that name, then the saves with every word, then, when those are few, saves about
@@ -17,8 +16,6 @@ extension EnvironmentValues {
 struct NextSearchView: View {
     let client: NextAPIClient
     let cache: NextItemCache?
-    /// Pushed on Library's stack, under the system bar, rather than a tab's root.
-    var isPushed = false
     var tabReselection = 0
 
     @State private var text: String
@@ -39,17 +36,15 @@ struct NextSearchView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
-        client: NextAPIClient, cache: NextItemCache?, isPushed: Bool = false, tabReselection: Int = 0,
-        filter: NextContentFilter = .all, initialText: String = ""
+        client: NextAPIClient, cache: NextItemCache?, tabReselection: Int = 0
     ) {
         self.client = client
         self.cache = cache
-        self.isPushed = isPushed
         self.tabReselection = tabReselection
-        _text = State(initialValue: initialText)
-        _filter = State(initialValue: filter)
+        _text = State(initialValue: "")
+        _filter = State(initialValue: .all)
         _store = State(initialValue: NextSearchStore(client: client))
-        _activityState = State(initialValue: NextSearchActivity(mode: isPushed ? "library" : "tab"))
+        _activityState = State(initialValue: NextSearchActivity(mode: "tab"))
     }
 
     private struct Request: Equatable {
@@ -69,7 +64,7 @@ struct NextSearchView: View {
             let metrics = NextLibraryMetrics(width: column >= 588 ? column : proxy.size.width)
             VStack(spacing: 0) {
                 header(column: column)
-                    .padding(.top, isPushed ? 4 : proxy.safeAreaInsets.top >= NextHomeLayout.statusBarMin ? 8 : 24)
+                    .padding(.top, proxy.safeAreaInsets.top >= NextHomeLayout.statusBarMin ? 8 : 24)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if query.isEmpty {
@@ -116,7 +111,7 @@ struct NextSearchView: View {
         .onChange(of: store.searched) { scroll.scrollTo(edge: .top) }
         .onChange(of: store.searchedFilter) { scroll.scrollTo(edge: .top) }
         // The chips leave with the words, so a filter does not wait unseen for the next search.
-        .onChange(of: query.isEmpty) { if query.isEmpty, !isPushed { filter = .all } }
+        .onChange(of: query.isEmpty) { if query.isEmpty { filter = .all } }
         .onReceive(NotificationCenter.default.publisher(for: NextItemChange.notification)) { _ in changes += 1 }
         .task(id: Request(query: query, filter: filter, changes: changes)) {
             await store.run(query, filter: filter)
@@ -134,7 +129,7 @@ struct NextSearchView: View {
     private func header(column: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             // The title makes room for results while there is a search.
-            if !isPushed, query.isEmpty {
+            if query.isEmpty {
                 Text("Search")
                     .font(NextLibraryStyle.pageTitle)
                     .foregroundStyle(Ember.ink)
@@ -145,7 +140,7 @@ struct NextSearchView: View {
             }
             field
             if !query.isEmpty {
-                NextLibraryTypeChips(filter: filter) { next in
+                NextSearchTypeChips(filter: filter) { next in
                     guard next != filter else { return }
                     haptic.play()
                     filter = next
@@ -338,7 +333,8 @@ struct NextSearchView: View {
             .simultaneousGesture(TapGesture().onEnded { opened(index) })
     }
 
-    private static func highlighted(_ note: String, query: String) -> AttributedString {
+    /// A note with the searched words picked out; Library's search shows them the same way.
+    static func highlighted(_ note: String, query: String) -> AttributedString {
         var line = AttributedString(note)
         for range in NextSearchText.highlights(note, query: query) {
             if let place = Range(range, in: line) {
@@ -423,5 +419,54 @@ private struct NextSearchNameCell: View {
         .frame(width: Self.side + 14)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The type filter as small chips: the chosen one ink, the rest on the bubble colour.
+private struct NextSearchTypeChips: View {
+    let filter: NextContentFilter
+    let select: (NextContentFilter) -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ScrollViewReader { reader in
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(NextContentFilter.allCases, id: \.self) { item in
+                        let selected = item == filter
+                        Button {
+                            select(item)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: item.symbol)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(selected ? Ember.accent : Ember.accentText)
+                                Text(item.title)
+                                    .font(.system(size: 14, weight: .medium))
+                            }
+                            .padding(.horizontal, 13)
+                            .frame(height: 34)
+                            .foregroundStyle(selected ? Ember.canvas : Ember.ink)
+                            .background(selected ? Ember.ink : Ember.bubble, in: .capsule)
+                            .frame(minHeight: 44)
+                            .contentShape(.capsule)
+                        }
+                        .buttonStyle(NextHomePillStyle())
+                        .id(item)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityIdentifier("library-filter-\(item.rawValue)")
+                    }
+                }
+                .padding(.horizontal, 2)
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .fixedSize(horizontal: false, vertical: true)
+            // Clearing the filters goes back to All, which may be scrolled out of view.
+            .onChange(of: filter) { _, chosen in
+                withAnimation(reduceMotion ? nil : .smooth) { reader.scrollTo(chosen) }
+            }
+        }
     }
 }

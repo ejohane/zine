@@ -237,8 +237,6 @@ struct NextBookLists: Hashable, Sendable {
     var years: [NextBookYear] = []
 
     var isEmpty: Bool { reading.isEmpty && want.isEmpty && read.isEmpty }
-    /// The Library's row of covers: what is being read, then what waits.
-    var shelf: [NextOwnBook] { reading + want + read }
 
     init(_ items: [NextItem] = [], now: Date = Date(), timeZone: TimeZone = .current) {
         var seen = Set<String>()
