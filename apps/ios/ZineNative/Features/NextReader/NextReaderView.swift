@@ -2,13 +2,15 @@ import SwiftUI
 
 /// The full-screen reader: the whole screen becomes the article's text, on the reading surface
 /// (black in dark mode). A tap shows or hides the floating controls: back at the top left, read
-/// aloud, share and more at the top right, delete and archive at the bottom right. They hide
-/// themselves once you start scrolling down. The status bar hides with them.
+/// aloud, share and more at the top right, and the bookmark page's Complete button at the bottom
+/// right (Erik, 31 Dec 2026; archive and delete are under More). They hide themselves once you
+/// start scrolling down. The status bar hides with them. A swipe to the right goes back
+/// (`NextReaderSwipeBack`).
 ///
 /// On an iPhone Duo, whose status items sit in a side strip at the right edge (where the tab bar
 /// stands on the app's main screens), the controls move into that strip instead of floating over
-/// the text: back, then read aloud, share and more, under the status items, and delete and
-/// archive at its foot (Erik, 12 Dec 2026: "move the controls to the right side"). They start
+/// the text: back, then read aloud, share and more, under the status items, and Complete at its
+/// foot (Erik, 12 Dec 2026: "move the controls to the right side"). They start
 /// low enough to clear the status items while a Live Activity lengthens the island (Erik, 21 Dec
 /// 2026: Back was hidden under the clock with music playing); see `NextHomeLayout.stripSettingsTop`.
 ///
@@ -17,7 +19,7 @@ import SwiftUI
 struct NextReaderView: View {
     @State private var reader: NextReaderStore
     @State private var speech = NextReaderSpeech()
-    /// The bookmark page's store, for archive and delete.
+    /// The bookmark page's store, for finishing, archive and delete.
     let page: NextBookmarkStore
     let item: NextItem
     let onUnavailable: (URL) -> Void
@@ -72,6 +74,7 @@ struct NextReaderView: View {
             let strip = Self.sideStrip(trailingInset: proxy.safeAreaInsets.trailing, height: proxy.size.height)
             screen(strip: strip ? proxy.safeAreaInsets : nil)
         }
+        .modifier(NextReaderSwipeBack())
         .nextScreen("reader")
         .onAppear {
             let activity = activity, itemID = item.id
@@ -90,9 +93,9 @@ struct NextReaderView: View {
     }
 
     /// The least height that stacks every control under the status items: back, the three
-    /// reading buttons and the two item buttons, with their gaps.
+    /// reading buttons and Complete, with their gaps.
     static var stripMinHeight: CGFloat {
-        NextHomeLayout.stripSettingsTop + 48 + 12 + (3 * 48 + 12) + 12 + (2 * 48 + 12) + 16 + 40
+        NextHomeLayout.stripSettingsTop + 48 + 12 + (3 * 48 + 12) + 12 + 48 + 16 + 40
     }
 
     /// `strip` is the screen's safe area when the controls go in its side strip.
@@ -406,8 +409,8 @@ struct NextReaderView: View {
     }
 
     /// The controls stacked in a Duo's side strip, centred across it: back, then read aloud,
-    /// share and more just under the status items (where Home puts Settings), and delete and
-    /// archive at the foot, where the tab bar stands on the main screens.
+    /// share and more just under the status items (where Home puts Settings), and Complete at the
+    /// foot, where the tab bar stands on the main screens.
     private func stripControls(insets: EdgeInsets) -> some View {
         VStack(spacing: NextHomeLayout.stripButtonGap) {
             backButton
@@ -416,10 +419,7 @@ struct NextReaderView: View {
                 .padding(.vertical, 6)
                 .modifier(Glass(shape: Capsule(), reduceTransparency: reduceTransparency))
             Spacer(minLength: NextHomeLayout.stripButtonGap)
-            VStack(spacing: 4) { itemButtons }
-                .buttonStyle(.plain)
-                .padding(.vertical, 6)
-                .modifier(Glass(shape: Capsule(), reduceTransparency: reduceTransparency))
+            finishButton
         }
         .foregroundStyle(ZineTheme.primaryText)
         .frame(width: insets.trailing)
@@ -505,14 +505,22 @@ struct NextReaderView: View {
                 }
                 .disabled(textSize >= Self.textSizes.last!)
             }
-            if page.canFinish {
-                Button {
-                    if !page.isFinished { ActionRowHaptics.celebrate() }
-                    page.setFinished(!page.isFinished)
-                } label: {
-                    Label(page.isFinished ? "Mark as not finished" : "Mark as finished",
-                        systemImage: page.isFinished ? "checkmark.circle.fill" : "checkmark.circle")
+            Section {
+                if NextBookmarkPage.canArchive(status: page.item?.status, isBookmarked: page.isBookmarked) {
+                    Button {
+                        page.setBookmarked(false)
+                        dismiss()
+                    } label: {
+                        Label("Archive", systemImage: "archivebox")
+                    }
+                    .accessibilityIdentifier("next-reader-archive")
                 }
+                Button(role: .destructive) {
+                    confirmingDelete = true
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+                .accessibilityIdentifier("next-reader-delete")
             }
         } label: {
             controlSymbol("ellipsis")
@@ -522,34 +530,26 @@ struct NextReaderView: View {
     }
 
     private var bottomControls: some View {
-        HStack(spacing: 4) { itemButtons }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 6)
-            .modifier(Glass(shape: Capsule(), reduceTransparency: reduceTransparency))
-            .foregroundStyle(ZineTheme.primaryText)
+        finishButton
             .padding(.trailing, 16)
             .padding(.bottom, 8)
     }
 
-    /// Delete and archive.
-    @ViewBuilder private var itemButtons: some View {
-        Button {
-            confirmingDelete = true
-        } label: {
-            controlSymbol("trash")
+    /// The bookmark page's Complete button, with its colours, sparks and haptic. The glass behind
+    /// it keeps the open tick readable over the text, as the other controls are. Like the page's,
+    /// it stays put when tapped and a second tap undoes it.
+    private var finishButton: some View {
+        NextFinishButton(finished: page.isFinished, palette: NextBookmarkPalette(mode: .neutral)) {
+            page.setFinished(!page.isFinished)
         }
-        .accessibilityLabel("Delete")
-        .accessibilityIdentifier("next-reader-delete")
-        if NextBookmarkPage.canArchive(status: page.item?.status, isBookmarked: page.isBookmarked) {
-            Button {
-                page.setBookmarked(false)
-                dismiss()
-            } label: {
-                controlSymbol("archivebox")
-            }
-            .accessibilityLabel("Archive")
-            .accessibilityIdentifier("next-reader-archive")
+        .disabled(!page.canFinish)
+        .background {
+            Color.clear
+                .frame(width: 47, height: 47)
+                .modifier(Glass(shape: Circle(), reduceTransparency: reduceTransparency))
         }
+        .accessibilityLabel(NextBookmarkPage.finishedLabel(page.isFinished))
+        .accessibilityIdentifier("next-reader-finished")
     }
 
     private func controlSymbol(_ name: String) -> some View {
