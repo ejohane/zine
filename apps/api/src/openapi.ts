@@ -2997,9 +2997,9 @@ browse.query = [
   { name: 'url', schema: { type: 'string', format: 'uri' } },
   {
     name: 'include',
-    schema: { type: 'string', enum: ['post'] },
+    schema: { type: 'string' },
     description:
-      'post: adds content.post to posts, with the handle, the words, an article headline and what the picture is.',
+      'Comma-separated: `post` adds content.post to posts, with the handle, the words, an article headline and what the picture is; `readMinutes` adds `content.readMinutes` to fully retained articles.',
   },
 ];
 for (const operation of operations) {

@@ -1,5 +1,5 @@
 import { acquireBudget, budgetScope, releaseBudget } from './budgets';
-import { readingMinutes } from './home';
+import { readingMinutes } from './reading-time';
 import { getItem } from './items';
 import { id } from './lib';
 import { ProviderError } from './remote';

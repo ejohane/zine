@@ -87,6 +87,8 @@ struct NextAPIClient: Sendable {
         var query = options.queryItems(types: filter.types, limit: limit, cursor: cursor)
         // Posts are drawn from more than a card's fields (`NextPostFacts`).
         if filter == .posts { query.append(URLQueryItem(name: "include", value: "post")) }
+        // A card's "7 min read"; the list leaves it out unless asked (Erik, 1 Jan 2027).
+        if filter == .articles { query.append(URLQueryItem(name: "include", value: "readMinutes")) }
         return try await fetch("/v1/items", query: query)
     }
 
