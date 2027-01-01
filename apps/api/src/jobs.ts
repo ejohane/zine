@@ -15,7 +15,7 @@ import type { UnderstandingPayload } from './understanding';
 import { contribute } from './enrichment';
 import { all, ApiError, id, now, ownedItem, stmt } from './lib';
 import { visibleContributions } from './items';
-import { ProviderError } from './remote';
+import { ProviderError, rateLimitSeconds } from './remote';
 import { publishedTranscript } from './providers/transcript';
 import { extractWeb } from './providers/web';
 import { extractSpotify } from './providers/spotify';
@@ -154,7 +154,7 @@ async function retainFeedMetadata(env: Env, job: JobRow) {
   job.payload_json = JSON.stringify(payload);
 }
 const MAX_ATTEMPTS = 6;
-async function enrich(env: Env, job: JobRow) {
+async function enrich(env: Env, job: JobRow): Promise<number | undefined> {
   if (!job.item_id) throw new ProviderError('job_item_missing', false);
   const itemId = job.item_id;
   const payload = JSON.parse(job.payload_json) as {
@@ -300,8 +300,10 @@ async function enrich(env: Env, job: JobRow) {
       job.owner_id,
       payload.generation
     ).run();
-  // What was found is kept either way; a last attempt ends there rather than as a failure.
+  // What was found is kept either way; a last attempt ends there rather than as a failure, but
+  // still says how long a rate-limited source must be left alone.
   if (extraction.incomplete && job.attempts < MAX_ATTEMPTS) throw extraction.incomplete;
+  return rateLimitSeconds(extraction.incomplete);
 }
 
 /** Adds the Data API fields a YouTube item lacks, from the shared batched video record. */
@@ -472,6 +474,7 @@ async function attemptJob(env: Env, jobId: string, seen: { kind?: string; attemp
   seen.kind = stageName ? `${job.kind}:${stageName}` : job.kind;
   seen.attempt = job.attempts;
   let scope: string | null = null;
+  let cooldown: number | undefined;
   // Library imports poll as 'sync' jobs naming the import (src/imports.ts).
   const importId =
     job.kind === 'sync'
@@ -554,7 +557,7 @@ async function attemptJob(env: Env, jobId: string, seen: { kind?: string; attemp
     else if (localOnly) await providerMetadataJob(env, job);
     else if (job.kind === 'enrich' && JSON.parse(job.payload_json).stage === 'published-transcript')
       await transcriptJob(env, job);
-    else if (job.kind === 'enrich') await enrich(env, job);
+    else if (job.kind === 'enrich') cooldown = await enrich(env, job);
     else if (importId) await syncImport(env, importId, job.owner_id);
     else if (job.kind === 'sync')
       await syncSubscription(
@@ -587,7 +590,7 @@ async function attemptJob(env: Env, jobId: string, seen: { kind?: string; attemp
       jobId,
       leaseToken
     ).run();
-    if (scope) await releaseBudget(env, scope, leaseToken);
+    if (scope) await releaseBudget(env, scope, leaseToken, cooldown);
     return { claimed: true, status: 'succeeded' };
   } catch (error) {
     if (error instanceof UsageLimitError) {

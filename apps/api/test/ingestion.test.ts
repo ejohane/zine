@@ -820,7 +820,23 @@ describe('automatic arrival and durable jobs', () => {
       expect(await runJob(env, job.id)).toMatchObject({ status: 'pending', code: 'rate_limited' });
       expect((await getItem(env, owner, itemId)).content.title).toBe('The v2 story');
 
+      // The last attempt settles for the link's title, and still leaves the host alone.
+      const scope = `host:${author}.medium.com`;
+      await env.DB.batch([
+        stmt(env.DB, 'UPDATE jobs SET available_at=?,attempts=5 WHERE id=?', now(), job.id),
+        stmt(env.DB, 'UPDATE provider_budgets SET not_before=? WHERE scope=?', now(), scope),
+      ]);
+      expect(await runJob(env, job.id)).toMatchObject({ status: 'succeeded' });
+      const budget = await stmt(
+        env.DB,
+        'SELECT not_before,consecutive_limits FROM provider_budgets WHERE scope=?',
+        scope
+      ).first<{ not_before: string; consecutive_limits: number }>();
+      expect(budget!.not_before > now()).toBe(true);
+      expect(budget!.consecutive_limits).toBe(2);
+
       limited = false;
+      await stmt(env.DB, "UPDATE jobs SET status='pending',attempts=1 WHERE id=?", job.id).run();
       await env.DB.batch([
         stmt(env.DB, 'UPDATE jobs SET available_at=? WHERE id=?', now(), job.id),
         stmt(
