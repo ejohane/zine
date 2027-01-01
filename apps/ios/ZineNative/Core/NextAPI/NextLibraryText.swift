@@ -92,7 +92,9 @@ enum NextLibraryText {
     /// left", or "34% read" without a length), or the list a book is on.
     static func denseLine(_ item: NextItem) -> (name: String?, detail: String?) {
         let book = NextBookmarkText.kindOf(item.content.type) == .book ? NextReadingState.of(item)?.title : nil
-        return (item.creatorName ?? NextBookmarkPage.trimmed(item.content.source?.name) ?? service(item),
+        // With no one named, the site, as on Home.
+        let place = service(item) == "Web" ? NextBookmarkPage.trimmed(NextBookmarkText.hostOf(item.content.url)) : nil
+        return (item.creatorName ?? NextBookmarkPage.trimmed(item.content.source?.name) ?? place ?? service(item),
                 book ?? left(item) ?? share(item) ?? length(item))
     }
 

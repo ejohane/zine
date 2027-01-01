@@ -123,7 +123,7 @@ final class NextLibraryPageTests: XCTestCase {
         let article = NextLibraryRow(item: item("a", progress: #"{"position":0.344,"unit":"fraction"}"#))
         XCTAssertEqual(article.lineDetail, "34% read", "Its reading time is not known")
         XCTAssertTrue(article.isUnderWay)
-        XCTAssertEqual(NextLibraryRow(item: item("n")).line, "Web")
+        XCTAssertEqual(NextLibraryRow(item: item("n")).line, "example.test", "No one named: the site, as on Home")
     }
 
     // MARK: Row lines
