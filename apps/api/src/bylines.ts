@@ -212,14 +212,15 @@ export async function shownItems<T>(c: Context<AppEnv>, body: T): Promise<T> {
 }
 
 /**
- * The picture beside the author's name in the reader (`authorPictureOf`), or undefined. The article
- * is worth more than it: a failure leaves it out.
+ * Who the reader names under the title, where that adds to the stored creator line: the picture
+ * beside it (`authorPictureOf`), and for a page that names nobody, the person whose own site it is,
+ * as under the title. The article is worth more than either: a failure leaves them out.
  */
-export async function authorPicture(
+export async function readerAuthor(
   c: Context<AppEnv>,
   itemId: string,
   content: Record<string, unknown>
-): Promise<string | undefined> {
+): Promise<{ creator?: string; creatorImageUrl?: string }> {
   try {
     const { env } = c;
     const owner = c.get('principal').userId;
@@ -227,11 +228,20 @@ export async function authorPicture(
       knownPeople(env, owner),
       pageFacts(env, owner, [itemId]),
     ]);
-    const handles = new Map<Person, string>();
     const creator = creatorNameOf(content.creator);
+    if (!creator) {
+      const byline = bylineOf(content, people, facts.get(itemId));
+      if (byline?.kind !== 'person') return {};
+      const { person } = byline;
+      const handle = xHandleOf(person);
+      const avatar = handle && (await xAvatars(env, [handle])).get(handle);
+      const creatorImageUrl = await imageFor(c)(avatar || person.image);
+      return { creator: person.name, ...(creatorImageUrl ? { creatorImageUrl } : {}) };
+    }
+    const handles = new Map<Person, string>();
     for (const person of people) {
       const handle = xHandleOf(person);
-      if (handle && creator && isBy(creator, person)) handles.set(person, handle);
+      if (handle && isBy(creator, person)) handles.set(person, handle);
     }
     const avatars = await xAvatars(env, [...handles.values()]);
     const picture = authorPictureOf(
@@ -243,9 +253,10 @@ export async function authorPicture(
     // One stored with this item goes through its image proxy, as every item picture does.
     const reference =
       picture && picture === content.creatorImageUrl ? `${itemId}\n${picture}` : picture;
-    return (await imageFor(c)(reference)) ?? undefined;
+    const creatorImageUrl = await imageFor(c)(reference);
+    return creatorImageUrl ? { creatorImageUrl } : {};
   } catch (error) {
-    console.warn(JSON.stringify({ event: 'author_picture_failed', ...diagnostic(error) }));
-    return undefined;
+    console.warn(JSON.stringify({ event: 'reader_author_failed', ...diagnostic(error) }));
+    return {};
   }
 }

@@ -348,6 +348,16 @@ describe('content.byline', () => {
       creator: 'Imani Hart',
       creatorImageUrl: expect.stringContaining('/v1/img/x/imanihart?v='),
     });
+    // A page that names nobody, on their own site: the reader names them as the item does.
+    const unnamed = await add('https://imanihart.com/five', {
+      article: { text: 'Words.', blocks: [{ kind: 'paragraph', spans: [{ text: 'Words.' }] }] },
+    });
+    expect(await bylineOn(unnamed)).toMatchObject({ kind: 'person', name: 'Imani Hart' });
+    expect(await get(`/v1/items/${unnamed}/reader`)).toMatchObject({
+      creator: 'Imani Hart',
+      creatorImageUrl: expect.stringContaining('/v1/img/x/imanihart?v='),
+    });
+    await deleteItem(env, OWNER.userId, unnamed);
     await deleteItem(env, OWNER.userId, read);
 
     await deleteItem(env, OWNER.userId, older);

@@ -253,7 +253,8 @@ exports get items without bylines.
 The reader's line keeps the writer's name even on someone else's site, so its picture is the
 writer's (Erik, 30 Dec 2026): `GET /v1/items/{itemId}/reader` returns `creatorImageUrl`, their People
 picture but never the icon of the site they wrote for (`authorPictureOf`). A publication's line has
-the publication's picture; several authors have none.
+the publication's picture; several authors have none. Where the page names nobody, the reader names
+the person whose own site it is, as the byline does (`readerAuthor`).
 
 The item's `creator` is unchanged: lists, filters and "More from" still go by it.
 
