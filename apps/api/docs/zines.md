@@ -35,7 +35,7 @@ sharing zines" (Dec 2026), mockups round 4.
   Opening your own zine records nothing.
 - `GET /v1/zines-received` lists the reader's receipts for zines still published, last received
   first, with title, intro, author, item count and a cover item. The app shows them in
-  the Library, after your own zines. Unpublished zines drop out; receipts stay so republishing brings them back.
+  Settings, under Zines, after your own. Unpublished zines drop out; receipts stay so republishing brings them back.
 - `POST /v1/zine-links/{code}/follow` follows the sources behind the zine's cards (the creators
   of its items: shows, channels, publications), as `POST /v1/sources/follow` would. Only for a
   public link, the owner, or a reader with a receipt (403 `zine_not_opened` otherwise). X

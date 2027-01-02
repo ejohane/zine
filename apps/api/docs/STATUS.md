@@ -3,6 +3,27 @@
 Last reviewed: 2026-11-09 UTC. This file records observed state, not a substitute
 for current checks. Read `../AGENTS.md`, inspect git status, then run `bun run doctor`.
 
+## Reading time in the Articles list (2027-01-01, in review)
+
+- Why: the app's Articles page on Home shows "7 min read" only when the list sends it, and
+  `GET /v1/items` never did; only Home's own cards had it.
+- `include=readMinutes` on `GET /v1/items` (also with `post`, comma-separated) adds
+  `content.readMinutes` to articles kept in full. It reads each listed article's stored text, so
+  it stays opt-in. No migration. `src/reading-time.ts`.
+- Test: `test/reading-time.test.ts`.
+- **Next action:** merge deploys it. It must be live before an app build that asks for it: an
+  older server answers 422.
+
+## Sorting and counting the Library (2026-12-31, in review)
+
+- Why: the app's Library becomes one list of everything saved, with many orders and a count.
+- `sort` and `total` on `GET /v1/items`, `order` also takes `asc` and `desc`; `saved=true` on
+  `GET /v1/creators` leaves the inbox and archived saves out. No migration. `saved` keeps its index;
+  the other sorts work their value out for every match, as `GET /v1/creators` does.
+- Tests: `test/foundation.test.ts`, `test/creators-library.test.ts`.
+- **Next action:** merge deploys it. It must be live before an app build with the new Library: an
+  older server ignores `sort`, `total` and `saved`.
+
 ## Source checks that walk entries already seen (2026-12-28, in review)
 
 - Why: on 2026-12-27 and 2026-12-28 the owner's 10,000 daily sync attempts (`syncPerDay`) were

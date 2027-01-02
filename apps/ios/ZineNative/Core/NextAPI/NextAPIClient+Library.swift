@@ -1,8 +1,14 @@
 import Foundation
 
-// The Library and creator pages' calls. `GET /v1/creators` and `GET /v1/library` arrived with
-// these pages; a server from before them answers 404, and the `...OrDerived` calls then work the
-// same answers out from item pages, so an older server never breaks either page.
+/// Which saves `GET /v1/creators` lists and counts creators by, leaving out the inbox.
+enum NextCreatorSaves: String, Sendable {
+    /// Those not archived: what the Library lists as Everything.
+    case open = "true"
+    case archived
+}
+
+// The Library and creator pages' calls. On a server from before `GET /v1/creators` the `...OrDerived`
+// calls work the same answers out from item pages.
 extension NextAPIClient {
     /// The most `GET /v1/items` hands out per page.
     static let maxPageSize = 100
@@ -33,13 +39,16 @@ extension NextAPIClient {
 
     /// `GET /v1/creators`.
     func creators(
-        sort: NextCreatorSort = .recent, types: [String] = [], limit: Int = 50, cursor: String? = nil
+        sort: NextCreatorSort = .recent, types: [String] = [], limit: Int = 50, cursor: String? = nil,
+        saved: NextCreatorSaves? = nil, startingWith q: String = ""
     ) async throws -> NextCreatorList {
         var query = [
             URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "sort", value: sort.rawValue),
         ]
         if !types.isEmpty { query.append(URLQueryItem(name: "type", value: types.joined(separator: ","))) }
+        if let saved { query.append(URLQueryItem(name: "saved", value: saved.rawValue)) }
+        if !q.isEmpty { query.append(URLQueryItem(name: "q", value: q)) }
         if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
         return try await get("/v1/creators", query: query)
     }
@@ -79,32 +88,7 @@ extension NextAPIClient {
         }
     }
 
-    // MARK: Library
-
-    /// `GET /v1/library`.
-    func library(types: [String] = []) async throws -> NextLibrarySummary {
-        let query = types.isEmpty ? [] : [URLQueryItem(name: "type", value: types.joined(separator: ","))]
-        return try await get("/v1/library", query: query)
-    }
-
-    /// The shelf counts, from `GET /v1/library` or, without it, counted from the first page of
-    /// each list (`isExact` false: a full page reads as "100+").
-    func libraryOrDerived(types: [String] = []) async throws -> NextLibrarySummary {
-        do {
-            return try await library(types: types)
-        } catch let error where Self.isMissingEndpoint(error) {
-            let page = Self.maxPageSize
-            async let open = items(NextItemQuery(archived: false, completed: false, types: types, limit: page))
-            async let finished = items(NextItemQuery(completed: true, types: types, limit: page))
-            async let archived = items(NextItemQuery(archived: true, types: types, limit: page))
-            async let inbox = items(NextItemQuery(status: "received", archived: false, types: types, limit: page))
-            async let tags = (try? self.tags()) ?? NextTagList(tags: [])
-            let lists = try await (open, finished, archived, inbox)
-            return NextLibraryDerivation.summary(
-                open: lists.0.items, finished: lists.1.items, archived: lists.2.items, inbox: lists.3.items,
-                tags: await tags.tags.count)
-        }
-    }
+    // MARK: Tags and collections
 
     /// `GET /v1/tags`: every tag with its count, most used first.
     func tags() async throws -> NextTagList {

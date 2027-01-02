@@ -135,6 +135,10 @@ final class NextHomeFeedTests: XCTestCase {
         XCTAssertEqual(query.first { $0.name == "type" }?.value, "post,thread")
         XCTAssertEqual(query.first { $0.name == "archived" }?.value, "false")
         XCTAssertEqual(query.first { $0.name == "include" }?.value, "post", "The Posts page asks for what it draws")
+        _ = try await client.openSaves(filter: .articles)
+        let articles = try XCTUnwrap(NextAPIStub.lastRequest?.url)
+        XCTAssertEqual(URLComponents(url: articles, resolvingAgainstBaseURL: false)?.queryItems?
+            .first { $0.name == "include" }?.value, "readMinutes", "An article's footer says how long it is")
         do {
             _ = try await client.home()
             XCTFail("Expected an error")

@@ -4,6 +4,7 @@ import { ApiError, all, id, now, operationGeneration, stmt } from './lib';
 import { shownFieldsFor, type ContributionRow, type Item } from './items';
 import { filterSchema, filterSql } from './query';
 import { isPost, postFacts } from './post-facts';
+import { readingMinutes } from './reading-time';
 import type { Env } from './types';
 
 export const homeFilters = filterSchema.parse({
@@ -99,17 +100,6 @@ type Edition = { id: string; generatedAt: string; draft: HomeDraft };
 
 type Post = { id?: string; text?: string; author_id?: string };
 type Thread = { selectedId?: string; posts?: Post[] };
-const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
-/** Minutes to read a fully retained article; undefined for other types or partial text. */
-export function readingMinutes(
-  type: unknown,
-  article: { text?: string; coverage?: string } | undefined
-) {
-  return type === 'article' && article?.text && article.coverage !== 'partial'
-    ? Math.max(1, Math.ceil(words(article.text) / 230))
-    : undefined;
-}
-
 // Opening text for a card: whole paragraphs while they fit, then whole sentences, never mid-word.
 export function openingText(text: string, limit = 700) {
   const paragraphs = text

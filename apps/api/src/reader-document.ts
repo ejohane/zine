@@ -1,8 +1,8 @@
 import { acquireBudget, budgetScope, releaseBudget } from './budgets';
-import { readingMinutes } from './home';
+import { readingMinutes } from './reading-time';
 import { getItem } from './items';
 import { id } from './lib';
-import { ProviderError } from './remote';
+import { ProviderError, rateLimitSeconds } from './remote';
 import { extractWeb } from './providers/web';
 import { readerBlocksSchema, type ReaderBlock } from './reader';
 import type { Env } from './types';
@@ -123,7 +123,7 @@ async function fetchArticle(
   if (!budget.acquired) return { reasonCode: 'source_busy' };
   const work = extractWeb(url).then(
     async (extraction) => {
-      await releaseBudget(env, scope, lease);
+      await releaseBudget(env, scope, lease, rateLimitSeconds(extraction.incomplete));
       const article = extraction.contributions.find((value) => value.field === 'article')?.value as
         | Article
         | undefined;

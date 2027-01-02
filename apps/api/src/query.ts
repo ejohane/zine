@@ -3,6 +3,7 @@ import { all, ApiError, canonicalJson, digest } from './lib';
 import { identify } from './identity';
 import { getItem, getItems, loadItems } from './items';
 import { POST_FIELDS, withPostFacts } from './post-facts';
+import { withReadMinutes } from './reading-time';
 import type { Env, SqlValue } from './types';
 import {
   semanticCandidates,
@@ -46,7 +47,14 @@ type Filters = z.infer<typeof filterSchema>;
  * usual precedence. Shared by the `creator` filter and `GET /v1/creators`, so a creator listed
  * there lists exactly its items with `?creator=<name>`.
  */
-export const SHOWN_CREATOR_NAME = `(SELECT CASE json_type(d.value_json) WHEN 'object' THEN json_extract(d.value_json,'$.name') ELSE json_extract(d.value_json,'$') END FROM contributions d WHERE d.content_id=p.content_id AND d.field='creator' AND (d.owner_id IS NULL OR d.owner_id=p.owner_id) ORDER BY CASE WHEN d.category='correction' THEN 1 ELSE 0 END DESC,d.priority DESC,d.created_at,d.id LIMIT 1)`;
+export const SHOWN_CREATOR_NAME = shownField(
+  'creator',
+  `CASE json_type(d.value_json) WHEN 'object' THEN json_extract(d.value_json,'$.name') ELSE json_extract(d.value_json,'$') END`
+);
+/** `value` of the contribution shown for a field of personal item `p`: a correction first. */
+function shownField(field: string, value = `json_extract(d.value_json,'$')`) {
+  return `(SELECT ${value} FROM contributions d WHERE d.content_id=p.content_id AND d.field='${field}' AND (d.owner_id IS NULL OR d.owner_id=p.owner_id) ORDER BY CASE WHEN d.category='correction' THEN 1 ELSE 0 END DESC,d.priority DESC,d.created_at,d.id LIMIT 1)`;
+}
 export function filterSql(owner: string, filters: Filters) {
   const where = ['p.owner_id=?', 'p.status=?'];
   const params: SqlValue[] = [owner, filters.status];
@@ -158,23 +166,125 @@ export async function listTags(env: Env, owner: string) {
   return { tags: tags.map(({ name, count }) => ({ name, count })) };
 }
 
+/** What `GET /v1/items?sort=` orders by; `saved` is when it was saved (received, for the inbox). */
+export const ITEM_SORTS = [
+  'saved',
+  'published',
+  'opened',
+  'finished',
+  'title',
+  'creator',
+  'length',
+] as const;
+export type ItemSort = (typeof ITEM_SORTS)[number];
+/** `newest` and `oldest` are `desc` and `asc`, from when saves only sorted by date. */
+export const ITEM_ORDERS = ['newest', 'oldest', 'asc', 'desc'] as const;
+
+/** A name as it is alphabetized: any case, without the quotes and marks it may start with. */
+const alphabetical = (value: string) => `NULLIF(LTRIM(LOWER(${value}),' "''“”‘’([#@*'),'')`;
+/** Each sort's value for personal item `p`; NULL when it has none, which lists last either way. */
+const SORT_VALUES: Record<Exclude<ItemSort, 'saved'>, string> = {
+  published: `strftime('%Y-%m-%dT%H:%M:%fZ',${shownField('publishedAt')})`,
+  opened: '(SELECT o.opened_at FROM item_opens o WHERE o.item_id=p.id)',
+  finished: '(SELECT pr.completed_at FROM progress pr WHERE pr.item_id=p.id)',
+  title: alphabetical(shownField('title')),
+  creator: alphabetical(SHOWN_CREATOR_NAME),
+  length: `NULLIF(CAST(${shownField('durationSeconds')} AS REAL),0)`,
+};
+const sortCursor = z.object({
+  signature: z.string(),
+  id: z.string(),
+  sort: z.union([z.string(), z.number(), z.null()]),
+  tie: z.string(),
+});
+
+/** One page of items by a value worked out for every match; equals list newest save first. */
+async function sortedPage(
+  env: Env,
+  sort: Exclude<ItemSort, 'saved'>,
+  ascending: boolean,
+  { where, params }: ReturnType<typeof filterSql>,
+  saved: string,
+  signature: string,
+  limit: number,
+  cursor?: string
+) {
+  let after = '';
+  const afterParams: SqlValue[] = [];
+  if (cursor) {
+    let at: z.infer<typeof sortCursor>;
+    try {
+      at = sortCursor.parse(JSON.parse(decodeURIComponent(atob(cursor))));
+      if (at.signature !== signature) throw new Error();
+    } catch {
+      throw new ApiError(
+        422,
+        'invalid_cursor',
+        'Cursor is invalid or belongs to a different query'
+      );
+    }
+    if (at.sort === null) {
+      after = 'WHERE sort IS NULL AND (tie,id)<(?,?)';
+      afterParams.push(at.tie, at.id);
+    } else {
+      after = `WHERE sort IS NULL OR sort${ascending ? '>' : '<'}? OR (sort=? AND (tie,id)<(?,?))`;
+      afterParams.push(at.sort, at.sort, at.tie, at.id);
+    }
+  }
+  return all<{ id: string; sort: string | number | null; tie: string }>(
+    env.DB,
+    `WITH listed AS MATERIALIZED (SELECT p.id AS id,${SORT_VALUES[sort]} AS sort,${saved} AS tie
+      FROM personal_items p JOIN content_items c ON c.id=p.content_id WHERE ${where.join(' AND ')})
+    SELECT id,sort,tie FROM listed ${after} ORDER BY sort IS NULL,sort ${ascending ? 'ASC' : 'DESC'},tie DESC,id DESC LIMIT ?`,
+    ...params,
+    ...afterParams,
+    limit + 1
+  );
+}
+
 export async function listItems(
   env: Env,
   owner: string,
   filters: Filters,
   limit = 50,
   cursor?: string,
-  order: 'newest' | 'oldest' = 'newest',
-  /** Adds `content.post` to posts (`post-facts.ts`): up to two stored objects read per item. */
-  options: { postFacts?: boolean } = {}
+  /** Default: newest first for dates; A to Z and shortest first for the rest. */
+  order?: (typeof ITEM_ORDERS)[number],
+  options: {
+    sort?: ItemSort;
+    /** Adds `content.post` to posts (`post-facts.ts`): up to two stored objects read per item. */
+    postFacts?: boolean;
+    /** Adds `content.readMinutes` to fully retained articles; the text is read, not returned. */
+    readMinutes?: boolean;
+    /** Adds `total`: every item the filters match, whatever the page. */
+    total?: boolean;
+  } = {}
 ) {
+  const sort = options.sort ?? 'saved';
+  const ascending = order
+    ? order === 'oldest' || order === 'asc'
+    : ['title', 'creator', 'length'].includes(sort);
   const { where, params } = filterSql(owner, filters);
+  const counting = options.total
+    ? all<{ total: number }>(
+        env.DB,
+        `SELECT COUNT(*) AS total FROM personal_items p JOIN content_items c ON c.id=p.content_id WHERE ${where.join(' AND ')}`,
+        ...params
+      )
+    : undefined;
   // The default order stays out of the signature, so cursors handed out before `order` existed
   // still work.
   const signature = await digest(
-    canonicalJson(order === 'newest' ? { owner, filters } : { owner, filters, order })
+    canonicalJson({
+      owner,
+      filters,
+      ...(sort !== 'saved' ? { sort, ascending } : ascending ? { order: 'oldest' } : {}),
+    })
   );
-  const direction = order === 'newest' ? 'DESC' : 'ASC';
+  const direction = ascending ? 'ASC' : 'DESC';
+  // A title or a name can hold any letter, which `btoa` alone refuses.
+  const encodePlace = (value: unknown) =>
+    sort === 'saved' ? encode(value) : btoa(encodeURIComponent(JSON.stringify(value)));
   const ordering =
     filters.status === 'received'
       ? 'COALESCE(p.ingested_at,p.created_at)'
@@ -184,31 +294,51 @@ export async function listItems(
       ? 'p.id'
       : `CASE WHEN p.legacy_sort_anchor=p.status || ':' || ${ordering}
           THEN COALESCE(p.legacy_sort_id,p.id) ELSE p.id END`;
-  if (cursor) {
-    const after = decode(cursor, signature);
-    where.push(`(${ordering},${tie},p.id)${order === 'newest' ? '<' : '>'}(?,?,?)`);
-    params.push(after.sort, after.tie ?? after.id, after.id);
+  let rows: { id: string; sort: string | number | null; tie: string }[];
+  if (sort !== 'saved') {
+    rows = await sortedPage(
+      env,
+      sort,
+      ascending,
+      { where, params },
+      ordering,
+      signature,
+      limit,
+      cursor
+    );
+  } else {
+    // Copies: the count above already has its own reading of the filters.
+    const paged = [...where];
+    const pagedParams = [...params];
+    if (cursor) {
+      const after = decode(cursor, signature);
+      paged.push(`(${ordering},${tie},p.id)${ascending ? '>' : '<'}(?,?,?)`);
+      pagedParams.push(after.sort, after.tie ?? after.id, after.id);
+    }
+    rows = await all<{ id: string; sort: string; tie: string }>(
+      env.DB,
+      `SELECT p.id,${ordering} AS sort,${tie} AS tie FROM personal_items p JOIN content_items c ON c.id=p.content_id WHERE ${paged.join(' AND ')} ORDER BY sort ${direction},tie ${direction},p.id ${direction} LIMIT ?`,
+      ...pagedParams,
+      limit + 1
+    );
   }
-  const rows = await all<{ id: string; sort: string; tie: string }>(
-    env.DB,
-    `SELECT p.id,${ordering} AS sort,${tie} AS tie FROM personal_items p JOIN content_items c ON c.id=p.content_id WHERE ${where.join(' AND ')} ORDER BY sort ${direction},tie ${direction},p.id ${direction} LIMIT ?`,
-    ...params,
-    limit + 1
-  );
   const page = rows.slice(0, limit);
-  const items = await getItems(
+  let items = await getItems(
     env,
     owner,
     page.map((row) => row.id),
-    options.postFacts ? POST_FIELDS : []
+    [...(options.postFacts ? POST_FIELDS : []), ...(options.readMinutes ? ['article'] : [])]
   );
+  if (options.postFacts) items = items.map(withPostFacts);
+  if (options.readMinutes) items = items.map(withReadMinutes);
   const last = page.at(-1);
   return {
-    items: options.postFacts ? items.map(withPostFacts) : items,
+    items,
     nextCursor:
       rows.length > limit && last
-        ? encode({ signature, id: last.id, sort: last.sort, tie: last.tie })
+        ? encodePlace({ signature, id: last.id, sort: last.sort, tie: last.tie })
         : null,
+    ...(counting ? { total: (await counting)[0]?.total ?? 0 } : {}),
   };
 }
 

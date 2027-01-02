@@ -2,13 +2,13 @@ import { z } from 'zod4';
 import { amazonProduct, amazonShortLink, kindleShare } from './amazon';
 import { acquireBudget, budgetScope, releaseBudget } from './budgets';
 import { creatorRecordFor } from './creators';
-import { readingMinutes } from './home';
+import { readingMinutes } from './reading-time';
 import { creatorImageReference, personalContentIdentity } from './identity';
 import { getItem, saveSchema } from './items';
 import { id, stmt } from './lib';
-import { ProviderError } from './remote';
+import { ProviderError, rateLimitSeconds } from './remote';
 import { extractSpotify } from './providers/spotify';
-import { extractWeb } from './providers/web';
+import { extractWeb, type Extraction } from './providers/web';
 import { extractX, xRequest } from './providers/x';
 import { extractYouTube, youtubeEmbedMetadata } from './providers/youtube';
 import { hasYouTubeApi, youtubeApiExtraction } from './providers/youtube-api';
@@ -173,28 +173,29 @@ async function previewScope(env: Env, owner: string, identity: Identity) {
     : scope;
 }
 
-async function extract(env: Env, owner: string, identity: Identity) {
-  if (identity.platform === 'spotify')
-    return (await extractSpotify(env, identity.url)).contributions;
+async function extract(
+  env: Env,
+  owner: string,
+  identity: Identity
+): Promise<Pick<Extraction, 'contributions' | 'incomplete'>> {
+  if (identity.platform === 'spotify') return extractSpotify(env, identity.url);
   if (identity.platform === 'x')
     return identity.kind === 'post'
-      ? xPostPreview(env, identity)
-      : (await extractX(env, identity.url)).contributions;
+      ? { contributions: await xPostPreview(env, identity) }
+      : extractX(env, identity.url);
   if (identity.platform === 'youtube') {
     // A video preview needs neither the watch page nor captions.
     if (identity.kind === 'video')
-      return (
-        (await hasYouTubeApi(env, owner))
-          ? await youtubeApiExtraction(env, owner, identity.url)
-          : await youtubeEmbedMetadata(identity.url)
-      ).contributions;
-    return (await extractYouTube(env, identity.url, owner)).contributions;
+      return (await hasYouTubeApi(env, owner))
+        ? await youtubeApiExtraction(env, owner, identity.url)
+        : await youtubeEmbedMetadata(identity.url);
+    return extractYouTube(env, identity.url, owner);
   }
   const web = await extractWeb(identity.url);
   // A share link that only names a product: the sheet shows the product.
   return !web.contributions.length && web.resolvedUrl && amazonProduct(web.resolvedUrl)
-    ? (await extractWeb(web.resolvedUrl)).contributions
-    : web.contributions;
+    ? extractWeb(web.resolvedUrl)
+    : web;
 }
 
 /**
@@ -218,8 +219,8 @@ async function fetchFields(
   const budget = await acquireBudget(env, scope, lease);
   if (!budget.acquired) return null;
   const work = extract(env, owner, identity).then(
-    async (contributions) => {
-      await releaseBudget(env, scope, lease);
+    async ({ contributions, incomplete }) => {
+      await releaseBudget(env, scope, lease, rateLimitSeconds(incomplete));
       return fieldsOf(contributions);
     },
     async (error) => {

@@ -12,6 +12,8 @@ struct CachedRemoteImage<Placeholder: View>: View {
     let targetSize: CGSize
     let contentMode: SwiftUI.ContentMode
     let onImageLoaded: (@MainActor @Sendable (UIImage) -> Void)?
+    /// The address holds no picture the app can draw (`AppImagePipeline.isDead`).
+    let onDead: (@MainActor @Sendable () -> Void)?
     /// Under `-next-perf-log`, logs `<name>.first` (what the view drew when it appeared: the
     /// picture, a stand-in or the placeholder) and `<name>.full` (the picture drawn), each timed
     /// from the last card tap.
@@ -26,6 +28,7 @@ struct CachedRemoteImage<Placeholder: View>: View {
         targetSize: CGSize,
         contentMode: SwiftUI.ContentMode = .fill,
         onImageLoaded: (@MainActor @Sendable (UIImage) -> Void)? = nil,
+        onDead: (@MainActor @Sendable () -> Void)? = nil,
         perfName: String? = nil,
         @ViewBuilder placeholder: @escaping () -> Placeholder
     ) {
@@ -33,6 +36,7 @@ struct CachedRemoteImage<Placeholder: View>: View {
         self.targetSize = targetSize
         self.contentMode = contentMode
         self.onImageLoaded = onImageLoaded
+        self.onDead = onDead
         self.perfName = perfName
         self.placeholder = placeholder
     }
@@ -55,8 +59,10 @@ struct CachedRemoteImage<Placeholder: View>: View {
         .onStart { [perf] _ in perf.started() }
         .onCompletion { [perf, targetSize, perfName] result in
             perf.finished(result, targetSize: targetSize, name: perfName)
-            guard case let .success(response) = result else { return }
-            onImageLoaded?(response.image)
+            switch result {
+            case let .success(response): onImageLoaded?(response.image)
+            case let .failure(error): if AppImagePipeline.isDead(error) { onDead?() }
+            }
         }
         .onAppear { [perf, perfName] in
             guard let request else { return }
@@ -75,6 +81,20 @@ struct CachedRemoteImage<Placeholder: View>: View {
                 .clipped()
         } else {
             image.resizable().scaledToFit()
+        }
+    }
+}
+
+extension AppImagePipeline {
+    /// Whether a load failed because there is no picture to draw at the address: it is gone or
+    /// refused, or is of a kind the app cannot decode. Being offline or a busy server is neither.
+    static func isDead(_ error: Error) -> Bool {
+        switch error as? ImagePipeline.Error {
+        case .decoderNotRegistered?, .decodingFailed?, .dataIsEmpty?: return true
+        case let .dataLoadingFailed(cause)?:
+            guard case let .statusCodeUnacceptable(code)? = cause as? DataLoader.Error else { return false }
+            return (400..<500).contains(code) && code != 408 && code != 429
+        default: return false
         }
     }
 }

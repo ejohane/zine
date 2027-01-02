@@ -311,6 +311,12 @@ describe('creators and library counts', () => {
   it('finds creators by the start of a word in their name', async () => {
     expect((await creators('?q=chan')).creators.map((c) => c.name)).toContain('Channel');
     expect((await creators('?q=hannel')).creators).toEqual([]);
+    // The channel's finished save is archived and another waits in the inbox.
+    const saved = byName((await creators('?saved=true')).creators);
+    expect(saved.Channel.counts).toMatchObject({ total: 1, saved: 1, inbox: 0, archived: 0 });
+    const archived = (await creators('?saved=archived')).creators;
+    expect(archived.map((c) => c.name)).toEqual(['Channel']);
+    expect(archived[0].counts).toMatchObject({ total: 1, saved: 0, inbox: 0, archived: 1 });
     expect((await creators('?q=chan', otherToken)).creators).toEqual([]);
   });
 

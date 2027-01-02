@@ -181,7 +181,7 @@ struct NextWelcomeView: View {
                 leadRow(lead, author: zine.author)
                     .padding(.top, 18)
             }
-            Text("Open it any time from Library, under Zines.")
+            Text("Open it any time from Settings, under Zines.")
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Ember.muted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -246,7 +246,7 @@ struct NextWelcomeView: View {
                 .padding(.top, 14)
             Text(failed
                 ? "The link may be cut off, used by someone else, or you were offline. Copy it from Messages again and paste it here."
-                : "Copy the zine link from your messages and paste it here. It opens, then stays in your Library.")
+                : "Copy the zine link from your messages and paste it here. It opens, then stays in Settings, under Zines.")
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(Ember.muted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -282,8 +282,8 @@ struct NextWelcomeView: View {
             }
             .padding(.top, part == .detail ? 0 : 28)
             Text(failed
-                ? "No link handy? Carry on. Once it opens, it will be in your Library."
-                : "No zine? Carry on. A zine you open later stays in your Library.")
+                ? "No link handy? Carry on. Once it opens, it will be in Settings, under Zines."
+                : "No zine? Carry on. A zine you open later stays in Settings, under Zines.")
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Ember.muted)
                 .fixedSize(horizontal: false, vertical: true)

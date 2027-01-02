@@ -34,6 +34,22 @@ export interface Feed {
   entries: FeedEntry[];
   nextUrl?: string;
 }
+export const FEED_ACCEPT = 'application/rss+xml,application/xml;q=0.9,*/*;q=0.5';
+
+/** Medium names every story in its feeds `https://medium.com/p/{id}`, on custom domains too. */
+export const isMediumEntry = (id: string) => /^https:\/\/medium\.com\/p\/[0-9a-f]+$/.test(id);
+
+/**
+ * A Medium story's first full-size image. Its feeds name no cover, and their own image is the
+ * author's photo or the publication's logo. The address holds the width: `/max/{width}/`.
+ */
+function mediumCover(html: string) {
+  for (const [, url, width] of html.matchAll(
+    /<img\b[^>]*\bsrc="(https:\/\/cdn-images-\d\.medium\.com\/max\/(\d+)\/[^"]+)"/gi
+  ))
+    if (Number(width) >= 400) return url;
+  return undefined;
+}
 type Obj = Record<string, unknown>;
 const array = (value: unknown): unknown[] =>
   value === undefined || value === null ? [] : Array.isArray(value) ? value : [value];
@@ -186,7 +202,7 @@ function rssFeed(channel: Obj, url: string): Feed {
           ? 'video'
           : enclosureKind([...enclosures, ...media.enclosures].map((e) => e.type)),
         durationSeconds: duration(item['itunes:duration']) ?? media.durationSeconds,
-        thumbnail: media.thumbnail ?? feedImage,
+        thumbnail: media.thumbnail ?? (isMediumEntry(guid) ? mediumCover(html) : feedImage),
         creatorImageUrl: creatorImageReference(feedImage),
         enclosures: uniqueEnclosures([...enclosures, ...media.enclosures]),
         transcripts,

@@ -19,7 +19,7 @@ import {
   zineSectionSchema,
   zineUpdateSchema,
 } from './zines';
-import { searchSchema } from './query';
+import { ITEM_ORDERS, ITEM_SORTS, searchSchema } from './query';
 import {
   contextSchema,
   annotationSchema,
@@ -384,7 +384,11 @@ const schemaSources: Record<string, z.ZodType> = {
   Item: item,
   ItemPatch: patchItemSchema,
   ItemPatchResult: z.object({ id: z.string(), status: z.string(), archived: z.boolean() }),
-  ItemList: z.object({ items: z.array(item), nextCursor: nullableString }),
+  ItemList: z.object({
+    items: z.array(item),
+    nextCursor: nullableString,
+    total: z.number().int().nonnegative().optional(),
+  }),
   OpenedItemList: z.object({ items: z.array(item.extend({ openedAt: z.string() })) }),
   OpenRecorded: z.object({ itemId: z.string(), openedAt: z.string() }),
   OpenContext: openContextSchema,
@@ -2925,6 +2929,12 @@ creators.query = [
     schema: { type: 'string', maxLength: 300 },
     description: 'Creators with a word starting with each word asked, ignoring case and accents.',
   },
+  {
+    name: 'saved',
+    schema: { type: 'string', enum: ['true', 'false', 'archived'] },
+    description:
+      'true: only saves that are not archived are listed and counted, not the inbox. archived: only archived saves.',
+  },
   typeParam,
 ];
 opened.query = [
@@ -2962,12 +2972,23 @@ browse.query = [
   { name: 'archived', schema: { type: 'boolean' } },
   { name: 'completed', schema: { type: 'boolean' } },
   { name: 'started', schema: { type: 'boolean' } },
+  {
+    name: 'total',
+    schema: { type: 'boolean' },
+    description: 'true: adds `total`, how many items the filters match whatever the page.',
+  },
   { name: 'tagMatch', schema: { type: 'string', enum: ['any', 'all'], default: 'any' } },
   {
     name: 'order',
-    schema: { type: 'string', enum: ['newest', 'oldest'], default: 'newest' },
+    schema: { type: 'string', enum: [...ITEM_ORDERS] },
     description:
-      'By when the item was saved (received, for the inbox): newest first, or oldest first. A cursor belongs to its order.',
+      '`newest` is `desc` and `oldest` is `asc`. Without it, dates list newest first; title, creator and length list ascending. A cursor belongs to its sort and order.',
+  },
+  {
+    name: 'sort',
+    schema: { type: 'string', enum: [...ITEM_SORTS], default: 'saved' },
+    description:
+      'What the order is of. `saved` is when the item was saved (received, for the inbox); `length` is the running time of audio and video. Items without the value come last either way.',
   },
   ...['savedAfter', 'savedBefore'].map((name) => ({
     name,
@@ -2976,9 +2997,9 @@ browse.query = [
   { name: 'url', schema: { type: 'string', format: 'uri' } },
   {
     name: 'include',
-    schema: { type: 'string', enum: ['post'] },
+    schema: { type: 'string' },
     description:
-      'post: adds content.post to posts, with the handle, the words, an article headline and what the picture is.',
+      'Comma-separated: `post` adds content.post to posts, with the handle, the words, an article headline and what the picture is; `readMinutes` adds `content.readMinutes` to fully retained articles.',
   },
 ];
 for (const operation of operations) {

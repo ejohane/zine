@@ -10,6 +10,11 @@ export class ProviderError extends Error {
     super(code);
   }
 }
+/** How long a rate-limited source asked to be left alone, for `releaseBudget`. */
+export const rateLimitSeconds = (error: unknown) =>
+  error instanceof ProviderError && error.code === 'rate_limited'
+    ? error.retryAfterSeconds
+    : undefined;
 export function publicAddress(value: string): boolean {
   if (value.includes(':')) {
     const ip = value.toLowerCase();
