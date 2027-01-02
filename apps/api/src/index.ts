@@ -66,7 +66,7 @@ import { eventRoutes } from './events';
 import { circleRoutes, sharedZine, zineRoutes } from './zines';
 import { itemShareRoutes, sharedItem } from './item-shares';
 import { peopleRoutes } from './people';
-import { authorPicture, shownItems } from './bylines';
+import { readerAuthor, shownItems } from './bylines';
 import { inspector } from './inspector';
 import { ProviderError } from './remote';
 import { diagnostic } from './diagnostics';
@@ -513,7 +513,7 @@ app.get('/v1/items/:itemId/reader', async (c) =>
   c.json(
     await readerDocument(c.env, c.get('principal').userId, c.req.param('itemId'), {
       waitUntil: (promise) => c.executionCtx.waitUntil(promise),
-      authorPicture: (itemId, content) => authorPicture(c, itemId, content),
+      author: (itemId, content) => readerAuthor(c, itemId, content),
     })
   )
 );

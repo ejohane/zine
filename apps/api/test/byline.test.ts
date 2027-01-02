@@ -3,6 +3,7 @@ import { runtimeHarness } from '../scripts/runtime-harness';
 import { authorPictureOf, bylineOf, ownsSite, pageFactsOf, siteNameOf } from '../src/byline';
 import { deleteItem, save, saveSchema } from '../src/items';
 import { responseContract } from '../src/openapi';
+import { xHandleOf } from '../src/people';
 import type { Social } from '../src/people-derive';
 import { extractWebDocument } from '../src/providers/web';
 import { publicAddress } from '../src/remote';
@@ -173,6 +174,12 @@ describe("the picture beside the author's name in the reader", () => {
       'xavatar:j:1'
     );
   });
+  it("is from the account looked up for them, not one their publisher's pages link to", () => {
+    const linked: Social = { ...x('weekly'), source: 'notes' };
+    expect(xHandleOf(who('Jane Roe', [linked, x('jr_writes')]))).toBe('jr_writes');
+    expect(xHandleOf(who('Jane Roe', [linked, x('jr_writes'), x('janeroe')]))).toBe('janeroe');
+    expect(xHandleOf(who('Jane Roe', [linked]))).toBe('weekly');
+  });
   it("is never the site's icon, but is a photo of them", () => {
     expect(authorPictureOf(piece('Jane Roe'), [jane(`itm_1\n${icon}`)], none)).toBeNull();
     expect(authorPictureOf(piece('Jane Roe'), [jane('person:k:1')], none)).toBe('person:k:1');
@@ -341,6 +348,16 @@ describe('content.byline', () => {
       creator: 'Imani Hart',
       creatorImageUrl: expect.stringContaining('/v1/img/x/imanihart?v='),
     });
+    // A page that names nobody, on their own site: the reader names them as the item does.
+    const unnamed = await add('https://imanihart.com/five', {
+      article: { text: 'Words.', blocks: [{ kind: 'paragraph', spans: [{ text: 'Words.' }] }] },
+    });
+    expect(await bylineOn(unnamed)).toMatchObject({ kind: 'person', name: 'Imani Hart' });
+    expect(await get(`/v1/items/${unnamed}/reader`)).toMatchObject({
+      creator: 'Imani Hart',
+      creatorImageUrl: expect.stringContaining('/v1/img/x/imanihart?v='),
+    });
+    await deleteItem(env, OWNER.userId, unnamed);
     await deleteItem(env, OWNER.userId, read);
 
     await deleteItem(env, OWNER.userId, older);

@@ -44,11 +44,11 @@ export async function readerDocument(
   options: {
     waitUntil: (promise: Promise<unknown>) => void;
     timeoutMs?: number;
-    /** Finds `creatorImageUrl` for a readable article. */
-    authorPicture?: (
+    /** Finds the author's picture for a readable article, and their name when its page has none. */
+    author?: (
       itemId: string,
       content: Record<string, unknown>
-    ) => Promise<string | undefined>;
+    ) => Promise<Pick<ReaderDocument, 'creator' | 'creatorImageUrl'>>;
   }
 ): Promise<ReaderDocument> {
   const item = await getItem(env, owner, itemId, ['article']);
@@ -77,16 +77,16 @@ export async function readerDocument(
 
   const saved = content.article as Article | undefined;
   const savedBlocks = readerBlocksSchema.safeParse(saved?.blocks);
-  const withPicture = async (document: ReaderDocument): Promise<ReaderDocument> => {
-    const creatorImageUrl = await options.authorPicture?.(base.itemId, content);
-    return creatorImageUrl ? { ...document, creatorImageUrl } : document;
-  };
+  const withAuthor = async (document: ReaderDocument): Promise<ReaderDocument> => ({
+    ...document,
+    ...(await options.author?.(base.itemId, content)),
+  });
   if (savedBlocks.success && savedBlocks.data.length)
-    return withPicture(available(base, content.type, saved, savedBlocks.data, 'saved'));
+    return withAuthor(available(base, content.type, saved, savedBlocks.data, 'saved'));
 
   const fetched = await fetchArticle(env, base.url, options);
   if ('reasonCode' in fetched) return unavailable(fetched.reasonCode);
-  return withPicture(available(base, content.type, fetched.article, fetched.blocks, 'fetched'));
+  return withAuthor(available(base, content.type, fetched.article, fetched.blocks, 'fetched'));
 }
 
 function available(

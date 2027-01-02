@@ -119,8 +119,8 @@ wrote).
 ## Pictures
 
 A person's picture is, in order: their **X avatar**, when they have an X link (one the owner added
-first, else one whose handle matches their name, else the first found in show notes, the account
-itself or the web lookup); then their own channel or account picture; then the photo the web lookup
+first, else one whose handle matches their name, else one the web lookup found for them, else the
+first found in show notes or the account itself); then their own channel or account picture; then the photo the web lookup
 found; then a host's single show's artwork. That order holds across every source a person is made
 of (`PICTURE` in `people-derive.ts`), so a show's logo never covers their own channel's photo. X avatars live in `people_x_avatars` (migration `0038`, shared, keyed by lowercase
 handle). `src/people-avatars.ts` records the handles People shows (writing only new ones, or ones
@@ -253,7 +253,8 @@ exports get items without bylines.
 The reader's line keeps the writer's name even on someone else's site, so its picture is the
 writer's (Erik, 30 Dec 2026): `GET /v1/items/{itemId}/reader` returns `creatorImageUrl`, their People
 picture but never the icon of the site they wrote for (`authorPictureOf`). A publication's line has
-the publication's picture; several authors have none.
+the publication's picture; several authors have none. Where the page names nobody, the reader names
+the person whose own site it is, as the byline does (`readerAuthor`).
 
 The item's `creator` is unchanged: lists, filters and "More from" still go by it.
 
